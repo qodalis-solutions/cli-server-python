@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, build_plugin, client_of
-from qodalis_cli_content import slugify
+from qodalis_server_content import slugify
 
 
 @pytest.fixture(params=STORE_KINDS)
@@ -218,10 +218,10 @@ async def test_database_store_tables_and_migration_source():
     async with client_of(plugin, headers=EDITOR) as c:
         await make(c, "In SQL")
         runner = plugin.databases.databases.require("main")  # type: ignore[attr-defined]
-        assert "qcli-content" in runner.source_names
+        assert "qd-content" in runner.source_names
         states = await runner.status()
-        assert [(s.source, s.id, s.status) for s in states] == [("qcli-content", "1", "applied"), ("qcli-content", "2", "applied")]
+        assert [(s.source, s.id, s.status) for s in states] == [("qd-content", "1", "applied"), ("qd-content", "2", "applied")]
         names = plugin.service.store.names  # type: ignore[attr-defined]
-        assert names["ContentArticles"] == "QcliContentArticles" and names["ContentComments"] == "QcliContentComments"
-        down = await runner.down(__import__("qodalis_cli_databases").CliMigrationRunOptions(to="base"))
+        assert names["ContentArticles"] == "QdContentArticles" and names["ContentComments"] == "QdContentComments"
+        down = await runner.down(__import__("qodalis_server_databases").QdMigrationRunOptions(to="base"))
         assert down.status == "succeeded"

@@ -1,4 +1,4 @@
-"""A databases plugin added from code (``result.mount_plugin(CliDatabasesBuilder()...build())``) publishes the shared
+"""A databases plugin added from code (``result.mount_plugin(QdDatabasesBuilder()...build())``) publishes the shared
 ``databases`` service, like the plugin's own entry does: the reports plugin installed from the Plugin store and loaded by the
 server-plugins loader keeps its tables in that database (the Node server's fix, ported)."""
 
@@ -11,21 +11,21 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
 
 from .command_helpers import V1
 from .server_plugin_helpers import forget_fixture_modules, write_installed
 
-REPORTS_PACKAGE = "qodalis-cli-server-plugin-reports"
+REPORTS_PACKAGE = "qodalis-server-plugin-reports"
 
 
 def _host(tmp_path: Any, db: sqlite3.Connection, mount_database: bool = True) -> Any:
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data")))
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data")))
     if mount_database:
         result.mount_plugin(
-            CliDatabasesBuilder()
-            .add_database("marketplace", CliMigrationDatabaseOptions(sqlite_connection(db), apply_on_startup=True))
+            QdDatabasesBuilder()
+            .add_database("marketplace", QdMigrationDatabaseOptions(sqlite_connection(db), apply_on_startup=True))
             .build(),
         )
     return result
@@ -47,8 +47,8 @@ def test_an_installed_reports_plugin_uses_a_database_the_host_registered_from_co
         assert state["status"] == "loaded", state
         assert result.builder.plugin_services.has("databases")
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        assert {"QcliReports", "QcliReportRuns", "QcliReportSchedules", "QcliReportFavorites", "QcliReportSettings"} <= tables
-        assert "qcli-reports" in client.get(f"{V1}/databases/marketplace/migrations").json()["sources"]
+        assert {"QdReports", "QdReportRuns", "QdReportSchedules", "QdReportFavorites", "QdReportSettings"} <= tables
+        assert "qd-reports" in client.get(f"{V1}/databases/marketplace/migrations").json()["sources"]
 
 
 def test_without_a_databases_plugin_the_installed_reports_plugin_needs_configuration(tmp_path):

@@ -27,7 +27,7 @@ def test_a_task_is_listed_claimed_and_completed_and_the_run_follows_the_outcome(
         assert r.client.get(f"{F}/tasks/{task_id}").json()["status"] == "open"
         done = r.client.post(f"{F}/tasks/{task_id}/complete", json={"outcome": "approve"})
         assert done.status_code == 200 and done.json()["status"] == "completed"
-        from qodalis_cli_flows import SYSTEM_CALLER
+        from qodalis_server_flows import SYSTEM_CALLER
 
         run = r.call(r.flows.service.wait_for_run(SYSTEM_CALLER, run_id, timeout_ms=10_000, poll_ms=20))
         assert run["status"] == "completed" and run["output"] == {"r": "approved"}

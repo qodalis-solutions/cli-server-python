@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE
-from qodalis_cli_server_abstractions import CliEvent, CliEventDeclaration, CliEventPublishOptions, event_fields
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE
+from qodalis_server_abstractions import QdEvent, QdEventDeclaration, QdEventPublishOptions, event_fields
 
 from .command_helpers import V1, run_command
 
@@ -14,16 +14,16 @@ E = f"{V1}/events"
 
 
 def server():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     cli.event_catalog.add("test", [
-        CliEventDeclaration("demo:open", "open", "Demo", audience="authenticated", publishable=True, schema=event_fields("n")),
+        QdEventDeclaration("demo:open", "open", "Demo", audience="authenticated", publishable=True, schema=event_fields("n")),
     ])
-    seen: list[CliEvent] = []
+    seen: list[QdEvent] = []
     cli.event_bus.subscribe("*", lambda e: seen.append(e))
     return cli, seen
 
 
-def demos(seen: list[CliEvent]) -> list[CliEvent]:
+def demos(seen: list[QdEvent]) -> list[QdEvent]:
     return [e for e in seen if e.type.startswith("demo:")]
 
 
@@ -31,14 +31,14 @@ async def test_a_type_over_200_an_id_over_64_a_source_over_100_characters_and_da
     cli, seen = server()
     bus = cli.event_bus
     await bus.publish("demo:" + "x" * 200, {})
-    await bus.publish("demo:open", {"n": 1}, None, options=CliEventPublishOptions(id="i" * 65))
-    await bus.publish("demo:open", {"n": 1}, None, options=CliEventPublishOptions(source="s" * 101))
+    await bus.publish("demo:open", {"n": 1}, None, options=QdEventPublishOptions(id="i" * 65))
+    await bus.publish("demo:open", {"n": 1}, None, options=QdEventPublishOptions(source="s" * 101))
     await bus.publish("demo:open", {"n": "x" * (256 * 1024 + 1)})
     cyclic: dict = {}
     cyclic["self"] = cyclic
     await bus.publish("demo:open", cyclic)
     assert demos(seen) == []
-    await bus.publish("demo:open", {"n": 1}, None, options=CliEventPublishOptions(id="i" * 64))
+    await bus.publish("demo:open", {"n": 1}, None, options=QdEventPublishOptions(id="i" * 64))
     await bus.publish("demo:" + "y" * 194, {})
     assert 64 in [len(e.id) for e in seen]
     assert len(demos(seen)) == 2

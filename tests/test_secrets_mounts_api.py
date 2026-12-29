@@ -1,6 +1,6 @@
 """The mount routes and commands (spec 1b.8/1b.9a): permissions, status codes, pages, tests with a rate limit, no value or credential in any answer or audit entry.
 
-Ported from cli-server-node ``src/__tests__/secrets-mounts-api.test.ts``."""
+Ported from server-node ``src/__tests__/secrets-mounts-api.test.ts``."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 
 from .command_helpers import V1, run_command, sub_permissions
 from .secrets_helpers import rig
@@ -33,12 +33,12 @@ def backend() -> FakeBackend:
     return b
 
 
-def options(tmp_path, fake: FakeBackend) -> CliServerOptions:
+def options(tmp_path, fake: FakeBackend) -> QdServerOptions:
     def configure(b):
         b.add_secret_backend(fake)
         b.add_secret_mount("fromcode", {"path": "codevault", "backend": "fake", "settings": {"address": "a", "token": TOKEN}})
 
-    return CliServerOptions(data_dir=str(tmp_path), secrets={"mount_test_rate_limit": {"max": 3, "window_ms": 60_000}}, configure=configure)
+    return QdServerOptions(data_dir=str(tmp_path), secrets={"mount_test_rate_limit": {"max": 3, "window_ms": 60_000}}, configure=configure)
 
 
 class Api:
@@ -118,7 +118,7 @@ class TestTheMountRoutes:
 
     def test_an_anonymous_caller_of_a_server_without_sign_in_is_refused_the_mount_routes_that_change_anything(self, tmp_path):
         fake = backend()
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_secret_backend(fake)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_secret_backend(fake)))
         with TestClient(cli.app) as c:
             assert c.post(f"{S}/-/mounts", json=BODY).status_code == 403
             assert c.post(f"{S}/-/mounts/test", json={"backend": "fake", "settings": {"address": "a", "token": TOKEN}}).status_code == 403

@@ -18,10 +18,10 @@ _PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "messaging-resend
 if str(_PLUGIN) not in sys.path:
     sys.path.insert(0, str(_PLUGIN))
 
-from qodalis_cli_messaging.model import (  # noqa: E402
+from qodalis_server_messaging.model import (  # noqa: E402
     MessagingError, OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError, ProviderWebhookRequest,
 )
-from qodalis_cli_messaging_resend import PROVIDER_TYPE  # noqa: E402
+from qodalis_server_messaging_resend import PROVIDER_TYPE  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "messaging"
 NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)

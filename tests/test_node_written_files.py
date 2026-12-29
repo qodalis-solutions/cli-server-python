@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_access import SecretPerson
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_transfer import open_export_file
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_access import SecretPerson
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_transfer import open_export_file
+from qodalis_server.secrets.secret_usage import SecretUsageStore
 
-from qodalis_cli_server_abstractions import CliSecretPut
+from qodalis_server_abstractions import QdSecretPut
 
 from .test_connections_core import Log
 
@@ -35,9 +35,9 @@ def copy_of(name: str, tmp_path: Path) -> str:
     return str(target)
 
 
-def vault(folder: str, instance: str = "py-b") -> CliSecrets:
-    keys = load_secret_keys({"QCLI_SECRETS_KEY": MANIFEST["masterKeyHex"]}, folder, allow_generated=False)
-    return CliSecrets(store=JsonFileSecretStore(os.path.join(folder, "secrets.json")), keys=keys, logger=Log(), now=lambda: NOW_MS, instance_id=instance)
+def vault(folder: str, instance: str = "py-b") -> QdSecrets:
+    keys = load_secret_keys({"QD_SECRETS_KEY": MANIFEST["masterKeyHex"]}, folder, allow_generated=False)
+    return QdSecrets(store=JsonFileSecretStore(os.path.join(folder, "secrets.json")), keys=keys, logger=Log(), now=lambda: NOW_MS, instance_id=instance)
 
 
 class TestAStoreWrittenByNode:
@@ -64,7 +64,7 @@ class TestAStoreWrittenByNode:
         s = vault(folder)
         await s.start()
         await s.set("demo/other", "other-demo-1")
-        await s.put("demo/db", CliSecretPut(fields={"password": "pw-demo-3"}, by="py"))
+        await s.put("demo/db", QdSecretPut(fields={"password": "pw-demo-3"}, by="py"))
         s.stop()
         again = vault(folder)
         await again.start()
@@ -87,7 +87,7 @@ class TestAnExportWrittenByNode:
         assert any("pw-demo-1" in json.dumps(h) for h in db.get("history", [])), "the older version travels with the file"
 
     async def test_restores_into_an_empty_vault_here_with_the_versions(self, tmp_path):
-        from qodalis_cli.secrets.secrets_transfer import apply_transfer, build_restore, items_of_export
+        from qodalis_server.secrets.secrets_transfer import apply_transfer, build_restore, items_of_export
 
         file = (FIXTURES / "export" / "secrets-export.qcli").read_text(encoding="utf-8")
         items = items_of_export(await open_export_file(file, MANIFEST["passphrase"]))["items"]
@@ -105,7 +105,7 @@ class TestAnExportWrittenByNode:
         s.stop()
 
     async def test_a_wrong_passphrase_is_refused(self):
-        from qodalis_cli.secrets.secret_transfer import SecretExportFileError
+        from qodalis_server.secrets.secret_transfer import SecretExportFileError
 
         file = (FIXTURES / "export" / "secrets-export.qcli").read_text(encoding="utf-8")
         with pytest.raises(SecretExportFileError):
@@ -158,7 +158,7 @@ class TestAConnectionWrittenByNode:
         folder = copy_of("connections", tmp_path)
         s = vault(folder)
         await s.start()
-        connections = CliConnections(store=JsonFileConnectionStore(os.path.join(folder, "connections.json")), secrets=s, logger=Log(), data_dir=folder)
+        connections = QdConnections(store=JsonFileConnectionStore(os.path.join(folder, "connections.json")), secrets=s, logger=Log(), data_dir=folder)
         await connections.start()
         record = connections.get("main-db")
         assert (record.type, record.description) == ("postgres", "The demo database")

@@ -17,8 +17,8 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from qodalis_cli_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import execute_confirming, RealServer, first_set, includes, real_server, rid, text_of, wait_until, start_server_with
 
@@ -371,7 +371,7 @@ class TestExport:
         csv = s.download({**body, "format": "csv"})
         assert csv.status_code == 200
         assert "csv" in csv.headers["content-type"]
-        assert csv.headers["x-qcli-export-max-rows"] == "100000"
+        assert csv.headers["x-qd-export-max-rows"] == "100000"
         lines = text_of(csv).lstrip("﻿").strip().split("\r\n")
         # a search with a sort answers the sort values of each hit as a column
         assert lines[0] == "_id,_index,_score,n,label,sort"
@@ -401,7 +401,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": 'GET /it_py_big/_search\n{"query":{"match_all":{}}}', "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_events_rabbitmq import RabbitEventTransport
-from qodalis_cli_server_abstractions.events import CliEventGroup
+from qodalis_server_events_rabbitmq import RabbitEventTransport
+from qodalis_server_abstractions.events import QdEventGroup
 
 from .fake_rabbit import FakeBroker
 
@@ -25,7 +25,7 @@ class Host:
 async def started(broker: FakeBroker) -> RabbitEventTransport:
     transport = RabbitEventTransport("amqp://x", SECRET, exchange="qx", driver=broker.driver, state_refresh_ms=1_000_000)
     await transport.start(Host())
-    await transport.add_group(CliEventGroup(name="test.work", pattern="t:*", max_attempts=3, source="test", handler=lambda e: None))
+    await transport.add_group(QdEventGroup(name="test.work", pattern="t:*", max_attempts=3, source="test", handler=lambda e: None))
     return transport
 
 
@@ -60,7 +60,7 @@ async def test_the_same_when_another_copy_resumed():
 
 import asyncio  # noqa: E402
 
-from qodalis_cli_server_abstractions.events import create_cli_event  # noqa: E402
+from qodalis_server_abstractions.events import create_qd_event  # noqa: E402
 
 
 def consumers(broker: FakeBroker) -> int:
@@ -74,7 +74,7 @@ async def test_two_overlapping_refreshes_leave_one_consumer_and_a_pause_cancels_
     await t.set_group_state("test.work", "paused")
     assert consumers(broker) == 0
     broker.queues.discard("qx.paused.test.work")
-    announcement = create_cli_event("events:group-changed", {"group": "test.work", "state": "paused"})
+    announcement = create_qd_event("events:group-changed", {"group": "test.work", "state": "paused"})
     await asyncio.gather(t._refresh_states(), t._apply_announcement(announcement))
     assert consumers(broker) == 1  # the broker says running: the announcement's own "paused" is not applied
     broker.queues.add("qx.paused.test.work")

@@ -20,16 +20,16 @@ from .dx_driver_stubs import install_driver_stubs  # noqa: E402
 install_driver_stubs()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-postgres"))
 
-import qodalis_cli_data_explorer_postgres.postgres_provider as pg  # noqa: E402
-from qodalis_cli_data_explorer_postgres.postgres_catalog import (  # noqa: E402
+import qodalis_server_data_explorer_postgres.postgres_provider as pg  # noqa: E402
+from qodalis_server_data_explorer_postgres.postgres_catalog import (  # noqa: E402
     object_name_of,
     object_ref_of,
     qualified_name,
     quote_ident,
     schema_tables_of,
 )
-from qodalis_cli_data_explorer_postgres.postgres_plan import plan_tree_of  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer_postgres.postgres_plan import plan_tree_of  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerExecutionContext,
     DataExplorerLanguage,
     DataExplorerObject,

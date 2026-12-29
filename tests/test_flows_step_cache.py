@@ -12,14 +12,14 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.cache import CliCache, CliCachePluginService
-from qodalis_cli_flows.steps.cache_invalidate import create_cache_invalidate_step
-from qodalis_cli_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.steps.step_cache_key import StepCacheKey
-from qodalis_cli_flows.steps.step_cache import canonical_json, step_cache_entry_key, step_cache_request, step_cache_tag, with_step_cache
-from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
-from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, MemoryCacheStore
+from qodalis_server.cache import QdCache, QdCachePluginService
+from qodalis_server_flows.steps.cache_invalidate import create_cache_invalidate_step
+from qodalis_server_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.steps.step_cache_key import StepCacheKey
+from qodalis_server_flows.steps.step_cache import canonical_json, step_cache_entry_key, step_cache_request, step_cache_tag, with_step_cache
+from qodalis_server_flows.validate import FlowValidationContext, validate_definition
+from qodalis_server_abstractions import QdCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort
+from qodalis_server_abstractions.cache import CACHE_MISS, MemoryCacheStore
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-cache-one-mechanism-vectors.json").read_text(encoding="utf-8"))
 STEP_CACHE = VECTORS["stepCache"]
@@ -71,8 +71,8 @@ class Clock:
 
 def rig():
     clock = Clock()
-    cache = CliCache(MemoryCacheStore(now=clock), now=clock)
-    service = CliCachePluginService(cache)
+    cache = QdCache(MemoryCacheStore(now=clock), now=clock)
+    service = QdCachePluginService(cache)
     return cache, service, service.namespace("flows.steps"), clock
 
 
@@ -96,7 +96,7 @@ class Logger:
 def ctx(config: dict, flow_id: str, node_id: str, debug: bool = False, version: int = 1) -> FlowStepContext:
     return FlowStepContext(
         config=config, context=FlowContext(trigger={"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": "r"}, flow={"id": flow_id, "name": "x", "version": version}),
-        idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=CliCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
+        idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=QdCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
         now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": "x", "version": version}, run_id="r", node_id=node_id, debug=debug)
 
 
@@ -217,17 +217,17 @@ def invalidate(config: dict, namespaces: list | None = None):
 
 
 async def test_cache_invalidate_deletes_by_tag_and_by_key_in_the_namespace_and_answers_how_many():
-    from qodalis_cli_server_abstractions.cache import CliCacheOptions
+    from qodalis_server_abstractions.cache import QdCacheOptions
 
     _, _, steps, go = invalidate({"namespace": "flows.steps", "tags": ["flow:f1"], "keys": ["f2:n:x"]})
-    await steps.set("f1:n:a", 1, CliCacheOptions(tags=["flow:f1"]))
-    await steps.set("f1:n:b", 2, CliCacheOptions(tags=["flow:f1"]))
+    await steps.set("f1:n:a", 1, QdCacheOptions(tags=["flow:f1"]))
+    await steps.set("f1:n:b", 2, QdCacheOptions(tags=["flow:f1"]))
     await steps.set("f2:n:x", 3)
     await steps.set("f3:n:y", 4)
     result = await go()
     assert result.port == "out" and result.output == {"namespace": "flows.steps", "deleted": 3}
     assert await steps.get("f3:n:y") == 4
-    from qodalis_cli_server_abstractions.cache import CACHE_MISS
+    from qodalis_server_abstractions.cache import CACHE_MISS
 
     assert await steps.get("f1:n:a") is CACHE_MISS
 

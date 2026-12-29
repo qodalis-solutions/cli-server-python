@@ -9,8 +9,8 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.connections import QdConnectionInput
 
 from .data_explorer_sources_helpers import DE, make_sqlite, new_folder, stop_server
 from .test_data_explorer_sources_api import sqlite_type
@@ -26,9 +26,9 @@ FULL = {
 async def call():
     folder = new_folder("partial-")
     file = make_sqlite(folder)
-    cli = create_cli_server(CliServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
     await cli.server_plugins.ready()
-    await cli.builder.connections.create(CliConnectionInput(name="app", type="sqlite", settings={"file": file}))
+    await cli.builder.connections.create(QdConnectionInput(name="app", type="sqlite", settings={"file": file}))
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=cli.app), base_url="http://testserver")
 
     async def make(method, url, body=None):

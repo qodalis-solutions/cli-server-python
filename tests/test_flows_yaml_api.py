@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_server_abstractions import FlowStepType
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_abstractions import FlowStepType
 
 from .flows_api_helpers import F, rig
 

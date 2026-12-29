@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Copy the Console's Filesystem page (@qodalis/console-module-filesystem, formerly @qodalis/cli-dashboard-module-filesystem) into
+"""Copy the Console's Filesystem page (@qodalis/console-module-filesystem) into
 the package (``console/``)."""
 import os
 import shutil
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-dest = os.path.join(here, '..', 'qodalis_cli_filesystem', 'console')
+dest = os.path.join(here, '..', 'qodalis_server_filesystem', 'console')
 
 
 def copy(src: str, origin: str) -> None:
@@ -17,14 +17,14 @@ def copy(src: str, origin: str) -> None:
     sys.exit(0)
 
 
-# Source 1: sibling repo (development): qodalis-console, else its old name cli-server-dashboard
-for repo in ('qodalis-console', 'cli-server-dashboard'):
+# Source 1: sibling repo (development): qodalis-console
+for repo in ('qodalis-console',):
     dev_src = os.path.join(here, '..', '..', '..', '..', repo, 'modules', 'filesystem', 'dist')
     if os.path.isfile(os.path.join(dev_src, 'extension.js')):
         copy(dev_src, f'the {repo} repo')
 
-# Source 2: npm package, the new name first (search upward for node_modules)
-for package in ('console-module-filesystem', 'cli-dashboard-module-filesystem'):
+# Source 2: npm package (search upward for node_modules)
+for package in ('console-module-filesystem',):
     current = here
     while current != os.path.dirname(current):
         candidate = os.path.join(current, 'node_modules', '@qodalis', package, 'dist')

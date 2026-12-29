@@ -11,9 +11,9 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_public_api import CliPublicApiBuilder, InMemoryPublicApiUsageStore, PublicApiQuota, format_quota
-from qodalis_cli_users import ApiTokenCreateOptions
+from qodalis_server import create_qd_server
+from qodalis_server_public_api import QdPublicApiBuilder, InMemoryPublicApiUsageStore, PublicApiQuota, format_quota
+from qodalis_server_users import ApiTokenCreateOptions
 
 from .command_helpers import add_users, protect, run_command
 
@@ -54,11 +54,11 @@ class Env:
 
 @contextmanager
 def start(quota: Callable[[str], PublicApiQuota] | None = None) -> Iterator[Env]:
-    result = create_cli_server()
+    result = create_qd_server()
     result.builder.add_permissions([{"name": "rates:read", "description": "Rates", "group": "Rates"}])
     users = protect(result)
     store = InMemoryPublicApiUsageStore()
-    builder = CliPublicApiBuilder().set_users(users).set_usage_store(store).set_clock(lambda: NOW)
+    builder = QdPublicApiBuilder().set_users(users).set_usage_store(store).set_clock(lambda: NOW)
     if quota is not None:
         builder.set_quota(lambda caller: quota(caller.user_name))
     result.mount_plugin(builder.build())

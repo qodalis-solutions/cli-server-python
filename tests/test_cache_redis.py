@@ -1,4 +1,4 @@
-"""The cache-redis plugin (contract 11.1 and 20.4).  Needs a Redis: ``docker run --rm -d -p 56381:6379 redis:7`` and ``QCLI_TEST_REDIS=redis://localhost:56381``.
+"""The cache-redis plugin (contract 11.1 and 20.4).  Needs a Redis: ``docker run --rm -d -p 56381:6379 redis:7`` and ``QD_TEST_REDIS=redis://localhost:56381``.
 Every test uses a key prefix of its own."""
 
 from __future__ import annotations
@@ -13,13 +13,13 @@ import time
 import pytest
 import pytest_asyncio
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_cache_redis import HybridCacheStore, RedisCacheStore, cache_key_prefix
-from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CACHE_MISS, CliCacheOptions, CliCacheStored, MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_cache_redis import HybridCacheStore, RedisCacheStore, cache_key_prefix
+from qodalis_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CACHE_MISS, QdCacheOptions, QdCacheStored, MemoryCacheStore
 
-URL = os.environ.get("QCLI_TEST_REDIS")
-needs_redis = pytest.mark.skipif(not URL, reason="QCLI_TEST_REDIS is not set")
+URL = os.environ.get("QD_TEST_REDIS")
+needs_redis = pytest.mark.skipif(not URL, reason="QD_TEST_REDIS is not set")
 
 
 async def until(condition, seconds: float = 5.0) -> None:
@@ -36,12 +36,12 @@ async def until(condition, seconds: float = 5.0) -> None:
 
 
 def fresh_prefix() -> str:
-    return "qcli:test:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
+    return "qd:test:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
 
 
-def entry(value, tags=(), ttl_ms=60_000) -> CliCacheStored:
+def entry(value, tags=(), ttl_ms=60_000) -> QdCacheStored:
     now = time.time() * 1000
-    return CliCacheStored(value=json.dumps(value), written_at=now, expires_at=now + ttl_ms, stale_until=now + ttl_ms, tags=list(tags))
+    return QdCacheStored(value=json.dumps(value), written_at=now, expires_at=now + ttl_ms, stale_until=now + ttl_ms, tags=list(tags))
 
 
 @pytest_asyncio.fixture
@@ -63,7 +63,7 @@ async def cleanup():
 
 
 def test_the_key_prefix_has_the_deployment_id_unless_a_setting_gives_one():
-    assert cache_key_prefix("", "") == "qcli:cache:default:" and cache_key_prefix("qcli:cache:", "prod") == "qcli:cache:prod:"
+    assert cache_key_prefix("", "") == "qd:cache:default:" and cache_key_prefix("qd:cache:", "prod") == "qd:cache:prod:"
     assert cache_key_prefix("mine:", "prod") == "mine:"
 
 
@@ -152,8 +152,8 @@ async def test_two_copies_share_one_redis_the_factory_runs_once_and_tags_and_pre
     prefix = fresh_prefix()
     prefixes.append(prefix)
 
-    def make() -> CliCache:
-        cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix))
+    def make() -> QdCache:
+        cache = QdCache(RedisCacheStore(url=URL, key_prefix=prefix))
         things.append(cache.stop)
         return cache
 
@@ -165,10 +165,10 @@ async def test_two_copies_share_one_redis_the_factory_runs_once_and_tags_and_pre
         await asyncio.sleep(0.12)
         return {"n": runs["n"]}
 
-    x, y = await asyncio.gather(a.get_or_create("shared:k", factory, CliCacheOptions(ttl=30)), b.get_or_create("shared:k", factory, CliCacheOptions(ttl=30)))
+    x, y = await asyncio.gather(a.get_or_create("shared:k", factory, QdCacheOptions(ttl=30)), b.get_or_create("shared:k", factory, QdCacheOptions(ttl=30)))
     assert runs["n"] == 1 and x == y
-    await a.set("t:1", {"v": 1}, CliCacheOptions(tags=["grp"]))
-    await a.set("t:2", {"v": 2}, CliCacheOptions(tags=["grp"]))
+    await a.set("t:1", {"v": 1}, QdCacheOptions(tags=["grp"]))
+    await a.set("t:2", {"v": 2}, QdCacheOptions(tags=["grp"]))
     assert await b.get("t:1") == {"v": 1}
     assert await b.delete_by_tag("grp") == 2 and await a.get("t:2") is CACHE_MISS
     assert await a.delete_by_prefix("shared:") == 1 and await b.get("shared:k") is CACHE_MISS
@@ -181,9 +181,9 @@ async def test_two_deployments_with_their_own_prefix_on_one_redis_do_not_see_eac
     things, prefixes = cleanup
     base = fresh_prefix()
     prefixes.append(base)
-    prefixes.extend(["qcli:cache:t-one:", "qcli:cache:t-two:"])
-    one = CliCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-one")))
-    two = CliCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-two")))
+    prefixes.extend(["qd:cache:t-one:", "qd:cache:t-two:"])
+    one = QdCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-one")))
+    two = QdCache(RedisCacheStore(url=URL, key_prefix=cache_key_prefix("", "t-two")))
     things.extend([one.stop, two.stop])
     await one.set("app:k", 1)
     assert await two.get("app:k") is CACHE_MISS and await one.get("app:k") == 1
@@ -202,11 +202,11 @@ async def copies(things, prefixes, n: int = 2, **kw) -> list:
     out: list = []
     for i in range(n):
         c = Copy()
-        c.bus = CliEventBus()
+        c.bus = QdEventBus()
         c.front = MemoryCacheStore(max_entries=2000)
         c.back = RedisCacheStore(url=URL, key_prefix=prefix)
         c.store = HybridCacheStore(c.back, c.front, **kw)
-        c.cache = CliCache(c.store)
+        c.cache = QdCache(c.store)
         await c.cache.start(f"copy-{i}", c.bus)
         things.append(c.cache.stop)
         c.announced = []
@@ -236,8 +236,8 @@ async def gone(front, key) -> bool:
 async def test_hybrid_a_read_fills_the_memory_and_a_delete_by_key_tag_and_prefix_empties_the_other_copys_memory(cleanup):
     things, prefixes = cleanup
     a, b = await copies(things, prefixes)
-    await a.cache.set("app:one", {"v": 1}, CliCacheOptions(tags=["grp"]))
-    await a.cache.set("app:two", {"v": 2}, CliCacheOptions(tags=["grp"]))
+    await a.cache.set("app:one", {"v": 1}, QdCacheOptions(tags=["grp"]))
+    await a.cache.set("app:two", {"v": 2}, QdCacheOptions(tags=["grp"]))
     await a.cache.set("lib:three", {"v": 3})
     for k in ("app:one", "app:two", "lib:three"):
         assert await b.cache.get(k) is not None
@@ -334,12 +334,12 @@ async def test_hybrid_a_read_in_flight_while_a_delete_happens_does_not_fill_the_
 async def test_hybrid_the_front_keeps_an_entry_at_most_30_seconds_and_never_past_its_own_time(cleanup):
     things, prefixes = cleanup
     a, b = await copies(things, prefixes)
-    await a.cache.set("app:short", 1, CliCacheOptions(ttl=1))
+    await a.cache.set("app:short", 1, QdCacheOptions(ttl=1))
     assert await b.cache.get("app:short") == 1
     await asyncio.sleep(1.2)
     assert await b.cache.get("app:short") is CACHE_MISS
     assert b.front.limits[0] == 2000
-    await a.cache.set("app:long", 1, CliCacheOptions(ttl=600))
+    await a.cache.set("app:long", 1, QdCacheOptions(ttl=600))
     await b.cache.get("app:long")
     near = await b.front.get("app:long")
     assert near is not None and near.stale_until - time.time() * 1000 <= 30_500
@@ -351,12 +351,12 @@ async def test_hybrid_the_front_keeps_an_entry_at_most_30_seconds_and_never_past
 def test_without_a_url_the_entry_needs_configuration_and_the_cache_stays_in_memory(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_cache_redis import plugin as entry
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_cache_redis import plugin as entry
 
-    monkeypatch.delenv("QCLI_CACHE_REDIS_URL", raising=False)
-    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+    monkeypatch.delenv("QD_CACHE_REDIS_URL", raising=False)
+    monkeypatch.delenv("QD_CACHE_BACKEND", raising=False)
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_plugin(entry)))
     with TestClient(result.app):
         assert result.cache.store.name == "memory"
         state = {s.name: s.to_dict() for s in result.server_plugins.states()}["cache-redis"]
@@ -367,13 +367,13 @@ def test_without_a_url_the_entry_needs_configuration_and_the_cache_stays_in_memo
 def test_the_entry_with_a_url_mounts_the_store_of_the_mode_and_the_backend_environment_overrides_the_setting(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_cache_redis import plugin as entry
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_cache_redis import plugin as entry
 
-    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", URL)
+    monkeypatch.setenv("QD_CACHE_REDIS_URL", URL)
     for backend, name in (("", "hybrid"), ("redis", "redis")):
-        monkeypatch.setenv("QCLI_CACHE_BACKEND", backend) if backend else monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
-        result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+        monkeypatch.setenv("QD_CACHE_BACKEND", backend) if backend else monkeypatch.delenv("QD_CACHE_BACKEND", raising=False)
+        result = create_qd_server(QdServerOptions(configure=lambda b: b.add_plugin(entry)))
         with TestClient(result.app):
             assert result.cache.store.name == name
 
@@ -405,12 +405,12 @@ async def test_hybrid_a_read_that_starts_while_redis_is_still_deleting_does_not_
 def test_the_cache_backend_option_of_the_server_decides_the_mode_like_the_environment_variable(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_cache_redis import plugin as entry
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_cache_redis import plugin as entry
 
-    monkeypatch.setenv("QCLI_CACHE_REDIS_URL", URL)
-    monkeypatch.delenv("QCLI_CACHE_BACKEND", raising=False)
-    result = create_cli_server(CliServerOptions(cache={"backend": "redis"}, configure=lambda b: b.add_plugin(entry)))
+    monkeypatch.setenv("QD_CACHE_REDIS_URL", URL)
+    monkeypatch.delenv("QD_CACHE_BACKEND", raising=False)
+    result = create_qd_server(QdServerOptions(cache={"backend": "redis"}, configure=lambda b: b.add_plugin(entry)))
     with TestClient(result.app):
         assert result.cache.store.name == "redis"
 
@@ -451,7 +451,7 @@ async def test_stats_read_no_values_and_a_keys_page_reads_only_the_values_of_its
     prefix = fresh_prefix()
     prefixes.append(prefix)
     store = RedisCacheStore(url=URL, key_prefix=prefix)
-    cache = CliCache(store)
+    cache = QdCache(store)
     for i in range(40):
         await cache.set(f"app:k{i:02d}", "x" * 10)
     gets = lambda info: int(info.get("cmdstat_get", {}).get("calls", 0))  # noqa: E731
@@ -504,19 +504,19 @@ async def test_a_failed_redis_delete_is_announced_as_pending_every_copy_treats_t
 def test_the_deployment_id_always_exists_so_the_redis_prefix_and_the_rabbitmq_exchange_always_carry_it(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
-    from qodalis_cli_events_rabbitmq.plugin import events_exchange
-    from qodalis_cli_server_abstractions import CliPluginEntryInfo
+    from qodalis_server import QdServerOptions, create_qd_server
+    from qodalis_server_events_rabbitmq.plugin import events_exchange
+    from qodalis_server_abstractions import QdPluginEntryInfo
 
-    assert events_exchange("", "") == "qcli.events.default" and events_exchange("", "prod") == "qcli.events.prod"
-    monkeypatch.delenv("QCLI_DEPLOYMENT_ID", raising=False)
+    assert events_exchange("", "") == "qd.events.default" and events_exchange("", "prod") == "qd.events.prod"
+    monkeypatch.delenv("QD_DEPLOYMENT_ID", raising=False)
     seen: list = []
 
     def entry(context):
         seen.append(context.deployment_id)
 
-    entry.plugin = CliPluginEntryInfo(id="probe", package="acme-probe", version="1.0.0")  # type: ignore[attr-defined]
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_plugin(entry)))
+    entry.plugin = QdPluginEntryInfo(id="probe", package="acme-probe", version="1.0.0")  # type: ignore[attr-defined]
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_plugin(entry)))
     with TestClient(result.app):
         pass
     assert seen == ["default"]

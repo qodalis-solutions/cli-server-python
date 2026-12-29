@@ -8,7 +8,7 @@ import json
 
 from .flows_actions_helpers import F, SECRET, actions_rig
 
-HOOK = "/api/qcli/flows/hooks"
+HOOK = "/api/qd/flows/hooks"
 
 
 def webhook_flow(**config):
@@ -29,7 +29,7 @@ def test_a_call_with_the_token_queues_a_run_with_the_body() -> None:
         token = token_of(r, "hook")
         answer = r.client.post(f"{HOOK}/{token}", json={"a": 1}, headers={"authorization": "secret", "x-t": "1"})
         assert answer.status_code == 202
-        run = r.call(r.flows.service.wait_for_run(__import__("qodalis_cli_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
+        run = r.call(r.flows.service.wait_for_run(__import__("qodalis_server_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
         assert run["status"] == "completed" and run["output"] == {"got": {"a": 1}}
         assert run["trigger"]["kind"] == "webhook" and "authorization" not in run["trigger"]["headers"] and run["trigger"]["headers"]["x-t"] == "1"
 
@@ -101,7 +101,7 @@ def test_the_signature_covers_the_raw_bytes_the_body_is_json_whatever_the_conten
 
         def run_of(answer):
             assert answer.status_code == 202, answer.text
-            return r.call(r.flows.service.wait_for_run(__import__("qodalis_cli_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
+            return r.call(r.flows.service.wait_for_run(__import__("qodalis_server_flows").SYSTEM_CALLER, answer.json()["runId"], timeout_ms=10_000, poll_ms=20))
 
         spaced = b'{ "a" :   1,\n  "b": [ 1 , 2 ] }'
         run = run_of(r.client.post(f"{HOOK}/{token}", content=spaced, headers={**sign(spaced), "content-type": "text/plain"}))
@@ -109,11 +109,11 @@ def test_the_signature_covers_the_raw_bytes_the_body_is_json_whatever_the_conten
         # a signature over a re-serialised body does not verify
         assert r.client.post(f"{HOOK}/{token}", content=spaced, headers=sign(json.dumps(json.loads(spaced), separators=(",", ":")).encode())).status_code == 401
         # not JSON: 400 and no run
-        before = r.call(r.flows.service.runs(__import__("qodalis_cli_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"]
+        before = r.call(r.flows.service.runs(__import__("qodalis_server_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"]
         bad = b"not json at all"
         answer = r.client.post(f"{HOOK}/{token}", content=bad, headers=sign(bad))
         assert answer.status_code == 400 and answer.json()["error"] == "invalid_json"
-        assert r.call(r.flows.service.runs(__import__("qodalis_cli_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"] == before
+        assert r.call(r.flows.service.runs(__import__("qodalis_server_flows").SYSTEM_CALLER, {"flow": "hook"}))["total"] == before
         # empty body: a run with empty data
         run = run_of(r.client.post(f"{HOOK}/{token}", content=b"", headers=sign(b"")))
         assert run["output"] == {"got": {}}
@@ -150,7 +150,7 @@ def test_the_rate_limit_map_is_swept_of_expired_entries() -> None:
 def test_an_oversized_body_is_refused_without_reading_past_the_limit() -> None:
     import asyncio
 
-    from qodalis_cli_flows.bodies import read_limited
+    from qodalis_server_flows.bodies import read_limited
 
     class Fake:
         headers: dict = {}

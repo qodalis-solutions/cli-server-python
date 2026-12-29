@@ -1,5 +1,5 @@
 """Two copies over a real shared transport see each other's heartbeat (contract 29.1): the database transport (SQLite, and PostgreSQL when
-``QCLI_TEST_POSTGRES`` is set) and RabbitMQ (``QCLI_TEST_RABBITMQ``)."""
+``QD_TEST_POSTGRES`` is set) and RabbitMQ (``QD_TEST_RABBITMQ``)."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ import socket
 
 import pytest
 
-from qodalis_cli.events import CliEventCatalog
-from qodalis_cli.events.copies import CopiesService, CopiesSource
-from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-from qodalis_cli.events.remote_logs import RemoteLogs
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_admin.events import ADMIN_EVENTS
-from qodalis_cli_events_rabbitmq import RabbitEventTransport
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions
+from qodalis_server.events import QdEventCatalog
+from qodalis_server.events.copies import CopiesService, CopiesSource
+from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+from qodalis_server.events.remote_logs import RemoteLogs
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_admin.events import ADMIN_EVENTS
+from qodalis_server_events_rabbitmq import RabbitEventTransport
+from qodalis_server_abstractions import QdEventSubscribeOptions
 
 from .test_events_database import BACKENDS, FAST, Rig, until
 from .test_events_rabbitmq import FAST as RABBIT_FAST, SECRET, URL, Broker, Copy as BrokerCopy
@@ -22,10 +22,10 @@ from .test_events_rabbitmq import FAST as RABBIT_FAST, SECRET, URL, Broker, Copy
 xdist = pytest.mark.xdist_group("events-copies-transports")
 
 
-def catalog() -> CliEventCatalog:
-    found = CliEventCatalog()
+def catalog() -> QdEventCatalog:
+    found = QdEventCatalog()
     found.add("core", CORE_EVENT_DECLARATIONS)
-    found.add("qodalis-cli-server-plugin-admin", ADMIN_EVENTS)
+    found.add("qodalis-server-plugin-admin", ADMIN_EVENTS)
     return found
 
 
@@ -34,7 +34,7 @@ class Node:
 
     def __init__(self, transport, name: str, plugins: list[str]) -> None:
         shared = catalog()
-        self.bus = CliEventBus(catalog=lambda: shared, instance_id=name, transport=transport)
+        self.bus = QdEventBus(catalog=lambda: shared, instance_id=name, transport=transport)
         self.copies = CopiesService(self.bus, CopiesSource(
             version="1.0.0", plugins=lambda: plugins, runs=lambda: {"jobs": True, "flows": None, "outbox": None}, failing=lambda: [],
             status=lambda: {"cpu": 1.5, "cores": 2, "memory": 64.0}, host=f"host-{name}",
@@ -44,7 +44,7 @@ class Node:
 
     async def start(self) -> None:
         await self.bus.start()
-        self.bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.copies", source="test"))
+        self.bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.copies", source="test"))
         self.copies.start()
         self.logs.start()
 
@@ -87,7 +87,7 @@ async def test_two_copies_over_the_database_transport_see_each_others_heartbeat_
 
 
 @xdist
-@pytest.mark.skipif(not URL, reason="QCLI_TEST_RABBITMQ is not set")
+@pytest.mark.skipif(not URL, reason="QD_TEST_RABBITMQ is not set")
 async def test_two_copies_over_rabbitmq_see_each_others_heartbeat_consumers_and_forwarded_logs():
     broker = Broker()
     nodes: list[Node] = []

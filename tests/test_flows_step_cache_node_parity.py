@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from qodalis_cli_flows.steps.step_cache import step_cache_request
+from qodalis_server_flows.steps.step_cache import step_cache_request
 
 # (kind, name, the config as JSON text, the request Node writes for it)
 NODE_REQUESTS = [

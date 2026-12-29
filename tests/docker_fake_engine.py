@@ -2,7 +2,7 @@
 of its own, that answers the routes the plugin calls from the JSON files of ``plugins/docker/fixtures/engine`` (see the README
 there: which request maps to which file).  Everything is deterministic: fixed ids, times and sizes.  The only state it keeps
 is what a test creates (volumes, networks) and removes, and the requests it received.  The rules are those of the Node
-fake (``cli-server-node/src/__tests__/docker/fake-engine.ts``)."""
+fake (``server-node/src/__tests__/docker/fake-engine.ts``)."""
 
 from __future__ import annotations
 

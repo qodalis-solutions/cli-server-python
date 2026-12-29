@@ -14,14 +14,14 @@ import sys
 import zipfile
 from typing import Any, Optional
 
-from qodalis_cli_admin import MarketplaceResponse, PipRunResult
+from qodalis_server_admin import MarketplaceResponse, PipRunResult
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "server_plugin_hello")
-HELLO_PACKAGE = "qcli-hello-plugin"
-HELLO_MODULE = "qcli_hello_plugin"
+HELLO_PACKAGE = "qd-hello-plugin"
+HELLO_MODULE = "qd_hello_plugin"
 HELLO_VERSION = "1.2.0"
 MARKET = "https://market.test"
-API = f"{MARKET}/api/v1/qcli/marketplace"
+API = f"{MARKET}/api/v1/qd/marketplace"
 PYPI = "https://pypi.test"
 FILES = "https://files.test"
 SERVER_VERSION = "1.0.0b31"
@@ -33,7 +33,7 @@ def metadata_text(version: str = HELLO_VERSION, requires: Optional[list[str]] = 
         "Metadata-Version: 2.1", f"Name: {name}", f"Version: {version}",
         "Summary: A tiny server plugin installed at runtime (loader tests)",
     ]
-    reqs = ["qodalis-cli-server-abstractions>=1.0.0b7", "fastapi>=0.100"] if requires is None else requires
+    reqs = ["qodalis-server-abstractions>=1.0.0b7", "fastapi>=0.100"] if requires is None else requires
     lines += [f"Requires-Dist: {r}" for r in reqs]
     return "\n".join(lines) + "\n"
 
@@ -79,8 +79,8 @@ def hello_record(**extra: Any) -> dict[str, Any]:
     return {"name": "hello", "package": HELLO_PACKAGE, "version": HELLO_VERSION, "integrity": "sha256-x", **extra}
 
 
-#: The modules of the plugins of the dependency tests (``qcli-deps-<name>``).
-DEPS_MODULE_PREFIX = "qcli_deps_"
+#: The modules of the plugins of the dependency tests (``qd-deps-<name>``).
+DEPS_MODULE_PREFIX = "qd_deps_"
 
 
 def forget_fixture_modules() -> None:
@@ -118,11 +118,11 @@ def make_wheel(
 
 def deps_package(name: str) -> str:
     """The PyPI distribution of a plugin of the dependency tests."""
-    return f"qcli-deps-{name}"
+    return f"qd-deps-{name}"
 
 
 def make_deps_wheel(name: str, version: str) -> bytes:
-    """A wheel of a small server plugin ``qcli-deps-<name>`` (module ``qcli_deps_<name>``, entry point ``<name>``,
+    """A wheel of a small server plugin ``qd-deps-<name>`` (module ``qd_deps_<name>``, entry point ``<name>``,
     no requirements) whose ``create_plugin`` registers nothing."""
     module = DEPS_MODULE_PREFIX + name.replace("-", "_").replace(".", "_")
     info = f"{module}-{version}.dist-info"
@@ -130,7 +130,7 @@ def make_deps_wheel(name: str, version: str) -> bytes:
     with zipfile.ZipFile(out, "w") as z:
         z.writestr(f"{module}/__init__.py", "def create_plugin(context):\n    return None\n")
         z.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {deps_package(name)}\nVersion: {version}\nSummary: The {name} plugin\n")
-        z.writestr(f"{info}/entry_points.txt", f"[qodalis_cli.plugins]\n{name} = {module}:create_plugin\n")
+        z.writestr(f"{info}/entry_points.txt", f"[qodalis_server.plugins]\n{name} = {module}:create_plugin\n")
         z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
         names = [f"{module}/__init__.py", f"{info}/METADATA", f"{info}/entry_points.txt", f"{info}/WHEEL", f"{info}/RECORD"]
         z.writestr(f"{info}/RECORD", "\n".join(f"{n},," for n in names) + "\n")
@@ -292,7 +292,7 @@ class FakeServerNet:
         self.plugins[name] = item
 
     def publish_deps(self, name: str, versions: list[dict[str, Any]]) -> None:
-        """A plugin of the dependency tests (``qcli-deps-<name>``) whose versions declare dependencies as the
+        """A plugin of the dependency tests (``qd-deps-<name>``) whose versions declare dependencies as the
         marketplace lists them (``requires``, ``optional``, ``requiresCapability``, ``provides``); ``tampered``: the
         wheel served is not the one hashed; ``autoInstall: False``: needs the host's code."""
         from packaging.version import Version
@@ -303,7 +303,7 @@ class FakeServerNet:
             "name": name, "kind": "server", "title": name.title(), "description": f"The {name} plugin", "icon": "🧩",
             "publisher": {"name": "acme", "verified": True},
             "platforms": {
-                "node": {"package": f"@acme/cli-server-plugin-{name}", "registry": "node", "latest": latest},
+                "node": {"package": f"@acme/server-plugin-{name}", "registry": "node", "latest": latest},
                 "python": {"package": package, "registry": "python", "latest": latest},
             },
             "versions": [],
@@ -337,7 +337,7 @@ class FakeServerNet:
             from urllib.parse import parse_qs, unquote, urlsplit
 
             parts = urlsplit(url)
-            path = parts.path[len("/api/v1/qcli/marketplace"):]
+            path = parts.path[len("/api/v1/qd/marketplace"):]
             if path == "/plugins":
                 q = parse_qs(parts.query).get("query", [""])[0]
                 platform = parse_qs(parts.query).get("platform", [None])[0]

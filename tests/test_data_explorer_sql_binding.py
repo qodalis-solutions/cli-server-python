@@ -23,13 +23,13 @@ for _plugin in ("data-explorer", "data-explorer-sql", "data-explorer-postgres", 
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerService  # noqa: E402
-from qodalis_cli_data_explorer_mssql import mssql_provider as mssql_mod  # noqa: E402
-from qodalis_cli_data_explorer_mysql import mysql_provider as mysql_mod  # noqa: E402
-from qodalis_cli_data_explorer_postgres import postgres_provider as pg_mod  # noqa: E402
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
-    CliDataExplorerRequest,
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry, DataExplorerService  # noqa: E402
+from qodalis_server_data_explorer_mssql import mssql_provider as mssql_mod  # noqa: E402
+from qodalis_server_data_explorer_mysql import mysql_provider as mysql_mod  # noqa: E402
+from qodalis_server_data_explorer_postgres import postgres_provider as pg_mod  # noqa: E402
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
+    QdDataExplorerRequest,
     DataExplorerExecutionContext,
     DataExplorerLanguage as L,
     DataExplorerProviderOptions,
@@ -354,7 +354,7 @@ class TestThroughTheService:
 
     async def test_parameters_reach_the_source_through_the_same_executor(self, shop) -> None:
         service = self.make(shop)
-        result = await service.execute(CliDataExplorerRequest(
+        result = await service.execute(QdDataExplorerRequest(
             source="shop",
             query="SELECT region, SUM(amount) AS total FROM sales WHERE region IN (@regions) AND sold_at >= @from GROUP BY region ORDER BY region",
             parameters={"regions": ["north", "south"], "from": "2026-12-02"},
@@ -362,12 +362,12 @@ class TestThroughTheService:
         assert result.success and result.rows == [["north", 20.0], ["south", 30.0]]
 
     async def test_missing_parameter_is_in_the_result_not_raised(self, shop) -> None:
-        missing = await self.make(shop).execute(CliDataExplorerRequest(source="shop", query="SELECT @a, @b", parameters={"a": 1}))
+        missing = await self.make(shop).execute(QdDataExplorerRequest(source="shop", query="SELECT @a, @b", parameters={"a": 1}))
         assert (missing.success, missing.error_code) == (False, "missing_parameter")
         assert "@b" in (missing.error or "")
 
     async def test_the_executor_maps_a_raised_missing_parameter_error(self) -> None:
-        from qodalis_cli_server_abstractions import IDataExplorerProvider, MissingParameterError
+        from qodalis_server_abstractions import IDataExplorerProvider, MissingParameterError
 
         class Raising(IDataExplorerProvider):
             async def execute_async(self, ctx: Any) -> Any:

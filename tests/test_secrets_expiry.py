@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_expiry import secret_status_of
-from qodalis_cli.secrets.secret_expiry_monitor import SecretExpiryMonitor
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import CliSecretFilter, CliSecretPut, SecretFieldsError
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_expiry import secret_status_of
+from qodalis_server.secrets.secret_expiry_monitor import SecretExpiryMonitor
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import QdSecretFilter, QdSecretPut, SecretFieldsError
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-28-connections-and-secrets-vectors.json")
 with open(FIXTURE, encoding="utf-8") as _f:
@@ -50,12 +50,12 @@ def clock():
 
 @pytest.fixture
 def made(tmp_path, clock):
-    services: list[CliSecrets] = []
+    services: list[QdSecrets] = []
 
-    def make() -> CliSecrets:
-        s = CliSecrets(
+    def make() -> QdSecrets:
+        s = QdSecrets(
             store=JsonFileSecretStore(str(tmp_path / "secrets.json")),
-            keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
+            keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([1]) * 32).hex()}, str(tmp_path), allow_generated=False),
             logger=Log(), now=clock, due_soon_days=lambda: 14,
         )
         services.append(s)
@@ -77,12 +77,12 @@ class TestExpiryOnASecret:
     async def test_is_set_derived_and_cleared_with_none_a_change_of_dates_makes_no_version(self, made, clock):
         s = made()
         await s.start()
-        created = await s.put("a/b", CliSecretPut(value="value-one-1", expires_at=iso(clock.ms + 5 * DAY), rotate_every_days=30, on_expiry="block"))
+        created = await s.put("a/b", QdSecretPut(value="value-one-1", expires_at=iso(clock.ms + 5 * DAY), rotate_every_days=30, on_expiry="block"))
         assert (created.expires_at, created.rotate_every_days, created.on_expiry, created.status, created.version) == (iso(clock.ms + 5 * DAY), 30, "block", "due_soon", 1)
         assert created.rotation_due_at == iso(ms_of(created.rotated_at) + 30 * DAY)
-        moved = await s.put("a/b", CliSecretPut(expires_at=iso(clock.ms + 90 * DAY)))
+        moved = await s.put("a/b", QdSecretPut(expires_at=iso(clock.ms + 90 * DAY)))
         assert (moved.status, moved.version, moved.on_expiry) == ("ok", 1, "block")
-        cleared = await s.put("a/b", CliSecretPut(expires_at=None, rotate_every_days=None, on_expiry="warn"))
+        cleared = await s.put("a/b", QdSecretPut(expires_at=None, rotate_every_days=None, on_expiry="warn"))
         assert cleared.expires_at is None and cleared.rotate_every_days is None and cleared.rotation_due_at is None
         assert (cleared.on_expiry, cleared.status, cleared.version) == ("warn", "ok", 1)
 
@@ -94,16 +94,16 @@ class TestExpiryOnASecret:
             ({"rotate_every_days": 1.5}, "rotateEveryDays"), ({"on_expiry": "ignore"}, "onExpiry"),
         ]:
             with pytest.raises(SecretFieldsError) as err:
-                await s.put("x", CliSecretPut(value="abcd-efgh", **body))
+                await s.put("x", QdSecretPut(value="abcd-efgh", **body))
             assert field in err.value.fields
         assert await s.describe("x") is None
 
     async def test_an_expired_secret_still_resolves_with_warn_and_is_unresolved_with_block_overdue_never_blocks(self, made, clock):
         s = made()
         await s.start()
-        await s.put("w", CliSecretPut(value="warn-value-1", expires_at=iso(clock.ms + DAY)))
-        await s.put("b", CliSecretPut(value="block-value-1", expires_at=iso(clock.ms + DAY), on_expiry="block"))
-        await s.put("o", CliSecretPut(value="overdue-val-1", rotate_every_days=1, on_expiry="block"))
+        await s.put("w", QdSecretPut(value="warn-value-1", expires_at=iso(clock.ms + DAY)))
+        await s.put("b", QdSecretPut(value="block-value-1", expires_at=iso(clock.ms + DAY), on_expiry="block"))
+        await s.put("o", QdSecretPut(value="overdue-val-1", rotate_every_days=1, on_expiry="block"))
         assert s.get_sync("b") == "block-value-1"
         clock.ms += 2 * DAY
         assert (await s.describe("w")).status == "expired"
@@ -119,29 +119,29 @@ class TestExpiryOnASecret:
         s = made()
         await s.start()
         old = VECTORS["secretFields"]["certificates"]["expired"]["certificate"]
-        info = await s.put("tls/old", CliSecretPut(type="certificate", fields={"certificate": old}))
+        info = await s.put("tls/old", QdSecretPut(type="certificate", fields={"certificate": old}))
         assert info.status == "expired"
         assert info.expires_at == info.certificate["notAfter"]
-        own = await s.put("tls/old2", CliSecretPut(type="certificate", fields={"certificate": old}, expires_at=iso(clock.ms + 400 * DAY)))
+        own = await s.put("tls/old2", QdSecretPut(type="certificate", fields={"certificate": old}, expires_at=iso(clock.ms + 400 * DAY)))
         assert own.status == "ok"
 
     async def test_list_filters_by_status_and_sorts_by_expires_at_the_secrets_with_no_date_last(self, made, clock):
         s = made()
         await s.start()
-        await s.put("far", CliSecretPut(value="far-value-xx", expires_at=iso(clock.ms + 300 * DAY)))
-        await s.put("soon", CliSecretPut(value="soon-value-x", expires_at=iso(clock.ms + 3 * DAY)))
-        await s.put("none", CliSecretPut(value="none-value-x"))
-        await s.put("gone", CliSecretPut(value="gone-value-x", expires_at=iso(clock.ms - DAY)))
+        await s.put("far", QdSecretPut(value="far-value-xx", expires_at=iso(clock.ms + 300 * DAY)))
+        await s.put("soon", QdSecretPut(value="soon-value-x", expires_at=iso(clock.ms + 3 * DAY)))
+        await s.put("none", QdSecretPut(value="none-value-x"))
+        await s.put("gone", QdSecretPut(value="gone-value-x", expires_at=iso(clock.ms - DAY)))
         names = lambda r: [i.name for i in r["items"]]  # noqa: E731
-        assert names(await s.list(CliSecretFilter(status="due_soon"))) == ["soon"]
-        assert names(await s.list(CliSecretFilter(status="expired"))) == ["gone"]
-        assert names(await s.list(CliSecretFilter(sort="expiresAt"))) == ["gone", "soon", "far", "none"]
-        assert names(await s.list(CliSecretFilter(sort="expiresAt", dir="desc"))) == ["far", "soon", "gone", "none"]
+        assert names(await s.list(QdSecretFilter(status="due_soon"))) == ["soon"]
+        assert names(await s.list(QdSecretFilter(status="expired"))) == ["gone"]
+        assert names(await s.list(QdSecretFilter(sort="expiresAt"))) == ["gone", "soon", "far", "none"]
+        assert names(await s.list(QdSecretFilter(sort="expiresAt", dir="desc"))) == ["far", "soon", "gone", "none"]
 
     async def test_the_record_keeps_the_dates_after_the_description_in_the_order_node_writes_them(self, made, tmp_path, clock):
         s = made()
         await s.start()
-        await s.put("k", CliSecretPut(value="value-one-1", description="d", expires_at=iso(clock.ms + DAY), rotate_every_days=7, on_expiry="block"))
+        await s.put("k", QdSecretPut(value="value-one-1", description="d", expires_at=iso(clock.ms + DAY), rotate_every_days=7, on_expiry="block"))
         with open(tmp_path / "secrets.json", encoding="utf-8") as f:
             keys = list(json.load(f)["items"][0].keys())
         assert keys == ["name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "expiresAt", "rotateEveryDays", "onExpiry", "version",
@@ -152,7 +152,7 @@ class TestRotate:
     async def test_a_text_secret_gets_a_generated_value_as_a_new_version_with_the_comment_and_no_value_is_returned(self, made):
         s = made()
         await s.start()
-        await s.put("t", CliSecretPut(value="old-value-123"))
+        await s.put("t", QdSecretPut(value="old-value-123"))
         info = await s.rotate("t", {"generate": {"kind": "token"}, "comment": "quarterly", "by": "ann"})
         assert info.version == 2
         assert s.get_sync("t") not in json.dumps(info.to_dict())
@@ -168,11 +168,11 @@ class TestRotate:
 
         s = made()
         await s.start()
-        await s.put("l", CliSecretPut(type="login", fields={"username": "ann", "password": "pw-original-1"}))
+        await s.put("l", QdSecretPut(type="login", fields={"username": "ann", "password": "pw-original-1"}))
         await s.rotate("l", {"generate": {"kind": "password", "length": 20}})
         assert s.get_sync("l", "username") == "ann"
         assert len(s.get_sync("l")) == 20
-        await s.put("kv", CliSecretPut(type="keyvalue", fields={"A": "one-111", "B": "two-222"}))
+        await s.put("kv", QdSecretPut(type="keyvalue", fields={"A": "one-111", "B": "two-222"}))
         with pytest.raises(SecretFieldsError):
             await s.rotate("kv", {"generate": {"kind": "hex"}})
         await s.rotate("kv", {"generate": {"kind": "hex", "length": 4}, "field": "B"})
@@ -184,14 +184,14 @@ class TestRotate:
             await s.rotate("l", {})
         with pytest.raises(SecretFieldsError):
             await s.rotate("l", {"value": "x", "generate": {"kind": "hex"}})
-        await s.put("c", CliSecretPut(type="certificate", fields={"certificate": VECTORS["secretFields"]["certificates"]["a"]["certificate"]}))
+        await s.put("c", QdSecretPut(type="certificate", fields={"certificate": VECTORS["secretFields"]["certificates"]["a"]["certificate"]}))
         with pytest.raises(SecretFieldsError):
             await s.rotate("c", {"generate": {"kind": "hex"}, "field": "certificate"})
 
     async def test_rotation_sets_rotated_at_which_moves_the_rotation_due_date(self, made, clock):
         s = made()
         await s.start()
-        await s.put("r", CliSecretPut(value="rot-value-1", rotate_every_days=30))
+        await s.put("r", QdSecretPut(value="rot-value-1", rotate_every_days=30))
         clock.ms += 40 * DAY
         assert (await s.describe("r")).status == "overdue"
         await s.rotate("r", {"generate": {"kind": "hex"}})
@@ -238,9 +238,9 @@ class TestTheHourlyCheck:
     async def test_one_notification_one_event_and_a_health_entry_for_each_change_of_state_none_repeated_resolved_when_ok_again_no_value_in_any(self, made, clock):
         s = made()
         await s.start()
-        await s.put("db/pw", CliSecretPut(value="super-secret-value-1", expires_at=iso(clock.ms + 3 * DAY)))
-        await s.put("fine", CliSecretPut(value="fine-value-111"))
-        await s.put("old", CliSecretPut(value="old-secret-111", expires_at=iso(clock.ms - DAY)))
+        await s.put("db/pw", QdSecretPut(value="super-secret-value-1", expires_at=iso(clock.ms + 3 * DAY)))
+        await s.put("fine", QdSecretPut(value="fine-value-111"))
+        await s.put("old", QdSecretPut(value="old-secret-111", expires_at=iso(clock.ms - DAY)))
         notes, events, health, monitor = monitor_rig(s, clock)
         monitor.check()
         assert sorted(notes.items) == ["secret.expiry:db/pw", "secret.expiry:old"]
@@ -257,7 +257,7 @@ class TestTheHourlyCheck:
         monitor.check()
         assert "db/pw:expired" in [f"{e['name']}:{e['status']}" for e in events]
         assert len(events) == 3
-        await s.put("db/pw", CliSecretPut(expires_at=iso(clock.ms + 200 * DAY)))
+        await s.put("db/pw", QdSecretPut(expires_at=iso(clock.ms + 200 * DAY)))
         monitor.check()
         assert "secret.expiry:db/pw" not in notes.items
         await s.delete("old")
@@ -270,7 +270,7 @@ class TestTheHourlyCheck:
     async def test_a_restart_with_the_notifications_kept_makes_no_new_event_for_an_unchanged_state_and_one_for_a_changed_state(self, made, clock):
         s = made()
         await s.start()
-        await s.put("x", CliSecretPut(value="x-value-11111", expires_at=iso(clock.ms + DAY)))
+        await s.put("x", QdSecretPut(value="x-value-11111", expires_at=iso(clock.ms + DAY)))
         notes, events, _, monitor = monitor_rig(s, clock)
         monitor.check()
         assert len(events) == 1
@@ -285,7 +285,7 @@ class TestTheHourlyCheck:
     async def test_start_checks_at_once_and_stop_ends_the_timer(self, made, clock):
         s = made()
         await s.start()
-        await s.put("x", CliSecretPut(value="x-value-11111", expires_at=iso(clock.ms + DAY)))
+        await s.put("x", QdSecretPut(value="x-value-11111", expires_at=iso(clock.ms + DAY)))
         _, events, _, monitor = monitor_rig(s, clock)
         monitor.start()
         assert len(events) == 1

@@ -7,36 +7,36 @@ import asyncio
 
 import pytest
 
-from qodalis_cli.events import CliEventCatalog
-from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_events_rabbitmq import RETRY_SUFFIXES, RabbitEventTransport
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions
+from qodalis_server.events import QdEventCatalog
+from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_events_rabbitmq import RETRY_SUFFIXES, RabbitEventTransport
+from qodalis_server_abstractions import QdEventSubscribeOptions
 
 from .test_events_rabbitmq import FAST, SECRET, URL, Broker, Copy, until
 
-pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QCLI_TEST_RABBITMQ is not set")]
+pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QD_TEST_RABBITMQ is not set")]
 
 
 async def test_a_pause_through_one_bus_is_applied_by_a_second_bus_from_the_announcement_alone_and_resume_delivers():
     broker = Broker()
     broker.queues += [f"{broker.exchange}.paused.q.work", f"{broker.exchange}.q.work", f"{broker.exchange}.q.work.dead", *[f"{broker.exchange}.q.work.retry.{s}" for s in RETRY_SUFFIXES]]
-    catalog = CliEventCatalog()
+    catalog = QdEventCatalog()
     catalog.add("core", CORE_EVENT_DECLARATIONS)
     got: dict[str, list] = {"a": [], "b": []}
-    buses: dict[str, CliEventBus] = {}
+    buses: dict[str, QdEventBus] = {}
     try:
         for name in ("a", "b"):
             # the pause lives in the broker (a marker queue), the announcement only makes the second bus read it at once
             transport = RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST)
             broker.copies.append(Copy(transport, f"copy-{name}"))
-            bus = CliEventBus(catalog=lambda: catalog, instance_id=f"copy-{name}", transport=transport)
-            bus.subscribe("t:*", lambda e, n=name: got[n].append(e.id), CliEventSubscribeOptions(group="q.work", source="test"))
+            bus = QdEventBus(catalog=lambda: catalog, instance_id=f"copy-{name}", transport=transport)
+            bus.subscribe("t:*", lambda e, n=name: got[n].append(e.id), QdEventSubscribeOptions(group="q.work", source="test"))
             await bus.start()
             buses[name] = bus
         a, b = buses["a"], buses["b"]
 
-        async def state_of(bus: CliEventBus) -> str:
+        async def state_of(bus: QdEventBus) -> str:
             return next(g["state"] for g in await bus.list_groups() if g["group"] == "q.work")
 
         answer = await a.set_group_state("q.work", "paused")

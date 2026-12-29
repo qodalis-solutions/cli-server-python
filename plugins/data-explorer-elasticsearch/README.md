@@ -1,23 +1,23 @@
-# qodalis-cli-server-plugin-data-explorer-elasticsearch
+# qodalis-server-plugin-data-explorer-elasticsearch
 
-Elasticsearch Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes HTTP requests against an Elasticsearch cluster and returns structured results compatible with the Data Explorer API.
+Elasticsearch Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Executes HTTP requests against an Elasticsearch cluster and returns structured results compatible with the Data Explorer API.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-data-explorer-elasticsearch
+pip install qodalis-server-plugin-data-explorer-elasticsearch
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions import (
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions import (
     DataExplorerProviderOptions,
     DataExplorerLanguage,
     DataExplorerOutputFormat,
 )
-from qodalis_cli_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
+from qodalis_server_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
 
 def configure(builder):
     builder.add_data_explorer_provider(
@@ -30,7 +30,7 @@ def configure(builder):
         ),
     )
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Query Syntax
@@ -58,7 +58,7 @@ If no method is specified, `GET` is used by default. The `_cat` endpoints automa
 As a server plugin it registers the source type `elasticsearch` and a connection tester for `elasticsearch` connections, and has no settings of its own. A source is made in the
 Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
 holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
-and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+and `POST /api/qd/data-explorer/admin/sources` is the same API (permission `data:admin`).
 
 The one source the older settings of this plugin described (Elasticsearch) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
 code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
@@ -91,7 +91,7 @@ The source has no `relations` capability. `describe_access_async` calls `GET /_s
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-data-explorer`
+- `qodalis-server-plugin-data-explorer`
 - `elasticsearch[async]>=8.16.0`
 
 ## Terminal commands
@@ -105,12 +105,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 `admin plugins install data-explorer-elasticsearch`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
-from qodalis_cli_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch
+from qodalis_server_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch
 
 builder.add_plugin(data_explorer_elasticsearch, {...})
 ```
 
-Entry point `data-explorer-elasticsearch = "qodalis_cli_data_explorer_elasticsearch.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
+Entry point `data-explorer-elasticsearch = "qodalis_server_data_explorer_elasticsearch.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 ## License
 

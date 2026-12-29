@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     ParameterValuesError,
     actors_match,
     canonicalize_parameters,

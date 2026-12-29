@@ -6,7 +6,7 @@ import base64
 import json
 from pathlib import Path
 
-from qodalis_cli.secrets.secret_transfer import (
+from qodalis_server.secrets.secret_transfer import (
     SecretExportFileError,
     entries_of_json,
     import_name,

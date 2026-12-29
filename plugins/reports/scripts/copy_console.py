@@ -6,7 +6,7 @@ import shutil
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-dest = os.path.join(here, '..', 'qodalis_cli_reports', 'console')
+dest = os.path.join(here, '..', 'qodalis_server_reports', 'console')
 
 
 def copy(src: str, origin: str) -> None:

@@ -14,10 +14,10 @@ from typing import Any, Callable, Optional
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_reports import CliReportsBuilder, ReportsSettings
+from qodalis_server_reports import QdReportsBuilder, ReportsSettings
 
-ADMIN = "/api/v1/qcli/reports"
-FILES = "/api/qcli/reports/files"
+ADMIN = "/api/v1/qd/reports"
+FILES = "/api/qd/reports/files"
 
 NOW = datetime(2026, 12, 19, 10, 30, tzinfo=timezone.utc)
 
@@ -33,7 +33,7 @@ class FakeJob:
 
 
 class FakeScheduler:
-    """A job scheduler of the test (the surface of ``CliJobScheduler`` the reports plugin uses): registered jobs are kept and run by hand."""
+    """A job scheduler of the test (the surface of ``QdJobScheduler`` the reports plugin uses): registered jobs are kept and run by hand."""
 
     def __init__(self) -> None:
         self.jobs: dict[str, FakeJob] = {}
@@ -162,11 +162,11 @@ def make_app(plugin: Any) -> FastAPI:
 
 
 async def start(
-    *, scheduler: bool = True, messaging: Any = None, configure: Optional[Callable[[CliReportsBuilder, "Harness"], None]] = None,
+    *, scheduler: bool = True, messaging: Any = None, configure: Optional[Callable[[QdReportsBuilder, "Harness"], None]] = None,
     retention_days: int = 30, definition: Optional[dict[str, Any]] = None, create_report: bool = True,
 ) -> Harness:
     """The plugin on a FastAPI app (no sign-in: every caller may do everything) with the sales report created."""
-    directory = tempfile.mkdtemp(prefix="qcli-reports-")
+    directory = tempfile.mkdtemp(prefix="qd-reports-")
     clock = Clock()
     audit: list[dict[str, Any]] = []
 
@@ -183,7 +183,7 @@ async def start(
         return {"columns": ["day", "amount"], "rows": [list(r) for r in ROWS]}
 
     builder = (
-        CliReportsBuilder().set_clock(clock).set_audit(record).files_dir(f"{directory}/files").link_secret("test-secret").set_console_dir(False)
+        QdReportsBuilder().set_clock(clock).set_audit(record).files_dir(f"{directory}/files").link_secret("test-secret").set_console_dir(False)
         .use_settings(lambda: ReportsSettings(max_rows=50_000, timeout_seconds=60, run_retention_days=retention_days))
         .add_data_source("sales.daily", daily)
     )

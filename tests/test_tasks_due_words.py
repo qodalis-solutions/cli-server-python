@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_tasks.errors import TasksError
+from qodalis_server_tasks.errors import TasksError
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 

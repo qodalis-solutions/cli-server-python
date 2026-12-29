@@ -86,7 +86,7 @@ class TestLinkIntents:
         stale = intent(h, token).json()["intent"]
         import time
 
-        from qodalis_cli_identity import service
+        from qodalis_server_identity import service
 
         monkeypatch.setattr(service, "now_ms", lambda: int(time.time() * 1000) + 121_000)
         assert h.begin(f"?mode=link&intent={stale}").res.json()["code"] == "invalid_intent"
@@ -118,10 +118,10 @@ class TestLinkMode:
         h = make()
         user_id = h.add_user("mona")
         token = h.login_as("mona")
-        signed = start_link(h, token, OCTOCAT, f"&returnTo={quote('/qcli/admin/account?tab=signin', safe='')}")
+        signed = start_link(h, token, OCTOCAT, f"&returnTo={quote('/qd/admin/account?tab=signin', safe='')}")
         assert signed.res.status_code == 302
         q = parse_qs(signed.location.query)
-        assert signed.location.path == "/qcli/admin/account" and q["tab"] == ["signin"] and q["identity"] == ["confirm"] and q["provider"] == ["github"]
+        assert signed.location.path == "/qd/admin/account" and q["tab"] == ["signin"] and q["identity"] == ["confirm"] and q["provider"] == ["github"]
         assert re.fullmatch(r"v1\.[A-Za-z0-9_-]+", q["code"][0]) and signed.location.fragment == ""
         # the callback never writes a link (A2)
         assert h.run(h.store.list_for_user, user_id) == []
@@ -166,7 +166,7 @@ class TestLinkMode:
         fresh = code_of(start_link(h, token))
         import time
 
-        from qodalis_cli_identity import service
+        from qodalis_server_identity import service
 
         monkeypatch.setattr(service, "now_ms", lambda: int(time.time() * 1000) + 121_000)
         assert confirm(h, token, fresh).json()["code"] == "invalid_code"
@@ -317,11 +317,11 @@ class TestTheGuardAnswersCarryACode:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        from qodalis_cli_identity import CliIdentityBuilder
-        from qodalis_cli_users import CliUsersBuilder
+        from qodalis_server_identity import QdIdentityBuilder
+        from qodalis_server_users import QdUsersBuilder
 
-        users = CliUsersBuilder().set_default_admin_password("admin123").build()
-        identity = CliIdentityBuilder().add_provider(StubProvider("acme")).build(users)
+        users = QdUsersBuilder().set_default_admin_password("admin123").build()
+        identity = QdIdentityBuilder().add_provider(StubProvider("acme")).build(users)
         app = FastAPI()
         app.include_router(users.router, prefix=users.prefix)
         app.include_router(identity.router, prefix=identity.prefix)

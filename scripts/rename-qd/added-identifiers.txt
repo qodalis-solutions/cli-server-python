@@ -1,0 +1,4 @@
+# 3.1.0 names without a 3.0.0 name: the Console install permission constant moved to its own module
+qodalis_server_abstractions.permission_names:
+qodalis_server_abstractions.permission_names:CONSOLE_INSTALL_PERMISSION
+qodalis_server_abstractions.permission_names:__all__.CONSOLE_INSTALL_PERMISSION

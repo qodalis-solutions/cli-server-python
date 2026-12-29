@@ -19,17 +19,17 @@ from fastapi.testclient import TestClient
 
 from .data_explorer_fakes import execute_confirmed, opts
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import (
     DataExplorerBrowseCall,
     DataExplorerExecutor,
     DataExplorerExplainRequest,
     DataExplorerRegistry,
 )
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_data_explorer_sql import plugin as sql_entry
-from qodalis_cli_data_explorer_sql.sql_engine import Cancelled, quote_ident
-from qodalis_cli_server_abstractions import (
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_data_explorer_sql import plugin as sql_entry
+from qodalis_server_data_explorer_sql.sql_engine import Cancelled, quote_ident
+from qodalis_server_abstractions import (
     DataExplorerBrowseRequest,
     DataExplorerExecutionContext,
     DataExplorerObject,
@@ -37,7 +37,7 @@ from qodalis_cli_server_abstractions import (
     DataExplorerOperationContext,
 )
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 AWKWARD = 'we"ird'
 BIG = 9007199254740993
 
@@ -68,7 +68,7 @@ WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5000) I
 
 @pytest.fixture(scope="module")
 def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return tmp_path_factory.mktemp("qcli-sqlite-provider")
+    return tmp_path_factory.mktemp("qd-sqlite-provider")
 
 
 @pytest.fixture(scope="module")
@@ -597,7 +597,7 @@ def client(file: str, folder: Path) -> Iterator[TestClient]:
     def configure(builder: Any) -> None:
         builder.add_data_explorer_provider(lite, options(name="lite"))
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(folder / "server")))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(folder / "server")))
     with TestClient(result.app) as test_client:
         yield test_client
     lite.dispose()

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from qodalis_cli.events.copies import LOG_REMOTE_EVENT, MAX_COPIES
-from qodalis_cli.events.remote_logs import PEER_TTL_MS, RemoteLogs
-from qodalis_cli_server_abstractions.events import create_cli_event
+from qodalis_server.events.copies import LOG_REMOTE_EVENT, MAX_COPIES
+from qodalis_server.events.remote_logs import PEER_TTL_MS, RemoteLogs
+from qodalis_server_abstractions.events import create_qd_event
 
 
 class Bus:
@@ -13,7 +13,7 @@ class Bus:
 
 
 def line(instance: str, message: str = "boom"):
-    return create_cli_event(LOG_REMOTE_EVENT, {"instanceId": instance, "host": instance, "level": "error", "message": message})
+    return create_qd_event(LOG_REMOTE_EVENT, {"instanceId": instance, "host": instance, "level": "error", "message": message})
 
 
 def test_after_200_senders_a_new_copy_is_still_heard_once_the_old_ones_were_idle_for_two_minutes():

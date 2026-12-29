@@ -17,8 +17,8 @@ from urllib.parse import unquote, urlparse
 
 import pytest
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
-from qodalis_cli_server_abstractions import DataExplorerCaller, DataExplorerLanguage, DataExplorerProviderOptions
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry
+from qodalis_server_abstractions import DataExplorerCaller, DataExplorerLanguage, DataExplorerProviderOptions
 
 ALICE = DataExplorerCaller(user_id="alice", user_name="Alice")
 HIDDEN = ["alice@x.io", "bob@y.io", "TOPSECRET"]
@@ -130,7 +130,7 @@ def make_worlds(tmp_path_factory: pytest.TempPathFactory | None = None) -> dict[
     if pg:
         import asyncpg
 
-        from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
+        from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
 
         def pg_run(statements: list[str]) -> None:
             async def go() -> None:
@@ -153,7 +153,7 @@ def make_worlds(tmp_path_factory: pytest.TempPathFactory | None = None) -> dict[
     if my:
         import aiomysql
 
-        from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
+        from qodalis_server_data_explorer_mysql import MysqlDataExplorerProvider
 
         def my_run(statements: list[str]) -> None:
             parsed = urlparse(my)
@@ -182,7 +182,7 @@ def make_worlds(tmp_path_factory: pytest.TempPathFactory | None = None) -> dict[
     if ms:
         import pymssql
 
-        from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
+        from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider
 
         url = urlparse(ms)
         ado = (
@@ -230,7 +230,7 @@ def make_worlds(tmp_path_factory: pytest.TempPathFactory | None = None) -> dict[
         if "dir" in holder:
             shutil.rmtree(holder.pop("dir"), ignore_errors=True)
 
-    from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
+    from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
 
     worlds["sqlite"] = World("sqlite", lambda: SqlDataExplorerProvider(sqlite_file()), sqlite_setup, sqlite_teardown)
     return worlds

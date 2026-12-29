@@ -1,8 +1,8 @@
 """Config stores: in memory, JSON file and database (SQLite here; PostgreSQL with
-QCLI_TEST_POSTGRES; the row lock of every dialect with a recording fake session):
+QD_TEST_POSTGRES; the row lock of every dialect with a recording fake session):
 versions, conflicts, removals, persistence.
 
-Ported from cli-server-node ``src/__tests__/config-stores.test.ts``."""
+Ported from server-node ``src/__tests__/config-stores.test.ts``."""
 
 from __future__ import annotations
 
@@ -18,31 +18,31 @@ from typing import Any, AsyncIterator, Optional
 
 import pytest
 
-from qodalis_cli_server_abstractions.config import (
-    CliConfigConflictError,
-    CliConfigStoredSection,
-    ICliConfigStore,
-    CliConfigStoreDescription,
+from qodalis_server_abstractions.config import (
+    QdConfigConflictError,
+    QdConfigStoredSection,
+    IQdConfigStore,
+    QdConfigStoreDescription,
     InMemoryConfigStore,
     JsonFileConfigStore,
-    apply_cli_config_changes,
-    describe_cli_config_store,
-    describe_cli_config_store_line,
-    describe_cli_config_store_name,
+    apply_qd_config_changes,
+    describe_qd_config_store,
+    describe_qd_config_store_line,
+    describe_qd_config_store_name,
 )
 from tests.config_store_contract import ConfigStoreContract
-from qodalis_cli_databases import (
-    CliDatabaseConfigStore,
-    CliMigrationDatabaseOptions,
-    CliMigrationRunner,
-    cli_database_name,
+from qodalis_server_databases import (
+    QdDatabaseConfigStore,
+    QdMigrationDatabaseOptions,
+    QdMigrationRunner,
+    qd_database_name,
     postgres_connection,
     sqlite_connection,
 )
 
 
-def section(values: Optional[dict] = None, version: int = 0) -> CliConfigStoredSection:
-    return CliConfigStoredSection(values or {}, version)
+def section(values: Optional[dict] = None, version: int = 0) -> QdConfigStoredSection:
+    return QdConfigStoredSection(values or {}, version)
 
 
 def memory_db() -> sqlite3.Connection:
@@ -59,9 +59,9 @@ class TestStoreContract(ConfigStoreContract):
         "InMemoryConfigStore",
         "JsonFileConfigStore",
         "JsonFileConfigStore (a section of a settings file)",
-        "CliDatabaseConfigStore (SQLite)",
+        "QdDatabaseConfigStore (SQLite)",
     ])
-    async def store(self, request, tmp_path) -> AsyncIterator[ICliConfigStore]:
+    async def store(self, request, tmp_path) -> AsyncIterator[IQdConfigStore]:
         if request.param == "InMemoryConfigStore":
             yield InMemoryConfigStore()
         elif request.param == "JsonFileConfigStore":
@@ -69,10 +69,10 @@ class TestStoreContract(ConfigStoreContract):
         elif request.param.startswith("JsonFileConfigStore"):
             file = tmp_path / "app.json"
             file.write_text(json.dumps({"logging": {"level": "info"}, "app": {"name": "demo"}}, indent=4))
-            yield JsonFileConfigStore(file, section="app.qcli")
+            yield JsonFileConfigStore(file, section="app.qd")
         else:
             db = memory_db()
-            s = CliDatabaseConfigStore(sqlite_connection(db))
+            s = QdDatabaseConfigStore(sqlite_connection(db))
             await s.ready()
             try:
                 yield s
@@ -81,13 +81,13 @@ class TestStoreContract(ConfigStoreContract):
 
 
 # ---------------------------------------------------------------------------
-# apply_cli_config_changes
+# apply_qd_config_changes
 # ---------------------------------------------------------------------------
 
 
 def test_apply_changes_sets_replaces_removes_without_touching_input():
     values = {"a": 1, "b": 2}
-    assert apply_cli_config_changes(values, {"a": 3, "b": None, "c": "x"}) == {"a": 3, "c": "x"}
+    assert apply_qd_config_changes(values, {"a": 3, "b": None, "c": "x"}) == {"a": 3, "c": "x"}
     assert values == {"a": 1, "b": 2}
 
 
@@ -101,11 +101,11 @@ def test_in_memory_store_is_runtime_source():
 
 
 def test_in_memory_store_describes_itself_lost_on_restart():
-    assert InMemoryConfigStore().describe() == CliConfigStoreDescription("memory", "In memory", "", False)
+    assert InMemoryConfigStore().describe() == QdConfigStoreDescription("memory", "In memory", "", False)
     assert InMemoryConfigStore().describe().to_dict() == {
         "kind": "memory", "title": "In memory", "detail": "", "persistent": False,
     }
-    line = describe_cli_config_store_line(describe_cli_config_store(InMemoryConfigStore()))
+    line = describe_qd_config_store_line(describe_qd_config_store(InMemoryConfigStore()))
     assert line == "In memory, changes are lost on restart"
 
 
@@ -116,20 +116,20 @@ class TestDescribeCliConfigStore:
 
         redis = RedisConfigStore()
         redis.describe = None  # type: ignore[assignment,method-assign]
-        assert describe_cli_config_store(redis) == CliConfigStoreDescription(
+        assert describe_qd_config_store(redis) == QdConfigStoreDescription(
             "custom", "Custom store", "RedisConfigStore", True,
         )
 
-        class PlainStore(ICliConfigStore):
+        class PlainStore(IQdConfigStore):
             source = "runtime"
 
             async def read(self, provider, section):
-                return CliConfigStoredSection()
+                return QdConfigStoredSection()
 
             async def write(self, provider, section, changes, expected_version=None):
-                return CliConfigStoredSection({}, 1)
+                return QdConfigStoredSection({}, 1)
 
-        assert describe_cli_config_store(PlainStore()) == CliConfigStoreDescription(
+        assert describe_qd_config_store(PlainStore()) == QdConfigStoreDescription(
             "custom", "Custom store", "PlainStore", False,
         )
 
@@ -138,9 +138,9 @@ class TestDescribeCliConfigStore:
             source = "database"
 
             def describe(self):
-                return CliConfigStoreDescription(kind="database", title="Redis", detail="db 3", persistent=True)
+                return QdConfigStoreDescription(kind="database", title="Redis", detail="db 3", persistent=True)
 
-        assert describe_cli_config_store_line(describe_cli_config_store(Redis())) == "Redis (db 3), kept across restarts"
+        assert describe_qd_config_store_line(describe_qd_config_store(Redis())) == "Redis (db 3), kept across restarts"
 
 
 # ---------------------------------------------------------------------------
@@ -150,11 +150,11 @@ class TestDescribeCliConfigStore:
 
 class TestJsonFileConfigStore:
     def test_describes_itself_by_path_relative_to_the_app_or_file_name_outside_it(self, tmp_path):
-        assert JsonFileConfigStore(tmp_path / "qcli-demo-config.json").describe() == CliConfigStoreDescription(
-            "file", "JSON file", "qcli-demo-config.json", True,
+        assert JsonFileConfigStore(tmp_path / "qd-demo-config.json").describe() == QdConfigStoreDescription(
+            "file", "JSON file", "qd-demo-config.json", True,
         )
         assert JsonFileConfigStore(os.path.join(os.getcwd(), "data", "config.json")).describe().detail == "data/config.json"
-        assert JsonFileConfigStore("qcli-demo-config.json").describe().detail == "qcli-demo-config.json"
+        assert JsonFileConfigStore("qd-demo-config.json").describe().detail == "qd-demo-config.json"
 
     async def test_file_source_persists_across_instances_in_documented_shape(self, tmp_path):
         file = tmp_path / "nested" / "config.json"
@@ -255,45 +255,45 @@ class TestJsonFileConfigStoreSection:
         return file
 
     def test_describes_itself_by_the_file_and_the_section(self, file):
-        assert JsonFileConfigStore(file, section="qcli").describe() == CliConfigStoreDescription(
-            "file", "JSON file", "app.json, section qcli", True,
+        assert JsonFileConfigStore(file, section="qd").describe() == QdConfigStoreDescription(
+            "file", "JSON file", "app.json, section qd", True,
         )
-        nested = JsonFileConfigStore(os.path.join(os.getcwd(), "config", "app.json"), section="qcli")
-        assert nested.describe().detail == "config/app.json, section qcli"
-        assert JsonFileConfigStore(file, section="app:qcli").describe().detail == "app.json, section app.qcli"
-        assert describe_cli_config_store_line(JsonFileConfigStore(file, section="qcli").describe()) == (
-            "JSON file (app.json, section qcli), kept across restarts"
+        nested = JsonFileConfigStore(os.path.join(os.getcwd(), "config", "app.json"), section="qd")
+        assert nested.describe().detail == "config/app.json, section qd"
+        assert JsonFileConfigStore(file, section="app:qd").describe().detail == "app.json, section app.qd"
+        assert describe_qd_config_store_line(JsonFileConfigStore(file, section="qd").describe()) == (
+            "JSON file (app.json, section qd), kept across restarts"
         )
-        assert describe_cli_config_store_name(JsonFileConfigStore(file, section="qcli").describe()) == (
-            "JSON file (app.json, section qcli)"
+        assert describe_qd_config_store_name(JsonFileConfigStore(file, section="qd").describe()) == (
+            "JSON file (app.json, section qd)"
         )
 
     async def test_keeps_the_settings_under_the_section_and_the_rest_of_the_file_as_it_was(self, file):
-        await JsonFileConfigStore(file, section="qcli").write("jobs", "history", {"maxAge": "30d"})
+        await JsonFileConfigStore(file, section="qd").write("jobs", "history", {"maxAge": "30d"})
         text = file.read_text("utf-8")
         parsed = json.loads(text)
-        assert parsed == {**self.ORIGINAL, "qcli": {"jobs": {"history": {"values": {"maxAge": "30d"}, "version": 1}}}}
-        assert list(parsed) == ["ConnectionStrings", "logging", "port", "flags", "qcli"]
+        assert parsed == {**self.ORIGINAL, "qd": {"jobs": {"history": {"values": {"maxAge": "30d"}, "version": 1}}}}
+        assert list(parsed) == ["ConnectionStrings", "logging", "port", "flags", "qd"]
         assert '\n    "logging": {\n        "level": "info"' in text
         assert text.endswith("}\n")
 
     async def test_keeps_tabs_and_a_missing_trailing_newline(self, file):
         file.write_text(json.dumps({"a": {"b": 1}}, indent="\t"))
-        await JsonFileConfigStore(file, section="qcli").write("p", "s", {"x": 1})
+        await JsonFileConfigStore(file, section="qd").write("p", "s", {"x": 1})
         text = file.read_text("utf-8")
         assert '\n\t"a": {\n\t\t"b": 1' in text
         assert text.endswith("}")
 
     async def test_a_nested_section_is_created_inside_the_existing_object(self, file):
         file.write_text(json.dumps({"app": {"name": "demo"}, "other": 1}, indent=2))
-        await JsonFileConfigStore(file, section="app:qcli").write("p", "s", {"a": 1})
+        await JsonFileConfigStore(file, section="app:qd").write("p", "s", {"a": 1})
         assert json.loads(file.read_text("utf-8")) == {
-            "app": {"name": "demo", "qcli": {"p": {"s": {"values": {"a": 1}, "version": 1}}}}, "other": 1,
+            "app": {"name": "demo", "qd": {"p": {"s": {"values": {"a": 1}, "version": 1}}}}, "other": 1,
         }
-        assert await JsonFileConfigStore(file, section="app.qcli").read("p", "s") == section({"a": 1}, 1)
+        assert await JsonFileConfigStore(file, section="app.qd").read("p", "s") == section({"a": 1}, 1)
 
     async def test_re_reads_the_rest_of_the_file_on_every_write_edits_made_meanwhile_are_kept(self, file):
-        store = JsonFileConfigStore(file, section="qcli")
+        store = JsonFileConfigStore(file, section="qd")
         await store.write("p", "s", {"a": 1})
         edited = json.loads(file.read_text("utf-8"))
         edited["port"] = 9090
@@ -303,17 +303,17 @@ class TestJsonFileConfigStoreSection:
         after = json.loads(file.read_text("utf-8"))
         assert after["port"] == 9090
         assert after["added"] == "by hand"
-        assert after["qcli"]["p"]["s"] == {"values": {"a": 1, "b": 2}, "version": 2}
+        assert after["qd"]["p"]["s"] == {"values": {"a": 1, "b": 2}, "version": 2}
 
     async def test_versions_persist_across_instances_and_a_stale_version_is_refused(self, file):
-        await JsonFileConfigStore(file, section="qcli").write("p", "s", {"a": 1})
-        restarted = JsonFileConfigStore(file, section="qcli")
+        await JsonFileConfigStore(file, section="qd").write("p", "s", {"a": 1})
+        restarted = JsonFileConfigStore(file, section="qd")
         assert await restarted.read("p", "s") == section({"a": 1}, 1)
-        with pytest.raises(CliConfigConflictError) as info:
+        with pytest.raises(QdConfigConflictError) as info:
             await restarted.write("p", "s", {"a": 2}, 0)
         assert info.value.current_version == "1"
         assert (await restarted.write("p", "s", {"a": 2}, 1)).version == 2
-        assert json.loads(file.read_text("utf-8"))["qcli"]["p"]["s"]["version"] == 2
+        assert json.loads(file.read_text("utf-8"))["qd"]["p"]["s"]["version"] == 2
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and inodes")
     async def test_writes_atomically_and_the_file_keeps_its_mode(self, file, tmp_path):
@@ -321,7 +321,7 @@ class TestJsonFileConfigStoreSection:
         before = os.stat(file).st_ino
         # A reader holding the old file sees it whole: it is replaced, never rewritten in place
         with open(file, encoding="utf-8") as held:
-            await JsonFileConfigStore(file, section="qcli").write("p", "s", {"a": 1})
+            await JsonFileConfigStore(file, section="qd").write("p", "s", {"a": 1})
             assert json.loads(held.read()) == self.ORIGINAL
         assert os.stat(file).st_ino != before
         assert os.listdir(tmp_path) == ["app.json"]
@@ -330,16 +330,16 @@ class TestJsonFileConfigStoreSection:
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
     async def test_a_new_settings_file_is_created_with_the_section_readable_by_the_owner_only(self, tmp_path):
         fresh = tmp_path / "new" / "settings.json"
-        await JsonFileConfigStore(fresh, section="qcli").write("p", "s", {"a": 1})
-        assert json.loads(fresh.read_text("utf-8")) == {"qcli": {"p": {"s": {"values": {"a": 1}, "version": 1}}}}
+        await JsonFileConfigStore(fresh, section="qd").write("p", "s", {"a": 1})
+        assert json.loads(fresh.read_text("utf-8")) == {"qd": {"p": {"s": {"values": {"a": 1}, "version": 1}}}}
         assert stat.S_IMODE(os.stat(fresh).st_mode) == 0o600
 
     async def test_a_section_that_is_not_an_object_or_a_file_that_is_not_json_is_refused(self, file):
-        file.write_text(json.dumps({"qcli": "oops", "app": [1]}))
-        with pytest.raises(ValueError, match="qcli is not an object"):
-            await JsonFileConfigStore(file, section="qcli").read("p", "s")
+        file.write_text(json.dumps({"qd": "oops", "app": [1]}))
+        with pytest.raises(ValueError, match="qd is not an object"):
+            await JsonFileConfigStore(file, section="qd").read("p", "s")
         with pytest.raises(ValueError, match="app is not an object"):
-            await JsonFileConfigStore(file, section="app.qcli").read("p", "s")
+            await JsonFileConfigStore(file, section="app.qd").read("p", "s")
         store = JsonFileConfigStore(file, section="fresh")
         assert await store.read("p", "s") == section({}, 0)
         file.write_text("{broken")
@@ -351,13 +351,13 @@ class TestJsonFileConfigStoreSection:
         assert await store.read("p", "s") == section({}, 0)
 
     def test_an_empty_part_of_the_section_path_is_refused(self, file):
-        with pytest.raises(ValueError, match="invalid config file section: app..qcli"):
-            JsonFileConfigStore(file, section="app..qcli")
+        with pytest.raises(ValueError, match="invalid config file section: app..qd"):
+            JsonFileConfigStore(file, section="app..qd")
         assert JsonFileConfigStore(file, section="  ").section_path == ()
 
 
 # ---------------------------------------------------------------------------
-# CliDatabaseConfigStore
+# QdDatabaseConfigStore
 # ---------------------------------------------------------------------------
 
 
@@ -386,7 +386,7 @@ class _OfflineConnection:
 class TestDatabaseConfigStore:
     async def test_versions_come_from_one_query_without_the_values_0_for_a_section_with_nothing_stored(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.write("p", "s", {"a": 1})
         await store.write("p", "s", {"a": 2})
         await store.write("q", "t", {"a": 1})
@@ -395,56 +395,56 @@ class TestDatabaseConfigStore:
 
     async def test_describes_itself_by_dialect_database_name_and_table_never_credentials(self):
         db = memory_db()
-        memory = CliDatabaseConfigStore(sqlite_connection(db))
+        memory = QdDatabaseConfigStore(sqlite_connection(db))
         await memory.ready()
-        assert memory.describe() == CliConfigStoreDescription("database", "Database", "SQLite, table QcliConfig", True)
-        named = CliDatabaseConfigStore(sqlite_connection(db), database="/var/lib/app/qcli.db", table_prefix="App")
+        assert memory.describe() == QdConfigStoreDescription("database", "Database", "SQLite, table QdConfig", True)
+        named = QdDatabaseConfigStore(sqlite_connection(db), database="/var/lib/app/qd.db", table_prefix="App")
         await named.ready()
-        assert named.describe().detail == "SQLite database qcli.db, table AppConfig"
+        assert named.describe().detail == "SQLite database qd.db, table AppConfig"
         db.close()
 
         # PostgreSQL from a pool's connection string: the name only
-        connection = postgres_connection(_OfflinePool("postgresql://admin:s3cr3t@db.internal:5432/qcli?sslmode=require"))
-        assert connection.database == "qcli"
-        pg = CliDatabaseConfigStore(connection, schema="qcli")
+        connection = postgres_connection(_OfflinePool("postgresql://admin:s3cr3t@db.internal:5432/qd?sslmode=require"))
+        assert connection.database == "qd"
+        pg = QdDatabaseConfigStore(connection, schema="qd")
         described = pg.describe()
-        assert described.detail == "PostgreSQL database qcli, table qcli.QcliConfig"
+        assert described.detail == "PostgreSQL database qd, table qd.QdConfig"
         for secret in ("s3cr3t", "admin", "db.internal", "5432"):
             assert secret not in json.dumps(described.to_dict())
-        assert cli_database_name("Server=db;Database=qcli;User Id=sa;Password=s3cr3t") is None
-        assert cli_database_name("mysql://root:s3cr3t@localhost/shop") == "shop"
-        assert cli_database_name("orders") == "orders"
+        assert qd_database_name("Server=db;Database=qd;User Id=sa;Password=s3cr3t") is None
+        assert qd_database_name("mysql://root:s3cr3t@localhost/shop") == "shop"
+        assert qd_database_name("orders") == "orders"
         # A connection string given as the name is never shown
-        sql_server = CliDatabaseConfigStore(
+        sql_server = QdDatabaseConfigStore(
             _OfflineConnection(),  # type: ignore[arg-type]
-            database="Server=db;Database=qcli;User Id=sa;Password=s3cr3t",
+            database="Server=db;Database=qd;User Id=sa;Password=s3cr3t",
         )
-        assert sql_server.describe().detail == "SQL Server, table QcliConfig"
+        assert sql_server.describe().detail == "SQL Server, table QdConfig"
 
     async def test_a_sqlite_file_is_described_by_its_name(self, tmp_path):
         db = sqlite3.connect(tmp_path / "app.db", check_same_thread=False)
-        store = CliDatabaseConfigStore(sqlite_connection(db))
-        assert store.describe().detail == "SQLite database app.db, table QcliConfig"
+        store = QdDatabaseConfigStore(sqlite_connection(db))
+        assert store.describe().detail == "SQLite database app.db, table QdConfig"
         db.close()
 
     async def test_database_source_creates_table_through_migration(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.ready()
         assert store.source == "database"
-        assert store.migration_source.name == "qcli-config"
+        assert store.migration_source.name == "qd-config"
         tables = _tables(db)
-        assert "QcliConfig" in tables
-        assert "QcliMigrations" in tables
-        applied = db.execute('SELECT "Source", "Id" FROM "QcliMigrations"').fetchall()
-        assert applied == [("qcli-config", "1")]
+        assert "QdConfig" in tables
+        assert "QdMigrations" in tables
+        applied = db.execute('SELECT "Source", "Id" FROM "QdMigrations"').fetchall()
+        assert applied == [("qd-config", "1")]
         db.close()
 
     async def test_one_row_per_section_with_values_as_json(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.write("cors", "cors", {"allowedOrigins": ["https://a.example"]})
-        rows = db.execute('SELECT "Provider", "Section", "Version", "Data" FROM "QcliConfig"').fetchall()
+        rows = db.execute('SELECT "Provider", "Section", "Version", "Data" FROM "QdConfig"').fetchall()
         assert len(rows) == 1
         assert rows[0][:3] == ("cors", "cors", 1)
         assert json.loads(rows[0][3]) == {"allowedOrigins": ["https://a.example"]}
@@ -453,29 +453,29 @@ class TestDatabaseConfigStore:
     async def test_persists_across_stores_on_same_database(self, tmp_path):
         file = tmp_path / "config.db"
         a = sqlite3.connect(file, check_same_thread=False)
-        await CliDatabaseConfigStore(sqlite_connection(a)).write("p", "s", {"x": 1})
+        await QdDatabaseConfigStore(sqlite_connection(a)).write("p", "s", {"x": 1})
         a.close()
         b = sqlite3.connect(file, check_same_thread=False)
-        store = CliDatabaseConfigStore(sqlite_connection(b))
+        store = QdDatabaseConfigStore(sqlite_connection(b))
         assert await store.read("p", "s") == section({"x": 1}, 1)
         b.close()
 
     async def test_table_prefix_and_per_table_name(self):
         db = memory_db()
-        await CliDatabaseConfigStore(sqlite_connection(db), table_prefix="App").write("p", "s", {"a": 1})
-        await CliDatabaseConfigStore(sqlite_connection(db), tables={"Config": "Settings"}).write("p", "s", {"a": 1})
+        await QdDatabaseConfigStore(sqlite_connection(db), table_prefix="App").write("p", "s", {"a": 1})
+        await QdDatabaseConfigStore(sqlite_connection(db), tables={"Config": "Settings"}).write("p", "s", {"a": 1})
         tables = _tables(db)
         assert "AppConfig" in tables
         assert "Settings" in tables
         with pytest.raises(ValueError, match="invalid table name"):
-            CliDatabaseConfigStore(sqlite_connection(db), tables={"Config": "bad name"})
+            QdDatabaseConfigStore(sqlite_connection(db), tables={"Config": "bad name"})
         db.close()
 
     async def test_conflict_rolls_transaction_back(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.write("p", "s", {"a": 1})
-        with pytest.raises(CliConfigConflictError):
+        with pytest.raises(QdConfigConflictError):
             await store.write("p", "s", {"a": 2}, 0)
         assert db.in_transaction is False
         assert await store.read("p", "s") == section({"a": 1}, 1)
@@ -485,26 +485,26 @@ class TestDatabaseConfigStore:
 
     async def test_corrupt_data_reads_as_empty(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.write("p", "s", {"a": 1})
-        db.execute('UPDATE "QcliConfig" SET "Data" = ?', ("{nope",))
+        db.execute('UPDATE "QdConfig" SET "Data" = ?', ("{nope",))
         assert await store.read("p", "s") == section({}, 1)
         db.close()
 
     async def test_can_be_shown_in_databases_plugin(self):
         db = memory_db()
-        store = CliDatabaseConfigStore(sqlite_connection(db))
+        store = QdDatabaseConfigStore(sqlite_connection(db))
         await store.ready()
-        runner = CliMigrationRunner("config", CliMigrationDatabaseOptions(store.connection)).add_source(
+        runner = QdMigrationRunner("config", QdMigrationDatabaseOptions(store.connection)).add_source(
             store.migration_source,
         )
         states = await runner.status()
-        assert [f"{s.source}:{s.id}:{s.status}" for s in states] == ["qcli-config:1:applied"]
+        assert [f"{s.source}:{s.id}:{s.status}" for s in states] == ["qd-config:1:applied"]
         db.close()
 
 
 # ---------------------------------------------------------------------------
-# CliDatabaseConfigStore: the row lock and transaction of every dialect
+# QdDatabaseConfigStore: the row lock and transaction of every dialect
 # ---------------------------------------------------------------------------
 
 
@@ -535,9 +535,9 @@ class _RecordingConnection:
         yield _RecordingSession(self.dialect, self.log, self.row)
 
 
-def _fake_store(dialect: str, row: Optional[dict] = None) -> tuple[CliDatabaseConfigStore, _RecordingConnection]:
+def _fake_store(dialect: str, row: Optional[dict] = None) -> tuple[QdDatabaseConfigStore, _RecordingConnection]:
     conn = _RecordingConnection(dialect, row)
-    store = CliDatabaseConfigStore(conn)  # type: ignore[arg-type]
+    store = QdDatabaseConfigStore(conn)  # type: ignore[arg-type]
 
     async def ready() -> None:  # the schema is not under test here
         return None
@@ -584,48 +584,48 @@ class TestDatabaseConfigStoreDialects:
     @pytest.mark.parametrize("dialect", ["postgres", "mysql", "mssql", "sqlite"])
     async def test_conflict_rolls_back(self, dialect):
         store, conn = _fake_store(dialect, {"Version": 4, "Data": "{}"})
-        with pytest.raises(CliConfigConflictError) as info:
+        with pytest.raises(QdConfigConflictError) as info:
             await store.write("p", "s", {"b": 2}, 3)
         assert info.value.current_version == "4"
         assert conn.log[-1] == _LOCKS[dialect][2]
         assert not any(sql.startswith(("UPDATE", "INSERT")) for sql in conn.log)
 
     async def test_identifiers_are_quoted_per_dialect(self):
-        for dialect, quoted in [("postgres", '"QcliConfig"'), ("mysql", "`QcliConfig`"), ("mssql", "[QcliConfig]")]:
+        for dialect, quoted in [("postgres", '"QdConfig"'), ("mysql", "`QdConfig`"), ("mssql", "[QdConfig]")]:
             store, conn = _fake_store(dialect)
             await store.write("p", "s", {"a": 1})
             assert quoted in conn.log[1]
 
 
 # ---------------------------------------------------------------------------
-# CliDatabaseConfigStore (PostgreSQL)
+# QdDatabaseConfigStore (PostgreSQL)
 # ---------------------------------------------------------------------------
 
-PG = os.environ.get("QCLI_TEST_POSTGRES")
+PG = os.environ.get("QD_TEST_POSTGRES")
 
 
-@pytest.mark.skipif(not PG, reason="QCLI_TEST_POSTGRES not set")
+@pytest.mark.skipif(not PG, reason="QD_TEST_POSTGRES not set")
 async def test_postgres_writes_reads_and_refuses_stale_version():
     import asyncpg
 
-    from qodalis_cli_databases import postgres_connection
+    from qodalis_server_databases import postgres_connection
 
     pool = await asyncpg.create_pool(PG, min_size=1, max_size=6)
-    table = f"QcliConfigTest{int(time.time() * 1000)}"
+    table = f"QdConfigTest{int(time.time() * 1000)}"
 
     async def forget_migration() -> None:
-        # The migration runner remembers ``qcli-config`` as applied in the shared database: a table dropped by an earlier run would then never be created again
+        # The migration runner remembers ``qd-config`` as applied in the shared database: a table dropped by an earlier run would then never be created again
         try:
-            await pool.execute('DELETE FROM "QcliMigrations" WHERE "Source" = $1', "qcli-config")
+            await pool.execute('DELETE FROM "QdMigrations" WHERE "Source" = $1', "qd-config")
         except asyncpg.UndefinedTableError:
             pass
 
     await forget_migration()
     try:
-        store = CliDatabaseConfigStore(postgres_connection(pool), tables={"Config": table})
+        store = QdDatabaseConfigStore(postgres_connection(pool), tables={"Config": table})
         await store.ready()
         assert await store.write("p", "s", {"a": 1}) == section({"a": 1}, 1)
-        with pytest.raises(CliConfigConflictError):
+        with pytest.raises(QdConfigConflictError):
             await store.write("p", "s", {"a": 2}, 0)
         # Concurrent writers never lose a change
         await asyncio.gather(*(store.write("p", "s", {f"k{i}": i}) for i in range(5)))

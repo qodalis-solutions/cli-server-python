@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qodalis_cli_reports import (
+from qodalis_server_reports import (
     BUILTIN_EXPORTERS,
     ReportError,
     csv_exporter,
@@ -25,7 +25,7 @@ from qodalis_cli_reports import (
     unzip_store,
     zip_store,
 )
-from qodalis_cli_reports.exporters import crc32
+from qodalis_server_reports.exporters import crc32
 
 NOW = parse_instant("2026-12-19T10:30:00Z", "UTC")
 

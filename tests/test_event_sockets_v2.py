@@ -12,14 +12,14 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE
-from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE
+from qodalis_server_abstractions import QdEventDeclaration, event_fields
+from qodalis_server_users import QdUsersBuilder
 
 from .command_helpers import run_command
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -28,7 +28,7 @@ def bearer(token: str) -> dict[str, str]:
 
 def declare(cli: Any, type_: str, audience: Any, *fields: str, publishable: bool = False) -> None:
     cli.event_catalog.add(
-        "test", [CliEventDeclaration(type_, type_, "Test", audience=audience, publishable=publishable, schema=event_fields(*fields))],
+        "test", [QdEventDeclaration(type_, type_, "Test", audience=audience, publishable=publishable, schema=event_fields(*fields))],
     )
 
 
@@ -53,7 +53,7 @@ def next_event(ws: Any) -> dict:
 
 class TestProtocolV2WithoutSignIn:
     def make(self, **options: Any):
-        cli = create_cli_server(CliServerOptions(instance_id="inst-1", **options))
+        cli = create_qd_server(QdServerOptions(instance_id="inst-1", **options))
         declare(cli, "demo:one", "authenticated", "n")
         declare(cli, "other:two", "authenticated", "n")
         declare(cli, "demo:marker", "authenticated")
@@ -61,7 +61,7 @@ class TestProtocolV2WithoutSignIn:
 
     def test_hello_nothing_until_subscribe_then_events_carry_the_matching_subscription_ids(self):
         cli = self.make()
-        with TestClient(cli.app) as client, client.websocket_connect("/ws/v2/qcli/events") as ws:
+        with TestClient(cli.app) as client, client.websocket_connect("/ws/v2/qd/events") as ws:
             assert next_event(ws) == {"op": "hello", "v": 2, "instanceId": "inst-1", "limits": {"subscriptions": 32, "patterns": 16}}
             # nothing arrives before a subscribe
             publish(client, cli, "demo:one", {"n": "1", "secret": "x"})
@@ -86,7 +86,7 @@ class TestProtocolV2WithoutSignIn:
     def test_errors_and_the_inbound_rate_limit_then_v1_stays_flat(self):
         cli = self.make()
         with TestClient(cli.app) as client:
-            with client.websocket_connect("/ws/v2/qcli/events") as ws:
+            with client.websocket_connect("/ws/v2/qd/events") as ws:
                 next_event(ws)
                 ws.send_text("not json")
                 ws.send_text(json.dumps({"op": "subscribe", "id": "x", "patterns": ["bad pattern!"]}))
@@ -101,7 +101,7 @@ class TestProtocolV2WithoutSignIn:
                     while True:
                         ws.receive_text()
                 assert closed.value.code == 4408
-            with client.websocket_connect("/ws/v1/qcli/events") as v1:
+            with client.websocket_connect("/ws/v1/qd/events") as v1:
                 assert next_event(v1) == {"type": "connected"}
                 publish(client, cli, "demo:one", {"n": "9", "secret": "x"})
                 message = next_event(v1)
@@ -109,7 +109,7 @@ class TestProtocolV2WithoutSignIn:
 
     def test_a_frame_over_8_kb_closes_the_socket(self):
         cli = self.make()
-        with TestClient(cli.app) as client, client.websocket_connect("/ws/v2/qcli/events") as ws:
+        with TestClient(cli.app) as client, client.websocket_connect("/ws/v2/qd/events") as ws:
             next_event(ws)
             ws.send_text("x" * 9000)
             with pytest.raises(WebSocketDisconnect) as closed:
@@ -120,25 +120,25 @@ class TestProtocolV2WithoutSignIn:
 
 class TestOriginAndLimits:
     def test_a_foreign_origin_is_refused_with_403_without_sign_in_too(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         with TestClient(cli.app) as client:
-            assert refused(client, "/ws/v1/qcli/events", {"origin": "https://evil.example"}) == 403
-            assert refused(client, "/ws/v2/qcli/events", {"origin": "https://evil.example"}) == 403
-            assert refused(client, "/ws/v1/qcli/events", {"origin": "http://testserver"}) == 0
-            assert refused(client, "/ws/v1/qcli/events") == 0
+            assert refused(client, "/ws/v1/qd/events", {"origin": "https://evil.example"}) == 403
+            assert refused(client, "/ws/v2/qd/events", {"origin": "https://evil.example"}) == 403
+            assert refused(client, "/ws/v1/qd/events", {"origin": "http://testserver"}) == 0
+            assert refused(client, "/ws/v1/qd/events") == 0
 
     def test_a_listed_origin_passes(self):
-        cli = create_cli_server(CliServerOptions(allowed_origins=["https://app.example"]))
+        cli = create_qd_server(QdServerOptions(allowed_origins=["https://app.example"]))
         with TestClient(cli.app) as client:
-            assert refused(client, "/ws/v1/qcli/events", {"origin": "https://app.example"}) == 0
-            assert refused(client, "/ws/v1/qcli/events", {"origin": "https://evil.example"}) == 403
+            assert refused(client, "/ws/v1/qd/events", {"origin": "https://app.example"}) == 0
+            assert refused(client, "/ws/v1/qd/events", {"origin": "https://evil.example"}) == 403
 
     def test_the_total_limit_answers_429(self):
-        cli = create_cli_server(CliServerOptions(sockets={"total": 2}))
-        with TestClient(cli.app) as client, client.websocket_connect("/ws/v1/qcli/events") as a, client.websocket_connect("/ws/v2/qcli/events") as b:
+        cli = create_qd_server(QdServerOptions(sockets={"total": 2}))
+        with TestClient(cli.app) as client, client.websocket_connect("/ws/v1/qd/events") as a, client.websocket_connect("/ws/v2/qd/events") as b:
             next_event(a)
             next_event(b)
-            assert refused(client, "/ws/v1/qcli/events") == 429
+            assert refused(client, "/ws/v1/qd/events") == 429
 
     def test_a_socket_that_is_full_drops_counts_and_is_told_when_it_drains_and_order_is_kept(self):
         class SlowSocket:
@@ -165,7 +165,7 @@ class TestOriginAndLimits:
                 self._closed.set()
 
         async def run() -> None:
-            cli = create_cli_server(CliServerOptions(sockets={"queueEvents": 5}))
+            cli = create_qd_server(QdServerOptions(sockets={"queueEvents": 5}))
             declare(cli, "demo:burst", "authenticated", "n")
             manager = cli.event_socket_manager
             socket = SlowSocket()
@@ -193,8 +193,8 @@ class TestOriginAndLimits:
 
 @pytest.fixture()
 def protected():
-    cli = create_cli_server()
-    users = CliUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).build()
+    cli = create_qd_server()
+    users = QdUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).build()
     cli.mount_plugin(users)
     declare(cli, "demo:secret", {"permission": "jobs:read"}, "n")
     with TestClient(cli.app) as client:
@@ -223,10 +223,10 @@ class TestSignInAndLivePermissions:
         }).status_code == 201
         reader = login(client, "reader", "readerpass")
         # no ticket: the socket is accepted and closed with 4401, a code a browser can read
-        with client.websocket_connect("/ws/v2/qcli/events") as nope, pytest.raises(WebSocketDisconnect) as closed:
+        with client.websocket_connect("/ws/v2/qd/events") as nope, pytest.raises(WebSocketDisconnect) as closed:
             nope.receive_text()
         assert closed.value.code == 4401
-        with client.websocket_connect(f"/ws/v2/qcli/events?ticket={ticket(client, reader)}") as ws:
+        with client.websocket_connect(f"/ws/v2/qd/events?ticket={ticket(client, reader)}") as ws:
             next_event(ws)
             ws.send_text(json.dumps({"op": "subscribe", "id": "a", "patterns": ["demo:*"]}))
             assert next_event(ws)["op"] == "subscribed"
@@ -245,7 +245,7 @@ class TestSignInAndLivePermissions:
         root = login(client, "root", "rootpass1")
         assert client.post(f"{V1}/users", headers=bearer(root), json={"name": "ann", "email": "a@x.io", "password": "annpass123", "groups": ["users"]}).status_code == 201
         ann = login(client, "ann", "annpass123")
-        with client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(client, ann)}") as ws:
+        with client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(client, ann)}") as ws:
             next_event(ws)
             assert client.put(f"{V1}/users/ann", headers=bearer(root), json={"disabled": True}).status_code == 200
             deadline = time.time() + 5
@@ -262,7 +262,7 @@ class TestSignInAndLivePermissions:
         assert client.post(f"{V1}/groups", headers=bearer(root), json={"name": "watchers", "permissions": ["admin:access", "events:read"]}).status_code == 201
         assert client.post(f"{V1}/users", headers=bearer(root), json={"name": "ann", "email": "a@x.io", "password": "annpass123", "groups": ["users", "watchers"]}).status_code == 201
         ann = login(client, "ann", "annpass123")
-        with client.websocket_connect(f"/ws/v2/qcli/events?ticket={ticket(client, ann)}") as v2, client.websocket_connect(f"/ws/qcli/events?ticket={ticket(client, ann)}") as v1:
+        with client.websocket_connect(f"/ws/v2/qd/events?ticket={ticket(client, ann)}") as v2, client.websocket_connect(f"/ws/qd/events?ticket={ticket(client, ann)}") as v1:
             next_event(v2)
             next_event(v1)
             v2.send_text(json.dumps({"op": "subscribe", "id": "all", "patterns": ["*"]}))
@@ -284,7 +284,7 @@ class TestSignInAndLivePermissions:
 
 
 def test_capabilities_list_the_events_protocols():
-    cli = create_cli_server()
+    cli = create_qd_server()
     with TestClient(cli.app) as client:
         assert client.get(f"{V1}/capabilities").json()["sockets"] == {"events": [1, 2]}
 
@@ -294,11 +294,11 @@ class TestAPrincipalThatIsGoneOnAnotherCopy:
 
     @staticmethod
     def rig():
-        from qodalis_cli_users import InMemoryApiTokenStore, InMemoryUserStore
+        from qodalis_server_users import InMemoryApiTokenStore, InMemoryUserStore
 
-        cli = create_cli_server()
+        cli = create_qd_server()
         raw_users, raw_tokens = InMemoryUserStore(), InMemoryApiTokenStore()
-        cli.mount_plugin(CliUsersBuilder().set_user_store(raw_users).set_api_token_store(raw_tokens).set_default_admin_password("rootpass1").set_rate_limit(10_000).build())
+        cli.mount_plugin(QdUsersBuilder().set_user_store(raw_users).set_api_token_store(raw_tokens).set_default_admin_password("rootpass1").set_rate_limit(10_000).build())
         return cli, raw_users, raw_tokens
 
     def test_the_store_changed_the_users_event_arrives_and_the_socket_closes_with_4401(self):
@@ -308,7 +308,7 @@ class TestAPrincipalThatIsGoneOnAnotherCopy:
             created = client.post(f"{V1}/users", headers=bearer(root), json={"name": "reader", "email": "r@x.io", "password": "readerpass", "groups": ["users"]})
             assert created.status_code == 201
             reader = login(client, "reader", "readerpass")
-            with client.websocket_connect(f"/ws/v2/qcli/events?ticket={ticket(client, reader)}") as ws:
+            with client.websocket_connect(f"/ws/v2/qd/events?ticket={ticket(client, reader)}") as ws:
                 next_event(ws)
                 client.portal.call(lambda: raw_users.update_user(created.json()["id"], disabled=True))
                 client.portal.call(lambda: cli.event_bus.publish("user:updated", {"userId": created.json()["id"], "username": "reader"}))
@@ -325,7 +325,7 @@ class TestAPrincipalThatIsGoneOnAnotherCopy:
             created = client.post(f"{V1}/tokens", headers=bearer(root), json={"name": "ci"})
             assert created.status_code == 201
             body = created.json()
-            with client.websocket_connect(f"/ws/v2/qcli/events?ticket={ticket(client, body['token'])}") as ws:
+            with client.websocket_connect(f"/ws/v2/qd/events?ticket={ticket(client, body['token'])}") as ws:
                 next_event(ws)
                 client.portal.call(lambda: raw_tokens.delete_token(body["apiToken"]["id"]))
                 client.portal.call(lambda: cli.event_bus.publish("token:revoked", {"userId": body["apiToken"].get("userId", ""), "tokenId": body["apiToken"]["id"]}))

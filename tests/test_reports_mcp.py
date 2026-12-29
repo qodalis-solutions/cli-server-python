@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli.mcp.core import is_read_only_tool
-from qodalis_cli_reports import CliReportsBuilder
-from qodalis_cli_reports.mcp_tools import ReportsMcpToolProvider
+from qodalis_server.mcp import McpCallContext
+from qodalis_server.mcp.core import is_read_only_tool
+from qodalis_server_reports import QdReportsBuilder
+from qodalis_server_reports.mcp_tools import ReportsMcpToolProvider
 
 READS = {"reports_list", "reports_get", "reports_run", "reports_export", "reports_run_status", "reports_providers", "reports_sources", "reports_schema", "reports_origins"}
 WRITES = {"reports_create", "reports_update", "reports_delete", "reports_preview", "reports_compile",
@@ -45,7 +45,7 @@ def definition(**over: Any) -> dict[str, Any]:
 
 
 def setup(tmp_path: Any, scheduler: Any = None):
-    builder = CliReportsBuilder().files_dir(str(tmp_path)).link_secret("k").public_base_url("https://x.test")
+    builder = QdReportsBuilder().files_dir(str(tmp_path)).link_secret("k").public_base_url("https://x.test")
     builder.add_data_source("app.rows", lambda p, c: {"columns": ["a", "b"], "rows": [[i, i * 2] for i in range(80)]})
     if scheduler is not None:
         builder.use_jobs(scheduler)
@@ -81,7 +81,7 @@ async def test_create_get_list_run_and_export_link(tmp_path: Any) -> None:
     ds = run.structured["datasets"]["d"]
     assert ds["rowCount"] == 80 and len(ds["rows"]) == 50 and ds["columns"] == ["a", "b"]
     link = await call(p, "reports_export", {"id": "sales", "format": "csv"})
-    assert link.structured["url"].startswith("https://x.test/api/qcli/reports/files/")
+    assert link.structured["url"].startswith("https://x.test/api/qd/reports/files/")
     token = link.structured["url"].rsplit("/", 1)[1]
     assert (await s.file_by_token(token)).bytes.startswith(b"\xef\xbb\xbf")
 

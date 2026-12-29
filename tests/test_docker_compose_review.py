@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterator, Optional
 
 import pytest
 
-from qodalis_cli_docker.compose import run_compose
+from qodalis_server_docker.compose import run_compose
 
 from .command_helpers import add_users, protect, run_command
 from .docker_helpers import DOCKER, FAKE_COMPOSE, start_docker, until
@@ -281,7 +281,7 @@ def test_m3_the_docker_operation_event_the_plugin_blanks_it_for_sockets_without_
     tokens = add_users(h.client, READERS)
 
     def ticket(token: str) -> str:
-        res = h.client.post("/api/v1/qcli/sessions/ws-ticket", headers={"Authorization": f"Bearer {token}"})
+        res = h.client.post("/api/v1/qd/sessions/ws-ticket", headers={"Authorization": f"Bearer {token}"})
         assert res.status_code == 201, res.text
         return res.json()["ticket"]
 
@@ -289,7 +289,7 @@ def test_m3_the_docker_operation_event_the_plugin_blanks_it_for_sockets_without_
 
     def connect(token: str) -> list[Any]:
         messages: list[Any] = []
-        ws_cm = h.client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(token)}")
+        ws_cm = h.client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(token)}")
         ws = ws_cm.__enter__()
         sockets.append(ws_cm)
 
@@ -538,4 +538,4 @@ def test_the_temp_file_of_config_quiet_is_not_shown_composes_message_names_compo
     assert res.status_code == 400
     # the 400 carries only compose's first line
     assert res.json()["error"] == "failed to parse compose.yaml: yaml: line 4: bad"
-    assert ".qcli-" not in res.json()["error"]
+    assert ".qd-" not in res.json()["error"]

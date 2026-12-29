@@ -1,5 +1,5 @@
 """The HashiCorp Vault backend (spec 1b.8) against a fake Vault: KV v2 and v1, nested folders, versions, token and AppRole auth with renewal, and every way
-the server fails.  Ported from cli-server-node ``src/__tests__/secrets-hashicorp.test.ts``."""
+the server fails.  Ported from server-node ``src/__tests__/secrets-hashicorp.test.ts``."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import time
 from typing import Any
 
 import pytest
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_secrets_hashicorp import HASHICORP_BACKEND_ID, hashicorp_setting_definitions, hashicorp_vault_backend
-from qodalis_cli_server_abstractions import CliSecretBackendContext
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_secrets_hashicorp import HASHICORP_BACKEND_ID, hashicorp_setting_definitions, hashicorp_vault_backend
+from qodalis_server_abstractions import QdSecretBackendContext
 
 from .fake_http import FakeHttp
 
@@ -135,8 +135,8 @@ def fake():
         f.close()
 
 
-def context(**over: Any) -> CliSecretBackendContext:
-    return CliSecretBackendContext(**{"mount": "prod", "read_only": False, "timeout_ms": 2000, **over})
+def context(**over: Any) -> QdSecretBackendContext:
+    return QdSecretBackendContext(**{"mount": "prod", "read_only": False, "timeout_ms": 2000, **over})
 
 
 def connect(f: Fake, settings: dict | None = None, ctx: dict | None = None):
@@ -351,13 +351,13 @@ class TestTheHashicorpVaultBackend:
 
 class TestThePluginEntry:
     async def test_registers_the_backend_on_the_server_a_mount_of_it_shows_the_vault_secrets_resolves_them_and_leaves_no_value_on_disk(self, fake, tmp_path):
-        from qodalis_cli_secrets_hashicorp import plugin as entry
-        from qodalis_cli_server_abstractions import CliSecretFilter
+        from qodalis_server_secrets_hashicorp import plugin as entry
+        from qodalis_server_abstractions import QdSecretFilter
 
         f = fake()
         f.put("apps/db", {"username": "svc", "password": "vault-pass-777"})
         f.put("apps/key", {"value": "vault-api-key-42"})
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
         cli.builder.add_plugin(entry)
         from fastapi.testclient import TestClient
 
@@ -366,7 +366,7 @@ class TestThePluginEntry:
             info = await cli.builder.secret_mounts.create({"id": "prod", "path": "vault/prod", "backend": "hashicorp-vault", "settings": {"address": f.url, "token": TOKEN, "pathPrefix": "apps"}, "readOnly": True})
             assert (info["state"], info["count"], info["writable"]) == ("ok", 2, False)
             secrets = cli.builder.secrets
-            assert sorted(i.name for i in (await secrets.list(CliSecretFilter(managed=False)))["items"]) == ["vault/prod/db", "vault/prod/key"]
+            assert sorted(i.name for i in (await secrets.list(QdSecretFilter(managed=False)))["items"]) == ["vault/prod/db", "vault/prod/key"]
             assert secrets.get_sync("vault/prod/key") == "vault-api-key-42"
             assert await secrets.get("vault/prod/db", "password") == "vault-pass-777"
             for root, _, files in os.walk(tmp_path):

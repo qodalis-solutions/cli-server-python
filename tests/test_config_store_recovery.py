@@ -8,21 +8,21 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.extensions.cli_builder import CliBuilder
-from qodalis_cli.services.cli_command_registry import CliCommandRegistry
-from qodalis_cli_server_abstractions.config import (
-    CliConfigContext,
-    CliConfigError,
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigStoreUnavailableError,
-    CliStoredConfigProvider,
+from qodalis_server.extensions.qd_builder import QdBuilder
+from qodalis_server.services.cli_command_registry import CliCommandRegistry
+from qodalis_server_abstractions.config import (
+    QdConfigContext,
+    QdConfigError,
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigStoreUnavailableError,
+    QdStoredConfigProvider,
     InMemoryConfigStore,
-    cli_config_context,
+    qd_config_context,
 )
-from qodalis_cli_server_abstractions.config.config_store import CliConfigStoredSection
+from qodalis_server_abstractions.config.config_store import QdConfigStoredSection
 
-WRITE = cli_config_context(None, "api")
+WRITE = qd_config_context(None, "api")
 
 
 class FlakyStore(InMemoryConfigStore):
@@ -36,20 +36,20 @@ class FlakyStore(InMemoryConfigStore):
     async def ping(self) -> None:
         self.pings += 1
         if self.down:
-            raise CliConfigStoreUnavailableError("the settings store cannot be reached")
+            raise QdConfigStoreUnavailableError("the settings store cannot be reached")
 
-    async def write(self, provider: str, section: str, changes: Any, expected_version: Any = None) -> CliConfigStoredSection:
+    async def write(self, provider: str, section: str, changes: Any, expected_version: Any = None) -> QdConfigStoredSection:
         if self.down:
-            raise CliConfigStoreUnavailableError("the settings store cannot be reached")
+            raise QdConfigStoreUnavailableError("the settings store cannot be reached")
         return await super().write(provider, section, changes, expected_version)
 
 
-def provider() -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(id="app", title="App", sections=[CliConfigSectionDefinition(id="main", settings=[CliConfigSettingDefinition(key="name", type="string", default="demo")])])
+def provider() -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(id="app", title="App", sections=[QdConfigSectionDefinition(id="main", settings=[QdConfigSettingDefinition(key="name", type="string", default="demo")])])
 
 
 def setup(recovery_seconds: float = 0.02):
-    builder = CliBuilder(CliCommandRegistry())
+    builder = QdBuilder(CliCommandRegistry())
     store = FlakyStore()
     builder.config_registry.replace_default_store(store)
     builder.config_registry.add(provider())
@@ -60,7 +60,7 @@ def setup(recovery_seconds: float = 0.02):
     return builder, store
 
 
-def state(builder: CliBuilder) -> str:
+def state(builder: QdBuilder) -> str:
     return next(s for s in builder.service_health.state() if s["id"] == "config")["state"]
 
 
@@ -73,14 +73,14 @@ async def until(condition, seconds: float = 3.0) -> None:
 
 
 def test_the_recovery_ping_is_every_5_seconds_by_default():
-    assert CliBuilder(CliCommandRegistry()).config_recovery_seconds == 5
+    assert QdBuilder(CliCommandRegistry()).config_recovery_seconds == 5
 
 
 async def test_a_save_that_meets_an_unreachable_store_is_a_503_fails_the_config_entry_and_it_is_ok_again_by_itself():
     builder, store = setup()
     await builder.config.ready()
     store.down = True
-    with pytest.raises(CliConfigError) as info:
+    with pytest.raises(QdConfigError) as info:
         await builder.config.update("app", "main", {"changes": {"name": "x"}}, WRITE)
     assert info.value.status == 503
     assert state(builder) == "failing"
@@ -106,7 +106,7 @@ async def test_stop_ends_the_recovery_ping():
 
 
 async def test_a_store_without_a_ping_only_fails_the_entry():
-    builder = CliBuilder(CliCommandRegistry())
+    builder = QdBuilder(CliCommandRegistry())
     builder.config_registry.replace_default_store(InMemoryConfigStore())
     builder.service_health.register("config", "Settings store")
     builder.config_store_failing("down")

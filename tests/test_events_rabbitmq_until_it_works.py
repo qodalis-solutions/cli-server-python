@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from qodalis_cli_events_rabbitmq.plugin import until_it_works
+from qodalis_server_events_rabbitmq.plugin import until_it_works
 
 
 async def test_one_cancelled_caller_does_not_cancel_the_shared_run_for_the_others():

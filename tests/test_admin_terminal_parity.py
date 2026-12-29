@@ -161,7 +161,7 @@ def test_clients_and_logs_are_typed_tables(admin: AdminHost, monkeypatch: pytest
     ]
     assert body["outputs"][1]["rows"] == [["c1", "events", "2026-11-25T10:00:00.000Z", "-"]]
 
-    from qodalis_cli_admin.services.log_ring_buffer import LogEntry
+    from qodalis_server_admin.services.log_ring_buffer import LogEntry
 
     admin.admin.log_buffer.add(LogEntry("2026-12-03T10:00:00.000Z", "WARN", "slow", None))
     [table] = by_type(v2(admin, "admin logs").body, "table")
@@ -335,7 +335,7 @@ SETTINGS = {"entries": [
 def test_console_config_info_store_and_remove_confirm(console_start):  # noqa: F811
     net = FakeNet()
     net.publish(TICKETS, [{"version": "1.0.0", "config": SETTINGS}, {"version": "1.1.0", "config": SETTINGS}], title="Tickets")
-    net.publish("@acme/cli-dashboard-plain", [{"version": "1.0.0"}])
+    net.publish("@acme/console-plugin-plain", [{"version": "1.0.0"}])
     h = console_start(net=net, anonymous_admin=True)
 
     store = h.run(f"admin console info {TICKETS} --store")
@@ -345,7 +345,7 @@ def test_console_config_info_store_and_remove_confirm(console_start):  # noqa: F
 
     installed = json.loads(h.run(f"admin console install {TICKETS}@1.0.0 --json").text)
     assert (installed["name"], installed["version"]) == (TICKETS, "1.0.0")
-    assert h.run("admin console install @acme/cli-dashboard-plain").exit_code == 0
+    assert h.run("admin console install @acme/console-plugin-plain").exit_code == 0
 
     config = h.run(f"admin console config {TICKETS}")
     assert config.plain.split("\n") == [
@@ -358,7 +358,7 @@ def test_console_config_info_store_and_remove_confirm(console_start):  # noqa: F
         "Change: config set console-plugins.tickets.refreshSeconds <value>",
     ]
     assert json.loads(h.run(f"admin console settings {TICKETS} --json").text) == {"values": {"refreshSeconds": 30}, "version": "0"}
-    assert h.run("admin console config @acme/cli-dashboard-plain").plain == "@acme/cli-dashboard-plain has no settings."
+    assert h.run("admin console config @acme/console-plugin-plain").plain == "@acme/console-plugin-plain has no settings."
     missing = h.run("admin console config @acme/none")
     assert (missing.plain, missing.exit_code) == ("Error: not installed: @acme/none", 1)
 
@@ -371,8 +371,8 @@ def test_console_config_info_store_and_remove_confirm(console_start):  # noqa: F
     assert (declined.plain, declined.exit_code) == ("Not removed.", 0)
     removed = json.loads(h.run(f"admin console remove {TICKETS} --yes --json").text)
     assert removed["name"] == TICKETS
-    assert run_interactive(h.result, "admin console remove @acme/cli-dashboard-plain", [True]).plain == (
-        "Removed @acme/cli-dashboard-plain@1.0.0 (the page plain)."
+    assert run_interactive(h.result, "admin console remove @acme/console-plugin-plain", [True]).plain == (
+        "Removed @acme/console-plugin-plain@1.0.0 (the page plain)."
     )
 
 

@@ -7,15 +7,15 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_users import CliUsersBuilder, ExternalAuthResult, User
-from qodalis_cli_users._http import get_scope_auth
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_users import QdUsersBuilder, ExternalAuthResult, User
+from qodalis_server_users._http import get_scope_auth
 
 from .demo_processors import CliEchoCommandProcessor
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 ACCESS = "server:use"
 DENIED = {"error": "forbidden: this account cannot use this server", "code": "server_access"}
@@ -53,31 +53,31 @@ class Srv:
 
 
 def build(permission: str | None = ACCESS):
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         mcp=True, configure=lambda b: b.add_processor(CliEchoCommandProcessor()),
     ))
-    result.mount_plugin(CliJobsBuilder().build())
-    builder = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000)
+    result.mount_plugin(QdJobsBuilder().build())
+    builder = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000)
     if permission is not None:
         builder.set_server_access_permission(permission)
     users = builder.build()
     result.mount_plugin(users)
-    admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+    admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
         registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
     ))
     result.mount_plugin(admin)
     # A plugin route of the host that is self-service, and one that is not
     extra = APIRouter()
 
-    @extra.get("/api/v1/qcli/hostplugin/mine")
+    @extra.get("/api/v1/qd/hostplugin/mine")
     async def mine():
         return {"ok": True}
 
-    @extra.get("/api/v1/qcli/hostplugin/other")
+    @extra.get("/api/v1/qd/hostplugin/other")
     async def other():
         return {"ok": True}
 
-    @extra.get("/api/v1/qcli/hostplugin/public")
+    @extra.get("/api/v1/qd/hostplugin/public")
     async def public(request: Request):
         ctx = get_scope_auth(request.scope)
         return {"user": ctx.user.name if ctx is not None else None}
@@ -88,9 +88,9 @@ def build(permission: str | None = ACCESS):
 
     result.builder.add_permissions([{"name": "rates:read", "description": "Read rates", "group": "Rates"}], surface="host")
     result.app.include_router(extra)
-    result.public_cli_routes.append("/api/v1/qcli/hostplugin/public")
-    result.add_cli_route_prefix("/api/v1/qcli/hostplugin")
-    result.add_self_service_route("GET", "/api/v1/qcli/hostplugin/mine")
+    result.public_qd_routes.append("/api/v1/qd/hostplugin/public")
+    result.add_qd_route_prefix("/api/v1/qd/hostplugin")
+    result.add_self_service_route("GET", "/api/v1/qd/hostplugin/mine")
     return result, users, admin
 
 
@@ -136,7 +136,7 @@ class TestOptionSet:
         token = srv.user("pub", ["commands:execute"])
         res = srv.c.post(BASE + "/execute", headers=h(token), json={"command": "echo", "value": "hi"})
         assert res.status_code == 403 and res.json() == DENIED
-        res = srv.c.post("/api/qcli/mcp", headers=h(token), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        res = srv.c.post("/api/qd/mcp", headers=h(token), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert res.status_code == 403 and res.json() == DENIED
         res = srv.c.get(BASE + "/hostplugin/other", headers=h(token))
         assert res.status_code == 403 and res.json() == DENIED
@@ -152,10 +152,10 @@ class TestOptionSet:
         # events and logs: the upgrade is refused; the others close 4403 with the reason
         for name in ("events", "logs"):
             with pytest.raises(WebSocketDisconnect) as exc:
-                with srv.c.websocket_connect(f"/ws/qcli/{name}?ticket={tickets[name]}") as ws:
+                with srv.c.websocket_connect(f"/ws/qd/{name}?ticket={tickets[name]}") as ws:
                     ws.receive_text()
             assert exc.value.code == 4403
-        with srv.c.websocket_connect(f"/ws/qcli/shell?ticket={tickets['shell']}") as ws:
+        with srv.c.websocket_connect(f"/ws/qd/shell?ticket={tickets['shell']}") as ws:
             with pytest.raises(WebSocketDisconnect) as exc:
                 ws.receive_text()
         assert exc.value.code == 4403 and exc.value.reason == DENIED["error"]
@@ -170,7 +170,7 @@ class TestOptionSet:
         root = h(srv.root)
         for name in ("events", "logs"):
             ticket = srv.c.post(BASE + "/sessions/ws-ticket", headers=h(token)).json()["ticket"]
-            with srv.c.websocket_connect(f"/ws/qcli/{name}?ticket={ticket}") as ws:
+            with srv.c.websocket_connect(f"/ws/qd/{name}?ticket={ticket}") as ws:
                 assert ws.receive_text()
                 res = srv.c.put(BASE + "/groups/pub-g", headers=root, json={"permissions": ["logs:read"]})
                 assert res.status_code == 200, res.text
@@ -238,7 +238,7 @@ class TestOptionSet:
 
     def test_host_tokens_are_never_subject_to_the_rule(self, srv: Srv):
         pub = srv.user("pub", ["rates:read"])
-        from qodalis_cli_users.services.api_token_manager import ApiTokenCreateOptions
+        from qodalis_server_users.services.api_token_manager import ApiTokenCreateOptions
 
         owner = next(u for u in srv.c.get(BASE + "/users", headers=h(srv.root)).json() if u["name"] == "pub")
         created = srv.c.portal.call(srv.users.api_tokens.create, owner["id"], ApiTokenCreateOptions(
@@ -289,7 +289,7 @@ class TestOptionSet:
         assert all(not e["mutable"] for e in access["entries"])
 
     def test_the_console_is_framed_by_itself_only(self, srv: Srv):
-        res = srv.c.get("/qcli/admin/anything")
+        res = srv.c.get("/qd/admin/anything")
         assert res.headers["content-security-policy"] == "frame-ancestors 'self'"
         assert res.headers["x-frame-options"] == "SAMEORIGIN"
         assert "content-security-policy" not in srv.c.get(BASE + "/version").headers
@@ -300,16 +300,16 @@ class TestOptionSet:
         assert srv.c.get(BASE + "/hostplugin/mine").status_code == 401
 
     def test_plugin_registration_call(self, srv: Srv):
-        srv.users.add_self_service_route("GET", "/api/v1/qcli/hostplugin/other")
+        srv.users.add_self_service_route("GET", "/api/v1/qd/hostplugin/other")
         token = srv.user("pub", ["other:thing"])
         assert srv.c.get(BASE + "/hostplugin/other", headers=h(token)).status_code == 200
         with pytest.raises(ValueError):
-            srv.users.add_self_service_route("GETT", "/api/v1/qcli/x")
+            srv.users.add_self_service_route("GETT", "/api/v1/qd/x")
         with pytest.raises(ValueError):
             srv.result.add_self_service_route("GET", "no-slash")
 
     def test_registration_is_normalised_and_prefixes_cover_the_path_itself(self, srv: Srv):
-        srv.result.add_self_service_route("GET", "/api/v1/qcli/Hostplugin/*")
+        srv.result.add_self_service_route("GET", "/api/v1/qd/Hostplugin/*")
         token = srv.user("pub", ["other:thing"])
         assert srv.c.get(BASE + "/hostplugin/other/", headers=h(token)).status_code == 200
         assert srv.c.get(BASE + "/HostPlugin/other", headers=h(token)).status_code == 404  # past the gate; no such route
@@ -318,25 +318,25 @@ class TestOptionSet:
 
     def test_a_plugin_declares_its_routes_under_its_own_mount(self):
         class P:
-            prefix = "/api/v1/qcli/mine"
+            prefix = "/api/v1/qd/mine"
             router = APIRouter()
-            self_service_routes = ["GET /api/v1/qcli/mine/me"]
+            self_service_routes = ["GET /api/v1/qd/mine/me"]
 
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         result.mount_plugin(P())
-        assert result.self_service_routes == ["GET /api/v1/qcli/mine/me"]
-        P.self_service_routes = ["GET /api/v1/qcli/commands"]
+        assert result.self_service_routes == ["GET /api/v1/qd/mine/me"]
+        P.self_service_routes = ["GET /api/v1/qd/commands"]
         with pytest.raises(ValueError, match="invalid self-service route"):
-            create_cli_server(CliServerOptions()).mount_plugin(P())
+            create_qd_server(QdServerOptions()).mount_plugin(P())
 
     def test_the_identity_plugin_declares_its_signed_in_link_routes(self):
-        from qodalis_cli_identity import CliIdentityBuilder
+        from qodalis_server_identity import QdIdentityBuilder
 
-        result = create_cli_server(CliServerOptions())
-        users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_server_access_permission(ACCESS).build()
+        result = create_qd_server(QdServerOptions())
+        users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_server_access_permission(ACCESS).build()
         result.mount_plugin(users)
-        result.mount_plugin(CliIdentityBuilder().set_public_url("http://localhost").set_secret("s" * 32).build(users))
-        base = "/api/v1/qcli/identity"
+        result.mount_plugin(QdIdentityBuilder().set_public_url("http://localhost").set_secret("s" * 32).build(users))
+        base = "/api/v1/qd/identity"
         assert result.self_service_routes == [
             f"GET {base}/links", f"POST {base}/link-intents", f"POST {base}/links/confirm", f"DELETE {base}/links/*",
         ]
@@ -369,7 +369,7 @@ class TestOptionSet:
         token = srv.user("pub", ["other:thing"])
         res = srv.c.post(BASE + "/tokens", headers=h(token), json={"name": "ci", "expiresInDays": 1})
         raw = res.json()["token"]
-        assert raw.startswith("qcli_pat_")
+        assert raw.startswith("qd_pat_")
         for path in ("/commands", "/jobs"):
             res = srv.c.get(BASE + path, headers=h(raw))
             assert res.status_code == 403 and res.json() == DENIED
@@ -407,14 +407,14 @@ class TestOptionSet:
 
 class TestFraming:
     def test_allowed_origins_replace_self_and_drop_x_frame_options(self):
-        result = create_cli_server(CliServerOptions())
-        admin = CliAdminBuilder().set_allow_framing(["https://store.example", "http://localhost:3000"]).build(AdminBuildDeps(
+        result = create_qd_server(QdServerOptions())
+        admin = QdAdminBuilder().set_allow_framing(["https://store.example", "http://localhost:3000"]).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
         result.mount_plugin(admin)
         try:
             with TestClient(result.app) as c:
-                res = c.get("/qcli/admin/")
+                res = c.get("/qd/admin/")
                 assert res.headers["content-security-policy"] == \
                     "frame-ancestors 'self' https://store.example http://localhost:3000"
                 assert "x-frame-options" not in res.headers
@@ -424,7 +424,7 @@ class TestFraming:
     @pytest.mark.parametrize("origin", ["store.example", "https://a b", "https://a;b", "https://a.example/", 5])
     def test_a_bad_origin_is_refused(self, origin):
         with pytest.raises(ValueError):
-            CliAdminBuilder().set_allow_framing([origin])
+            QdAdminBuilder().set_allow_framing([origin])
 
 
 class TestExternalSignIn:
@@ -435,10 +435,10 @@ class TestExternalSignIn:
                 return None
             return ExternalAuthResult(user=User(id=f"ext-{name}", name=name, email=f"{name}@x"), permissions=[])
 
-        result = create_cli_server(CliServerOptions())
-        users = CliUsersBuilder().set_auth_adapter(adapter).set_server_access_permission(ACCESS).build()
+        result = create_qd_server(QdServerOptions())
+        users = QdUsersBuilder().set_auth_adapter(adapter).set_server_access_permission(ACCESS).build()
         result.mount_plugin(users)
-        admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+        admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
         result.mount_plugin(admin)
@@ -455,11 +455,11 @@ class TestExternalSignIn:
 
 class TestUnprotectedServer:
     def test_the_rule_needs_server_protection(self):
-        result = create_cli_server(CliServerOptions())
-        users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False) \
+        result = create_qd_server(QdServerOptions())
+        users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False) \
             .set_server_access_permission(ACCESS).build()
         result.mount_plugin(users)
-        admin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+        admin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
         result.mount_plugin(admin)

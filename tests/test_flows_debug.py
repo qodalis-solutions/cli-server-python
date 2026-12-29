@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_flows.engine import FlowEngine
-from qodalis_cli_flows.service import FlowsService
-from qodalis_cli_flows.worker import FlowWorker
+from qodalis_server_flows.engine import FlowEngine
+from qodalis_server_flows.service import FlowsService
+from qodalis_server_flows.worker import FlowWorker
 
 from .flows_helpers import ALL, Env, RecordingBus, chain, user
 from .test_flows_service import Permissions, fails
@@ -76,7 +76,7 @@ async def test_a_retry_and_a_wait_are_traced_with_their_events():
     attempts: list[int] = []
 
     async def fail(ctx):
-        from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort
+        from qodalis_server_abstractions import FlowStepError, FlowStepPort
 
         attempts.append(1)
         if len(attempts) == 1:
@@ -163,7 +163,7 @@ async def test_a_mock_ends_the_step_by_its_port_with_its_output_and_is_never_exe
 
     async def real(ctx):
         executed.append("real")
-        from qodalis_cli_server_abstractions import FlowStepPort
+        from qodalis_server_abstractions import FlowStepPort
 
         return FlowStepPort(port="out", output={"text": "real"})
 

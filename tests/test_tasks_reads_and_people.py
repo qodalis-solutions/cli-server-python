@@ -21,7 +21,7 @@ class Rig:
     def call(self, name, args):
         self.n += 1
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **self.w.headers("bob")}
-        return self.w.client.post("/api/qcli/mcp", headers=headers, json={"jsonrpc": "2.0", "id": self.n, "method": "tools/call", "params": {"name": name, "arguments": args}}).json()["result"]
+        return self.w.client.post("/api/qd/mcp", headers=headers, json={"jsonrpc": "2.0", "id": self.n, "method": "tools/call", "params": {"name": name, "arguments": args}}).json()["result"]
 
     def unread(self):
         return sorted(i["id"] for i in self.w.api("get", "/my-work?kind=mentioned", "bob").json()["items"])
@@ -108,7 +108,7 @@ def names(res):
 
 
 def disable_off(w):
-    expect(w.client.put("/api/v1/qcli/users/off", headers=w.headers("root"), json={"disabled": True}), 200)
+    expect(w.client.put("/api/v1/qd/users/off", headers=w.headers("root"), json={"disabled": True}), 200)
     w.call(w.tasks.service.cache.local.delete_by_tag, "directory")
 
 

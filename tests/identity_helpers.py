@@ -1,5 +1,5 @@
 """Test harness of the identity plugin: a fake GitHub (token, user, emails, orgs; ``httpx.MockTransport``) and a real server
-(``create_cli_server``) with the users plugin (protected), the identity plugin and the GitHub provider pointed at the fake."""
+(``create_qd_server``) with the users plugin (protected), the identity plugin and the GitHub provider pointed at the fake."""
 
 from __future__ import annotations
 
@@ -14,18 +14,18 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_identity import (
-    CliIdentityBuilder,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_identity import (
+    QdIdentityBuilder,
     AuthorizeContext,
-    ICliIdentityProvider,
+    IQdIdentityProvider,
     IdentityProfile,
     ProfileContext,
 )
-from qodalis_cli_identity_github import github_identity_provider
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_identity_github import github_identity_provider
+from qodalis_server_users import QdUsersBuilder
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 IDENTITY = f"{BASE}/identity"
 ROOT_PASS = "rootpass1"
 SECRET = "test-identity-secret"
@@ -119,7 +119,7 @@ class FakeGitHub:
         return reply(404, {"message": "Not Found"})
 
 
-class StubProvider(ICliIdentityProvider):
+class StubProvider(IQdIdentityProvider):
     """A provider with a fixed id that is configured and never signs anyone in (the cookie of another provider)."""
 
     title = "Acme"
@@ -153,15 +153,15 @@ def cookie_of(res: httpx.Response) -> str:
 class Harness:
     def __init__(self, **o: Any) -> None:
         self.fake = FakeGitHub()
-        self.cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-        users_builder = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4)
+        self.cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+        users_builder = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4)
         if o.get("trust_proxy"):
             users_builder.set_trust_proxy(o["trust_proxy"])
         if o.get("users"):
             o["users"](users_builder)
         self.users = users_builder.build()
         self.cli.mount_plugin(self.users)
-        builder = CliIdentityBuilder().set_secret(SECRET)
+        builder = QdIdentityBuilder().set_secret(SECRET)
         if o.get("public_url"):
             builder.set_public_url(o["public_url"])
         if o.get("sign_up"):
@@ -278,6 +278,6 @@ def error_of(location: Any) -> dict[str, Optional[str]]:
 
 
 def link(id: str, user_id: str, provider: str, subject: str, login: Optional[str] = None, created_at: int = 1, last_used_at: int = 1) -> Any:
-    from qodalis_cli_identity import IdentityLink
+    from qodalis_server_identity import IdentityLink
 
     return IdentityLink(id=id, user_id=user_id, provider=provider, subject=subject, login=login, created_at=created_at, last_used_at=last_used_at)

@@ -9,9 +9,9 @@ import re
 
 import pytest
 
-from qodalis_cli.secrets.secret_generate import DefaultSecretRandom, generate_secret
-from qodalis_cli.secrets.wordlist import SECRET_WORDS
-from qodalis_cli_server_abstractions import SecretFieldsError
+from qodalis_server.secrets.secret_generate import DefaultSecretRandom, generate_secret
+from qodalis_server.secrets.wordlist import SECRET_WORDS
+from qodalis_server_abstractions import SecretFieldsError
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-28-connections-and-secrets-vectors.json"), encoding="utf-8") as _f:
     FIXTURE = json.load(_f)["generate"]

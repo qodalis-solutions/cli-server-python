@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 
 from .command_helpers import V1, add_users, protect
 
@@ -49,7 +49,7 @@ class Api:
 
 @contextmanager
 def rig(tmp_path):
-    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+    cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
     cli.builder.set_config_audit_store(QueryAuditStore())
     protect(cli)
     with TestClient(cli.app) as client:

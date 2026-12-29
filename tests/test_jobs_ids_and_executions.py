@@ -10,20 +10,20 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_jobs import (
-    CliJobsBuilder,
-    CliJobScheduler,
-    ICliJobScheduler,
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_jobs import (
+    QdJobsBuilder,
+    QdJobScheduler,
+    IQdJobScheduler,
     InMemoryJobStorageProvider,
     InvalidOperationError,
 )
-from qodalis_cli_jobs.mcp_tools import JobsMcpToolProvider
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobOptions,
-    ICliJob,
-    ICliJobExecutionContext,
-    ICliJobStorageProvider,
+from qodalis_server_jobs.mcp_tools import JobsMcpToolProvider
+from qodalis_server_abstractions.jobs import (
+    QdJobOptions,
+    IQdJob,
+    IQdJobExecutionContext,
+    IQdJobStorageProvider,
     JobExecution,
     JobExecutionQuery,
     JobState,
@@ -36,7 +36,7 @@ def now() -> datetime.datetime:
     return datetime.datetime.now(UTC)
 
 
-class CountingJob(ICliJob):
+class CountingJob(IQdJob):
     """Counts its runs and saves the count in the run's properties."""
 
     def __init__(self, sleep: float = 0.0) -> None:
@@ -44,7 +44,7 @@ class CountingJob(ICliJob):
         self._sleep = sleep
 
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         self.calls += 1
         context.properties["calls"] = self.calls
@@ -53,12 +53,12 @@ class CountingJob(ICliJob):
             await asyncio.sleep(self._sleep)
 
 
-class DiscardingJob(ICliJob):
+class DiscardingJob(IQdJob):
     def __init__(self, fail: bool) -> None:
         self._fail = fail
 
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         context.discard()
         await asyncio.sleep(0)
@@ -66,7 +66,7 @@ class DiscardingJob(ICliJob):
             raise RuntimeError("boom")
 
 
-class PerJobOnlyStorage(ICliJobStorageProvider):
+class PerJobOnlyStorage(IQdJobStorageProvider):
     """A store with only the required methods (default query, prune, delete)."""
 
     def __init__(self) -> None:
@@ -98,7 +98,7 @@ def storage() -> InMemoryJobStorageProvider:
 
 @pytest.fixture()
 async def scheduler(storage: InMemoryJobStorageProvider):
-    s = CliJobScheduler(storage)
+    s = QdJobScheduler(storage)
     yield s
     await s.stop()
 
@@ -108,44 +108,44 @@ async def scheduler(storage: InMemoryJobStorageProvider):
 # ---------------------------------------------------------------------------
 
 class TestJobIds:
-    def test_ids_are_the_set_id_or_the_name_numbered_in_order(self, scheduler: CliJobScheduler) -> None:
-        scheduler.register(CountingJob(), CliJobOptions(id="fetch-rates:bnr", name="BNR"))
-        scheduler.register(CountingJob(), CliJobOptions(name="digest"))
-        scheduler.register(CountingJob(), CliJobOptions(name="digest"))
-        scheduler.register(CountingJob(), CliJobOptions())
+    def test_ids_are_the_set_id_or_the_name_numbered_in_order(self, scheduler: QdJobScheduler) -> None:
+        scheduler.register(CountingJob(), QdJobOptions(id="fetch-rates:bnr", name="BNR"))
+        scheduler.register(CountingJob(), QdJobOptions(name="digest"))
+        scheduler.register(CountingJob(), QdJobOptions(name="digest"))
+        scheduler.register(CountingJob(), QdJobOptions())
 
         assert list(scheduler.jobs) == ["fetch-rates:bnr", "digest", "digest-2", "CountingJob"]
         with pytest.raises(InvalidOperationError):
-            scheduler.register(CountingJob(), CliJobOptions(id="digest"))
+            scheduler.register(CountingJob(), QdJobOptions(id="digest"))
         with pytest.raises(ValueError):
-            scheduler.register(CountingJob(), CliJobOptions(id=" "))
+            scheduler.register(CountingJob(), QdJobOptions(id=" "))
 
     async def test_saved_state_is_found_again_after_a_restart(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
         await storage.save_job_state("nightly", JobState(status="paused"))
-        scheduler.register(CountingJob(), CliJobOptions(name="nightly", interval="1h"))
+        scheduler.register(CountingJob(), QdJobOptions(name="nightly", interval="1h"))
 
         await scheduler.start()
 
         assert scheduler.jobs["nightly"].status == "paused"
 
-    def test_ids_are_url_safe(self, scheduler: CliJobScheduler) -> None:
-        scheduler.register(CountingJob(), CliJobOptions(name="reports/daily"))
+    def test_ids_are_url_safe(self, scheduler: QdJobScheduler) -> None:
+        scheduler.register(CountingJob(), QdJobOptions(name="reports/daily"))
 
         assert list(scheduler.jobs) == ["reports-daily"]
         with pytest.raises(ValueError):
-            scheduler.register(CountingJob(), CliJobOptions(id="a/b"))
+            scheduler.register(CountingJob(), QdJobOptions(id="a/b"))
 
     async def test_a_job_the_code_disables_stays_stopped_whatever_was_saved(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
         last_run = now() - datetime.timedelta(hours=2)
         await storage.save_job_state("nightly", JobState(status="active", last_run_at=last_run))
         await storage.save_job_state("weekly", JobState(status="stopped"))
         nightly = CountingJob()
-        scheduler.register(nightly, CliJobOptions(name="nightly", interval="1h", enabled=False))
-        scheduler.register(CountingJob(), CliJobOptions(name="weekly", interval="1h"))
+        scheduler.register(nightly, QdJobOptions(name="nightly", interval="1h", enabled=False))
+        scheduler.register(CountingJob(), QdJobOptions(name="weekly", interval="1h"))
 
         await scheduler.start()
         await asyncio.sleep(0.1)
@@ -156,9 +156,9 @@ class TestJobIds:
         # A stop made at run time is kept
         assert scheduler.jobs["weekly"].status == "stopped"
 
-    def test_scheduler_is_an_ICliJobScheduler_with_read_only_jobs(self, scheduler: CliJobScheduler) -> None:
-        scheduler.register(CountingJob(), CliJobOptions(name="a"))
-        assert isinstance(scheduler, ICliJobScheduler)
+    def test_scheduler_is_an_ICliJobScheduler_with_read_only_jobs(self, scheduler: QdJobScheduler) -> None:
+        scheduler.register(CountingJob(), QdJobOptions(name="a"))
+        assert isinstance(scheduler, IQdJobScheduler)
         with pytest.raises(TypeError):
             scheduler.jobs["b"] = scheduler.jobs["a"]  # type: ignore[index]
 
@@ -169,7 +169,7 @@ class TestJobIds:
 
 class TestScheduling:
     async def test_interval_keeps_its_rhythm_and_runs_an_overdue_job_right_away(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
         last_run = now() - datetime.timedelta(minutes=20)
         await storage.save_job_state("hourly", JobState(status="active", last_run_at=last_run))
@@ -177,8 +177,8 @@ class TestScheduling:
             "overdue", JobState(status="active", last_run_at=now() - datetime.timedelta(hours=3)),
         )
         overdue = CountingJob()
-        scheduler.register(CountingJob(), CliJobOptions(name="hourly", interval="1h"))
-        scheduler.register(overdue, CliJobOptions(name="overdue", interval="1h"))
+        scheduler.register(CountingJob(), QdJobOptions(name="hourly", interval="1h"))
+        scheduler.register(overdue, QdJobOptions(name="overdue", interval="1h"))
 
         await scheduler.start()
         await asyncio.sleep(0.2)
@@ -190,8 +190,8 @@ class TestScheduling:
         # After the run, the next one is an interval later
         assert scheduler.jobs["overdue"].next_run_at > now() + datetime.timedelta(minutes=59)
 
-    async def test_resume_keeps_the_rhythm(self, scheduler: CliJobScheduler) -> None:
-        job_id = scheduler.register(CountingJob(), CliJobOptions(name="hourly", interval="1h"))
+    async def test_resume_keeps_the_rhythm(self, scheduler: QdJobScheduler) -> None:
+        job_id = scheduler.register(CountingJob(), QdJobOptions(name="hourly", interval="1h"))
         await scheduler.start()
         last_run = now() - datetime.timedelta(minutes=30)
         scheduler.jobs[job_id].last_run_at = last_run
@@ -202,17 +202,17 @@ class TestScheduling:
         assert abs((scheduler.jobs[job_id].next_run_at - expected).total_seconds()) < 1
 
     async def test_run_on_start_runs_on_demand_jobs_once_but_not_paused_ones(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
         on_demand, hourly, paused, cron = CountingJob(), CountingJob(sleep=0.1), CountingJob(), CountingJob()
         await storage.save_job_state("paused", JobState(status="paused"))
         await storage.save_job_state(
             "hourly", JobState(status="active", last_run_at=now() - datetime.timedelta(hours=2)),
         )
-        scheduler.register(on_demand, CliJobOptions(name="backfill", run_on_start=True))
-        scheduler.register(hourly, CliJobOptions(name="hourly", interval="1h", run_on_start=True))
-        scheduler.register(paused, CliJobOptions(name="paused", run_on_start=True))
-        scheduler.register(cron, CliJobOptions(name="cron", schedule="0 3 * * *", run_on_start=True))
+        scheduler.register(on_demand, QdJobOptions(name="backfill", run_on_start=True))
+        scheduler.register(hourly, QdJobOptions(name="hourly", interval="1h", run_on_start=True))
+        scheduler.register(paused, QdJobOptions(name="paused", run_on_start=True))
+        scheduler.register(cron, QdJobOptions(name="cron", schedule="0 3 * * *", run_on_start=True))
 
         await scheduler.start()
         await asyncio.sleep(0.4)
@@ -230,9 +230,9 @@ class TestScheduling:
 
 class TestRunContext:
     async def test_properties_are_saved_with_the_execution(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
-        job_id = scheduler.register(CountingJob(), CliJobOptions(name="t"))
+        job_id = scheduler.register(CountingJob(), QdJobOptions(name="t"))
         await scheduler.start()
         await scheduler.trigger(job_id)
         await asyncio.sleep(0.1)
@@ -250,8 +250,8 @@ class TestRunContext:
                 await super().save_execution(execution)
 
         storage = RefusingStore()
-        scheduler = CliJobScheduler(storage)
-        job_id = scheduler.register(CountingJob(), CliJobOptions(name="props"))
+        scheduler = QdJobScheduler(storage)
+        job_id = scheduler.register(CountingJob(), QdJobOptions(name="props"))
         await scheduler.start()
         try:
             await scheduler.trigger(job_id)
@@ -266,10 +266,10 @@ class TestRunContext:
             await scheduler.stop()
 
     async def test_discard_leaves_a_completed_run_out_but_keeps_failures(
-        self, scheduler: CliJobScheduler, storage: InMemoryJobStorageProvider,
+        self, scheduler: QdJobScheduler, storage: InMemoryJobStorageProvider,
     ) -> None:
-        scheduler.register(DiscardingJob(fail=False), CliJobOptions(name="quiet"))
-        scheduler.register(DiscardingJob(fail=True), CliJobOptions(name="broken", max_retries=0))
+        scheduler.register(DiscardingJob(fail=False), QdJobOptions(name="quiet"))
+        scheduler.register(DiscardingJob(fail=True), QdJobOptions(name="broken", max_retries=0))
         await scheduler.start()
 
         await scheduler.trigger("quiet")
@@ -282,8 +282,8 @@ class TestRunContext:
 
     async def test_discard_keeps_the_run_when_the_store_cannot_delete(self) -> None:
         storage = PerJobOnlyStorage()
-        scheduler = CliJobScheduler(storage)
-        scheduler.register(DiscardingJob(fail=False), CliJobOptions(name="quiet"))
+        scheduler = QdJobScheduler(storage)
+        scheduler.register(DiscardingJob(fail=False), QdJobOptions(name="quiet"))
         await scheduler.start()
         await scheduler.trigger("quiet")
         await asyncio.sleep(0.1)
@@ -338,9 +338,9 @@ class TestStorage:
 
     async def test_scheduler_query_merges_the_registered_jobs_for_such_a_store(self) -> None:
         storage = PerJobOnlyStorage()
-        scheduler = CliJobScheduler(storage)
-        scheduler.register(CountingJob(), CliJobOptions(name="a"))
-        scheduler.register(CountingJob(), CliJobOptions(name="b"))
+        scheduler = QdJobScheduler(storage)
+        scheduler.register(CountingJob(), QdJobOptions(name="a"))
+        scheduler.register(CountingJob(), QdJobOptions(name="b"))
         for e in (_execution("a", 3), _execution("b", 2), _execution("gone", 1)):
             await storage.save_execution(e)
 
@@ -372,9 +372,9 @@ class TestStorage:
 @pytest.fixture()
 async def jobs_client():
     plugin = (
-        CliJobsBuilder()
-        .add_job(CountingJob(), CliJobOptions(name="quick", group="Reports"))
-        .add_job(CountingJob(), CliJobOptions(name="slow", group="other"))
+        QdJobsBuilder()
+        .add_job(CountingJob(), QdJobOptions(name="quick", group="Reports"))
+        .add_job(CountingJob(), QdJobOptions(name="slow", group="other"))
         .build()
     )
     app = FastAPI()
@@ -388,7 +388,7 @@ async def jobs_client():
 class TestExecutionsApi:
     async def test_executions_across_jobs_filter_by_job_group_status_and_since(self, jobs_client) -> None:
         client, _ = jobs_client
-        base = "/api/v1/qcli/jobs"
+        base = "/api/v1/qd/jobs"
         for _ in range(2):
             assert (await client.post(f"{base}/quick/trigger")).status_code == 200
             await asyncio.sleep(0.1)
@@ -422,7 +422,7 @@ class TestExecutionsApi:
 
     async def test_history_and_detail_carry_properties(self, jobs_client) -> None:
         client, _ = jobs_client
-        base = "/api/v1/qcli/jobs/quick"
+        base = "/api/v1/qd/jobs/quick"
         await client.post(f"{base}/trigger")
         await asyncio.sleep(0.1)
 
@@ -433,7 +433,7 @@ class TestExecutionsApi:
 
     async def test_mcp_jobs_history_carries_properties(self, jobs_client) -> None:
         client, plugin = jobs_client
-        await client.post("/api/v1/qcli/jobs/quick/trigger")
+        await client.post("/api/v1/qd/jobs/quick/trigger")
         await asyncio.sleep(0.1)
 
         tools = {t.name: t for t in JobsMcpToolProvider(plugin.scheduler).get_tools(McpCallContext())}

@@ -7,8 +7,8 @@ from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, event_subscriber_key
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, event_subscriber_key
 
 from .command_helpers import V1, add_users, protect
 
@@ -20,19 +20,19 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def test_a_caller_who_may_read_the_flow_gets_its_history_and_its_row_the_others_get_404_unknown_subscriber():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=False))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=False))
     protect(cli)
     registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-    registry.for_source("qodalis-cli-flows").register(
+    registry.for_source("qodalis-server-flows").register(
         "flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "secret-id", "title": "secret flow", "readPermission": "flows:read"}],
     )
-    key = event_subscriber_key({"kind": "flow", "pattern": "user:created", "source": "qodalis-cli-flows", "id": "secret-id"})
+    key = event_subscriber_key({"kind": "flow", "pattern": "user:created", "source": "qodalis-server-flows", "id": "secret-id"})
     assert key == "flow~secret-id"
     with TestClient(cli.app) as c:
         tokens = add_users(c, {"admin": ["events:read", "events:admin"], "full": ["events:read", "events:admin", "flows:read"]})
         for _ in range(3):
-            cli.event_bus.count_subscriber("qodalis-cli-flows", "flow", "secret-id", "delivered")
-        cli.event_bus.count_subscriber("qodalis-cli-flows", "flow", "secret-id", "failed")
+            cli.event_bus.count_subscriber("qodalis-server-flows", "flow", "secret-id", "delivered")
+        cli.event_bus.count_subscriber("qodalis-server-flows", "flow", "secret-id", "failed")
         input_ = c.portal.call(cli.event_bus.sample_input)
         cli.event_bus.stats.sample({**input_, "now": time.time()})
 

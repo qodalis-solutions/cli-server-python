@@ -15,22 +15,22 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import plugin as databases
-from qodalis_cli_jobs import plugin as jobs
-from qodalis_cli_reports import plugin as reports_entry
-from qodalis_cli_reports import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, ReportsService
-from qodalis_cli_reports.plugin import settings as reports_settings
-from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import plugin as databases
+from qodalis_server_jobs import plugin as jobs
+from qodalis_server_reports import plugin as reports_entry
+from qodalis_server_reports import REPORTS_DEFINITIONS_PREFIX, REPORTS_PROVIDERS_PREFIX, ReportsService
+from qodalis_server_reports.plugin import settings as reports_settings
+from qodalis_server_abstractions import QdPluginEntryInfo
 
 from .reports_schedule_helpers import sales_report
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def server(tmp_path: Any, configure: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
 
 
 def states(result: Any) -> dict[str, dict[str, Any]]:
@@ -57,12 +57,12 @@ def plans_report(**over: Any) -> dict[str, Any]:
 
 class TestOnDatabasesAndJobs:
     def test_sqlite_tables_the_shared_service_capabilities_a_schedule_as_a_job_after_a_restart_and_the_link_secret_kept(self, tmp_path):
-        options = {"data_sources": {"app.h": handler}, "public_base_url": "https://qcli.test"}
+        options = {"data_sources": {"app.h": handler}, "public_base_url": "https://qd.test"}
         first = server(tmp_path, full(**options))
         with TestClient(first.app) as client:
             st = states(first)
             assert [(n, st[n]["status"]) for n in ("databases", "jobs", "reports")] == [("databases", "loaded"), ("jobs", "loaded"), ("reports", "loaded")]
-            assert st["reports"]["package"] == "qodalis-cli-server-plugin-reports" and st["reports"]["source"] == "code"
+            assert st["reports"]["package"] == "qodalis-server-plugin-reports" and st["reports"]["source"] == "code"
             service = first.builder.plugin_services.get("reports")
             assert isinstance(service, ReportsService)
             caps = client.get(f"{V1}/capabilities").json()
@@ -79,21 +79,21 @@ class TestOnDatabasesAndJobs:
             assert client.get(f"{V1}/reports/plans/export", params={"format": "json"}).status_code == 200
             run_id = client.get(f"{V1}/reports/plans/runs").json()["items"][0]["id"]
             link = client.post(f"{V1}/reports/plans/runs/{run_id}/link", json={"format": "json"}).json()
-            assert link["url"].startswith("https://qcli.test/api/qcli/reports/files/")
-            assert client.get(link["url"].replace("https://qcli.test", "")).status_code == 200
+            assert link["url"].startswith("https://qd.test/api/qd/reports/files/")
+            assert client.get(link["url"].replace("https://qd.test", "")).status_code == 200
             # on a database the secret lives in the shared store, not in a file
             assert not (tmp_path / "data" / "plugin-data" / "reports" / "link-secret").exists()
             assert os.path.isdir(tmp_path / "data" / "reports" / "files" / run_id)
             migrations = client.get(f"{V1}/databases/main/migrations").json()
-            assert "qcli-reports" in migrations["sources"]
+            assert "qd-reports" in migrations["sources"]
         db = sqlite3.connect(tmp_path / "data" / "plugin-data" / "databases" / "reports.db")
         try:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            assert {"QcliReports", "QcliReportRuns", "QcliReportSchedules", "QcliReportFavorites", "QcliReportSettings"} <= tables
-            assert db.execute('SELECT COUNT(*) FROM "QcliReportRuns"').fetchone() == (1,)
-            secret = db.execute('SELECT "Value" FROM "QcliReportSettings" WHERE "Name" = ?', ("reports.linkSecret",)).fetchone()[0]
+            assert {"QdReports", "QdReportRuns", "QdReportSchedules", "QdReportFavorites", "QdReportSettings"} <= tables
+            assert db.execute('SELECT COUNT(*) FROM "QdReportRuns"').fetchone() == (1,)
+            secret = db.execute('SELECT "Value" FROM "QdReportSettings" WHERE "Name" = ?', ("reports.linkSecret",)).fetchone()[0]
             assert len(secret) == 64
-            assert db.execute('SELECT "Source" FROM "QcliMigrations" WHERE "Source" = ?', ("qcli-reports",)).fetchall()
+            assert db.execute('SELECT "Source" FROM "QdMigrations" WHERE "Source" = ?', ("qd-reports",)).fetchall()
         finally:
             db.close()
 
@@ -103,7 +103,7 @@ class TestOnDatabasesAndJobs:
             assert client.get(f"{V1}/reports/plans").json()["origin"] == "ui"
             assert client.get(f"{V1}/reports/plans/runs").json()["total"] == 1
             assert f"reports:schedule:{schedule['id']}" in [j["id"] for j in client.get(f"{V1}/jobs").json()]
-            assert client.get(link["url"].replace("https://qcli.test", "")).status_code == 200
+            assert client.get(link["url"].replace("https://qd.test", "")).status_code == 200
             assert not (tmp_path / "data" / "plugin-data" / "reports" / "link-secret").exists()
             ran = client.post(f"{V1}/reports/plans/run", json={}).json()
             assert ran["datasets"]["d"]["rows"] == [["free", 3]]
@@ -112,7 +112,7 @@ class TestOnDatabasesAndJobs:
 def placeholder_entry(plugin_id: str, order: int, create: Any) -> Any:
     """An entry module of another plugin (``plugin``, ``order`` and ``create_plugin``)."""
     module = types.ModuleType(f"acme_{plugin_id}")
-    module.plugin = CliPluginEntryInfo(id=plugin_id, package=f"acme-{plugin_id}")  # type: ignore[attr-defined]
+    module.plugin = QdPluginEntryInfo(id=plugin_id, package=f"acme-{plugin_id}")  # type: ignore[attr-defined]
     module.order = order  # type: ignore[attr-defined]
     module.create_plugin = create  # type: ignore[attr-defined]
     return module
@@ -165,7 +165,7 @@ class TestSettingsAndOptions:
             assert second.builder.plugin_services.get("reports").link_secret == secret
         # a setting wins and nothing is written
         other = tmp_path / "other"
-        third = create_cli_server(CliServerOptions(data_dir=str(other / "data"), configure=lambda b: b.add_plugin(reports_entry, {"linkSecret": "from-settings"})))
+        third = create_qd_server(QdServerOptions(data_dir=str(other / "data"), configure=lambda b: b.add_plugin(reports_entry, {"linkSecret": "from-settings"})))
         with TestClient(third.app):
             assert third.builder.plugin_services.get("reports").link_secret == "from-settings"
         assert not (other / "data" / "plugin-data" / "reports" / "link-secret").exists()
@@ -207,12 +207,12 @@ class TestSettingsAndOptions:
         def configure(b: Any) -> None:
             b.add_plugin(jobs)
             b.add_plugin(reports_entry, {"reports": [code_report], "data_sources": {"app.h": handler}, "data_providers": [Provider()], "exporters": [Exporter()],
-                                         "delivery": Hook(), "public_base_url": "https://qcli.test/"})
+                                         "delivery": Hook(), "public_base_url": "https://qd.test/"})
 
         result = server(tmp_path, configure)
         with TestClient(result.app) as client:
             service = result.builder.plugin_services.get("reports")
-            assert service.delivery is not None and service.public_base_url == "https://qcli.test/"
+            assert service.delivery is not None and service.public_base_url == "https://qd.test/"
             listed = {i["id"]: i["origin"] for i in client.get(f"{V1}/reports").json()["items"]}
             assert listed["from.code"] == "code"
             assert client.post(f"{V1}/reports/from.code/run", json={}).json()["datasets"]["d"]["rows"] == [[1]]
@@ -299,17 +299,17 @@ class TestSharedWithOtherPlugins:
 
 class TestCapabilitiesAndPackaging:
     def test_the_plugin_reports_its_capabilities_and_a_mounted_plugin_puts_them_in_the_capabilities_endpoint(self, tmp_path):
-        from qodalis_cli_reports import CliReportsBuilder
+        from qodalis_server_reports import QdReportsBuilder
 
-        plugin = CliReportsBuilder().set_console_dir(False).build()
+        plugin = QdReportsBuilder().set_console_dir(False).build()
         assert plugin.capabilities() == {"reports": {"formats": plugin.capabilities()["reports"]["formats"], "queuedFormats": [], "timeoutSeconds": 60, "schedules": False, "delivery": [], "builder": False, "attachments": False}}
         assert [f["format"] for f in plugin.capabilities()["reports"]["formats"]] == ["csv", "json", "html", "svg"]
         assert plugin.capabilities()["reports"]["formats"][0] == {"format": "csv", "title": plugin.capabilities()["reports"]["formats"][0]["title"], "contentType": "text/csv; charset=utf-8"}
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         with TestClient(result.app) as client:
-            assert "reports" not in client.get("/api/qcli/capabilities").json()
+            assert "reports" not in client.get("/api/qd/capabilities").json()
             result.mount_plugin(plugin)
-            for path in ("/api/qcli/capabilities", "/api/v1/qcli/capabilities"):
+            for path in ("/api/qd/capabilities", "/api/v1/qd/capabilities"):
                 body = client.get(path).json()
                 assert set(body["reports"]) == {"formats", "queuedFormats", "timeoutSeconds", "schedules", "delivery", "builder", "attachments"}
                 assert "os" in body or "shell" in body
@@ -318,21 +318,21 @@ class TestCapabilitiesAndPackaging:
     def test_the_entry_point_names_and_the_plugin_infos(self):
         def entry_points(package: str) -> dict[str, str]:
             with open(os.path.join(ROOT, "plugins", package, "pyproject.toml"), "rb") as f:
-                return tomllib.load(f)["project"]["entry-points"]["qodalis_cli.plugins"]
+                return tomllib.load(f)["project"]["entry-points"]["qodalis_server.plugins"]
 
-        assert entry_points("reports") == {"reports": "qodalis_cli_reports.plugin:create_plugin"}
-        assert entry_points("reports-xlsx") == {"reports-xlsx": "qodalis_cli_reports_xlsx.plugin:create_plugin"}
-        assert entry_points("reports-pdf") == {"reports-pdf": "qodalis_cli_reports_pdf.plugin:create_plugin"}
+        assert entry_points("reports") == {"reports": "qodalis_server_reports.plugin:create_plugin"}
+        assert entry_points("reports-xlsx") == {"reports-xlsx": "qodalis_server_reports_xlsx.plugin:create_plugin"}
+        assert entry_points("reports-pdf") == {"reports-pdf": "qodalis_server_reports_pdf.plugin:create_plugin"}
         info = reports_entry.plugin
-        assert (info.id, info.package, info.provides) == ("reports", "qodalis-cli-server-plugin-reports", ["reports"])
+        assert (info.id, info.package, info.provides) == ("reports", "qodalis-server-plugin-reports", ["reports"])
         assert info.optional == {"jobs": "*", "messaging": "*", "data-explorer": "*"}
         assert reports_entry.order == 70
 
     async def test_the_xlsx_entry_adds_its_exporter_to_the_shared_service_and_needs_the_reports_plugin(self):
-        from qodalis_cli_reports import CliReportsBuilder
-        from qodalis_cli_reports_xlsx import plugin as xlsx_entry
+        from qodalis_server_reports import QdReportsBuilder
+        from qodalis_server_reports_xlsx import plugin as xlsx_entry
 
-        service = CliReportsBuilder().set_console_dir(False).build().service
+        service = QdReportsBuilder().set_console_dir(False).build().service
 
         class Services:
             def __init__(self, found: dict[str, Any]) -> None:
@@ -352,7 +352,7 @@ class TestCapabilitiesAndPackaging:
         assert xlsx_entry.order == 71 and xlsx_entry.plugin.requires == {"reports": "*"}
 
     def test_the_pdf_entry_on_a_server_adds_pdf_and_png(self, tmp_path):
-        from qodalis_cli_reports_pdf import plugin as pdf_entry
+        from qodalis_server_reports_pdf import plugin as pdf_entry
 
         result = server(tmp_path, lambda b: (b.add_plugin(reports_entry), b.add_plugin(pdf_entry)))
         with TestClient(result.app) as client:
@@ -362,7 +362,7 @@ class TestCapabilitiesAndPackaging:
         assert pdf_entry.order == 71
 
     def test_the_xlsx_entry_on_a_server_adds_xlsx_to_the_capabilities(self, tmp_path):
-        from qodalis_cli_reports_xlsx import plugin as xlsx_entry
+        from qodalis_server_reports_xlsx import plugin as xlsx_entry
 
         result = server(tmp_path, lambda b: (b.add_plugin(reports_entry), b.add_plugin(xlsx_entry)))
         with TestClient(result.app) as client:

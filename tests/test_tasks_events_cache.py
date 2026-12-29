@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qodalis_cli_server_abstractions import CliEventPrincipal, audience_allows, has_cli_permission
+from qodalis_server_abstractions import QdEventPrincipal, audience_allows, has_qd_permission
 
 from .tasks_api_helpers import expect, make_project, make_task, match, spy, status_of, world
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.parametrize("store", ["memory", "sql"])
 def principal(w, name):
     """A principal as the events socket builds one for a signed-in account."""
     permissions = ["*"] if name == "root" else USERS.get(name, [])
-    return CliEventPrincipal(can=lambda p: has_cli_permission(permissions, p), user_id=w.ids[name])
+    return QdEventPrincipal(can=lambda p: has_qd_permission(permissions, p), user_id=w.ids[name])
 
 
 def receivers(w, event):
@@ -104,7 +104,7 @@ def test_events_carry_the_names_of_the_fields_never_values(store):
         for secret in ["Plan the", "launch", "notes", "urgent", "Review"]:
             assert secret not in text
         # the data schema in the catalog agrees
-        catalog = w.client.get("/api/v1/qcli/events/catalog?size=100&q=task", headers=w.headers("root")).json()
+        catalog = w.client.get("/api/v1/qd/events/catalog?size=100&q=task", headers=w.headers("root")).json()
         declared = catalog.get("items") or catalog.get("types") or catalog
         match(next(d for d in declared if d["type"] == "task:updated"), {"audience": "authenticated", "group": "Tasks"})
 

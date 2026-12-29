@@ -6,8 +6,8 @@ import asyncio
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_server_abstractions import FlowStepPort, FlowStepType
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_abstractions import FlowStepPort, FlowStepType
 
 from .flows_actions_helpers import actions_rig
 

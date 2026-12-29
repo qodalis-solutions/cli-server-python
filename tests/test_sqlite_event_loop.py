@@ -8,7 +8,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 
-from qodalis_cli_databases import sqlite_connection
+from qodalis_server_databases import sqlite_connection
 
 
 class SlowSqlite(sqlite3.Connection):
@@ -62,7 +62,7 @@ async def test_a_slow_statement_does_not_stall_the_event_loop():
 async def test_a_connection_opened_for_one_thread_still_works_on_the_loop_and_says_so_once_at_debug(caplog):
     import logging
 
-    caplog.set_level(logging.DEBUG, logger="qodalis_cli.databases")
+    caplog.set_level(logging.DEBUG, logger="qodalis_server.databases")
     db = sqlite3.connect(":memory:")
     connection = sqlite_connection(db)
     async with connection.session() as session:
@@ -74,7 +74,7 @@ async def test_a_connection_opened_for_one_thread_still_works_on_the_loop_and_sa
 
 
 async def test_the_messaging_store_does_not_stall_the_event_loop_either():
-    from qodalis_cli_messaging.sql_store import SqlMessagingStore
+    from qodalis_server_messaging.sql_store import SqlMessagingStore
 
     db = sqlite3.connect(":memory:", check_same_thread=False, factory=SlowSqlite)
     store = SqlMessagingStore(sqlite_connection(db))

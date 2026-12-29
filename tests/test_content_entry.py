@@ -11,10 +11,10 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_content import plugin as content
-from qodalis_cli_jobs import plugin as jobs
-from qodalis_cli_databases import plugin as databases
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_content import plugin as content
+from qodalis_server_jobs import plugin as jobs
+from qodalis_server_databases import plugin as databases
 
 from .content_helpers import ADMIN, PUBLIC, Feeds
 
@@ -22,7 +22,7 @@ RSS = "https://ecb.example/feed.xml"
 
 
 def server(tmp_path: Any, configure: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
 
 
 def states(result: Any) -> dict[str, dict[str, Any]]:
@@ -42,7 +42,7 @@ def test_entry_in_memory_with_sources_jobs_and_a_public_base_url(tmp_path):
         assert client.get(f"{ADMIN}/sources/ecb").status_code in (200, 401)  # anonymous server: open
         listing = client.get(f"{PUBLIC}/articles")
         assert listing.status_code == 200 and listing.headers["cache-control"] == "public, max-age=5"
-        ids = {j["id"] for j in client.get("/api/v1/qcli/jobs").json()}
+        ids = {j["id"] for j in client.get("/api/v1/qd/jobs").json()}
         assert {"content-publish-scheduled", "content-import:ecb"} <= ids
         assert client.post(f"{ADMIN}/sources/ecb/fetch").json()["added"] == 2
         assert client.get(f"{PUBLIC}/sitemap.xml").text.count("https://example.com/blog/") == 2
@@ -61,8 +61,8 @@ def test_entry_on_the_databases_plugin_keeps_the_content_in_its_database(tmp_pat
         assert client.get(f"{PUBLIC}/articles/persisted").status_code == 200
     db = sqlite3.connect(tmp_path / "data" / "plugin-data" / "databases" / "main.db")
     try:
-        assert db.execute('SELECT "Title" FROM "QcliContentArticles"').fetchall() == [("Persisted",)]
-        assert db.execute('SELECT "Source" FROM "QcliMigrations"').fetchall() == [("qcli-content",), ("qcli-content",)]
+        assert db.execute('SELECT "Title" FROM "QdContentArticles"').fetchall() == [("Persisted",)]
+        assert db.execute('SELECT "Source" FROM "QdMigrations"').fetchall() == [("qd-content",), ("qd-content",)]
     finally:
         db.close()
 
@@ -75,9 +75,9 @@ def test_entry_naming_a_database_without_the_databases_plugin_needs_configuratio
 
 
 def test_entry_declares_its_settings_and_optional_dependencies():
-    from qodalis_cli_content.plugin import plugin as info, settings
+    from qodalis_server_content.plugin import plugin as info, settings
 
-    assert info.id == "content" and info.package == "qodalis-cli-server-plugin-content" and info.optional == {"databases": "*"}
+    assert info.id == "content" and info.package == "qodalis-server-plugin-content" and info.optional == {"databases": "*"}
     assert [s.key for s in settings()] == ["database", "publicBaseUrl", "publicApiBaseUrl", "cacheSeconds", "feedTitle", "feedDescription"]
 
 
@@ -86,7 +86,7 @@ def test_the_demo_server_serves_the_public_api_without_sign_in():
     demo = os.path.join(root, "demo")
     sys.path.insert(0, demo)
     try:
-        spec = importlib.util.spec_from_file_location("qcli_demo_main_content", os.path.join(demo, "main.py"))
+        spec = importlib.util.spec_from_file_location("qd_demo_main_content", os.path.join(demo, "main.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     finally:

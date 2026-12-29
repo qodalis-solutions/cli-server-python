@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli_reports import IReportDataProvider, ReportError
+from qodalis_server_reports import IReportDataProvider, ReportError
 
 from .reports_helpers import ADMIN, EVERYTHING, build_plugin, client_of, sample_report, user
 

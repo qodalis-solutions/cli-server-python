@@ -1,4 +1,4 @@
-# qodalis-cli-server-plugin-content
+# qodalis-server-plugin-content
 
 Articles and news links for Qodalis servers: slugs with redirects, statuses with scheduling, categories, tags and custom
 taxonomies, SEO fields, revisions, **feed importers** (RSS and Atom, as jobs), **moderated comments**, a **public API** with
@@ -7,17 +7,17 @@ plugin, API and JSON exist on the Node and .NET servers (design:
 `web-cli/docs/superpowers/specs/2026-12-14-content-plugin-design.md`).
 
 ```bash
-pip install qodalis-cli-server-plugin-content            # in memory
-pip install "qodalis-cli-server-plugin-content[database]"  # + the databases plugin for a database store
+pip install qodalis-server-plugin-content            # in memory
+pip install "qodalis-server-plugin-content[database]"  # + the databases plugin for a database store
 ```
 
 ## Use
 
 ```python
-from qodalis_cli_content import CliContentBuilder
+from qodalis_server_content import QdContentBuilder
 
 content = (
-    CliContentBuilder()
+    QdContentBuilder()
     .use_database(databases, "main")                    # a database of the databases plugin; no call: in memory
     .public_base_url("https://example.com/blog")        # feed and sitemap links are <url>/<slug>
     .add_source(id="ecb", name="ECB", feed_url="https://example.com/feed.xml",
@@ -43,10 +43,10 @@ Sources given in code are upserted at startup: the fields set in code win over t
 
 ## Data
 
-Tables follow the plugin table rule (`Qcli` + PascalCase; `table_prefix`, `schema` and per-table `tables` come from the
-databases runner): `QcliContentArticles`, `QcliContentSlugs`, `QcliContentCategories`, `QcliContentArticleCategories`,
-`QcliContentTags`, `QcliContentTerms`, `QcliContentRevisions`, `QcliContentSources`, `QcliContentComments`,
-`QcliContentReports`, `QcliContentSettings`. They are the migration source **`qcli-content`** (a `code` source of the
+Tables follow the plugin table rule (`Qd` + PascalCase; `table_prefix`, `schema` and per-table `tables` come from the
+databases runner): `QdContentArticles`, `QdContentSlugs`, `QdContentCategories`, `QdContentArticleCategories`,
+`QdContentTags`, `QdContentTerms`, `QdContentRevisions`, `QdContentSources`, `QdContentComments`,
+`QdContentReports`, `QdContentSettings`. They are the migration source **`qd-content`** (a `code` source of the
 databases plugin) on PostgreSQL, MySQL, SQL Server and SQLite; the store applies it before its first use, and `use_database`
 adds it to the database's runner so the databases plugin shows it. `SourceUrl` is unique (at most 450 characters).
 
@@ -116,7 +116,7 @@ Route rules (on a protected server): the admin API needs `content:read` (GET) / 
 Every change is audited: `content.article.create|update|publish|hide|delete|restore`, `content.category.*`,
 `content.source.create|update|delete|fetch`, `content.comment.approve|spam|delete|pending`, `content.settings.update`.
 
-## Admin API — `/api/v1/qcli/content`
+## Admin API — `/api/v1/qd/content`
 
 `GET|POST /articles`, `GET|PUT|DELETE /articles/{id}` (the slug works for a read), `POST /articles/bulk`,
 `GET /articles/{id}/revisions`, `GET /articles/{id}/revisions/{rev}`, `POST /articles/{id}/revisions/{rev}/restore`,
@@ -133,15 +133,15 @@ the link, 1-200 chars; matching items are skipped), `maxAgeDays` (1-3650 or `nul
 `color` (`#rrggbb`), `website` (absolute http(s), max 300), `group` (same pattern as source ids, max 64: sources of one group are
 language variants of one publication). Skipped items are not stored (no tombstone) and are skipped before the dedupe. `publishedAt` is
 `min(item date, now)`. With `allowImages`, an item without an enclosure or media image takes the first absolute http(s)
-`<img src>` (max 700 chars) of its description or content. `CliContentBuilder().on_import(hook)` (or the `on_import` plugin option)
+`<img src>` (max 700 chars) of its description or content. `QdContentBuilder().on_import(hook)` (or the `on_import` plugin option)
 registers one sync or async callback for every new item before it is saved: `hook(ctx: ContentImportContext)` with `ctx.source`,
 `title`, `excerpt`, `source_url`, `language`, mutable `terms` and `categories`, and `skip`; an exception fails that item only
-(logged, counted in the source's `lastError`). `CliContentBuilder().background(False)` (option `background=False`) registers no
+(logged, counted in the source's `lastError`). `QdContentBuilder().background(False)` (option `background=False`) registers no
 `content-import:*` / `content-publish-scheduled` jobs in this process (another process with the same store runs them); "fetch now"
-still imports inline and code sources are still upserted. Schema: migration `2` of `qcli-content` adds the nullable columns
-`ExcludeUrlPatterns`, `MaxAgeDays`, `ShortName`, `Color`, `Website` and `Group` to `QcliContentSources`.
+still imports inline and code sources are still upserted. Schema: migration `2` of `qd-content` adds the nullable columns
+`ExcludeUrlPatterns`, `MaxAgeDays`, `ShortName`, `Color`, `Website` and `Group` to `QdContentSources`.
 
-## Public API — `/api/qcli/content/public`
+## Public API — `/api/qd/content/public`
 
 Anonymous, published articles with `publishedAt <= now` only: `GET /articles`, `GET /articles/{slug}`,
 `GET /articles/{slug}/comments`, `POST /articles/{slug}/comments`, `PATCH|DELETE /comments/{id}`,
@@ -151,7 +151,7 @@ Anonymous, published articles with `publishedAt <= now` only: `GET /articles`, `
 `taxonomy.<key>=A,B` (OR within a key), `match=any|all` (default `all`; `400` otherwise), and `languageFallback=<lang>` with `language`
 (per source group: the sources in `language`, else in the fallback language, else the group's first source by id; articles without a
 source use the plain language filter). On a server protected by the users plugin these paths are served without sign-in (the plugin declares them as
-`public_cli_routes`, which must lie under the plugin's own extra router and never on the CLI's own API or another plugin's mount); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
+`public_qd_routes`, which must lie under the plugin's own extra router and never on the CLI's own API or another plugin's mount); a valid sign-in is still recognized, so a signed-in reader comments as themselves.
 
 ## Terminal commands
 
@@ -174,7 +174,7 @@ source use the plain language filter). On a server protected by the users plugin
 ## Console page
 
 `@qodalis/console-module-content` (group `content`, permission `content:read`) is embedded in the package (`console/`) and
-served at `/qcli/modules/content` when mounted. `python scripts/copy_console.py` copies it from the sibling `qodalis-console`
+served at `/qd/modules/content` when mounted. `python scripts/copy_console.py` copies it from the sibling `qodalis-console`
 checkout or the npm package; without a build the plugin works and logs a warning.
 
 ## Tests

@@ -1,6 +1,6 @@
 """Regression: users and admin plugins mounted together must not collide.
 
-Both plugins are mounted at /api/v1/qcli in the demo server. The admin
+Both plugins are mounted at /api/v1/qd in the demo server. The admin
 Console keeps /auth/login; the users plugin logs in via POST /sessions.
 """
 
@@ -15,8 +15,8 @@ from httpx import ASGITransport, AsyncClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder  # noqa: E402
-from qodalis_cli_users import CliUsersBuilder  # noqa: E402
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder  # noqa: E402
+from qodalis_server_users import QdUsersBuilder  # noqa: E402
 from tests.test_admin_plugin import (  # noqa: E402
     _StubBuilder,
     _StubEventSocketManager,
@@ -24,7 +24,7 @@ from tests.test_admin_plugin import (  # noqa: E402
     _StubRegistry,
 )
 
-PREFIX = "/api/v1/qcli"
+PREFIX = "/api/v1/qd"
 ADMIN_USER = "dashadmin"
 ADMIN_PASS = "dashpass"
 ROOT_PASS = "rootpass"
@@ -33,7 +33,7 @@ ROOT_PASS = "rootpass"
 @pytest.fixture()
 async def client():
     admin_plugin = (
-        CliAdminBuilder()
+        QdAdminBuilder()
         .set_credentials(ADMIN_USER, ADMIN_PASS)
         .set_jwt_secret("coexistence-test-secret")
         .build(
@@ -44,7 +44,7 @@ async def client():
             )
         )
     )
-    users_plugin = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    users_plugin = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     await users_plugin.startup()
 
     app = FastAPI()

@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows.flow_yaml import flow_yaml_schema, read_flow_yaml, write_flow_yaml
-from qodalis_cli_flows.model import canonicalize
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.validate import FlowValidationContext, validate_definition
-from qodalis_cli_server_abstractions import FlowStepType
+from qodalis_server_flows.flow_yaml import flow_yaml_schema, read_flow_yaml, write_flow_yaml
+from qodalis_server_flows.model import canonicalize
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.validate import FlowValidationContext, validate_definition
+from qodalis_server_abstractions import FlowStepType
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "flows")
 

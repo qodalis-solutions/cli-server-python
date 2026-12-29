@@ -12,17 +12,17 @@ from typing import Any, Optional
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_content import (
+from qodalis_server_content import (
     CONTENT_PREFIX,
     CONTENT_PUBLIC_PREFIX,
-    CliContentBuilder,
-    CliContentPlugin,
+    QdContentBuilder,
+    QdContentPlugin,
     MemoryContentStore,
 )
-from qodalis_cli_content.sql_store import SqlContentStore
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_users.server_protection import declared_permission
-from qodalis_cli_users.services.auth_service import has_permission
+from qodalis_server_content.sql_store import SqlContentStore
+from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_users.server_protection import declared_permission
+from qodalis_server_users.services.auth_service import has_permission
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "content")
 #: Real dialects, when a database is given: ``CONTENT_TEST_PG=postgresql://user:pw@host:port/db`` and
@@ -33,7 +33,7 @@ _PENDING: list[Any] = []
 
 
 class LazyConnection:
-    """A ``CliSqlConnection`` that opens its pool in the running loop (a test's own) on first use."""
+    """A ``QdSqlConnection`` that opens its pool in the running loop (a test's own) on first use."""
 
     def __init__(self, dialect: str, url: str) -> None:
         self.dialect = dialect
@@ -47,7 +47,7 @@ class LazyConnection:
         @asynccontextmanager
         async def run():
             if self.opened is None:
-                from qodalis_cli_databases.plugin import open_connection
+                from qodalis_server_databases.plugin import open_connection
 
                 self.opened, self.close = await open_connection(self.dialect, self.url, "")
             async with self.opened.session() as db:
@@ -122,13 +122,13 @@ def make_store(kind: str) -> tuple[Any, Optional[Any]]:
     connection = sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False))
     if kind == "sqlite":
         return SqlContentStore(connection), None
-    databases = CliDatabasesBuilder().add_database("main", CliMigrationDatabaseOptions(connection)).build()
+    databases = QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(connection)).build()
     return None, databases
 
 
-def build_plugin(kind: str = "memory", clock: Optional[Clock] = None, feeds: Optional[Feeds] = None, **options: Any) -> CliContentPlugin:
+def build_plugin(kind: str = "memory", clock: Optional[Clock] = None, feeds: Optional[Feeds] = None, **options: Any) -> QdContentPlugin:
     store, databases = make_store(kind)
-    builder = CliContentBuilder().set_clock((clock or Clock()).now)
+    builder = QdContentBuilder().set_clock((clock or Clock()).now)
     if databases is not None:
         builder.use_database(databases, "main")
     else:
@@ -159,7 +159,7 @@ class FakeAuth:
     """Pure ASGI middleware standing for the users plugin: ``X-User`` (name; the id is ``id-<name>``) and ``X-Perms``
     (comma-separated) make the caller; the admin routes enforce the plugin's declared route permissions (401/403)."""
 
-    def __init__(self, app: Any, plugin: CliContentPlugin) -> None:
+    def __init__(self, app: Any, plugin: QdContentPlugin) -> None:
         self.app = app
         self.plugin = plugin
 
@@ -173,7 +173,7 @@ class FakeAuth:
         if user:
             ctx = SimpleNamespace(user=SimpleNamespace(name=user, id=f"id-{user}"), permissions=perms,
                                   can=lambda p, _perms=perms: has_permission(_perms, p))
-            scope.setdefault("state", {})["qcli_auth"] = ctx
+            scope.setdefault("state", {})["qd_auth"] = ctx
         if scope["path"].startswith(ADMIN):
             needed = declared_permission(scope["path"], scope["method"], self.plugin.route_permissions)
             if ctx is None:
@@ -188,7 +188,7 @@ async def _reply(send: Any, status: int, body: bytes) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-def make_app(plugin: CliContentPlugin) -> FastAPI:
+def make_app(plugin: QdContentPlugin) -> FastAPI:
     app = FastAPI()
     app.include_router(plugin.router, prefix=plugin.prefix)
     for prefix, router in plugin.extra_routers:
@@ -197,7 +197,7 @@ def make_app(plugin: CliContentPlugin) -> FastAPI:
     return app
 
 
-def client_of(plugin: CliContentPlugin, **kwargs: Any) -> AsyncClient:
+def client_of(plugin: QdContentPlugin, **kwargs: Any) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=make_app(plugin)), base_url="http://test", **kwargs)
 
 

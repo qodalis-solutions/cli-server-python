@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli.events.stats import MAX_UNDECLARED_TYPES, OTHER_UNDECLARED_TYPE, CliEventStats
-from qodalis_cli.services.cli_event_bus import CliEventBus, CliEventGroupError
-from qodalis_cli_server_abstractions.events import (
+from qodalis_server.events.stats import MAX_UNDECLARED_TYPES, OTHER_UNDECLARED_TYPE, QdEventStats
+from qodalis_server.services.qd_event_bus import QdEventBus, QdEventGroupError
+from qodalis_server_abstractions.events import (
     EVENT_GROUP_DECLARATIONS,
     MAX_DATABASE_SCHEDULED,
     MAX_EVENT_DELAY_MS,
@@ -22,12 +22,12 @@ from qodalis_cli_server_abstractions.events import (
     SCHEDULED_CLAIM_MS,
     SCHEDULED_PAGE,
     SCHEDULED_SWEEP_MS,
-    CliEventGroupStats,
-    CliEventSubscribeOptions,
-    CliEventTransportStats,
-    CliScheduledEvent,
+    QdEventGroupStats,
+    QdEventSubscribeOptions,
+    QdEventTransportStats,
+    QdScheduledEvent,
     EventTokenBucket,
-    cli_event_limit_problem,
+    qd_event_limit_problem,
     event_group_declaration,
     parse_iso_ms,
     release_scheduled_event,
@@ -71,7 +71,7 @@ def test_scheduled_validation(case):
 @pytest.mark.parametrize("case", V["scheduledRelease"]["cases"], ids=lambda c: c["name"])
 def test_scheduled_release(case):
     r = case["row"]
-    row = CliScheduledEvent(
+    row = QdScheduledEvent(
         id=r["id"], type=r["type"], data=r["data"], audience=r["audience"], source=r["source"], hops=r["hops"], not_before=r["notBefore"],
         requested_at=r["requestedAt"], correlation_id=r.get("correlationId"), causation_id=r.get("causationId"),
     )
@@ -90,27 +90,27 @@ def test_scheduled_limits():
 
 @pytest.mark.parametrize("case", V["eventTypeValidation"]["cases"], ids=lambda c: repr(c["type"])[:40])
 def test_event_type_validation(case):
-    assert (cli_event_limit_problem(case["type"], {}) is not None) is case["refused"]
+    assert (qd_event_limit_problem(case["type"], {}) is not None) is case["refused"]
 
 
 async def test_group_declarations_a_copy_did_not_subscribe():
-    bus = CliEventBus()
+    bus = QdEventBus()
     await bus.start()
     real = bus._transport.stats
 
     async def fake_stats():
-        groups = [CliEventGroupStats(group=c["group"], pattern="x:*", source="other") for c in V["groupDeclarations"]["cases"]]
-        return CliEventTransportStats(name="memory", durable=False, groups=groups)
+        groups = [QdEventGroupStats(group=c["group"], pattern="x:*", source="other") for c in V["groupDeclarations"]["cases"]]
+        return QdEventTransportStats(name="memory", durable=False, groups=groups)
 
     bus._transport.stats = fake_stats  # type: ignore[method-assign]
     listed = {g["group"]: g for g in await bus.list_groups()}
     for c in V["groupDeclarations"]["cases"]:
         assert {k: listed[c["group"]][k] for k in c["expected"]} == c["expected"]
     actions = V["groupDeclarations"]["actions"]
-    with pytest.raises(CliEventGroupError) as missing:
+    with pytest.raises(QdEventGroupError) as missing:
         await bus.set_group_state("mystery.work", "paused")
     assert {"status": missing.value.status, "code": missing.value.code} == actions["missingConfirm"]
-    with pytest.raises(CliEventGroupError) as nope:
+    with pytest.raises(QdEventGroupError) as nope:
         await bus.purge_group("identity.links", confirm="identity.links")
     assert {"status": nope.value.status, "code": nope.value.code} == actions["notPurgeable"]
     bus._transport.stats = real  # type: ignore[method-assign]
@@ -119,12 +119,12 @@ async def test_group_declarations_a_copy_did_not_subscribe():
 
 @pytest.mark.parametrize("case", V["deadLetterRuns"]["cases"], ids=lambda c: c["name"])
 async def test_dead_letter_runs(case):
-    bus = CliEventBus()
+    bus = QdEventBus()
 
     def boom(event):
         raise RuntimeError("boom")
 
-    bus.subscribe("t:*", boom, CliEventSubscribeOptions(group="test.bad", max_attempts=1))
+    bus.subscribe("t:*", boom, QdEventSubscribeOptions(group="test.bad", max_attempts=1))
     await bus.start()
     for i in range(case["dead"]):
         await bus.publish("t:x", {"i": i})
@@ -143,7 +143,7 @@ S = json.loads((FIXTURES / "2026-12-26-event-stats-vectors.json").read_text(enco
 
 @pytest.mark.parametrize("case", S["cases"], ids=lambda c: c["name"])
 def test_undeclared_types_share_the_counters(case):
-    stats = CliEventStats(lambda: 0)
+    stats = QdEventStats(lambda: 0)
 
     def is_declared(type_: str) -> bool:
         return any(d == type_ or ("{i}" in d and type_.startswith(d.split("{i}")[0])) for d in case["declared"])

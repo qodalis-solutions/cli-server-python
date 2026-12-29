@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_flows import SYSTEM_CALLER
+from qodalis_server_flows import SYSTEM_CALLER
 
 from .tasks_api_helpers import expect, match
 from .tasks_flows_helpers import ORDERS, Both, both, status_id

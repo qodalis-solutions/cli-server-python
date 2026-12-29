@@ -11,7 +11,7 @@ from urllib.parse import quote, urlparse
 
 import pytest
 
-from qodalis_cli_identity import (
+from qodalis_server_identity import (
     COOKIE_NAME,
     AttemptCookie,
     clear_cookie_header,
@@ -46,7 +46,7 @@ def make():
 
 
 def attempt(**extra) -> AttemptCookie:
-    base = dict(state="known-state", verifier="v", provider="github", return_to="/qcli/admin/", mode="signin", exp=int(time.time() * 1000) + 60_000)
+    base = dict(state="known-state", verifier="v", provider="github", return_to="/qd/admin/", mode="signin", exp=int(time.time() * 1000) + 60_000)
     return AttemptCookie(**{**base, **extra})
 
 
@@ -67,7 +67,7 @@ class TestStateAndCookie:
         h = make()
         no_cookie = h.callback(None, "?code=x&state=y")
         assert no_cookie.status_code == 302 and error_of(where(no_cookie))["code"] == "invalid_state"
-        assert "qcli_identity=; Max-Age=0" in no_cookie.headers["set-cookie"]
+        assert "qd_identity=; Max-Age=0" in no_cookie.headers["set-cookie"]
         started = h.begin()
         wrong = h.callback(started.cookie, "?code=x&state=not-the-state")
         assert error_of(where(wrong))["code"] == "invalid_state"
@@ -112,9 +112,9 @@ class TestStateAndCookie:
         h = make()
         started = h.begin()
         header = started.res.headers["set-cookie"]
-        assert re.fullmatch(r"qcli_identity=v1\.[A-Za-z0-9_-]+; Max-Age=600; Path=/api/v1/qcli/identity; HttpOnly; SameSite=Lax", header), header
+        assert re.fullmatch(r"qd_identity=v1\.[A-Za-z0-9_-]+; Max-Age=600; Path=/api/v1/qd/identity; HttpOnly; SameSite=Lax", header), header
         opened = open_cookie(KEY, value_of(started.cookie))
-        assert (opened.state, opened.provider, opened.return_to, opened.mode) == (started.state, "github", "/qcli/admin/", "signin")
+        assert (opened.state, opened.provider, opened.return_to, opened.mode) == (started.state, "github", "/qd/admin/", "signin")
         assert re.fullmatch(r"[A-Za-z0-9_-]{43}", opened.verifier)
         assert started.state not in started.cookie
         assert started.res.headers["cache-control"] == "no-store"
@@ -125,14 +125,14 @@ class TestStateAndCookie:
         h = make(trust_proxy=True)
         res = h.get(f"{IDENTITY}/github/start", headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "cli.example.com"})
         assert re.search(r"; HttpOnly; SameSite=Lax; Secure$", res.headers["set-cookie"])
-        assert dict(p.split("=", 1) for p in urlparse(res.headers["location"]).query.split("&"))["redirect_uri"] == quote("https://cli.example.com/api/v1/qcli/identity/github/callback", safe="")
+        assert dict(p.split("=", 1) for p in urlparse(res.headers["location"]).query.split("&"))["redirect_uri"] == quote("https://cli.example.com/api/v1/qd/identity/github/callback", safe="")
         done = h.get(f"{IDENTITY}/github/callback?state=x", headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "cli.example.com"})
         assert re.search(r"Max-Age=0.*; Secure$", done.headers["set-cookie"])
         h.close()
         h = make(public_url="https://plugins.example.com/")
         pub = h.begin()
         assert pub.res.headers["set-cookie"].endswith("; Secure")
-        assert pub.params["redirect_uri"] == "https://plugins.example.com/api/v1/qcli/identity/github/callback"
+        assert pub.params["redirect_uri"] == "https://plugins.example.com/api/v1/qd/identity/github/callback"
 
     def test_forwarded_headers_are_ignored_without_a_trusted_proxy(self, make):
         h = make()
@@ -142,13 +142,13 @@ class TestStateAndCookie:
 
     def test_the_default_port_is_dropped_from_the_redirect_uri(self, make):
         h = make(base_url="http://testserver:80")
-        assert h.begin().params["redirect_uri"] == "http://testserver/api/v1/qcli/identity/github/callback"
+        assert h.begin().params["redirect_uri"] == "http://testserver/api/v1/qd/identity/github/callback"
 
 
 class TestReturnTo:
     def test_accepts_root_relative_paths_and_refuses_everything_that_could_leave_the_server(self, make):
         h = make()
-        for ok in ["/", "/x", "/qcli/admin/account?tab=1#f", "/a/b%20c"]:
+        for ok in ["/", "/x", "/qd/admin/account?tab=1#f", "/a/b%20c"]:
             started = h.begin(f"?returnTo={quote(ok, safe='')}")
             assert started.res.status_code == 302, ok
             assert open_cookie(KEY, value_of(started.cookie)).return_to == ok
@@ -174,9 +174,9 @@ class TestReturnTo:
         signed = h.sign_in(OCTOCAT, f"?returnTo={quote('https://plugins.qodalis.com/after?x=1#old', safe='')}")
         assert re.fullmatch(r"https://plugins\.qodalis\.com/after\?x=1#token=[0-9a-f]{64}", signed.res.headers["location"])
         forged = h.callback(cookie_for(attempt(return_to="//evil.com/x")), "?error=access_denied&state=known-state")
-        assert forged.headers["location"] == "/qcli/admin/?identityError=access_denied&provider=github"
+        assert forged.headers["location"] == "/qd/admin/?identityError=access_denied&provider=github"
         absolute = h.callback(cookie_for(attempt(return_to="https://evil.com/")), "?error=access_denied&state=known-state")
-        assert absolute.headers["location"] == "/qcli/admin/?identityError=access_denied&provider=github"
+        assert absolute.headers["location"] == "/qd/admin/?identityError=access_denied&provider=github"
         failed = h.callback(cookie_for(attempt(return_to="/x?a=1&identityError=old#frag")), "?error=access_denied&state=known-state")
         assert failed.headers["location"] == "/x?a=1&identityError=access_denied&provider=github#frag"
 
@@ -296,22 +296,14 @@ class TestCookieCompatibilityWithNode:
     of the secret, the value ``v1.`` + base64url(iv || ciphertext || tag) of AES-256-GCM with the cookie name as AAD."""
 
     SECRET = "vector-secret-ü"
-    KEY_HEX = "e73f8a25968cf01d941071e583d7e67afde9b1484ed0745c6105f69e1893e567"
-    PAYLOAD = dict(state="S" * 43, verifier="V" * 43, provider="github", return_to="/qcli/admin/account?tab=é#x", mode="link", user_id="user-1", exp=1798061046603)
-    #: Produced by the Node implementation (``sealCookie`` of plugins/identity/cookie.ts, random iv) for ``PAYLOAD``.
-    FROM_NODE = (
-        "v1.m2SGCL61ClMdBX8wgbFynXo5aeYtF8CbM2EvHgaa9VZ5bbD8xgpS-b4i-lvIRxKgFlxqaLqBUsOdlfUbOXCPdcwFBRYnyCCNNjgiW-h-_F9xJ9ef6ueQVMt__O55jbcpoMwO0g9eS9hFrMHS17ar"
-        "zuRoVcddsnLP2aqDkK0m-F3uha9kekE0sLSJaXu3_dFBi6XJ8k5THuLR-q0QS5tWLQONKyfWZ1StlkboQ42hcfVMezYCIEhyvKbgTNNQlKbzB6A5vt2fWTrTOQ9D5e9ZvWUMi0ixmOhYxrth6wvQc7x2N"
-        "__3Av2c0kTv_77owNDQW-Gd_T8cZB-8Cb0un5U"
-    )
+    KEY_HEX = "2393b523697703858e7b36f8286ecade3303c5d98fb6acb557d4737e2e74b733"
+    PAYLOAD = dict(state="S" * 43, verifier="V" * 43, provider="github", return_to="/qd/admin/account?tab=é#x", mode="link", user_id="user-1", exp=1798061046603)
+    #: ``PAYLOAD`` sealed with a fixed iv (3.1.0 regenerated these under the new key info and cookie name; the Node server's test holds the pair it seals).
+    FROM_NODE = "v1.DA0ODxAREhMUFRYX0BGSnhmUQwpl7L3kWLKjzoI-pdFeEiXrYqq711kfdlxEabcGBSA3Rv0bZvEVdn-FHXBl-OyU6NxNxtH5VTHKfwYpKMbpKK2PSOvmvbDECvBUzz7Zf7RIugcRNbe2ej9YQZnfXtctid6GLWpXfIzMSL3Hd_g0X6HuoscuRuttPK6SXZcJaulEP6y5h5K_7KAwOOQ7K3RQiZ_SEUK7wb3I0oddH7Kl4XpzlpIrwd4e0od1xW9nL3eZnycFIfPvmu18lSoSw5cDEF0vxBaxlg33EldcvqGYl7HjBZ-Y5I71tOwiY2X6euoaVoLaVxBjrbvP"
     #: Node, a second vector (no ``userId``).
-    FROM_NODE_SIGNIN = (
-        "v1.YDJbQ0_3j3xaEt7FDxu7bombJHbG4HSZOQVepSK_rRVMELmCq1yd_2NU9sqcejJ6C4l0ek50QBZuP7_D1icY8Q_8r0eflmlek6OBVMti_Z7u8blqODKHBVY_nFl6KvENj_Q_eoB0nW4eSanPrqoZBKCcihAtRIoEN-Ed6x0ycc0"
-    )
+    FROM_NODE_SIGNIN = "v1.GBkaGxwdHh8gISIjBRrXeSD94xB2qnkmwxLaju-J5PwXcA2jZ_6df6edN6FK8OOqekhsF7eJov-2Ldyq-LKlhu9NmOS8sj3PZ6NJG4GPCBfDdIIDFjDUlWpUUanaEixjDjx-p0U4vWr9DBDMS7mB82HB4z8I4I1rnQuDcU4EN5E"
     #: Sealed here with the fixed iv ``00 01 .. 0b`` and opened by the Node implementation (``openCookie``).
-    TO_NODE = (
-        "v1.AAECAwQFBgcICQoL13lUhrV_D9u2L7pa99kUMMC0NzJd6S_Xy_qBD6LGjGt5Y9vs5q_fg_xh_Ova9eGjDb0MnAQ4SqN4I9iS_mC01Q3liWqV0A9cynQQ7-1_8juLVyORR4c8oJfqTFSm4_maa2o_CJ6JWLojOEPTXNRsoB1vgWHrUIw_Tn8dpiuOAQ2FbmWBC0bb6Rt9ufTdkSEI0p1jBnkbnGtVokCR0dwKUyzIztWCh_MyeIFYdEQjhCQg3tZcikcfmqNNhDkv3AubTfYq44-dsVqTXj3r6TOZ74h1zBP35Ya0lNfFltzXaIM4TtTJbWQHZfyPSO-2YH_lZXI"
-    )
+    TO_NODE = "v1.AAECAwQFBgcICQoLFLdQuKfQblmy202YWVTBPUQ_y3domoyXsuFkRxPKWVUMJiLKrgpWVCgFb9E69slxECozHlzMxJYsYu2EripDm-82u2im3nXZtruNtXKiYrlVhCj9R09-Mj7RR8sZjwROckIbqp4D-3R-ZvjV2FQJ7Md1Ddhv9Dusop_5ReC2E4cnYFCKgpzthikPwCVTx00iHYBchL7wLzmpQQ4MJdEeiwblF5bxCLW8XHICqAK6tz9feTtx_d4s464Z5OUGlPZQzo7k9lJxYr0w4vlirepSnBW_T1R06ppDhPI0Z3a3AryNYB3eFS6h0xjRPQ6s1wOH"
 
     def test_the_key_is_the_same_hkdf_output(self):
         assert derive_cookie_key(self.SECRET).hex() == self.KEY_HEX
@@ -326,21 +318,21 @@ class TestCookieCompatibilityWithNode:
         key = derive_cookie_key(self.SECRET)
         assert seal_cookie(key, AttemptCookie(**self.PAYLOAD), iv=bytes(range(12))) == self.TO_NODE
 
-    INTENT_FROM_NODE = "v1.34yKUPiAOFww1QyhtpULABq0YgOplgayRINVxGP9_7Gor_Oon_x0feriL673RlMfMLgVGdqoMcBcphM6oZKQHpXdi43Ld-U-6EacNxmZDRq0o-goCmwd"
-    LINK_FROM_NODE = ("v1.FoDkTq-FuMOEjDvu0NuzMLp1ivQwO6sfHEXcBvJ3tyJCJ28qTyiufjcQi1lxEeMvPrPtsTAFFKZgBIYVSJ5LJ1MZZeSP5gksXT1sxaYpkuGvubWlqXZhsjnTYqR41aTxsLdZnG-ZJVoaFwAhAuSBuwbDnDjX2SRrJf724v72733n45LwVHRgYj6dU4o28S1ZQitY1g")
-    INTENT_TO_NODE = "v1.AAECAwQFBgcICQoL13lSgbF5I52uN8t81-81TqLFSEN-yBPy8c23LtOv_V9DRODK196g8spK35qzkoPAbNpr-28qVrE-dtcy6_TtqEO6-WmjFbeu68lP"
-    LINK_TO_NODE = ("v1.AAECAwQFBgcICQoL13lSgbF5I52uN8t81-81TqLFSEN-yBPy8c23LtOv_V9DRODK196g8txHzdLsxcbSZMxq92QoVbAsaoiX9264yQ3liVOg8jZp_VZklZlMyQy0bVf9M74qk7ndd3Kc0IGvUlFLcuq6dpxXVCG0OrB6uAsnwz6tCdgnAXsDLWAmgLnqrYDNwOElSQ")
+    INTENT_FROM_NODE = "v1.JCUmJygpKissLS4v_sWJGIB8UZO2uJ6TTqh2d65noNH0J0LxxtKOLgt1HQb_SWN7a7DJAns0cFysTlTmKpJpwer95Tye6fwxg7Wg7viLhsEahloXrZIc"
+    LINK_FROM_NODE = "v1.MDEyMzQ1Njc4OTo7Gi5vzpPoz16Zlj8rlWjC5FywQ1b5ZHbwMhqKgQ2GfhCnIOQ6GHKQhFYVdKWD7rcWoATqv13pCEHVsXF6I9PD1GhpCI0FJEdqsch4KnjDDDawb5XNvvvCKAcIiUeqP9W0w9sFQphxb5g9TSz9Fo5Za_3rdCiXC5SXU6ZeyDFp8BVMScll1LT6EQ"
+    INTENT_TO_NODE = "v1.AAECAwQFBgcICQoLFLdWv6PWQh-qwzy-eWLgQyZOtAZLu7CyiNZSZmKjKGE2ARnsn3spJR4uTKBTkasScU1UeTfe2IRqN-JQBRlsj4sEseLs62UPTS5N"
+    LINK_TO_NODE = "v1.AAECAwQFBgcICQoLFLdWv6PWQh-qwzy-eWLgQyZOtAZLu7CyiNZSZmKjKGE2ARnsn3spJQgjXugMxu4AeVtVdTzc24V4K72BpyRPh-82u1GT_EzsgZn5zwaRWY5qvlyRM3ZoARDmfO0jvHx7S3lv0Oow1VIKCpqyvjAf9NE9T4cprW-0dekUc549NBcyt9e7IArHfA"
 
     def test_the_intent_and_the_link_code_use_the_same_envelope_with_their_own_additional_data(self):
-        from qodalis_cli_identity import INTENT_AAD, LINK_AAD, open_sealed, seal
+        from qodalis_server_identity import INTENT_AAD, LINK_AAD, open_sealed, seal
 
         key = derive_cookie_key(self.SECRET)
         intent = {"userId": "user-1", "provider": "github", "exp": 4102444800000}
         code = {"userId": "user-1", "provider": "github", "subject": "583231", "login": "octocat", "email": "o@example.com", "exp": 4102444800000}
-        assert (INTENT_AAD, LINK_AAD) == ("qcli_identity_intent", "qcli_identity_link")
+        assert (INTENT_AAD, LINK_AAD) == ("qd_identity_intent", "qd_identity_link")
         # sealed by Node: opens here, and only with its own additional data
         assert open_sealed(key, INTENT_AAD, self.INTENT_FROM_NODE) == intent and open_sealed(key, LINK_AAD, self.INTENT_FROM_NODE) is None
-        assert open_sealed(key, LINK_AAD, self.LINK_FROM_NODE) == code and open_sealed(key, "qcli_identity", self.LINK_FROM_NODE) is None
+        assert open_sealed(key, LINK_AAD, self.LINK_FROM_NODE) == code and open_sealed(key, "qd_identity", self.LINK_FROM_NODE) is None
         # sealed here with the fixed iv: the bytes Node opened
         assert seal(key, INTENT_AAD, intent, bytes(range(12))) == self.INTENT_TO_NODE
         assert seal(key, LINK_AAD, code, bytes(range(12))) == self.LINK_TO_NODE
@@ -348,6 +340,6 @@ class TestCookieCompatibilityWithNode:
         assert open_sealed(key, INTENT_AAD, self.FROM_NODE) is None
 
     def test_the_header_formats(self):
-        assert set_cookie_header("v1.x", False) == "qcli_identity=v1.x; Max-Age=600; Path=/api/v1/qcli/identity; HttpOnly; SameSite=Lax"
+        assert set_cookie_header("v1.x", False) == "qd_identity=v1.x; Max-Age=600; Path=/api/v1/qd/identity; HttpOnly; SameSite=Lax"
         assert set_cookie_header("v1.x", True).endswith("; SameSite=Lax; Secure")
-        assert clear_cookie_header(True) == "qcli_identity=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/api/v1/qcli/identity; HttpOnly; SameSite=Lax; Secure"
+        assert clear_cookie_header(True) == "qd_identity=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/api/v1/qd/identity; HttpOnly; SameSite=Lax; Secure"

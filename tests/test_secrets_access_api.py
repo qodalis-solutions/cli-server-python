@@ -121,9 +121,9 @@ class TestTheRoutesWithRules:
     def test_a_managed_secret_refuses_rules_and_rules_take_no_environment(self, tmp_path):
         context, a = ruled(tmp_path)
         try:
-            from qodalis_cli_server_abstractions import CliSecretSetOptions
+            from qodalis_server_abstractions import QdSecretSetOptions
 
-            a.c.portal.call(lambda: a.cli.builder.secrets.set("config:p:s:k", "managed-value-11", CliSecretSetOptions(managed=True)))
+            a.c.portal.call(lambda: a.cli.builder.secrets.set("config:p:s:k", "managed-value-11", QdSecretSetOptions(managed=True)))
             managed = a.call("put", "/config:p:s:k/-/rules", "admin", {"rules": []})
             assert managed.status_code == 409 and managed.json()["code"] == "managed"
             env = a.call("put", "/prod/api/-/rules?env=prod", "admin", {"rules": []})

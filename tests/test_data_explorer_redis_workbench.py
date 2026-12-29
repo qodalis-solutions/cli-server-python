@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-redis"))
 
-import qodalis_cli_data_explorer_redis.redis_provider as rp  # noqa: E402
-from qodalis_cli_data_explorer_redis.redis_support import (  # noqa: E402
+import qodalis_server_data_explorer_redis.redis_provider as rp  # noqa: E402
+from qodalis_server_data_explorer_redis.redis_support import (  # noqa: E402
     command_refusal,
     decode_reply,
     list_pattern,
@@ -24,7 +24,7 @@ from qodalis_cli_data_explorer_redis.redis_support import (  # noqa: E402
     score_of,
     stream_rows,
 )
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerBrowseRequest,
     DataExplorerExecutionContext,
     DataExplorerLanguage,
@@ -131,7 +131,7 @@ class TestCommandLine:
         assert (command_refusal("SELECT", ["1"]) or "").startswith("Command 'SELECT' is not allowed")
 
     def test_classifies_the_newly_allowed_writes_as_writes_for_a_read_only_source(self) -> None:
-        from qodalis_cli_data_explorer.policy.redis_policy import redis_read_only_error
+        from qodalis_server_data_explorer.policy.redis_policy import redis_read_only_error
 
         for query in ("HMSET h f v", "LPOP l", "RPOP l", "SREM s a", "ZREM z a", "APPEND k v", "INCRBY n 5", "DECRBY n 5"):
             assert (redis_read_only_error(query) or "").startswith("Read-only source"), query

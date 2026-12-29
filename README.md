@@ -2,10 +2,10 @@
 
 The Qodalis server for Python: a FastAPI server you extend with plugins, operated from the Qodalis Console and the Qodalis CLI.
 
-[![PyPI](https://img.shields.io/pypi/v/qodalis-cli-server?label=qodalis-cli-server)](https://pypi.org/project/qodalis-cli-server/)
-[![PyPI abstractions](https://img.shields.io/pypi/v/qodalis-cli-server-abstractions?label=abstractions)](https://pypi.org/project/qodalis-cli-server-abstractions/)
-[![Build & Test](https://github.com/qodalis-solutions/cli-server-python/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/qodalis-solutions/cli-server-python/actions/workflows/build.yml)
-[![Python](https://img.shields.io/pypi/pyversions/qodalis-cli-server)](https://pypi.org/project/qodalis-cli-server/)
+[![PyPI](https://img.shields.io/pypi/v/qodalis-server?label=qodalis-server)](https://pypi.org/project/qodalis-server/)
+[![PyPI abstractions](https://img.shields.io/pypi/v/qodalis-server-abstractions?label=abstractions)](https://pypi.org/project/qodalis-server-abstractions/)
+[![Build & Test](https://github.com/qodalis-solutions/server-python/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/qodalis-solutions/server-python/actions/workflows/build.yml)
+[![Python](https://img.shields.io/pypi/pyversions/qodalis-server)](https://pypi.org/project/qodalis-server/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Overview
@@ -17,13 +17,13 @@ The Qodalis server for Python: a FastAPI server you extend with plugins, operate
 - **Qodalis CLI** is the terminal: a web terminal you embed in Angular, React, Vue or plain TypeScript, where every server feature is also a command. It also works with no server at all, as a terminal with its own plugins.
 - **Where it runs:** on your own machines (on premise, your cloud account, a container next to your app). A hosted service with a private instance per organization is planned and is not available yet.
 
-This repository is the Python server, `qodalis-cli-server` on PyPI. You write command processors in Python, register them on a FastAPI app, and the browser terminal discovers and runs them over REST, Server-Sent Events and WebSockets. Plugins add authentication, a file system, data explorers, scheduled jobs, flows, the Qodalis Console and an MCP endpoint for AI clients.
+This repository is the Python server, `qodalis-server` on PyPI. You write command processors in Python, register them on a FastAPI app, and the browser terminal discovers and runs them over REST, Server-Sent Events and WebSockets. Plugins add authentication, a file system, data explorers, scheduled jobs, flows, the Qodalis Console and an MCP endpoint for AI clients.
 
 | Project | Role |
 |---|---|
 | [web-cli](https://github.com/qodalis-solutions/web-cli) | Qodalis CLI: the terminal (Angular, React, Vue, vanilla) that connects to this server |
-| **cli-server-python** | This server (FastAPI) |
-| [cli-server-node](https://github.com/qodalis-solutions/cli-server-node) / [cli-server-dotnet](https://github.com/qodalis-solutions/cli-server-dotnet) | The same API in Node.js and .NET |
+| **server-python** | This server (FastAPI) |
+| [server-node](https://github.com/qodalis-solutions/server-node) / [server-dotnet](https://github.com/qodalis-solutions/server-dotnet) | The same API in Node.js and .NET |
 | [Qodalis Console](https://github.com/qodalis-solutions/qodalis-console) | The web interface of a server, served by the admin plugin |
 | [mcp-cli](https://github.com/qodalis-solutions/mcp-cli) | `@qodalis/mcp-cli`, a stdio bridge from Claude Code to this server's MCP endpoint |
 
@@ -42,21 +42,21 @@ This repository is the Python server, `qodalis-cli-server` on PyPI. You write co
 ## Installation
 
 ```bash
-pip install qodalis-cli-server
+pip install qodalis-server
 ```
 
-Requires Python 3.10+. Plugin authors who only need the base types (`CliCommandProcessor`, `CliProcessCommand`, `CliModule`, ...) can depend on the zero-dependency [`qodalis-cli-server-abstractions`](https://pypi.org/project/qodalis-cli-server-abstractions/) package instead.
+Requires Python 3.10+. Plugin authors who only need the base types (`CliCommandProcessor`, `CliProcessCommand`, `CliModule`, ...) can depend on the zero-dependency [`qodalis-server-abstractions`](https://pypi.org/project/qodalis-server-abstractions/) package instead.
 
 ## Quick Start
 
 ```python
 import uvicorn
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandProcessor,
     CliProcessCommand,
-    CliServerOptions,
-    create_cli_server,
+    QdServerOptions,
+    create_qd_server,
     install_log_redaction,
 )
 
@@ -74,8 +74,8 @@ class GreetProcessor(CliCommandProcessor):
         return f"Hello, {command.value or 'World'}!"
 
 
-result = create_cli_server(
-    CliServerOptions(
+result = create_qd_server(
+    QdServerOptions(
         configure=lambda builder: builder.add_processor(GreetProcessor()),
         allowed_origins=["http://localhost:4200"],  # your web-cli app
     )
@@ -128,7 +128,7 @@ Every processor receives a `CliProcessCommand`:
 Declare parameters with names, types, aliases, and defaults. The CLI client uses this metadata for autocompletion and validation. `allowed_values` lists the only values a parameter takes: the web CLI shows them in help, completes them with Tab and refuses others before sending; MCP tools list them as an `enum`. `examples` lists example values, shown in help and as `examples` in MCP.
 
 ```python
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
@@ -176,12 +176,12 @@ Parameter types: `"string"`, `"number"`, `"boolean"`.
 
 ### Paging
 
-List commands that can return many rows page them: declare `CliPaging.parameters()` (`--skip`, default 0, and `--take`, default 50, at most 500), read the request with `CliPaging.from_command(command)` and write the rows with `write_paged_table`. The table carries a `page` (`{"skip": 50, "take": 50, "total": 120, "hasMore": true}`), which the terminal shows under it with the command for the next rows.
+List commands that can return many rows page them: declare `QdPaging.parameters()` (`--skip`, default 0, and `--take`, default 50, at most 500), read the request with `QdPaging.from_command(command)` and write the rows with `write_paged_table`. The table carries a `page` (`{"skip": 50, "take": 50, "total": 120, "hasMore": true}`), which the terminal shows under it with the command for the next rows.
 
 ```python
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandProcessor,
-    CliPaging,
+    QdPaging,
     CliProcessCommand,
     CliResponseBuilder,
     CliServerResponse,
@@ -193,24 +193,24 @@ class OrdersProcessor(CliCommandProcessor):
 
     @property
     def parameters(self):
-        return [*CliPaging.parameters()]
+        return [*QdPaging.parameters()]
 
     async def handle_structured_async(self, command: CliProcessCommand, cancellation_event=None) -> CliServerResponse:
-        page = CliPaging.from_command(command)
+        page = QdPaging.from_command(command)
         total, rows = await orders.query(offset=page.skip, limit=page.take)
         builder = CliResponseBuilder()
         builder.write_paged_table(["Id", "Customer", "Total"], rows, page, total=total)
         return builder.build()
 ```
 
-Without a `total`, pass `has_more` (query `take + 1` rows to find out). Tables from commands that do not page are cut at `CliServerOptions.max_table_rows` (default 200, `0` = no limit) and marked `truncated`, for `/execute`, `/execute/stream` and MCP tool calls; paged tables are never cut.
+Without a `total`, pass `has_more` (query `take + 1` rows to find out). Tables from commands that do not page are cut at `QdServerOptions.max_table_rows` (default 200, `0` = no limit) and marked `truncated`, for `/execute`, `/execute/stream` and MCP tool calls; paged tables are never cut.
 
 ### Rich output (output v2)
 
-Write `handle_output(self, command, out)` instead of `handle_async` to send typed blocks: headings, typed tables, key-value entries, panels, trees, code, charts, callouts, links, follow-up actions, live progress, prompts and interactive sessions (`out.session(path, params, title)`, only when the client sent `sessions: true`; else `CliSessionUnavailableError`, exit code 1). The web CLI colors, aligns and shortens them; an older client (and MCP, and jobs) gets the same command downgraded to the v1 blocks, so a command is written once. `CliCommandProcessor` derives `handle_async` from it (the plain text of the downgraded blocks). The output method comes first on every path: output, then stream, then structured, then text. Returning `None` means exit code 0.
+Write `handle_output(self, command, out)` instead of `handle_async` to send typed blocks: headings, typed tables, key-value entries, panels, trees, code, charts, callouts, links, follow-up actions, live progress, prompts and interactive sessions (`out.session(path, params, title)`, only when the client sent `sessions: true`; else `QdSessionUnavailableError`, exit code 1). The web CLI colors, aligns and shortens them; an older client (and MCP, and jobs) gets the same command downgraded to the v1 blocks, so a command is written once. `CliCommandProcessor` derives `handle_async` from it (the plain text of the downgraded blocks). The output method comes first on every path: output, then stream, then structured, then text. Returning `None` means exit code 0.
 
 ```python
-from qodalis_cli import CliCommandProcessor, CliOutput, CliProcessCommand, col, span
+from qodalis_server import CliCommandProcessor, CliOutput, CliProcessCommand, col, span
 
 
 class JobsProcessor(CliCommandProcessor):
@@ -241,7 +241,7 @@ class JobsProcessor(CliCommandProcessor):
 
 - Cells are raw values formatted by the column type (`bytes`: number of bytes, `duration`: milliseconds, `datetime`: ISO 8601, `bool`, `number`, `tags`: list, `link`: URL or `{text, url}`, `status`: a string with `tones`). `format_cell(type, value)` gives the plain text a v1 client sees.
 - Other blocks: `text`, `success`/`error`/`info`/`warning`, `list`, `json`, `key_value` (a value may be `{"value": 7500000, "type": "duration"}`), `panel(title, build)`, `badges`, `tree`, `code`, `diff`, `sparkline`, `bar`, `link`, `emit(block)` (a raw block), `update(id, block)` (replaces the block sent under that id).
-- Prompts (`confirm`, `select`, `multi_select`, `input`, `password`) are asked only on an interactive `/execute/stream` request (`event: prompt`, answered on `POST /execute/stream/answer`). `confirm` returns `True` without asking when the command line has its flag (`--yes` by default). Without a terminal a prompt answers its default, or raises `CliPromptUnavailableError` (exit code 1, `This command needs an answer (...)`). Cancelled or timed-out prompts answer `False` / `None`. `CliServerOptions.prompt_timeout_seconds` (default 300) bounds the wait; prompts are in-process state, so several instances behind a load balancer need sticky sessions.
+- Prompts (`confirm`, `select`, `multi_select`, `input`, `password`) are asked only on an interactive `/execute/stream` request (`event: prompt`, answered on `POST /execute/stream/answer`). `confirm` returns `True` without asking when the command line has its flag (`--yes` by default). Without a terminal a prompt answers its default, or raises `CliPromptUnavailableError` (exit code 1, `This command needs an answer (...)`). Cancelled or timed-out prompts answer `False` / `None`. `QdServerOptions.prompt_timeout_seconds` (default 300) bounds the wait; prompts are in-process state, so several instances behind a load balancer need sticky sessions.
 - `demo output` in [`demo/processors`](demo/processors/cli_demo_command_processor.py) writes one of every block (`--prompt` asks one confirm).
 
 ### Sub-commands
@@ -253,7 +253,7 @@ Return child processors from `processors` to build hierarchies such as `math add
 A module bundles processors under a name and version. Extend `CliModule` and register it with `builder.add_module(...)`, which registers each of its processors:
 
 ```python
-from qodalis_cli import CliModule, ICliCommandProcessor
+from qodalis_server import CliModule, ICliCommandProcessor
 
 
 class GreetingsModule(CliModule):
@@ -274,72 +274,72 @@ class GreetingsModule(CliModule):
         return [GreetProcessor()]
 
 
-create_cli_server(CliServerOptions(configure=lambda b: b.add_module(GreetingsModule())))
+create_qd_server(QdServerOptions(configure=lambda b: b.add_module(GreetingsModule())))
 ```
 
 [`plugins/weather`](plugins/weather) is a complete module (`weather current`, `weather forecast`).
 
 ### Built-in processors
 
-`qodalis_cli` ships one command, added only when the host adds it:
+`qodalis_server` ships one command, added only when the host adds it:
 
 | Command | Class | Description |
 |---|---|---|
 | `http` | `CliHttpCommandProcessor` | HTTP requests from the server (`get`, `post`), streamed. Requires `http:request` (core permission, group Commands) and is listed under module `core` |
 
 ```python
-from qodalis_cli import CliHttpCommandProcessor
+from qodalis_server import CliHttpCommandProcessor
 
-create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliHttpCommandProcessor())))
+create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(CliHttpCommandProcessor())))
 ```
 
 The demo's example commands (`echo`, `status`, `time`, `hello`, `math`, `system`, `hash`, `base64`) are the `demo` module in [`demo/demo_module.py`](demo/demo_module.py); copy them into your app if you want them.
 
 ## Configuration
 
-`create_cli_server(options)` takes a `CliServerOptions`:
+`create_qd_server(options)` takes a `QdServerOptions`:
 
 | Option | Default | Description |
 |---|---|---|
-| `configure` | `None` | `Callable[[CliBuilder], None]` that registers processors, modules and providers |
+| `configure` | `None` | `Callable[[QdBuilder], None]` that registers processors, modules and providers |
 | `allowed_origins` | `None` | Origins accepted for CORS and WebSocket upgrades (`*` globs allowed, e.g. `http://127.0.0.1:*`); `None` disables the Origin check |
 | `cors` | `None` | `True`/`False` forces CORS on/off; `None` enables it only when origins are configured |
 | `cors_origins` | `None` | CORS origins, when they differ from `allowed_origins` |
-| `base_path` | `"/api/qcli"` | Additional mount point of the command routes (always also at `/api/v1/qcli`) |
+| `base_path` | `"/api/qd"` | Additional mount point of the command routes (always also at `/api/v1/qd`) |
 | `enable_shell` | `False` | Enable the PTY shell WebSocket, see [Remote Shell Security](#remote-shell-security) |
-| `shell` | `CliShellOptions()` | Shell access, limits and environment |
-| `mcp` | `None` | `True`, a `CliMcpOptions` or a `dict` enables the [MCP endpoint](#mcp-endpoint) |
+| `shell` | `QdShellOptions()` | Shell access, limits and environment |
+| `mcp` | `None` | `True`, a `QdMcpOptions` or a `dict` enables the [MCP endpoint](#mcp-endpoint) |
 | `max_table_rows` | `200` | Rows an unpaged table may return; longer ones are cut and marked `truncated` (`0` = no limit), see [Paging](#paging) |
 | `prompt_timeout_seconds` | `300` | Seconds a command's prompt waits for its answer before it is cancelled, see [Rich output](#rich-output-output-v2) |
-| `cli_routes` | `True` | `False` serves none of the CLI's routes and sockets (`/api/qcli/*`, `/api/v1/qcli/*`, `/ws/*`, MCP, files, data explorer): a service that only validates tokens (users plugin `set_guard_only()`) and serves the host's public API. `mount_plugin` then mounts only host-route plugins (`cli_routes = False`) and logs `[qcli] CLI routes are turned off; <prefix> is not mounted` for the others; the permission catalog, events and services stay |
+| `qd_routes` | `True` | `False` serves none of the CLI's routes and sockets (`/api/qd/*`, `/api/v1/qd/*`, `/ws/*`, MCP, files, data explorer): a service that only validates tokens (users plugin `set_guard_only()`) and serves the host's public API. `mount_plugin` then mounts only host-route plugins (`qd_routes = False`) and logs `[qd] CLI routes are turned off; <prefix> is not mounted` for the others; the permission catalog, events and services stay |
 | `app_docs` | `True` | `False` turns off FastAPI's own `/docs`, `/redoc` and `/openapi.json` for the whole app |
 
 CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocket upgrade from another origin is closed with 4403 (a missing `Origin`, as sent by non-browser clients, is accepted; protected sockets still need a ticket). Same-origin requests, such as the bundled Qodalis Console, always pass Origin and CSRF checks (`X-Forwarded-Proto`/`X-Forwarded-Host` are honoured only with `trust_proxy`).
 
-**Environment variables** (the one table: every `QCLI_*` variable of the server and its plugins, with `PORT`):
+**Environment variables** (the one table: every `QD_*` variable of the server and its plugins, with `PORT`):
 
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8048` | Listening port of the demo |
-| `QCLI_ALLOWED_ORIGINS` | none | Comma-separated origins allowed for CORS and WebSockets |
-| `QCLI_ALLOWED_HOSTS` | none | Comma-separated host names (`app.example.com`, `*.example.com`, `*`; option `allowed_hosts`) a server **without sign-in** answers besides `localhost`, `*.localhost` and IP addresses; any other domain `Host` gets 403 `host_not_allowed` on HTTP and socket upgrades (a defence against DNS rebinding). Servers with sign-in are not affected |
-| `QCLI_SHELL_TOKEN` | none | Enables the remote shell in token mode |
-| `QCLI_INSTANCE_ID` | a UUID made at start | This copy's id (option `instance_id`); in `GET /status` (`instanceId`) and the v2 events `hello`; never in an event |
-| `QCLI_EVENTS_TRANSPORT` | the mounted transport plugin, else `memory` | `memory`, `database` or `rabbitmq` (option `events={"transport": ...}`): `memory` ignores transport plugins, the others fail the start when their plugin is not mounted |
-| `QCLI_EVENT_STATS` | on | `0` turns off the event numbers (option `event_stats=False`): the counters per type and per subscriber and the sampler stop, and the stats routes answer `{ enabled: false }` |
-| `QCLI_DEPLOYMENT_ID` | `default` | This deployment's id (option `deployment_id`; letters, digits, `-` and `_`, at most 32): part of `cache-redis`'s default key prefix and `events-rabbitmq`'s default exchange. **Every deployment that shares a Redis or a broker with another needs its own** |
-| `QCLI_CACHE_BACKEND` | the mounted store plugin, else `memory` | `memory`, `redis` or `hybrid` (option `cache={"backend": ...}`): `memory` ignores store plugins; `redis` and `hybrid` fail the start without the `cache-redis` plugin and set its mode |
-| `QCLI_CACHE_MAX_ENTRIES` / `QCLI_CACHE_MAX_BYTES` | 10,000 / 64 MB | Bounds of the memory store (least recently used out first) |
-| `QCLI_CACHE_DEFAULT_TTL` | 300 | Seconds an entry lives when the caller gives no `ttl` |
-| `QCLI_CACHE_REDIS_URL` | none | Redis url of the `cache-redis` plugin (setting `url`) |
-| `QCLI_RABBITMQ_URL` | none | Broker url of the `events-rabbitmq` plugin (setting `url`) |
-| `QCLI_EVENTS_SECRET` | none | Signing secret of the `events-rabbitmq` plugin, at least 32 characters (setting `secret`) |
-| `QCLI_DATA_DIR` | `./qcli-data` | The server's data directory when `CliServerOptions` has no `data_dir`: runtime-installed server plugins, Console plugins, plugin data and settings. Must be writable |
-| `QCLI_FLOW_SECRET_<NAME>` | none | The value of the secret `NAME` for flows and jobs (`secrets.NAME`), read only as a bare reference in steps that allow secrets |
-| `QCLI_SHELL_ID` | set by the server | Marker in the environment of every remote shell, used to collect processes that escaped it on cleanup; not a setting |
-| `QCLI_TEST_POSTGRES` / `QCLI_TEST_REDIS` / `QCLI_TEST_RABBITMQ` | none | Tests only: a PostgreSQL, Redis or RabbitMQ url that turns on the tests of the events-database, cache-redis and events-rabbitmq plugins |
+| `QD_ALLOWED_ORIGINS` | none | Comma-separated origins allowed for CORS and WebSockets |
+| `QD_ALLOWED_HOSTS` | none | Comma-separated host names (`app.example.com`, `*.example.com`, `*`; option `allowed_hosts`) a server **without sign-in** answers besides `localhost`, `*.localhost` and IP addresses; any other domain `Host` gets 403 `host_not_allowed` on HTTP and socket upgrades (a defence against DNS rebinding). Servers with sign-in are not affected |
+| `QD_SHELL_TOKEN` | none | Enables the remote shell in token mode |
+| `QD_INSTANCE_ID` | a UUID made at start | This copy's id (option `instance_id`); in `GET /status` (`instanceId`) and the v2 events `hello`; never in an event |
+| `QD_EVENTS_TRANSPORT` | the mounted transport plugin, else `memory` | `memory`, `database` or `rabbitmq` (option `events={"transport": ...}`): `memory` ignores transport plugins, the others fail the start when their plugin is not mounted |
+| `QD_EVENT_STATS` | on | `0` turns off the event numbers (option `event_stats=False`): the counters per type and per subscriber and the sampler stop, and the stats routes answer `{ enabled: false }` |
+| `QD_DEPLOYMENT_ID` | `default` | This deployment's id (option `deployment_id`; letters, digits, `-` and `_`, at most 32): part of `cache-redis`'s default key prefix and `events-rabbitmq`'s default exchange. **Every deployment that shares a Redis or a broker with another needs its own** |
+| `QD_CACHE_BACKEND` | the mounted store plugin, else `memory` | `memory`, `redis` or `hybrid` (option `cache={"backend": ...}`): `memory` ignores store plugins; `redis` and `hybrid` fail the start without the `cache-redis` plugin and set its mode |
+| `QD_CACHE_MAX_ENTRIES` / `QD_CACHE_MAX_BYTES` | 10,000 / 64 MB | Bounds of the memory store (least recently used out first) |
+| `QD_CACHE_DEFAULT_TTL` | 300 | Seconds an entry lives when the caller gives no `ttl` |
+| `QD_CACHE_REDIS_URL` | none | Redis url of the `cache-redis` plugin (setting `url`) |
+| `QD_RABBITMQ_URL` | none | Broker url of the `events-rabbitmq` plugin (setting `url`) |
+| `QD_EVENTS_SECRET` | none | Signing secret of the `events-rabbitmq` plugin, at least 32 characters (setting `secret`) |
+| `QD_DATA_DIR` | `./qd-data` | The server's data directory when `QdServerOptions` has no `data_dir`: runtime-installed server plugins, Console plugins, plugin data and settings. Must be writable |
+| `QD_FLOW_SECRET_<NAME>` | none | The value of the secret `NAME` for flows and jobs (`secrets.NAME`), read only as a bare reference in steps that allow secrets |
+| `QD_SHELL_ID` | set by the server | Marker in the environment of every remote shell, used to collect processes that escaped it on cleanup; not a setting |
+| `QD_TEST_POSTGRES` / `QD_TEST_REDIS` / `QD_TEST_RABBITMQ` | none | Tests only: a PostgreSQL, Redis or RabbitMQ url that turns on the tests of the events-database, cache-redis and events-rabbitmq plugins |
 
-`CliBuilder` methods (all chainable):
+`QdBuilder` methods (all chainable):
 
 | Method | Description |
 |---|---|
@@ -348,38 +348,38 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 | `set_file_storage_provider(provider)` | Enable the file system API with a storage provider |
 | `add_filesystem(FileSystemOptions(allowed_paths=[...], max_upload_bytes=...))` | Enable the file system API on whitelisted OS paths |
 | `add_data_explorer_provider(provider, options)` | Register a data explorer source |
-| `add_permissions(entries, surface="host")` | Declare permissions tokens can be given (`CliPermission` or dicts with `name`, `description`, `group`), see [Token permissions and host tokens](#token-permissions-and-host-tokens) |
+| `add_permissions(entries, surface="host")` | Declare permissions tokens can be given (`QdPermission` or dicts with `name`, `description`, `group`), see [Token permissions and host tokens](#token-permissions-and-host-tokens) |
 
 `builder.permissions` is the permission catalog (`all()`, `find(name)`).
 
-`create_cli_server` returns a `CliServerResult` with `app` (FastAPI), `registry`, `builder`, `executor`, `event_socket_manager`, `log_socket_manager`, `shell_session_manager`, `mcp` (the MCP tool registry), `mount_plugin(plugin)` for router-based plugins (users, jobs, admin), `cli_route_prefixes` (the CLI's own path prefixes: the core's, `base_path` and every mounted plugin's API and Console prefix), `add_cli_route_prefix(prefix)` for a plugin router you include by hand, `public_paths` (paths of host-route plugins served without sign-in, GET and HEAD: portal, docs, the public API document; each under the plugin's own mount and never a CLI route, else `mount_plugin` raises `ValueError("invalid public path: <path>")`) and `set_shell_access_provider(...)` used by auth plugins. A plugin with `cli_routes = False` serves host routes: its prefix is never a CLI route.
+`create_qd_server` returns a `QdServerResult` with `app` (FastAPI), `registry`, `builder`, `executor`, `event_socket_manager`, `log_socket_manager`, `shell_session_manager`, `mcp` (the MCP tool registry), `mount_plugin(plugin)` for router-based plugins (users, jobs, admin), `qd_route_prefixes` (the CLI's own path prefixes: the core's, `base_path` and every mounted plugin's API and Console prefix), `add_qd_route_prefix(prefix)` for a plugin router you include by hand, `public_paths` (paths of host-route plugins served without sign-in, GET and HEAD: portal, docs, the public API document; each under the plugin's own mount and never a CLI route, else `mount_plugin` raises `ValueError("invalid public path: <path>")`) and `set_shell_access_provider(...)` used by auth plugins. A plugin with `qd_routes = False` serves host routes: its prefix is never a CLI route.
 
 ## API
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/qcli/versions` | Version discovery (supported and preferred version) |
-| GET | `/api/v1/qcli/version` | The server's package version |
-| GET | `/api/v1/qcli/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions`, and the fields plugins add (`jobs`, ...: a mounted plugin object's `capabilities()` returns its own dict, e.g. `{"reports": {"formats": [...]}}`, read on every request) |
-| GET | `/api/v1/qcli/status/live` | 200 `{ "status": "ok" }` while the process serves; no sign-in, nothing revealed (liveness probe) |
-| GET | `/api/v1/qcli/status/ready` | 200 `{ "status": "ok" }` once the events transport, the cache and the plugins' startup hooks are done; 503 with no body otherwise (readiness probe; no sign-in) |
-| GET | `/api/v1/qcli/status/services` | The health list (`admin:access`): what the server depends on outside the process, see [The health list](#the-health-list) |
-| GET | `/api/v1/qcli/status/copies` | The copies of this server and what each runs (`admin:access`), see [Copies](#copies-heartbeats-and-problems) |
-| GET | `/api/v1/qcli/commands` | Registered processors with their parameters |
-| GET | `/api/v1/qcli/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
-| POST | `/api/v1/qcli/execute` | Execute a command (`outputVersion: 2` for v2 blocks; without it they are downgraded to v1) |
-| POST | `/api/v1/qcli/execute/stream` | Execute a command, output as Server-Sent Events (`output`, `done`, `error`, and `prompt` with `interactive: true`) |
-| POST | `/api/v1/qcli/execute/stream/answer` | Answer a prompt: `{streamId, id, value}` or `{streamId, id, cancelled: true}`; 204, or 404 for an unknown or finished stream or prompt, or another user's |
-| GET/POST/DELETE | `/api/qcli/fs/*` | File system: `ls`, `cat`, `stat`, `download`, `upload`, `mkdir`, `rm` (when enabled) |
-| GET/POST/PUT/DELETE | `/api/qcli/data-explorer/*` | `sources`, `schema`, `objects`, `objects/describe`, `objects/browse`, `objects/count`, `relations`, `access`, `execute`, `explain`, `cancel`, `export`, `saved-queries[/{id}]` (when a provider is registered) |
-| POST | `/api/qcli/mcp` | MCP endpoint (opt-in) |
-| WS | `/ws/v1/qcli/events` | Server-push events |
-| WS | `/ws/v1/qcli/logs` | Server log stream (`?level=` filter) |
-| WS | `/ws/v1/qcli/shell` | PTY shell (`?cols=&rows=&cmd=`), opt-in |
+| GET | `/api/qd/versions` | Version discovery (supported and preferred version) |
+| GET | `/api/v1/qd/version` | The server's package version |
+| GET | `/api/v1/qd/capabilities` | OS, shell, streaming, `shellAuth`, `outputVersion` (2), `prompts`, `sessions`, and the fields plugins add (`jobs`, ...: a mounted plugin object's `capabilities()` returns its own dict, e.g. `{"reports": {"formats": [...]}}`, read on every request) |
+| GET | `/api/v1/qd/status/live` | 200 `{ "status": "ok" }` while the process serves; no sign-in, nothing revealed (liveness probe) |
+| GET | `/api/v1/qd/status/ready` | 200 `{ "status": "ok" }` once the events transport, the cache and the plugins' startup hooks are done; 503 with no body otherwise (readiness probe; no sign-in) |
+| GET | `/api/v1/qd/status/services` | The health list (`admin:access`): what the server depends on outside the process, see [The health list](#the-health-list) |
+| GET | `/api/v1/qd/status/copies` | The copies of this server and what each runs (`admin:access`), see [Copies](#copies-heartbeats-and-problems) |
+| GET | `/api/v1/qd/commands` | Registered processors with their parameters |
+| GET | `/api/v1/qd/commands/stats` | Command usage since start: executions, failures, average duration (ms), last execution and failure per root command (REST, stream and MCP) |
+| POST | `/api/v1/qd/execute` | Execute a command (`outputVersion: 2` for v2 blocks; without it they are downgraded to v1) |
+| POST | `/api/v1/qd/execute/stream` | Execute a command, output as Server-Sent Events (`output`, `done`, `error`, and `prompt` with `interactive: true`) |
+| POST | `/api/v1/qd/execute/stream/answer` | Answer a prompt: `{streamId, id, value}` or `{streamId, id, cancelled: true}`; 204, or 404 for an unknown or finished stream or prompt, or another user's |
+| GET/POST/DELETE | `/api/qd/fs/*` | File system: `ls`, `cat`, `stat`, `download`, `upload`, `mkdir`, `rm` (when enabled) |
+| GET/POST/PUT/DELETE | `/api/qd/data-explorer/*` | `sources`, `schema`, `objects`, `objects/describe`, `objects/browse`, `objects/count`, `relations`, `access`, `execute`, `explain`, `cancel`, `export`, `saved-queries[/{id}]` (when a provider is registered) |
+| POST | `/api/qd/mcp` | MCP endpoint (opt-in) |
+| WS | `/ws/v1/qd/events` | Server-push events |
+| WS | `/ws/v1/qd/logs` | Server log stream (`?level=` filter) |
+| WS | `/ws/v1/qd/shell` | PTY shell (`?cols=&rows=&cmd=`), opt-in |
 
-Every WebSocket is also served without the version (`/ws/qcli/events`, ...). Plugins add their own routes, e.g. the users plugin's `/api/v1/qcli/sessions`, `/users`, `/groups` and `/tokens`.
+Every WebSocket is also served without the version (`/ws/qd/events`, ...). Plugins add their own routes, e.g. the users plugin's `/api/v1/qd/sessions`, `/users`, `/groups` and `/tokens`.
 
-`GET /api/v1/qcli/commands` lists each command, and each sub-command in `processors`, with the permissions it declares
+`GET /api/v1/qd/commands` lists each command, and each sub-command in `processors`, with the permissions it declares
 itself as `requiredPermissions`; the field is left out when it declares none. Running a command also needs the
 permissions of the commands above it and, on a protected server, `commands:execute`; neither is repeated:
 
@@ -402,18 +402,18 @@ permissions of the commands above it and, on a protected server, `commands:execu
 
 ## Server Events
 
-`create_cli_server` creates one event bus, `result.event_bus` (`CliEventBus`, protocol `ICliEventBus` in
-`qodalis_cli_server_abstractions.events`). Changes made through the REST API, the MCP tools or the plugins are published
-on it; the events WebSocket (`/ws/v1/qcli/events`) is one subscriber, and host code can be another:
+`create_qd_server` creates one event bus, `result.event_bus` (`QdEventBus`, protocol `IQdEventBus` in
+`qodalis_server_abstractions.events`). Changes made through the REST API, the MCP tools or the plugins are published
+on it; the events WebSocket (`/ws/v1/qd/events`) is one subscriber, and host code can be another:
 
 ```python
-from qodalis_cli import CliEventAudience
+from qodalis_server import QdEventAudience
 
 # React to events in code (every event, whatever its audience)
 unsubscribe = result.event_bus.subscribe("job:*", lambda event: print(event.type, event.data))
 
 # Publish your own (to the sockets with that permission)
-await result.event_bus.publish("order:shipped", {"orderId": "o-1"}, CliEventAudience(permission="orders:read"))
+await result.event_bus.publish("order:shipped", {"orderId": "o-1"}, QdEventAudience(permission="orders:read"))
 ```
 
 Patterns: `*` matches every event, `ns:*` every type starting with `ns:`, anything else one exact type. Handlers run in
@@ -427,7 +427,7 @@ by the bus unless the publisher set one) and the publisher's fields:
 { "type": "job:completed", "timestamp": "2026-11-06T10:15:00.000Z", "jobId": "cleanup", "executionId": "…", "duration": 1520 }
 ```
 
-**Audience.** Every event has one (`CliEventAudience`), never sent: everyone (default), `permission` (sockets whose
+**Audience.** Every event has one (`QdEventAudience`), never sent: everyone (default), `permission` (sockets whose
 user has it), `user_id` (that user's sockets) or both (the user **or** anyone with the permission). On a server without
 authentication every socket receives every event; whether the server requires authentication is read on every event
 (`event_socket_manager.set_authentication_required(check)`, installed by the users plugin). Publishing never waits on a
@@ -457,7 +457,7 @@ socket.
 `actor` is the user who made the change, when known. `user:updated` covers profile, password, enabled/disabled and group
 membership changes; `session:closed` covers sign-out, kicks and expiry. The jobs events are published by the scheduler,
 which the REST API, the MCP tools and host code all go through, so each action is published once. `fs:changed` comes
-from the server's file storage provider, wrapped by `create_cli_server` (`EventPublishingFileStorageProvider`); the
+from the server's file storage provider, wrapped by `create_qd_server` (`EventPublishingFileStorageProvider`); the
 filesystem API and the MCP `fs_*` tools share it, and `path`/`newPath` are the paths as the API takes and lists them. `command:executed` names the root processor and is not published for
 unknown commands.
 
@@ -469,8 +469,8 @@ In-process subscribers receive each event with an envelope: `id` (UUID v4), `sou
 
 ```python
 await event_bus.publish(
-    "invoice:paid", {"invoiceId": "inv-42"}, CliEventAudience(permission="billing:read"),
-    options=CliEventPublishOptions(source="billing", correlation_id="order-7", hops=1),
+    "invoice:paid", {"invoiceId": "inv-42"}, QdEventAudience(permission="billing:read"),
+    options=QdEventPublishOptions(source="billing", correlation_id="order-7", hops=1),
 )
 ```
 
@@ -478,28 +478,28 @@ The envelope is **not** part of the WebSocket message (a data field such as `id`
 above does not change.
 
 Plugins and the core declare the event types they publish; the catalog lists them. A plugin result's `events` is
-a list of `CliEventDeclaration(type, description, group, permission=None, schema=None, sample=None)` (`permission` is the
+a list of `QdEventDeclaration(type, description, group, permission=None, schema=None, sample=None)` (`permission` is the
 audience's permission, `schema` a JSON Schema of the data, `sample` an example), added when the plugin is mounted.
 Declaring one type from two sources fails the mount (`ValueError`), naming both. The catalog is the plugin service
 `events.catalog` (`add(source, entries)`, `all()`, `find(type)`, `search(q)`).
 
-- `GET /api/v1/qcli/events/catalog?q=&page=&size=` (permission `events:read`) answers `{ items: [{ type, description, group, source, permission?, schema?, sample? }], total }`, sorted by type; `q` matches the type and the description, case-insensitively.
+- `GET /api/v1/qd/events/catalog?q=&page=&size=` (permission `events:read`) answers `{ items: [{ type, description, group, source, permission?, schema?, sample? }], total }`, sorted by type; `q` matches the type and the description, case-insensitively.
 - `events catalog [--q text] [--page n] [--size n] [--json]` lists it in the terminal (`events:read`).
 - `events publish <type> [--data <json>]` publishes an event with source `manual`, so it can be told from a real one (`events:publish`): the audience is the catalog entry's `permission` when the type declares one, else everyone.
-- `GET /api/v1/qcli/events/subscribers?type=&kind=&q=&page=&size=` (`events:admin`) answers who reacts to events: `{ items: [{ kind, pattern, source, key?, id?, title?, link?, group?, count?, system? }], total, incomplete? }` with `kind` one of `flow` (an enabled, published flow with an event trigger), `flow-wait` (runs waiting for an event type), `job` (an enabled job with `on_event`), `handler` (code of the core or a plugin, with its group) and `socket` (this copy's events sockets by pattern, with the number of connections, never who). `size` is up to 500; `incomplete: true` says a plugin did not answer in 2 s. A flow or job the caller may not read (`flows:read`, `jobs:read`) is listed without `id`, `title`, `link` and `key`; entries with the same `key` are listed once with their `count`. Plugins say what their catch-all groups do through the service `events.subscribers` (`register(group, provider)`, handed to a plugin as `set_event_subscribers(registrar)` on its result or `context.event_subscribers`); `CliEventSubscribeOptions(title=..., system=True)` names a subscription (`system` is honoured for the core and the official `qodalis-cli-...` plugins).
+- `GET /api/v1/qd/events/subscribers?type=&kind=&q=&page=&size=` (`events:admin`) answers who reacts to events: `{ items: [{ kind, pattern, source, key?, id?, title?, link?, group?, count?, system? }], total, incomplete? }` with `kind` one of `flow` (an enabled, published flow with an event trigger), `flow-wait` (runs waiting for an event type), `job` (an enabled job with `on_event`), `handler` (code of the core or a plugin, with its group) and `socket` (this copy's events sockets by pattern, with the number of connections, never who). `size` is up to 500; `incomplete: true` says a plugin did not answer in 2 s. A flow or job the caller may not read (`flows:read`, `jobs:read`) is listed without `id`, `title`, `link` and `key`; entries with the same `key` are listed once with their `count`. Plugins say what their catch-all groups do through the service `events.subscribers` (`register(group, provider)`, handed to a plugin as `set_event_subscribers(registrar)` on its result or `context.event_subscribers`); `QdEventSubscribeOptions(title=..., system=True)` names a subscription (`system` is honoured for the core and the official `qodalis-server-...` plugins).
 - `events subscribers [--type <type>] [--kind <kind>] [--q text] [--page n] [--size n] [--json]` prints the same list (`events:admin`).
-- `GET /api/v1/qcli/events/stats?types=&subscribers=&copy=&internal=` (`events:admin`) answers the numbers **summed over the copies** (`copy=<instance id>`: one copy's, from its heartbeat, 404 `unknown_copy`; `copies` says how many heartbeats are counted; rows of `types` carry `internal: true` for a type declared with the audience `internal`, and `internal=0|false` leaves them out of `types`, any other value than 0, 1, true or false is 400, the totals still count them; a `local` event such as `log:entry` is not counted at all): `{ enabled, instanceId, instances, since, totals: { published, delivered, failed, pending, inFlight, dead, socketsSent, socketsDropped, connections, rates: { published, delivered, failed } }, types: [{ type, published, delivered, rate, lastPublishedAt? }], subscribers: [{ key, kind, source, group?, id?, title?, delivered, failed, retried, deadLettered, pending, inFlight, dead, rate, lastDeliveredAt?, lastFailedAt?, lastError? }] }`. `rates` are per second over the last minute; `types` and `subscribers` are the busiest first (10 by default, 100 at most; the subscribers with failures, dead letters or a backlog come first); a subscriber key is the one `GET /events/subscribers` gives, and a flow or job counter is shown only to a caller who may see that flow or job. `{ "enabled": false }` when the numbers are off (`event_stats=False` or `QCLI_EVENT_STATS=0`).
-- `GET /api/v1/qcli/events/stats/history?from=&to=&step=&type=&subscriber=` (`events:admin`) answers `{ enabled, step, points: [{ t, published, delivered, failed, pending, inFlight, dead }] }` for the totals, one type or one subscriber key (404 `no_history` when it was never among the 50 busiest of an interval, 400 `invalid_request` with `field` for a bad window). `from` and `to` are epoch seconds (default: the last hour); `step` is 10 within the last hour, else 300 (10 to 86,400 when given); `published`, `delivered` and `failed` count what happened in the interval that ends at `t`, the rest are gauges. The server keeps full resolution for an hour and 5-minute buckets for 24 hours.
-- `GET /api/v1/qcli/events/types/<type>/stats` and `GET /api/v1/qcli/events/subscribers/<key>/stats` (`events:admin`) answer the numbers of one, with the last hour of its history (`points` is empty when it was not among the busiest); 404 `unknown_type` / `unknown_subscriber`. `GET /api/v1/qcli/events/history?subscriber=<key>` (`events:admin`) says what one subscriber received for a transport that records its deliveries; the memory, database and RabbitMQ transports do not, and answer `{ items: [], total: 0, recorded: false }`.
+- `GET /api/v1/qd/events/stats?types=&subscribers=&copy=&internal=` (`events:admin`) answers the numbers **summed over the copies** (`copy=<instance id>`: one copy's, from its heartbeat, 404 `unknown_copy`; `copies` says how many heartbeats are counted; rows of `types` carry `internal: true` for a type declared with the audience `internal`, and `internal=0|false` leaves them out of `types`, any other value than 0, 1, true or false is 400, the totals still count them; a `local` event such as `log:entry` is not counted at all): `{ enabled, instanceId, instances, since, totals: { published, delivered, failed, pending, inFlight, dead, socketsSent, socketsDropped, connections, rates: { published, delivered, failed } }, types: [{ type, published, delivered, rate, lastPublishedAt? }], subscribers: [{ key, kind, source, group?, id?, title?, delivered, failed, retried, deadLettered, pending, inFlight, dead, rate, lastDeliveredAt?, lastFailedAt?, lastError? }] }`. `rates` are per second over the last minute; `types` and `subscribers` are the busiest first (10 by default, 100 at most; the subscribers with failures, dead letters or a backlog come first); a subscriber key is the one `GET /events/subscribers` gives, and a flow or job counter is shown only to a caller who may see that flow or job. `{ "enabled": false }` when the numbers are off (`event_stats=False` or `QD_EVENT_STATS=0`).
+- `GET /api/v1/qd/events/stats/history?from=&to=&step=&type=&subscriber=` (`events:admin`) answers `{ enabled, step, points: [{ t, published, delivered, failed, pending, inFlight, dead }] }` for the totals, one type or one subscriber key (404 `no_history` when it was never among the 50 busiest of an interval, 400 `invalid_request` with `field` for a bad window). `from` and `to` are epoch seconds (default: the last hour); `step` is 10 within the last hour, else 300 (10 to 86,400 when given); `published`, `delivered` and `failed` count what happened in the interval that ends at `t`, the rest are gauges. The server keeps full resolution for an hour and 5-minute buckets for 24 hours.
+- `GET /api/v1/qd/events/types/<type>/stats` and `GET /api/v1/qd/events/subscribers/<key>/stats` (`events:admin`) answer the numbers of one, with the last hour of its history (`points` is empty when it was not among the busiest); 404 `unknown_type` / `unknown_subscriber`. `GET /api/v1/qd/events/history?subscriber=<key>` (`events:admin`) says what one subscriber received for a transport that records its deliveries; the memory, database and RabbitMQ transports do not, and answer `{ items: [], total: 0, recorded: false }`.
 - `events stats [--type <type>] [--subscriber <key>] [--top n] [--json]` prints the same numbers (`events:admin`). Counting is in memory and per copy: `pending`, `inFlight` and `dead` are the transport's group numbers (shared between copies on a durable transport), the other numbers are this copy's. Flows and jobs report what an event did to them through the `events.subscribers` handle: `count(id, "started" | "resumed" | "failed", kind=None)`; a transport tells the bus about each delivery through the optional `observe(group, outcome, event, error=None)` of its host.
-- **Groups are the queues** (`events:operate` operates them; `events:admin` reads them). `GET /api/v1/qcli/events/groups` lists `{ items: [{ group, pattern, source, title?, system, purge, pauseEffect?, state, durable, parallel, ratePerSecond?, maxAttempts, pending, inFlight, dead, consumers }], total }` (a copy's own `instance.*` broadcast groups are never listed and every action on them is 404). `POST /events/groups/<group>/pause|resume|purge` and `POST /events/groups/<group>/dead-letters/replay-all|discard-all` act on a group; a system group needs `?confirm=<group>` (409 `confirm_required`), a group that declares `purge=False` answers 409 `not_purgeable`, an unknown group 404 `unknown_group`, and a transport that cannot pause answers 409. A group nobody declared is treated as system. Replay all and discard all take 500 dead letters per call and answer `{ count, more, before }`: send `before` back with the next call. Every action is audited (`events.group.*`: who, group, the outcome or the states), refusals and failures too. A paused group starts nothing new (what runs finishes); `CliEventSubscribeOptions(rate_per_second=0.1..1000)` rations a group with a token bucket that never dead-letters a delivery that did not start. On the memory transport a pause lives in the process; on a database transport it is a column every copy reads; on RabbitMQ the consumer is cancelled and the state is a durable marker queue per paused group in the broker (`<exchange>.paused.<group>`; every copy on any host reads it, at start, when a group is added, on `events:group-changed` and every 60 s, and never consumes a group before it knows its state). An anonymous caller of a server without sign-in has no `events:operate` unless `allow_anonymous_admin` is set. The older `POST /events/dead-letters/replay|discard` take `{ group, ids?, before?, confirm? }`: the permission is checked before the body, `ids` absent is the whole group, present it is a non-empty list of strings (at most 500; `[]` and `null` are 400 `invalid_request`), `before` present must be a readable time (also on replay-all and discard-all), and a refused body is audited. A group name may not start with `paused.` or `instance.`, end with `.dead` or contain `.retry.` followed by more.
-- **Delayed events**: `POST /events/publish` takes `notBefore` (an ISO time with a zone) or `delaySeconds`, never both, at most 7 days; `CliEventPublishOptions(not_before=...)` and `bus.publish_checked(...)` do the same in code, and the flow step `action.publishEvent` has `delaySeconds`. A delayed event waits in a store (memory: 10,000 events and 16 MB; a database: 100,000 rows, in the `ScheduledEvents` table the events-database plugin migrates; RabbitMQ: the new setting `scheduleDatabase` names a database of the databases plugin, without it 409 `delay_needs_database`), at most 16 KB of data and 500 events per caller (429 `too_many_scheduled`). A sweep every 5 s releases what is due, with the same id, `timestamp` = the release time and `requestedAt` = when it was asked for. `GET /events/scheduled` lists them (seen like the history) and `DELETE /events/scheduled/<id>` cancels one (`events:operate`, 404 once released). `events scheduled`, `events cancel <id>`, `events publish --delay <seconds>`, `events groups`, `events group <pause|resume|purge|replay-all|discard-all> <group> [--confirm <group>]` are the commands.
+- **Groups are the queues** (`events:operate` operates them; `events:admin` reads them). `GET /api/v1/qd/events/groups` lists `{ items: [{ group, pattern, source, title?, system, purge, pauseEffect?, state, durable, parallel, ratePerSecond?, maxAttempts, pending, inFlight, dead, consumers }], total }` (a copy's own `instance.*` broadcast groups are never listed and every action on them is 404). `POST /events/groups/<group>/pause|resume|purge` and `POST /events/groups/<group>/dead-letters/replay-all|discard-all` act on a group; a system group needs `?confirm=<group>` (409 `confirm_required`), a group that declares `purge=False` answers 409 `not_purgeable`, an unknown group 404 `unknown_group`, and a transport that cannot pause answers 409. A group nobody declared is treated as system. Replay all and discard all take 500 dead letters per call and answer `{ count, more, before }`: send `before` back with the next call. Every action is audited (`events.group.*`: who, group, the outcome or the states), refusals and failures too. A paused group starts nothing new (what runs finishes); `QdEventSubscribeOptions(rate_per_second=0.1..1000)` rations a group with a token bucket that never dead-letters a delivery that did not start. On the memory transport a pause lives in the process; on a database transport it is a column every copy reads; on RabbitMQ the consumer is cancelled and the state is a durable marker queue per paused group in the broker (`<exchange>.paused.<group>`; every copy on any host reads it, at start, when a group is added, on `events:group-changed` and every 60 s, and never consumes a group before it knows its state). An anonymous caller of a server without sign-in has no `events:operate` unless `allow_anonymous_admin` is set. The older `POST /events/dead-letters/replay|discard` take `{ group, ids?, before?, confirm? }`: the permission is checked before the body, `ids` absent is the whole group, present it is a non-empty list of strings (at most 500; `[]` and `null` are 400 `invalid_request`), `before` present must be a readable time (also on replay-all and discard-all), and a refused body is audited. A group name may not start with `paused.` or `instance.`, end with `.dead` or contain `.retry.` followed by more.
+- **Delayed events**: `POST /events/publish` takes `notBefore` (an ISO time with a zone) or `delaySeconds`, never both, at most 7 days; `QdEventPublishOptions(not_before=...)` and `bus.publish_checked(...)` do the same in code, and the flow step `action.publishEvent` has `delaySeconds`. A delayed event waits in a store (memory: 10,000 events and 16 MB; a database: 100,000 rows, in the `ScheduledEvents` table the events-database plugin migrates; RabbitMQ: the new setting `scheduleDatabase` names a database of the databases plugin, without it 409 `delay_needs_database`), at most 16 KB of data and 500 events per caller (429 `too_many_scheduled`). A sweep every 5 s releases what is due, with the same id, `timestamp` = the release time and `requestedAt` = when it was asked for. `GET /events/scheduled` lists them (seen like the history) and `DELETE /events/scheduled/<id>` cancels one (`events:operate`, 404 once released). `events scheduled`, `events cancel <id>`, `events publish --delay <seconds>`, `events groups`, `events group <pause|resume|purge|replay-all|discard-all> <group> [--confirm <group>]` are the commands.
 
 ### Transports, groups and dead letters
 
 The bus delivers through a **transport**. The default is `memory`: one process, so every copy of the server sees only its own events. Mount a transport
-plugin for several copies: `qodalis-cli-server-plugin-events-database` (the server's PostgreSQL, MySQL, SQL Server or SQLite database) or
-`qodalis-cli-server-plugin-events-rabbitmq` (RabbitMQ, events as signed CloudEvents). `QCLI_EVENTS_TRANSPORT` names the one you want and fails the start
+plugin for several copies: `qodalis-server-plugin-events-database` (the server's PostgreSQL, MySQL, SQL Server or SQLite database) or
+`qodalis-server-plugin-events-rabbitmq` (RabbitMQ, events as signed CloudEvents). `QD_EVENTS_TRANSPORT` names the one you want and fails the start
 without its plugin; one transport plugin only.
 
 ```python
@@ -510,21 +510,21 @@ result.event_bus.subscribe("job:failed", lambda event: alerts.send(event.data["j
 async def record(event):
     await ledger.record(event.id, event.data)   # idempotent: event.id is stable
 
-result.event_bus.subscribe("invoice:paid", record, CliEventSubscribeOptions(group="billing.ledger", max_attempts=5))
+result.event_bus.subscribe("invoice:paid", record, QdEventSubscribeOptions(group="billing.ledger", max_attempts=5))
 ```
 
 A group name is `<plugin>.<purpose>`. A failed delivery is retried with a growing delay; after `max_attempts` (default 5, at most 10) the event is a
 **dead letter** of the group: `event_bus.dead_letters(group, page, size)` lists them.
 Handlers of a group must be idempotent. With the memory transport a group is a plain subscriber of this copy.
 
-The **outbox** (`qodalis_cli_databases`) writes an event in the caller's own database transaction and relays it once the transaction commits, so a change and
+The **outbox** (`qodalis_server_databases`) writes an event in the caller's own database transaction and relays it once the transaction commits, so a change and
 its event happen together or not at all.
 
 #### Copies, heartbeats and problems
 
 Every copy publishes the internal broadcast `server:heartbeat` every 15 seconds on a shared transport (database, RabbitMQ); on the memory transport there is one copy and nothing is sent. The event is declared `internal`, `triggers: False`, `history: False`: it reaches no socket and no history. It carries `{ instanceId, role: "all", version, startedAt, host, plugins: ["id@version"], runs: { jobs, flows, outbox, groups: [consumed groups] }, health: [{ id, name, error? }], status: { cpu, cores, memory }, events: { published, delivered, failed, groups: [{ group, delivered, failed, retried, dead }], types: [{ type, published }] } }`. `cpu` is the process's CPU time per wall time in **percent of one core** (200 means two cores busy), the same unit as `cpuUsagePercent` of `GET /status`; divide it by `cores` (`cpuCores` in `GET /status`) for the machine's share. `memory` is the resident MB. The heartbeat comes from another process, so it is data: dropped when malformed or over 64 KB, text cleaned, lists cut, at most 200 copies, never logged or shown raw. The last heartbeat of each copy is kept for 2 minutes.
 
-- `GET /api/v1/qcli/status/copies` (`admin:access`): `{ instanceId, transport, heartbeatSeconds, keptSeconds, droppedHeartbeats, items: [{ instanceId, self, role, version, startedAt, host, heartbeatAge, plugins, runs, health, status }], problems: [{ kind, key, title, detail, since }] }`.
+- `GET /api/v1/qd/status/copies` (`admin:access`): `{ instanceId, transport, heartbeatSeconds, keptSeconds, droppedHeartbeats, items: [{ instanceId, self, role, version, startedAt, host, heartbeatAge, plugins, runs, health, status }], problems: [{ kind, key, title, detail, since }] }`.
 - `GET /events/stats` adds the other copies' numbers and `consumers` of `GET /events/groups` is the number of copies whose heartbeat lists the group.
 - **Problems** (health entries `copies:<key>`, attention items with the path `/events`): `no_consumer:<group>` (a group has a backlog and no copy consumes it; an error), `jobs_not_run`, `flows_not_run`, `outbox_not_run` (the plugin is mounted on some copy and none runs it), `versions`, `plugin_sets`. A problem is reported only after it held 60 seconds without a break, never in the first 60 seconds after this copy started, and not while the events service fails or the transport does not answer.
 - A copy's warnings and errors are forwarded as the internal broadcast `log:remote` (at most 20 a second per copy, also enforced by the receiver) and join the receiving copy's log buffer with `copy` (the host name) and `instanceId`, so the logs page shows where a line came from. A forwarded line is never forwarded again.
@@ -540,16 +540,16 @@ server. Types that must not start a flow or job are declared with `triggers=Fals
 ### Run commands and HTTP calls from a plugin
 
 A plugin that acts for a user (a flow, a scheduled job) runs terminal commands and makes HTTP calls through two
-actions in `qodalis_cli_server_abstractions`, so the permission and network rules are the server's, not its own.
+actions in `qodalis_server_abstractions`, so the permission and network rules are the server's, not its own.
 
 ```python
-from qodalis_cli_server_abstractions import (
-    COMMANDS_EXECUTOR_SERVICE, CliActionError, CliCaller, CommandActionDeps, CommandActionInput,
+from qodalis_server_abstractions import (
+    COMMANDS_EXECUTOR_SERVICE, QdActionError, QdCaller, CommandActionDeps, CommandActionInput,
     HttpActionDeps, HttpActionInput, run_command_action, run_http_action,
 )
 
 executor = context.services.get(COMMANDS_EXECUTOR_SERVICE)  # "commands.executor"
-caller = CliCaller(user_id="u1", user_name="ann", permissions=["commands:execute", "jobs:read"])
+caller = QdCaller(user_id="u1", user_name="ann", permissions=["commands:execute", "jobs:read"])
 
 # Commands, as a caller: refused without their permissions (exit code 1, text `permission_denied: a:b, c:d`)
 result = await run_command_action(
@@ -564,30 +564,30 @@ try:
         idempotency_key="run1:step:0", expect_status=["2xx", 404], timeout_ms=10_000,
     ), cancellation_event)
     answer.status, answer.headers, answer.body, answer.truncated
-except CliActionError as err:
+except QdActionError as err:
     err.code, err.message, err.output  # http_blocked | http_status | http_error
 ```
 
-- `commands.executor` (`execute(raw_command, caller, cancellation_event=None)`, `required_permissions(raw_command)`, `text(response)`) is present before any plugin mounts, also in the `context.services` a plugin's `create_plugin` gets. It parses the line like the terminal, needs `commands:execute` plus the permissions of the command's processors (`missing_permissions(required, granted)` is the server's matcher: trailing `*`, renamed permissions), runs the command with the caller as `get_cli_caller()`, honours disabled processors, and publishes `command:executed`. An unknown command answers exit code 1. Flags are read by the command's parameter types: a boolean flag never takes the next word (`--yes nightly` leaves `nightly` a positional), `--yes=false` sets it explicitly, `-5` is a value, `--` ends the flags, quoted words stay one word.
+- `commands.executor` (`execute(raw_command, caller, cancellation_event=None)`, `required_permissions(raw_command)`, `text(response)`) is present before any plugin mounts, also in the `context.services` a plugin's `create_plugin` gets. It parses the line like the terminal, needs `commands:execute` plus the permissions of the command's processors (`missing_permissions(required, granted)` is the server's matcher: trailing `*`, renamed permissions), runs the command with the caller as `get_qd_caller()`, honours disabled processors, and publishes `command:executed`. An unknown command answers exit code 1. Flags are read by the command's parameter types: a boolean flag never takes the next word (`--yes nightly` leaves `nightly` a positional), `--yes=false` sets it explicitly, `-5` is a value, `--` ends the flags, quoted words stay one word.
 - `run_command_action` runs the lines in order and stops at the first non-zero exit code unless `continue_on_error`; `exit_code` is the first non-zero one, `outputs` (the blocks as dicts) and `text` (joined with a newline) are those of every command that ran.
 - `run_http_action`: `method` defaults to `GET`; a string `body` is sent as is, `None` sends none, any other value as JSON (`Content-Type: application/json` unless `headers` set one); `idempotency_key` is sent as `Idempotency-Key`. Only `http` and `https`; every address the name resolves to is checked (no loopback, private or link-local), redirects are not followed (a 3xx is the answer), and `allowed_hosts`, when not empty, must match the host (`*.example.com` matches `sub.example.com`, not `example.com`). The answer has lower-case `headers`, a `body` parsed from JSON when the content type says so (else text) and at most 256 KB of it (`truncated` is `True` beyond). `expect_status` (default `["2xx"]`) lists codes or classes, as strings or numbers; another status is `http_status` and the answer is the error's `output`. `http_blocked` is a refused target, `http_error` a network failure, a cancellation or a timeout (`timeout_ms`, default 30000).
-- `guarded_fetch` (the guarded client the messaging webhook uses; needs `httpx`) lives in the abstractions now; the messaging plugin re-exports it from `qodalis_cli_messaging.builtin_providers`.
+- `guarded_fetch` (the guarded client the messaging webhook uses; needs `httpx`) lives in the abstractions now; the messaging plugin re-exports it from `qodalis_server_messaging.builtin_providers`.
 
 ## The health list
 
-`GET /api/v1/qcli/status/services` (the Console's System page, Health tab) is never empty on a running server: what the server depends on is registered **when it starts**, with an id, a name and a description that says what it is, and has the state it has. An entry is `unknown` only for something not used or checked yet; `failing` entries (and only those) are what the attention list and the Overview's "Needs attention" show, so a healthy server shows nothing there.
+`GET /api/v1/qd/status/services` (the Console's System page, Health tab) is never empty on a running server: what the server depends on is registered **when it starts**, with an id, a name and a description that says what it is, and has the state it has. An entry is `unknown` only for something not used or checked yet; `failing` entries (and only those) are what the attention list and the Overview's "Needs attention" show, so a healthy server shows nothing there.
 
 | id | name | description | `ok` when | `failing` when |
 |---|---|---|---|---|
 | `events` | Events | the transport in use: `memory`, `database (PostgreSQL)`, `RabbitMQ` | the transport started | it cannot start or a publish or read fails; `ok` again after it recovered |
 | `cache` | Cache | the store in use: `memory`, `Redis`, `hybrid (memory and Redis)` | the store started; a Redis or hybrid store answered a ping at start | the ping failed, or a store call fails |
-| `config` | Settings store | the store in use (`JSON file (qcli-config.json)`, `Redis (...)`); listed only when settings are stored, not while they stay in memory | the store was read | it could not be read |
+| `config` | Settings store | the store in use (`JSON file (qd-config.json)`, `Redis (...)`); listed only when settings are stored, not while they stay in memory | the store was read | it could not be read |
 | `config:reload` | Settings reload | only while a section is behind | | a section could not be reloaded |
 | `copies:<key>` | | the problems of [Copies](#copies-heartbeats-and-problems) | | the problem holds |
 
-`events` is `ok` as soon as it started and `cache` once its store answered (memory: at once; Redis and the hybrid store: after a ping, `failing` when it fails, the start goes on). After `unregister` reports for an id are ignored until it is registered again; `weather`, `plugin-store` and `pypi-registry` leave the list when their plugin stops. A transport or store describes itself with an optional `describe()` (never a connection string); without it the description is worded from its `name`. Plugins list what they reach outside the process the same way, with `register_plugin_health(services, id, name, description)` (`qodalis_cli_server_abstractions`; `services` is `builder.plugin_services`, where the registry is the plugin service `health`): registered at start, `ok` after the first successful use or an existing cheap check, `failing` after a failed one, removed when the plugin stops. No plugin adds a periodic network check of its own for this. Ids are `<plugin>` or `<plugin>:<what>`:
+`events` is `ok` as soon as it started and `cache` once its store answered (memory: at once; Redis and the hybrid store: after a ping, `failing` when it fails, the start goes on). After `unregister` reports for an id are ignored until it is registered again; `weather`, `plugin-store` and `pypi-registry` leave the list when their plugin stops. A transport or store describes itself with an optional `describe()` (never a connection string); without it the description is worded from its `name`. Plugins list what they reach outside the process the same way, with `register_plugin_health(services, id, name, description)` (`qodalis_server_abstractions`; `services` is `builder.plugin_services`, where the registry is the plugin service `health`): registered at start, `ok` after the first successful use or an existing cheap check, `failing` after a failed one, removed when the plugin stops. No plugin adds a periodic network check of its own for this. Ids are `<plugin>` or `<plugin>:<what>`:
 
-A description or a `last_error` of the health list never shows a URL's credentials: of every `scheme://...` in them only the scheme, host, port and path stay (no user info, query or fragment), and a configured value that is not a URL shows as `configured`. `redact_url(value)` and `redact_urls_in_text(text)` (`qodalis_cli_server_abstractions`) are the helpers; the health list applies the second to every description and error it gets, and the Plugin store and PyPI registry entries apply the first to their configured URLs.
+A description or a `last_error` of the health list never shows a URL's credentials: of every `scheme://...` in them only the scheme, host, port and path stay (no user info, query or fragment), and a configured value that is not a URL shows as `configured`. `redact_url(value)` and `redact_urls_in_text(text)` (`qodalis_server_abstractions`) are the helpers; the health list applies the second to every description and error it gets, and the Plugin store and PyPI registry entries apply the first to their configured URLs.
 
 | plugin | id | name | description | `ok` after | `failing` after |
 |---|---|---|---|---|---|
@@ -599,7 +599,7 @@ A description or a `last_error` of the health list never shows a URL's credentia
 | admin | `plugin-store` | Plugin store | its URL | an update check read it | an update check could not |
 | admin | `pypi-registry` | PyPI registry | its URL | an update check read it | an update check could not |
 
-The Python server checks PyPI (`qodalis-cli-server`) for its own update; the Node server's entry for the same check is `npm-registry` (npm registry). The jobs, flows, reports, content and users stores and the events-database transport reach their database through a `databases:<name>` entry; the Redis cache and settings stores and the RabbitMQ transport are `cache`, `config` and `events`.
+The Python server checks PyPI (`qodalis-server`) for its own update; the Node server's entry for the same check is `npm-registry` (npm registry). The jobs, flows, reports, content and users stores and the events-database transport reach their database through a `databases:<name>` entry; the Redis cache and settings stores and the RabbitMQ transport are `cache`, `config` and `events`.
 
 ## Cache
 
@@ -608,12 +608,12 @@ The server has one cache (`result.cache`, the plugin service `cache`; a plugin g
 **namespace** is the text before the first `:` (`default` without one).
 
 ```python
-from qodalis_cli_server_abstractions.cache import CACHE_MISS, CliCacheOptions
+from qodalis_server_abstractions.cache import CACHE_MISS, QdCacheOptions
 
 cache = context.cache                                   # keys are "<plugin id>:..." underneath
-await cache.set("rates:EUR", rates, CliCacheOptions(ttl=600, tags=["rates"]))
+await cache.set("rates:EUR", rates, QdCacheOptions(ttl=600, tags=["rates"]))
 hit = await cache.get("rates:EUR")                      # CACHE_MISS: not there (None is a value)
-value = await cache.get_or_create("rates:EUR", fetch_rates, CliCacheOptions(ttl=600, stale_while_revalidate=60))
+value = await cache.get_or_create("rates:EUR", fetch_rates, QdCacheOptions(ttl=600, stale_while_revalidate=60))
 await cache.delete_by_tag("rates")                      # also delete_by_prefix("rates:"), delete(key)
 cache.invalidate_on("rates:*", lambda event: ["rates"])  # tags to delete when a (broadcast) event arrives
 ```
@@ -621,10 +621,10 @@ cache.invalidate_on("rates:*", lambda event: ["rates"])  # tags to delete when a
 **Plugin identity is not a boundary against a hostile plugin.** The server stamps what a plugin publishes with the package the loader loaded, gives it its own cache namespace
 (`users` and `http` are refused to every other plugin), hands it a read-only event catalog and an outbox handle stamped with its package, and never hands it the root
 cache or `cache.local` through the `cache` service. That stops mistakes and plugins that follow the rules. It does not stop code that runs in the server's own process
-and chooses to reach for the host's objects: install only plugins you trust. Also: every deployment has an id (`default` without the option), so the Redis prefix is always `qcli:cache:<id>:` and
-the RabbitMQ exchange `qcli.events.<id>`: one deployment's prefix is never the start of another's.
+and chooses to reach for the host's objects: install only plugins you trust. Also: every deployment has an id (`default` without the option), so the Redis prefix is always `qd:cache:<id>:` and
+the RabbitMQ exchange `qd.events.<id>`: one deployment's prefix is never the start of another's.
 
-Options: `ttl` (seconds, default `QCLI_CACHE_DEFAULT_TTL`; 0 or less: not stored), `sliding_ttl`, `tags` (at most 16), `stale_while_revalidate`,
+Options: `ttl` (seconds, default `QD_CACHE_DEFAULT_TTL`; 0 or less: not stored), `sliding_ttl`, `tags` (at most 16), `stale_while_revalidate`,
 `factory_timeout` (default 30 s). `get_or_create` runs the factory once for concurrent callers (single flight; a shared store adds a lock), a failing
 factory caches nothing, and inside the stale window callers get the old value while one refresh runs. A value read before an invalidation is not stored
 after it. `cache.local` is a second cache that is always this process's memory (5,000 entries, 16 MB); what must not come from a shared store lives there.
@@ -645,7 +645,7 @@ copy.  With the Redis store nothing is announced by the service (the store is sh
 and `invalidate_on` is unchanged.  With the memory events transport there is nothing to tell.
 
 **Caches kept in the process register** (contract 35.4). A plugin that keeps something in its own memory (compiled code, parsed text, a few seconds of rows) makes it visible with
-`cache.register_local(CliLocalCacheRegistration(name, title, stats, clear=None))` (`stats` answers `{"entries", "bytes"?, "hits"?, "misses"?}`, `clear` may be a coroutine function; `name` is
+`cache.register_local(QdLocalCacheRegistration(name, title, stats, clear=None))` (`stats` answers `{"entries", "bytes"?, "hits"?, "misses"?}`, `clear` may be a coroutine function; `name` is
 `<plugin>.<what>`, one per name; it returns the function that unregisters it, and the host drops a plugin's registrations when it stops). `GET /cache/stats` lists them in `stores` with
 `kind: "registered"`, `title`, `plugin`, `canClear` (and `unavailable: true` with zeros when `stats()` raises), never keys or values; they are this copy's numbers and cannot be chosen with
 `?store=`. One with a `clear` is emptied with `POST /cache/clear {"registered": "<name>"}` (answers `{cleared: true, copy, deleted}`: the copy cleared and the entries it held less the ones it holds) or
@@ -659,12 +659,12 @@ as it was produced (a masked value would break the steps that use it): with a Re
 
 **A lost announcement is visible.** When `cache:invalidated` cannot be published, the cache logs a warning (once a minute) and counts it: `announceFailures` in `GET /cache/stats`.
 
-**Stores.** The default is memory (bounded, least recently used out first). The `qodalis-cli-server-plugin-cache-redis` plugin keeps the cache in Redis
+**Stores.** The default is memory (bounded, least recently used out first). The `qodalis-server-plugin-cache-redis` plugin keeps the cache in Redis
 (`redis`) or in Redis with a small memory in front that the other copies empty through the event `cache:invalidated` (`hybrid`, the default mode; use a
 shared events transport with several copies). One store plugin only. Redis Cluster is not supported.
 
-**HTTP.** `cli_etag`, `cli_weak_etag`, `cli_not_modified`, `cli_send_cached` and `CliCacheControl` answer ETag, `Last-Modified`, `Cache-Control` and 304s.
-`CliResponseCacheMiddleware` stores whole GET answers (key `http:GET:<host>:<path>?<sorted query>|<vary values>`) and never stores or serves a request
+**HTTP.** `qd_etag`, `qd_weak_etag`, `qd_not_modified`, `qd_send_cached` and `QdCacheControl` answer ETag, `Last-Modified`, `Cache-Control` and 304s.
+`QdResponseCacheMiddleware` stores whole GET answers (key `http:GET:<host>:<path>?<sorted query>|<vary values>`) and never stores or serves a request
 with `Authorization`, `Cookie`, `X-Api-Key` or a signed-in caller, nor an answer that is not a 200, sets a cookie or is `private`, `no-store` or
 `no-cache`; it answers `X-Cache: HIT` or `MISS`, `Age` and 304s. The content plugin's public routes use it (tag `content:articles`).
 
@@ -674,7 +674,7 @@ the Plugin store's lists (`admin:marketplace:*`, 300 s, `?refresh=1` honoured at
 the others read; a failed check is not stored, `<data_dir>/updates.json` stays as the cold start), `GET /flows/stats` (`flows:stats:<range>`, 10 s, tag `flows:stats`) and, on `cache.local` because they are
 about this machine, the attention list (`attention:items`, 30 s) and the docker compose-version check (`docker:compose-check:*`, 60 s).
 
-**API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qcli/cache/stats`, `/keys`, `/entry`,
+**API and terminal.** Permissions `cache:read` (stats, keys) and `cache:manage` (values, clear). `GET /api/v1/qd/cache/stats`, `/keys`, `/entry`,
 `POST /clear`; the terminal command `cache stats|keys|get|clear`. Every route and the command take `store` (`main`, `memory` in two-level mode, `local`); see the Node README for the contract.
 
 ## MCP Endpoint
@@ -683,14 +683,14 @@ The server can expose **the whole system** to AI clients such as Claude Code as 
 
 ### Enabling
 
-MCP is off by default. Enable it with the `mcp` server option (`True`, a `CliMcpOptions` or an equivalent `dict`):
+MCP is off by default. Enable it with the `mcp` server option (`True`, a `QdMcpOptions` or an equivalent `dict`):
 
 ```python
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
 
-result = create_cli_server(CliServerOptions(
+result = create_qd_server(QdServerOptions(
     configure=configure,
-    mcp=CliMcpOptions(
+    mcp=QdMcpOptions(
         tools=None,            # allow-list of tool names, trailing * allowed ("weather_*")
         exclude=["fs_delete"], # deny-list (same syntax), applied after `tools`
         token=None,            # only WITHOUT the users plugin: required static bearer token
@@ -701,7 +701,7 @@ result = create_cli_server(CliServerOptions(
 
 ### Route and transport
 
-`POST /api/qcli/mcp` speaks MCP *Streamable HTTP* in its **stateless, JSON-only** form: each request carries one JSON-RPC 2.0 message and gets an `application/json` answer (no `Mcp-Session-Id`, no SSE stream). Methods: `initialize` (protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`; the client's version is echoed when supported, otherwise `2025-11-25`; a missing `protocolVersion` is `-32602`), `ping`, `tools/list`, `tools/call`; notifications get `202` with an empty body. JSON-RPC errors (`-32700` parse error, `-32600` invalid request or batch, `-32601` unknown method, `-32602` invalid params / unknown tool / invalid arguments) use HTTP 200. `GET` and `DELETE` answer `405` (`Allow: POST`). No particular `Accept` header is required.
+`POST /api/qd/mcp` speaks MCP *Streamable HTTP* in its **stateless, JSON-only** form: each request carries one JSON-RPC 2.0 message and gets an `application/json` answer (no `Mcp-Session-Id`, no SSE stream). Methods: `initialize` (protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`; the client's version is echoed when supported, otherwise `2025-11-25`; a missing `protocolVersion` is `-32602`), `ping`, `tools/list`, `tools/call`; notifications get `202` with an empty body. JSON-RPC errors (`-32700` parse error, `-32600` invalid request or batch, `-32601` unknown method, `-32602` invalid params / unknown tool / invalid arguments) use HTTP 200. `GET` and `DELETE` answer `405` (`Allow: POST`). No particular `Accept` header is required.
 
 A request with an `Origin` header must come from one of the server's `allowed_origins` or from the server's own origin, otherwise `403` (DNS-rebinding protection). The Origin check and the `405`s run before authentication.
 
@@ -718,7 +718,7 @@ Tools are collected from **tool providers** on every request, so registrations, 
 |---|---|---|
 | server (always) | `server_info` — version, capabilities, enabled features, command names | — |
 | commands (always) | one tool per command (below) | `commands:execute` + every `required_permissions` along the command chain |
-| filesystem (when `/api/qcli/fs` is enabled) | `fs_list {path}`, `fs_stat {path}`, `fs_read {path, maxBytes?=262144}` (UTF-8 text, longer files end with `[truncated: N of M bytes]`; binary files → error `binary file, N bytes`) | `files:read` |
+| filesystem (when `/api/qd/fs` is enabled) | `fs_list {path}`, `fs_stat {path}`, `fs_read {path, maxBytes?=262144}` (UTF-8 text, longer files end with `[truncated: N of M bytes]`; binary files → error `binary file, N bytes`) | `files:read` |
 | | `fs_write {path, content}`, `fs_mkdir {path}`, `fs_delete {path, recursive?=false}` | `files:write` |
 | data explorer (when a provider is registered) | 18 tools: `data_sources`, `data_schema`, `data_query {source, query, parameters?, statement?, requestId?, confirmationToken?}`, `data_objects`, `data_describe`, `data_browse`, `data_count`, `data_explain`, `data_relations`, `data_access`, `data_cancel`, `data_export` and (when saved queries are kept) `data_saved_*`; a statement that changes data runs only with the `confirmationToken` of its first answer (see the [data explorer README](plugins/data-explorer/README.md#mcp-tools)) | `data:query` plus the source's `required_permissions` |
 | jobs (jobs plugin mounted) | `jobs_list`, `jobs_get {id}`, `jobs_history {id, limit?=20}` | `jobs:read` |
@@ -736,8 +736,8 @@ Name collisions: built-in feature tools (server, filesystem, data explorer, jobs
 Plugins and host apps contribute tools with `result.mcp.add_provider(provider)` (available whether or not the endpoint is enabled). A provider has a `get_tools(context)` method (sync or async) returning `McpTool` definitions:
 
 ```python
-from qodalis_cli import McpTool, McpToolResult
-from qodalis_cli.mcp import object_schema
+from qodalis_server import McpTool, McpToolResult
+from qodalis_server.mcp import object_schema
 
 class DeployToolProvider:
     def get_tools(self, context):          # context.auth: caller (None without an auth provider)
@@ -766,15 +766,15 @@ Step by step, against the demo server (`cd demo && python main.py`, or Docker: `
 #### 1. Enable MCP on the server
 
 ```python
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
 
-result = create_cli_server(CliServerOptions(
+result = create_qd_server(QdServerOptions(
     configure=configure,
-    mcp=True,  # or CliMcpOptions(tools=..., exclude=..., token=..., instructions=...)
+    mcp=True,  # or QdMcpOptions(tools=..., exclude=..., token=..., instructions=...)
 ))
 ```
 
-The endpoint is `POST http://<host>:<port>/api/qcli/mcp`.
+The endpoint is `POST http://<host>:<port>/api/qd/mcp`.
 
 #### 2. Get a credential
 
@@ -782,43 +782,43 @@ The endpoint is `POST http://<host>:<port>/api/qcli/mcp`.
 
 ```bash
 # 1) sign in → session token
-SESSION=$(curl -s -X POST http://localhost:8048/api/v1/qcli/sessions \
+SESSION=$(curl -s -X POST http://localhost:8048/api/v1/qd/sessions \
   -H "Content-Type: application/json" \
   -d '{"username": "root", "password": "root"}' \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 
 # 2) create an API token (shown once; expires in 30 days)
-TOKEN=$(curl -s -X POST http://localhost:8048/api/v1/qcli/tokens \
+TOKEN=$(curl -s -X POST http://localhost:8048/api/v1/qd/tokens \
   -H "Authorization: Bearer $SESSION" \
   -H "Content-Type: application/json" \
   -d '{"name": "mcp-client", "expiresInDays": 30}' \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 
-echo "$TOKEN"   # qcli_pat_…
+echo "$TOKEN"   # qd_pat_…
 ```
 
 Add `"permissions": ["commands:execute", "files:read"]` to the token body to restrict what the client may do (every entry must be a permission you hold). From the Qodalis CLI connected to the server, `token create mcp-client` does the same.
 
-**Without the users plugin**, set a static token with `mcp=CliMcpOptions(token="<long random secret>")` and use it as `<token>` below. With neither, the endpoint is open (as open as `/execute`) and the `Authorization` header can be left out.
+**Without the users plugin**, set a static token with `mcp=QdMcpOptions(token="<long random secret>")` and use it as `<token>` below. With neither, the endpoint is open (as open as `/execute`) and the `Authorization` header can be left out.
 
 #### 3. Connect Claude Code
 
 **a) Directly over HTTP** with the API token (Claude Code speaks Streamable HTTP):
 
 ```bash
-claude mcp add --transport http qcli http://localhost:8048/api/qcli/mcp \
+claude mcp add --transport http qd http://localhost:8048/api/qd/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
 **b) Through the [`@qodalis/mcp-cli`](https://github.com/qodalis-solutions/mcp-cli) bridge**, a local stdio MCP server configured with environment variables:
 
 ```bash
-claude mcp add qcli -e QCLI_URL=http://localhost:8048 -e QCLI_TOKEN=<token> -- npx -y @qodalis/mcp-cli
+claude mcp add qd -e QD_URL=http://localhost:8048 -e QD_TOKEN=<token> -- npx -y @qodalis/mcp-cli
 ```
 
-Use `-e QCLI_USER=<name> -e QCLI_PASSWORD=<password>` instead of `QCLI_TOKEN` to sign in with a user, and `-e QCLI_READ_ONLY=true` to expose only read-only tools.
+Use `-e QD_USER=<name> -e QD_PASSWORD=<password>` instead of `QD_TOKEN` to sign in with a user, and `-e QD_READ_ONLY=true` to expose only read-only tools.
 
-Check the connection with `claude mcp list` (or `/mcp` inside Claude Code); `qcli` should be listed as connected, with the server's tools.
+Check the connection with `claude mcp list` (or `/mcp` inside Claude Code); `qd` should be listed as connected, with the server's tools.
 
 #### 4. Raw requests with curl
 
@@ -826,21 +826,21 @@ Every request is one JSON-RPC message; the answer is plain JSON (no session id, 
 
 ```bash
 # initialize
-curl -s http://localhost:8048/api/qcli/mcp \
+curl -s http://localhost:8048/api/qd/mcp \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "curl", "version": "1.0"}}}'
 
 # tools/list
-curl -s http://localhost:8048/api/qcli/mcp \
+curl -s http://localhost:8048/api/qd/mcp \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}'
 
 # tools/call
-curl -s http://localhost:8048/api/qcli/mcp \
+curl -s http://localhost:8048/api/qd/mcp \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -850,7 +850,7 @@ curl -s http://localhost:8048/api/qcli/mcp \
 Responses (abridged):
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"qodalis-cli-server","version":"1.0.0b8"},"instructions":"…"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"qodalis-server","version":"1.0.0b8"},"instructions":"…"}}
 {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"server_info","description":"…","inputSchema":{…},"annotations":{"readOnlyHint":true}}, …]}}
 {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Hello, MCP!"}],"isError":false}}
 ```
@@ -867,13 +867,13 @@ Responses (abridged):
 | A tool is missing from `tools/list` | The caller lacks the tool's permissions (`files:read`/`files:write`, `data:query`, `jobs:read`/`jobs:manage`, a command's `required_permissions`, or the token's scope), the tool is filtered by the `tools`/`exclude` options, or its feature is not enabled (filesystem, data explorer, jobs plugin). |
 | `-32602 Unknown tool: <name>` | Same as above: the tool is not visible to this caller. |
 | `-32602 Invalid arguments for tool <name>: …` | The arguments do not match the tool's `inputSchema`. |
-| `claude mcp list` shows `qcli` as failed, or `/mcp` lists no tools | Run the curl checks of step 4 with the same URL and token: they show the HTTP status and error. Re-add the server after creating a new token (`claude mcp remove qcli`, then `claude mcp add …`). |
+| `claude mcp list` shows `qd` as failed, or `/mcp` lists no tools | Run the curl checks of step 4 with the same URL and token: they show the HTTP status and error. Re-add the server after creating a new token (`claude mcp remove qd`, then `claude mcp add …`). |
 
 ## Config providers
 
 The server's configuration is read and changed through **config providers** that the server, its plugins and the
 host application register: the Qodalis Console's Config page, the `config` command and the `config_*` MCP tools all
-show what they return. The Node and .NET servers implement the same contract and JSON (cli-server-dashboard#61, now qodalis-console).
+show what they return. The Node and .NET servers implement the same contract and JSON (qodalis-console#61).
 
 A provider has sections; a section has entries (settings). A provider is read-only unless it also implements the
 writer; each entry says whether it can change (`mutable`) and whether a change needs a restart. Writable settings are
@@ -882,38 +882,38 @@ JSON settings file, some in a database, some in Redis; the others use the defaul
 
 ### The contract
 
-In `qodalis_cli_server_abstractions.config` (also exported from `qodalis_cli_server_abstractions`):
+In `qodalis_server_abstractions.config` (also exported from `qodalis_server_abstractions`):
 
 ```python
-class ICliConfigProvider(ABC):
+class IQdConfigProvider(ABC):
     id: str                                   # lower case: letters, digits, _ and -
     title: str
     description: str | None = None
     order: int | None = None                  # default 100
     required_permission: str | None = None    # needed besides config:read / config:write
 
-    def get_sections(self, context: CliConfigContext) -> list[CliConfigSection]: ...   # sync or async
+    def get_sections(self, context: QdConfigContext) -> list[QdConfigSection]: ...   # sync or async
 
 
-class ICliConfigWriter(ABC):                  # optional, on the same object
+class IQdConfigWriter(ABC):                  # optional, on the same object
     def validate(self, section_id, changes, context) -> dict[str, str]: ...           # sync or async
-    async def update(self, section_id, changes, expected_version, context) -> CliConfigUpdateResult: ...
+    async def update(self, section_id, changes, expected_version, context) -> QdConfigUpdateResult: ...
 ```
 
-`CliConfigSection(id, entries, title, description, version, allow_custom_keys)` and `CliConfigEntry(key, type, label,
+`QdConfigSection(id, entries, title, description, version, allow_custom_keys)` and `QdConfigEntry(key, type, label,
 description, value, default, source, mutable, requires_restart, sensitive, is_set, validation, editor)` are
 dataclasses (a provider may also return plain dicts with the JSON's camelCase keys). Types: `string`, `number`,
 `boolean`, `string[]`, `enum`, `secret`, `json`, `duration`, `url`; sources: `default`, `file`, `environment`,
-`database`, `runtime`; `CliConfigValidation(min, max, pattern, options, required)`. `CliConfigContext` carries the
-`caller` (`CliConfigCaller(user_id, user_name, permissions)`), `via` (`api`, `terminal`, `mcp`) and
+`database`, `runtime`; `QdConfigValidation(min, max, pattern, options, required)`. `QdConfigContext` carries the
+`caller` (`QdConfigCaller(user_id, user_name, permissions)`), `via` (`api`, `terminal`, `mcp`) and
 `has_permission(permission)` (always true on a server without authentication).
 
 `None` in `changes` resets a setting to its default (clears a secret, removes a free key). Before calling the writer
 the server checks the permissions, that each key exists (or the section allows custom keys) and is mutable, and the
 value's type and rules; then the writer's `validate`, then `update`. A writer raises
-`CliConfigConflictError(current_version)` for a stale version and `CliConfigValidationError(errors)` for late errors.
+`QdConfigConflictError(current_version)` for a stale version and `QdConfigValidationError(errors)` for late errors.
 
-Validation, the same on every server (`validate_cli_config_value(entry, value)`):
+Validation, the same on every server (`validate_qd_config_value(entry, value)`):
 
 | Type | Value | `min` / `max` | `pattern` | `options` |
 |---|---|---|---|---|
@@ -931,34 +931,34 @@ Validation, the same on every server (`validate_cli_config_value(entry, value)`)
 ### Registering providers
 
 ```python
-from qodalis_cli import CliServerConfigOptions, CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition, CliConfigSettingDefinition, CliConfigValidation,
-    CliStoredConfigProvider, JsonFileConfigStore,
+from qodalis_server import QdServerConfigOptions, QdServerOptions, create_qd_server
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition, QdConfigSettingDefinition, QdConfigValidation,
+    QdStoredConfigProvider, JsonFileConfigStore,
 )
 
-billing_settings = CliStoredConfigProvider(
+billing_settings = QdStoredConfigProvider(
     id="billing",
     title="Billing",
-    sections=[CliConfigSectionDefinition(id="invoices", title="Invoices", settings=[
-        CliConfigSettingDefinition(key="dueDays", type="number", default=30,
-                                   validation=CliConfigValidation(min=1, max=90),
+    sections=[QdConfigSectionDefinition(id="invoices", title="Invoices", settings=[
+        QdConfigSettingDefinition(key="dueDays", type="number", default=30,
+                                   validation=QdConfigValidation(min=1, max=90),
                                    apply=lambda v: setattr(billing, "due_days", v)),
-        CliConfigSettingDefinition(key="apiKey", type="secret", apply=billing.set_key),
-        CliConfigSettingDefinition(key="region", type="string", mutable=False, value=lambda: billing.region),
+        QdConfigSettingDefinition(key="apiKey", type="secret", apply=billing.set_key),
+        QdConfigSettingDefinition(key="region", type="string", mutable=False, value=lambda: billing.region),
     ])],
 )
 
-result = create_cli_server(CliServerOptions(
-    config=CliServerConfigOptions(store=JsonFileConfigStore("./data/config.json")),
+result = create_qd_server(QdServerOptions(
+    config=QdServerConfigOptions(store=JsonFileConfigStore("./data/config.json")),
     configure=lambda builder: builder.add_config_provider(billing_settings),
 ))
 ```
 
-`CliStoredConfigProvider` describes settings in code: the server attaches its store ([which one](#stores)) and calls
+`QdStoredConfigProvider` describes settings in code: the server attaches its store ([which one](#stores)) and calls
 `apply` with every stored value, then after each change (with the default after a reset). `provider.value(section, key)` reads a
-setting, secrets included, for the host's own code. Any object implementing `ICliConfigProvider` (and
-`ICliConfigWriter`) works too. Modules bring providers in `config_providers` (`builder.add_module`), plugins in their
+setting, secrets included, for the host's own code. Any object implementing `IQdConfigProvider` (and
+`IQdConfigWriter`) works too. Modules bring providers in `config_providers` (`builder.add_module`), plugins in their
 `config_providers` (`mount_plugin`). A provider registered under a built-in id replaces the built-in one.
 
 ### Stores
@@ -967,35 +967,35 @@ setting, secrets included, for the host's own code. Any object implementing `ICl
 |---|---|---|
 | `InMemoryConfigStore` (default) | `runtime` | memory: changes apply at once and are lost on restart |
 | `JsonFileConfigStore(path)` | `file` | one JSON file, rewritten on every change (temp file + rename, mode 0600) |
-| `JsonFileConfigStore(path, section="qcli")` | `file` | a section of the app's own JSON settings file: `qcli`, or nested as `app.qcli` / `app:qcli`. The file is re-read on every write and only the section replaced: the other keys, their order, the indentation and the file's mode stay |
-| `CliDatabaseConfigStore(connection)` (databases plugin) | `database` | table `QcliConfig` (PostgreSQL, MySQL, SQL Server, SQLite), one row per section, changes in a transaction with the row locked; migration source `qcli-config` |
-| `CliRedisConfigStore(url=... \| client=...)` ([config-redis plugin](plugins/config-redis/README.md)) | `database` | one Redis hash per section (`qcli:config:<provider>:<section>`), writes checked against the version by a Lua script |
+| `JsonFileConfigStore(path, section="qd")` | `file` | a section of the app's own JSON settings file: `qd`, or nested as `app.qd` / `app:qd`. The file is re-read on every write and only the section replaced: the other keys, their order, the indentation and the file's mode stay |
+| `QdDatabaseConfigStore(connection)` (databases plugin) | `database` | table `QdConfig` (PostgreSQL, MySQL, SQL Server, SQLite), one row per section, changes in a transaction with the row locked; migration source `qd-config` |
+| `QdRedisConfigStore(url=... \| client=...)` ([config-redis plugin](plugins/config-redis/README.md)) | `database` | one Redis hash per section (`qd:config:<provider>:<section>`), writes checked against the version by a Lua script |
 
 A store keeps only the values changed from their defaults, with a version per section, keyed by provider and
 section: one store can serve several providers. **Each provider can have its own store.** The store a provider gets,
 in this order:
 
-1. the host's store for its id: `CliServerConfigOptions(stores={"jobs": redis_store})` or
+1. the host's store for its id: `QdServerConfigOptions(stores={"jobs": redis_store})` or
    `builder.set_config_store(redis_store, "jobs")`;
-2. the provider's own: `CliStoredConfigProvider(..., store=store)` (or `provider.set_store(store)` before it is
-   registered), or `set_config_store(store)` on the builder of the plugin that adds it: `CliJobsBuilder` (`jobs`),
-   `CliUsersBuilder` (`users`), `CliPortalBuilder` (`portal`), `CliAdminBuilder` (`logs`);
+2. the provider's own: `QdStoredConfigProvider(..., store=store)` (or `provider.set_store(store)` before it is
+   registered), or `set_config_store(store)` on the builder of the plugin that adds it: `QdJobsBuilder` (`jobs`),
+   `QdUsersBuilder` (`users`), `QdPortalBuilder` (`portal`), `QdAdminBuilder` (`logs`);
    `create_custom_config_provider(store=store)`;
-3. the default store: `CliServerConfigOptions(store=store)` or `builder.set_config_store(store)`;
+3. the default store: `QdServerConfigOptions(store=store)` or `builder.set_config_store(store)`;
 4. in memory.
 
 ```python
 import os
 
-from qodalis_cli_config_redis import CliRedisConfigStore
-from qodalis_cli_databases import CliDatabaseConfigStore, postgres_connection
+from qodalis_server_config_redis import QdRedisConfigStore
+from qodalis_server_databases import QdDatabaseConfigStore, postgres_connection
 
-database = CliDatabaseConfigStore(postgres_connection(pool))
-result = create_cli_server(CliServerOptions(
-    config=CliServerConfigOptions(
-        store=JsonFileConfigStore("config/app.json", section="qcli"),  # every other provider
+database = QdDatabaseConfigStore(postgres_connection(pool))
+result = create_qd_server(QdServerOptions(
+    config=QdServerConfigOptions(
+        store=JsonFileConfigStore("config/app.json", section="qd"),  # every other provider
         stores={
-            "jobs": CliRedisConfigStore(url=os.environ["REDIS_URL"]),
+            "jobs": QdRedisConfigStore(url=os.environ["REDIS_URL"]),
             "users": database,
             "billing": database,                                       # one store, two providers
         },
@@ -1008,26 +1008,26 @@ mounted later can still get one after the server is created; once the provider i
 Stored values are applied at the app's startup (its lifespan) or on the first config request, whichever comes first;
 `await result.config.ready()` applies them by hand: it waits for every store (its optional `ready`, e.g. a database
 store's table) and every provider's values (a store that cannot be read fails startup). Versions and conflicts are
-per store and section. Implement `ICliConfigStore` (`read(provider, section)`, `write(provider, section, changes,
+per store and section. Implement `IQdConfigStore` (`read(provider, section)`, `write(provider, section, changes,
 expected_version)`, optional `describe()` and `ready`: a method returning an awaitable, or a future) to keep them
 elsewhere. Secrets are stored as given: keep the file, table or keys readable by the server only.
 
-Every store says where it keeps the settings with `describe()`: a `CliConfigStoreDescription`
+Every store says where it keeps the settings with `describe()`: a `QdConfigStoreDescription`
 (`{kind, title, detail, persistent}`, `kind` `memory`, `file`, `database`, `redis` or `custom`), shown as each stored
-provider's `store` and as `defaultStore` by `GET /api/v1/qcli/config`, on the Console's Config page and by
+provider's `store` and as `defaultStore` by `GET /api/v1/qd/config`, on the Console's Config page and by
 `config list`. `detail` names the file (relative to the working directory, or its name only outside it) and its
-section, the dialect, database name and table (`PostgreSQL database qcli, table QcliConfig`), or the Redis host, port,
+section, the dialect, database name and table (`PostgreSQL database qd, table QdConfig`), or the Redis host, port,
 database and key prefix, never credentials or a connection string. A custom store without `describe()` is shown as
 `{"kind": "custom", "title": "Custom store", "detail": "<class name>"}`, persistent unless its `source` is `runtime`
-(`describe_cli_config_store`, `describe_cli_config_store_line`, `describe_cli_config_store_name`).
+(`describe_qd_config_store`, `describe_qd_config_store_line`, `describe_qd_config_store_name`).
 
 | Store | `describe()` | In `config list` |
 |---|---|---|
 | `InMemoryConfigStore` | `{"kind": "memory", "title": "In memory", "detail": "", "persistent": false}` | `In memory` |
-| `JsonFileConfigStore` | `{"kind": "file", "title": "JSON file", "detail": "qcli-demo-config.json", "persistent": true}` | `JSON file (qcli-demo-config.json)` |
-| `JsonFileConfigStore` with `section` | `{"kind": "file", "title": "JSON file", "detail": "config/app.json, section qcli", "persistent": true}` | `JSON file (config/app.json, section qcli)` |
-| `CliDatabaseConfigStore` | `{"kind": "database", "title": "Database", "detail": "PostgreSQL database qcli, table QcliConfig", "persistent": true}` | `Database (PostgreSQL database qcli, table QcliConfig)` |
-| `CliRedisConfigStore` | `{"kind": "redis", "title": "Redis", "detail": "cache:6379/0, prefix qcli:config", "persistent": true}` | `Redis (cache:6379/0, prefix qcli:config)` |
+| `JsonFileConfigStore` | `{"kind": "file", "title": "JSON file", "detail": "qd-demo-config.json", "persistent": true}` | `JSON file (qd-demo-config.json)` |
+| `JsonFileConfigStore` with `section` | `{"kind": "file", "title": "JSON file", "detail": "config/app.json, section qd", "persistent": true}` | `JSON file (config/app.json, section qd)` |
+| `QdDatabaseConfigStore` | `{"kind": "database", "title": "Database", "detail": "PostgreSQL database qd, table QdConfig", "persistent": true}` | `Database (PostgreSQL database qd, table QdConfig)` |
+| `QdRedisConfigStore` | `{"kind": "redis", "title": "Redis", "detail": "cache:6379/0, prefix qd:config", "persistent": true}` | `Redis (cache:6379/0, prefix qd:config)` |
 
 ### Built-in providers
 
@@ -1048,22 +1048,22 @@ database and key prefix, never credentials or a connection string. A custom stor
 CORS modes: `origins` (the allowed origins, also when `cors=True` with origins), `permissive` (`cors=True` without
 origins), `custom` (`cors_origins` given: fixed) and `disabled` (`cors=False`).
 
-The `host` provider lists only an allowlist of environment variables: `QCLI_*`, `PYTHON_ENV`, `ENVIRONMENT`, `PORT`,
+The `host` provider lists only an allowlist of environment variables: `QD_*`, `PYTHON_ENV`, `ENVIRONMENT`, `PORT`,
 `HOST`, `TZ` and `LANG` (`DEFAULT_ENVIRONMENT_ALLOW`). Add names with
-`CliServerConfigOptions(environment=CliHostEnvironmentOptions(allow=["APP_*", "REGION"]))`, or replace the list with
+`QdServerConfigOptions(environment=QdHostEnvironmentOptions(allow=["APP_*", "REGION"]))`, or replace the list with
 `include` (`include=["*"]` shows every variable; `exclude` applies after it). A variable that is shown is a secret
 (value never returned, `isSet` only) when its name contains SECRET, PASS, PWD_, TOKEN, KEY, SESSION, CREDENTIAL,
 AUTH, PRIVATE, CONN, DSN, COOKIE, SALT, SIGNATURE or CERT, in any case, when it matches a `secrets` pattern, or when
 its value is a URL with credentials (`scheme://user:password@host`). The filesystem roots stay read-only on purpose:
-widening what the server may read is a deployment decision. `CliServerConfigOptions(command=False)` leaves the
+widening what the server may read is a deployment decision. `QdServerConfigOptions(command=False)` leaves the
 `config` command out.
 
 Each provider says where its settings come from (`storage`: `{kind, description, sources}`; a provider sets it with
-its optional `storage` attribute, a `CliConfigProviderStorage`):
+its optional `storage` attribute, a `QdConfigProviderStorage`):
 
 | `kind` | Providers | Meaning |
 |---|---|---|
-| `store` | `cors`, `mcp`, `filesystem`, `jobs`, `users`, `logs`, `portal`, `custom` (every `CliStoredConfigProvider`) | changes are saved to its config store (the provider's `store`) |
+| `store` | `cors`, `mcp`, `filesystem`, `jobs`, `users`, `logs`, `portal`, `custom` (every `QdStoredConfigProvider`) | changes are saved to its config store (the provider's `store`) |
 | `runtime` | `server` | read from the running server process |
 | `options` | `host` (sources `Server options`, `Environment variables`), `auth` | the options the server or plugin was created with |
 | `environment`, `configuration` | (the .NET server's `host` lists its IConfiguration sources) | environment variables; the host's configuration |
@@ -1071,21 +1071,21 @@ its optional `storage` attribute, a `CliConfigProviderStorage`):
 
 ### API
 
-Served by the admin plugin (`/api/v1/qcli/config`, behind the Console's sign-in; on a server protected by the users
+Served by the admin plugin (`/api/v1/qd/config`, behind the Console's sign-in; on a server protected by the users
 plugin the route also needs `config:read` for GET and `config:write` for PATCH). It replaces the former
-`GET/PUT /api/v1/qcli/config`.
+`GET/PUT /api/v1/qd/config`.
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/api/v1/qcli/config` | `{"defaultStore": {...}, "providers": [provider, ...]}`: the store providers use unless they have their own, and the providers the caller may see, by `order` then id, each stored one with its `store` |
-| GET | `/api/v1/qcli/config/{provider}` | one provider (with its `store`) |
-| PATCH | `/api/v1/qcli/config/{provider}/{section}` | body `{"changes": {"key": value}, "version": "3"}` (`version` optional) |
+| GET | `/api/v1/qd/config` | `{"defaultStore": {...}, "providers": [provider, ...]}`: the store providers use unless they have their own, and the providers the caller may see, by `order` then id, each stored one with its `store` |
+| GET | `/api/v1/qd/config/{provider}` | one provider (with its `store`) |
+| PATCH | `/api/v1/qd/config/{provider}/{section}` | body `{"changes": {"key": value}, "version": "3"}` (`version` optional) |
 
 ```json
 {
   "id": "cors", "title": "CORS", "description": "...", "order": 30, "writable": true,
   "storage": {"kind": "store", "description": "Changes are saved to its config store", "sources": []},
-  "store": {"kind": "database", "title": "Database", "detail": "PostgreSQL database qcli, table QcliConfig", "persistent": true},
+  "store": {"kind": "database", "title": "Database", "detail": "PostgreSQL database qd, table QdConfig", "persistent": true},
   "sections": [{
     "id": "cors", "title": "CORS", "description": "", "mutable": true, "version": "2", "allowCustomKeys": false,
     "entries": [{
@@ -1106,7 +1106,7 @@ when it implements the writer and the caller holds `config:write`; its `storage`
 `defaultStore` is in the list only:
 
 ```json
-{"defaultStore": {"kind": "file", "title": "JSON file", "detail": "config/app.json, section qcli", "persistent": true}, "providers": [...]}
+{"defaultStore": {"kind": "file", "title": "JSON file", "detail": "config/app.json, section qd", "persistent": true}, "providers": [...]}
 ```
 
 | PATCH answer | Body |
@@ -1136,11 +1136,11 @@ when it implements the writer and the caller holds `config:write`; its `storage`
   one at a time, and a snapshot is applied when its version differs from the one the copy holds (a store that lost a section counts again from 1, and the copies follow it).  **Settings catch up**: a failed reload is tried again after
   5 s, 10 s, 20 s ... at most 5 minutes, until it works, and every 5 minutes each copy compares the versions of its sections with the store (one query for all
   sections when the store has `versions(sections)`: the database, Redis, memory and JSON file stores do; a store without it makes the copy read every section) and
-  reloads the ones that are behind, so a lost `config:changed` is repaired; `config:reload` fails while a section is behind.  `CliServerConfigOptions(catch_up={...})`
+  reloads the ones that are behind, so a lost `config:changed` is repaired; `config:reload` fails while a section is behind.  `QdServerConfigOptions(catch_up={...})`
   (`retry_base_ms`, `retry_max_ms`, `check_interval_ms`) is for tests.
 - **MCP** (when `mcp` is on): `config_list` (the default store, providers with their `storage` and `store`, and section summaries) and `config_get` (`provider`, `section?`, `key?`), read-only, need
   `config:read`; `config_set` (`provider`, `section`, `changes`, `version?`) needs `config:write` and is not
-  read-only, so the MCP client's `QCLI_READ_ONLY` and the endpoint's own `CliMcpOptions(read_only=True)` hide and
+  read-only, so the MCP client's `QD_READ_ONLY` and the endpoint's own `QdMcpOptions(read_only=True)` hide and
   refuse it. Errors come back as `isError` with `{error, errors?, version?}`. The `config` command is not also served
   as command tools.
 - **Terminal**: `config list`, `config get <provider>[.<section>[.<key>]]`,
@@ -1150,14 +1150,14 @@ when it implements the writer and the caller holds `config:write`; its `storage`
   sections, and shows read-only providers' sources:
 
 ```text
-Default store: JSON file (config/app.json, section qcli), kept across restarts
+Default store: JSON file (config/app.json, section qd), kept across restarts
 server  Server  (read-only)
 host  Host  (read-only; from Server options, Environment variables)
-cors  CORS  · JSON file (config/app.json, section qcli)
+cors  CORS  · JSON file (config/app.json, section qd)
   cors               2 setting(s)  version 1
-jobs  Jobs  · Redis (cache:6379/0, prefix qcli:config)
+jobs  Jobs  · Redis (cache:6379/0, prefix qd:config)
   history            5 setting(s)  version 3
-custom  Custom  · Database (PostgreSQL database qcli, table QcliConfig)
+custom  Custom  · Database (PostgreSQL database qd, table QdConfig)
   custom             0 setting(s)  version 0
 ```
 
@@ -1168,14 +1168,14 @@ server keeps the list of them and can restart itself, from the Console, `admin r
 API. Same contract and JSON as the Node and .NET servers.
 
 ```python
-from qodalis_cli import CliServerOptions, CliServerRestartOptions, create_cli_server
+from qodalis_server import QdServerOptions, QdServerRestartOptions, create_qd_server
 
-server = create_cli_server(CliServerOptions(
+server = create_qd_server(QdServerOptions(
     # "auto" (default): "exit" under a detected supervisor, else not supported
     # "exit": exit with exit_code (default 75) for Docker (restart policy), systemd (Restart=always), PM2 or Kubernetes
     # "self": run the same command again in this process (sys.executable, same arguments, environment, working directory)
     # "handler": your function (sync or async), after the graceful shutdown
-    restart=CliServerRestartOptions(mode="self"),
+    restart=QdServerRestartOptions(mode="self"),
 ))
 server.restart.mark_required("plugin:tickets", "tickets", "Tickets plugin installed")
 server.restart.clear_required("plugin:tickets")
@@ -1203,13 +1203,13 @@ server.restart.on_shutdown("pool", pool.close)  # your own clean-up, in registra
   belongs in `on_shutdown` so it also runs before a restart.
 - **Sign-in**: on a server without an auth provider protecting it, restarting is refused (403) unless
   `allow_anonymous=True` or the server's `allow_anonymous_admin=True`.
-- **Tests**: `CliServerRestartOptions(runtime={...})` replaces what the process does (`exit`, `exec`, `env`, `exists`,
+- **Tests**: `QdServerRestartOptions(runtime={...})` replaces what the process does (`exit`, `exec`, `env`, `exists`,
   `read_file`, `executable`, `argv`, `cwd`, `find_server`), so a test never exits or execs.
 
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/v1/qcli/server/restart` | `admin:access` | The status below |
-| `POST /api/v1/qcli/server/restart` `{ reason? }` | `server:restart` | 202 `{ restarting: true, pending: [ids] }`, then the restart; 409 `{ error: 'restart not supported: no supervisor detected; set restart.mode' }` or `restart already in progress`; 403 without sign-in |
+| `GET /api/v1/qd/server/restart` | `admin:access` | The status below |
+| `POST /api/v1/qd/server/restart` `{ reason? }` | `server:restart` | 202 `{ restarting: true, pending: [ids] }`, then the restart; 409 `{ error: 'restart not supported: no supervisor detected; set restart.mode' }` or `restart already in progress`; 403 without sign-in |
 
 ```json
 {
@@ -1225,7 +1225,7 @@ server.restart.on_shutdown("pool", pool.close)  # your own clean-up, in registra
 
 `mode` is the mode in effect (`auto` shows `exit`), null when not supported, with `reason`
 (`no supervisor detected; set restart.mode`). `startedAt` changes once the server is back: poll it (or
-`GET /api/qcli/versions`) to know when.
+`GET /api/qd/versions`) to know when.
 
 - **Permission** `server:restart` (core catalog, group `Server`).
 - **Audit** `server.restart`: `target` `server`, `details` the reason, `properties` `{ reason, by, pending, mode, supervisor, via }`.
@@ -1250,16 +1250,16 @@ Plugins publish through `context.notifications` (their entry) or `builder.notifi
 content changed is unread again for everyone. Kept in `<data_dir>/notifications.json` with each user's read and
 dismissed state, at most 200 for each recipient (`audienceUsers`) and 500 addressed to everyone, 30 days after their last
 change, written 250 ms after a change and when the server shuts down (call `notifications.flush()` to write at once)
-(`CliServerOptions(notifications={"file": False | path, "max_items": 500, "max_items_per_user": 200, "max_age_days": 30})`). A user sees those
+(`QdServerOptions(notifications={"file": False | path, "max_items": 500, "max_items_per_user": 200, "max_age_days": 30})`). A user sees those
 whose `requiredPermission` they hold; on a server without sign-in everyone sees everything with one shared read state.
 
 | Route | Answer |
 |---|---|
-| `GET /api/v1/qcli/notifications?unread=true&severity=warning&limit=50` | `{ items, unreadCount }`, newest first (`unreadCount` ignores the filters) |
-| `POST /api/v1/qcli/notifications/{id}/read` | `{ item, unreadCount }`; 404 for an unknown or hidden one |
-| `POST /api/v1/qcli/notifications/read-all` | `{ marked, unreadCount }` |
-| `DELETE /api/v1/qcli/notifications/{id}` | Dismisses it for the caller: `{ dismissed: true, unreadCount }` |
-| `DELETE /api/v1/qcli/notifications/{id}?scope=all` | Clears it for everyone (`notifications:manage`): `{ cleared: true, unreadCount }` |
+| `GET /api/v1/qd/notifications?unread=true&severity=warning&limit=50` | `{ items, unreadCount }`, newest first (`unreadCount` ignores the filters) |
+| `POST /api/v1/qd/notifications/{id}/read` | `{ item, unreadCount }`; 404 for an unknown or hidden one |
+| `POST /api/v1/qd/notifications/read-all` | `{ marked, unreadCount }` |
+| `DELETE /api/v1/qd/notifications/{id}` | Dismisses it for the caller: `{ dismissed: true, unreadCount }` |
+| `DELETE /api/v1/qd/notifications/{id}?scope=all` | Clears it for everyone (`notifications:manage`): `{ cleared: true, unreadCount }` |
 
 Every change is published as `notification:changed` (`action`: `created`, `updated`, `resolved`, `cleared`, `read`,
 `read-all`, `dismissed`; `id`, `key`, `item`), each events socket receiving its own `unreadCount` and `item.read`. The
@@ -1276,12 +1276,12 @@ When your application already signs users in (cookies, JWT, an identity provider
 ```python
 from contextlib import asynccontextmanager
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_users import CliUsersBuilder, ExternalAuthResult, User
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_users import QdUsersBuilder, ExternalAuthResult, User
 
 # Your app's origin: the browser terminal and the Console call the API and open sockets from it
-result = create_cli_server(CliServerOptions(allowed_origins=["https://app.example.com"]))
+result = create_qd_server(QdServerOptions(allowed_origins=["https://app.example.com"]))
 app = result.app
 
 # Your sign-in (optional): outer middleware run before the users plugin's protection
@@ -1295,13 +1295,13 @@ async def host_auth(request):
         return None
     return ExternalAuthResult(
         user=User(id=account.id, name=account.email, email=account.email, disabled=account.disabled),
-        permissions=account.cli_permissions,   # e.g. ["commands:execute", "logs:read"]
+        permissions=account.qd_permissions,   # e.g. ["commands:execute", "logs:read"]
         is_admin=account.is_admin,
     )
 
 
 users_plugin = (
-    CliUsersBuilder()
+    QdUsersBuilder()
     .set_auth_adapter(host_auth)
     # Your app owns accounts and roles: the CLI's user and group endpoints answer 501
     .set_read_only_users()
@@ -1311,7 +1311,7 @@ users_plugin = (
 result.mount_plugin(users_plugin)   # protects every CLI route and socket (innermost middleware)
 
 admin_plugin = (
-    CliAdminBuilder()
+    QdAdminBuilder()
     .set_users_plugin(users_plugin)
     .set_sign_in_url("https://app.example.com/sign-in")
     .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager,
@@ -1341,40 +1341,40 @@ The order matters: `mount_plugin(users_plugin)` installs the users protection as
 - **Re-checks run on a copy of the request:** open sockets are re-checked by running the adapter again on a snapshot of the request that opened them (the ticket request): its headers, cookies, path and client, but none of the state your middleware set. Authenticate from the headers or cookies inside the adapter (verify the cookie or JWT there) rather than only reading `request.state`/`request.user`, or every re-check ends the socket.
 - **Permissions:** a command's `required_permissions` are checked against the user's permissions: those in `ExternalAuthResult.permissions`, those of the groups the user is in (`User.groups`, from the group store; unknown names grant nothing), and every permission when `is_admin` is set. Running commands needs `commands:execute`, the logs stream needs `logs:read`.
 - **CSRF:** with cookie sessions, state-changing requests without a bearer token must come from one of the `allowed_origins` (or the server's own origin).
-- **WebSockets:** the browser cannot send headers on a WebSocket, so clients first get a single-use ticket (`POST /api/v1/qcli/sessions/ws-ticket` with your session) and connect with `?ticket=`; the web CLI does this by itself. Open sockets are checked again through the adapter every `CliShellOptions.session_check_interval` (30 s by default, at most 60 s) and closed with `4401` when the user is gone, disabled, or lost the socket's permission.
+- **WebSockets:** the browser cannot send headers on a WebSocket, so clients first get a single-use ticket (`POST /api/v1/qd/sessions/ws-ticket` with your session) and connect with `?ticket=`; the web CLI does this by itself. Open sockets are checked again through the adapter every `QdShellOptions.session_check_interval` (30 s by default, at most 60 s) and closed with `4401` when the user is gone, disabled, or lost the socket's permission.
 - **Read-only stores:** with `set_read_only_users()` / `set_read_only_groups()` the CLI's create, update and delete endpoints answer `501` instead of writing; the session response carries `usersReadOnly` / `groupsReadOnly` so clients can hide those commands.
-- **Qodalis Console:** with an external adapter the users plugin sets `CliServerOptions.external_authentication` and the Console signs in through your app: `GET /api/v1/qcli/auth/mode` answers `external` with the `set_sign_in_url` value, its own username/password form is off, and your app opens it as `/qcli/admin/#token=<your bearer token>` (a URL fragment, never sent to servers or logs). See [plugins/admin/README.md](plugins/admin/README.md#sign-in-with-the-host-apps-session).
+- **Qodalis Console:** with an external adapter the users plugin sets `QdServerOptions.external_authentication` and the Console signs in through your app: `GET /api/v1/qd/auth/mode` answers `external` with the `set_sign_in_url` value, its own username/password form is off, and your app opens it as `/qd/admin/#token=<your bearer token>` (a URL fragment, never sent to servers or logs). See [plugins/admin/README.md](plugins/admin/README.md#sign-in-with-the-host-apps-session).
 
 Details: [plugins/users/README.md](plugins/users/README.md#external-auth-adapter).
 
-### The caller in your own code (`get_cli_caller`)
+### The caller in your own code (`get_qd_caller`)
 
 Code that a CLI request runs (a processor and the services it calls) reads the authenticated caller with
-`get_cli_caller()`: a `CliCaller(user_id, user_name, permissions, session_id, token_id)`, the identity your
+`get_qd_caller()`: a `QdCaller(user_id, user_name, permissions, session_id, token_id)`, the identity your
 sign-in adapter or the users plugin established, whether it came from a session, an API token (`token_id` set,
 e.g. a terminal linked with `server add`) or your adapter. It is `None` outside an authenticated CLI request (an
 unprotected server, a background job). A command's `required_permissions` are checked against the caller's
 permissions before it runs.
 
 ```python
-from qodalis_cli import get_cli_caller
+from qodalis_server import get_qd_caller
 
 class MyCommand(CliCommandProcessor):
     async def handle_async(self, command, cancellation_event=None) -> str:
-        caller = get_cli_caller()
+        caller = get_qd_caller()
         return f"hello {caller.user_name}" if caller else "not signed in"
 ```
 
 ### Token permissions and host tokens
 
-The server keeps a catalog of the permissions an API token can be given: core's 11 (`commands:execute`, `files:read`, ...), the users plugin's 12 and your own. The Qodalis Console and the web CLI build their token pickers from it (`GET /api/v1/qcli/permissions`). Declare your routes' permissions in `configure`:
+The server keeps a catalog of the permissions an API token can be given: core's 11 (`commands:execute`, `files:read`, ...), the users plugin's 12 and your own. The Qodalis Console and the web CLI build their token pickers from it (`GET /api/v1/qd/permissions`). Declare your routes' permissions in `configure`:
 
 ```python
-from qodalis_cli import CliPermission, CliServerOptions, create_cli_server
+from qodalis_server import QdPermission, QdServerOptions, create_qd_server
 
-result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions([
-    CliPermission(name="rates:read", description="Official exchange rates", group="Rates"),
-    CliPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
+result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions([
+    QdPermission(name="rates:read", description="Official exchange rates", group="Rates"),
+    QdPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
 ])))
 ```
 
@@ -1387,37 +1387,37 @@ Your users can then hold **host tokens**: API tokens with the audience `host`, w
 async def rates(): ...
 ```
 
-On a route without a guard, `qodalis_cli.security.get_auth_context(request).is_host_token` tells the two kinds of token apart. Details, the manager's rules and errors: [plugins/users/README.md](plugins/users/README.md#host-tokens).
+On a route without a guard, `qodalis_server.security.get_auth_context(request).is_host_token` tells the two kinds of token apart. Details, the manager's rules and errors: [plugins/users/README.md](plugins/users/README.md#host-tokens).
 
 ## Installs and Config Changes Need Sign-in
 
 On a server no auth provider protects (no users plugin), commands run without a caller. Such an anonymous caller is
-refused what installs code or changes the server's configuration, through `POST /api/v1/qcli/execute`, the shell and
+refused what installs code or changes the server's configuration, through `POST /api/v1/qd/execute`, the shell and
 the MCP endpoint alike:
 
 | Permission | Commands and tools |
 |---|---|
 | `plugins:install` | `admin plugins install\|update\|remove` (and `admin updates`) |
-| `console:install` (or its old name `dashboard:install`) | `admin console install\|update\|remove` (alias `admin dashboard`) |
+| `console:install` | `admin console install\|update\|remove` |
 | `config:write` | `config set\|reset`, the `config_set` MCP tool |
-| `server:restart` | `admin restart`, `POST /api/v1/qcli/server/restart` |
+| `server:restart` | `admin restart`, `POST /api/v1/qd/server/restart` |
 
 The answer is `sign-in required: protect the server (users plugin) or set allow_anonymous_admin=True (<permission>)`
 (403). Reads stay open (`config list|get`, `config_list`, `config_get`, `admin plugins search|info|installed|show`,
 `admin console search|info|config`, `admin updates`), secrets stay masked. A server nobody else can reach (local development) may opt in with
-`CliServerOptions(allow_anonymous_admin=True)`; it logs a startup WARNING. `restart.allow_anonymous` still allows
+`QdServerOptions(allow_anonymous_admin=True)`; it logs a startup WARNING. `restart.allow_anonymous` still allows
 restarting alone. The admin plugin's own routes are not affected: its Console signs in.
 
 ## Remote Shell Security
 
-The PTY shell (`/ws/v1/qcli/shell`, `/ws/qcli/shell`) gives OS-level access. It is **off** unless `enable_shell=True`, and once enabled every connection must pass exactly one access mode (reported as `shellAuth` by `/capabilities`):
+The PTY shell (`/ws/v1/qd/shell`, `/ws/qd/shell`) gives OS-level access. It is **off** unless `enable_shell=True`, and once enabled every connection must pass exactly one access mode (reported as `shellAuth` by `/capabilities`):
 
 | Mode (`shellAuth`) | When | Client must |
 |---|---|---|
 | `users` | the users plugin is mounted | connect with a WebSocket ticket (`?ticket=`) of a session holding `shell:execute` |
-| `token` | no users plugin, `shell=CliShellOptions(token="...")` | send `Authorization: Bearer <token>` (header, or the `_header_Authorization` query parameter browser clients use) |
-| `custom` | no users plugin, `shell=CliShellOptions(authorize=fn)` | pass `fn(websocket) -> bool \| Awaitable[bool]` (exceptions deny) |
-| `anonymous` | only with `shell=CliShellOptions(allow_anonymous=True)` | nothing — logs a startup WARNING; never expose such a server |
+| `token` | no users plugin, `shell=QdShellOptions(token="...")` | send `Authorization: Bearer <token>` (header, or the `_header_Authorization` query parameter browser clients use) |
+| `custom` | no users plugin, `shell=QdShellOptions(authorize=fn)` | pass `fn(websocket) -> bool \| Awaitable[bool]` (exceptions deny) |
+| `anonymous` | only with `shell=QdShellOptions(allow_anonymous=True)` | nothing — logs a startup WARNING; never expose such a server |
 | `locked` | enabled, none of the above | — every connection is closed with 4401 and an ERROR is logged at startup |
 
 Precedence: users plugin, then `token`, then `authorize`, then `allow_anonymous`. Every *configured* check must pass: with the users plugin a configured `token` / `authorize` is required as well, and `token` + `authorize` together both apply. `allow_anonymous` is ignored as soon as another mode is configured.
@@ -1425,8 +1425,8 @@ Precedence: users plugin, then `token`, then `authorize`, then `allow_anonymous`
 **With the users plugin** (recommended) nothing else is needed:
 
 ```python
-result = create_cli_server(CliServerOptions(enable_shell=True, allowed_origins=[...]))
-result.mount_plugin(CliUsersBuilder().build())  # shell needs a ticket + shell:execute
+result = create_qd_server(QdServerOptions(enable_shell=True, allowed_origins=[...]))
+result.mount_plugin(QdUsersBuilder().build())  # shell needs a ticket + shell:execute
 ```
 
 An open shell belongs to the session that opened it: logout, session expiry, an admin revoke (kick), the user being disabled or deleted, or losing `shell:execute` closes it with 4401 `session ended` and kills its process tree (checked once right after the shell is registered — so a logout racing the connection is not missed — then immediately on every session/user/group change and every `session_check_interval`, default 30 s, at most 60 s). Opens and closes are audited as `shell_opened` / `shell_closed` with `userId`, `actorId` and `metadata: { mode: "interactive"|"command", sessionId, durationMs, exitCode, reason }` — never the command text or stdin. `reason` is one of `exited`, `closed` (by the client), `session ended`, `permission removed`, `shell timed out`, `server shutdown`, `error`; `exitCode` is only present for `exited`. Re-checks never extend the session, but stdin since the last check touches it (at most once per 30 s) so an active shell user is not logged out for inactivity.
@@ -1434,11 +1434,11 @@ An open shell belongs to the session that opened it: logout, session expiry, an 
 **Without the users plugin**, use a shared token (keep it out of source control):
 
 ```python
-from qodalis_cli import CliServerOptions, CliShellOptions, create_cli_server
+from qodalis_server import QdServerOptions, QdShellOptions, create_qd_server
 
-result = create_cli_server(CliServerOptions(
+result = create_qd_server(QdServerOptions(
     enable_shell=True,
-    shell=CliShellOptions(token=os.environ["QCLI_SHELL_TOKEN"]),
+    shell=QdShellOptions(token=os.environ["QD_SHELL_TOKEN"]),
 ))
 ```
 
@@ -1448,12 +1448,12 @@ In the web-cli client, configure the server with `headers: { Authorization: 'Bea
 async def authorize(websocket) -> bool:
     return websocket.client.host == "127.0.0.1" and await my_sso.verify(websocket.cookies.get("sid"))
 
-CliServerOptions(enable_shell=True, shell=CliShellOptions(authorize=authorize))
+QdServerOptions(enable_shell=True, shell=QdShellOptions(authorize=authorize))
 ```
 
 Outside users mode each open/close is logged at INFO with the remote address and mode (no command text).
 
-`CliShellOptions` (times in seconds, `None` disables a timeout):
+`QdShellOptions` (times in seconds, `None` disables a timeout):
 
 | Option | Default | Description |
 |---|---|---|
@@ -1473,7 +1473,7 @@ Outside users mode each open/close is logged at INFO with the remote address and
 
 The shell does **not** inherit the server environment: it gets only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `COLUMNS`, `LINES`, `SHELL`, plus `env_allow` names and `env_set` values, so server secrets (database passwords, API keys) do not leak into it.
 
-Whenever a shell closes (client gone, timeout, session ended, shutdown, error) the server kills everything the shell started. Every shell gets a unique marker `QCLI_SHELL_ID=<random 128-bit hex>` in its environment, set after the `env_allow` / `env_set` filtering so it cannot be overridden, and inherited by every process the shell starts. The target set is collected **before** signalling: the shell's descendant tree, its process group, its session (Linux), and every process whose environment contains exactly that marker. On Linux all lookups use `/proc` (`/proc/<pid>/stat`, `/proc/<pid>/environ`), so no `ps` binary is needed (e.g. slim container images); on macOS `ps -A -o pid=,ppid=,pgid=` and `ps -A -E -ww -o pid=,command=` are used. Targets get HUP and TERM, then — after a short grace period and a second collection — KILL; the server's own process and group are never signalled. This covers `&` jobs in their own process groups, `nohup` children, and `setsid` / double-forked daemons already re-parented to init (PID 1). Limitations: a process escapes only by deliberately unsetting or changing `QCLI_SHELL_ID` before detaching, or by running as another user (its environment is unreadable); on macOS the environment of platform binaries (e.g. `/bin/sleep`) is hidden from `ps -E`, so re-parented platform binaries in a new session are not found there. If that matters, run the shell in a container or cgroup that is torn down with it.
+Whenever a shell closes (client gone, timeout, session ended, shutdown, error) the server kills everything the shell started. Every shell gets a unique marker `QD_SHELL_ID=<random 128-bit hex>` in its environment, set after the `env_allow` / `env_set` filtering so it cannot be overridden, and inherited by every process the shell starts. The target set is collected **before** signalling: the shell's descendant tree, its process group, its session (Linux), and every process whose environment contains exactly that marker. On Linux all lookups use `/proc` (`/proc/<pid>/stat`, `/proc/<pid>/environ`), so no `ps` binary is needed (e.g. slim container images); on macOS `ps -A -o pid=,ppid=,pgid=` and `ps -A -E -ww -o pid=,command=` are used. Targets get HUP and TERM, then — after a short grace period and a second collection — KILL; the server's own process and group are never signalled. This covers `&` jobs in their own process groups, `nohup` children, and `setsid` / double-forked daemons already re-parented to init (PID 1). Limitations: a process escapes only by deliberately unsetting or changing `QD_SHELL_ID` before detaching, or by running as another user (its environment is unreadable); on macOS the environment of platform binaries (e.g. `/bin/sleep`) is hidden from `ps -E`, so re-parented platform binaries in a new session are not found there. If that matters, run the shell in a container or cgroup that is torn down with it.
 
 Shell output is forwarded with backpressure: the next chunk is read from the PTY only after the previous one was sent, so a slow client makes the producing process block on the full PTY buffer instead of the server buffering its output in memory.
 
@@ -1492,13 +1492,13 @@ A disallowed `Origin` (when `allowed_origins` is set) is closed with 4403 before
 
 ## File Storage
 
-Enable the file system API (`/api/qcli/fs/*`) with a storage provider:
+Enable the file system API (`/api/qd/fs/*`) with a storage provider:
 
 ```python
-from qodalis_cli import InMemoryFileStorageProvider, OsFileStorageProvider, OsProviderOptions
-from qodalis_cli_filesystem_json import JsonFileStorageProvider, JsonFileProviderOptions
-from qodalis_cli_filesystem_sqlite import SqliteFileStorageProvider, SqliteProviderOptions
-from qodalis_cli_filesystem_s3 import S3FileStorageProvider, S3ProviderOptions
+from qodalis_server import InMemoryFileStorageProvider, OsFileStorageProvider, OsProviderOptions
+from qodalis_server_filesystem_json import JsonFileStorageProvider, JsonFileProviderOptions
+from qodalis_server_filesystem_sqlite import SqliteFileStorageProvider, SqliteProviderOptions
+from qodalis_server_filesystem_s3 import S3FileStorageProvider, S3ProviderOptions
 
 # pick one
 builder.set_file_storage_provider(InMemoryFileStorageProvider())
@@ -1510,10 +1510,10 @@ builder.set_file_storage_provider(S3FileStorageProvider(S3ProviderOptions(bucket
 
 ### Upload size limit
 
-`POST /api/qcli/fs/upload` accepts files up to `max_upload_bytes` (default 100 MiB = `104857600`). A larger upload is answered with `413` (`{"detail": "File exceeds the maximum upload size of <n> bytes"}`); the body is read in chunks and never buffered beyond the cap. Set it with `FileSystemOptions` (also when a custom storage provider is set):
+`POST /api/qd/fs/upload` accepts files up to `max_upload_bytes` (default 100 MiB = `104857600`). A larger upload is answered with `413` (`{"detail": "File exceeds the maximum upload size of <n> bytes"}`); the body is read in chunks and never buffered beyond the cap. Set it with `FileSystemOptions` (also when a custom storage provider is set):
 
 ```python
-from qodalis_cli import FileSystemOptions
+from qodalis_server import FileSystemOptions
 
 builder.add_filesystem(FileSystemOptions(allowed_paths=["/srv/files"], max_upload_bytes=500 * 1024 * 1024))
 ```
@@ -1523,7 +1523,7 @@ builder.add_filesystem(FileSystemOptions(allowed_paths=["/srv/files"], max_uploa
 Implement `IFileStorageProvider` to add your own backend:
 
 ```python
-from qodalis_cli_filesystem import IFileStorageProvider, FileEntry, FileStat
+from qodalis_server_filesystem import IFileStorageProvider, FileEntry, FileStat
 
 class MyProvider(IFileStorageProvider):
     @property
@@ -1547,23 +1547,23 @@ builder.set_file_storage_provider(MyProvider())
 
 ## Data Explorer
 
-Register data sources with `builder.add_data_explorer_provider(provider, options)`; the web terminal queries them through `/api/qcli/data-explorer` (`sources`, `schema`, `execute`). Each source type is a separate plugin implementing `IDataExplorerProvider` (`execute_async`, optional `get_schema_async`); one provider class can be registered several times under different names.
+Register data sources with `builder.add_data_explorer_provider(provider, options)`; the web terminal queries them through `/api/qd/data-explorer` (`sources`, `schema`, `execute`). Each source type is a separate plugin implementing `IDataExplorerProvider` (`execute_async`, optional `get_schema_async`); one provider class can be registered several times under different names.
 
 Sources are **read-only by default**: set `read_only=False` on a source that must write. Per source you can also require permissions (`required_permissions`), limit the tables, collections or keys it shows (`allowed_objects`), mask or drop columns (`mask_columns`, `drop_columns`), limit queries per user (`rate_limit`) and gate exports (`export_permissions`). Every query is written to the audit log as `data_query` unless `audit=False`. See the [data explorer README](plugins/data-explorer/README.md#read-only-sources).
 
 ### SQL Provider
 
 ```python
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import (
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import (
     DataExplorerProviderOptions,
     DataExplorerLanguage,
     DataExplorerOutputFormat,
     DataExplorerTemplate,
 )
 
-result = create_cli_server(
-    CliServerOptions(
+result = create_qd_server(
+    QdServerOptions(
         configure=lambda builder: builder.add_data_explorer_provider(
             SqlDataExplorerProvider("app.db"),
             DataExplorerProviderOptions(
@@ -1589,7 +1589,7 @@ result = create_cli_server(
 ### MongoDB Provider
 
 ```python
-from qodalis_cli_data_explorer_mongo import MongoDataExplorerProvider
+from qodalis_server_data_explorer_mongo import MongoDataExplorerProvider
 
 builder.add_data_explorer_provider(
     MongoDataExplorerProvider("mongodb://localhost:27017", "myapp"),
@@ -1613,7 +1613,7 @@ builder.add_data_explorer_provider(
 Implement `IDataExplorerProvider` to add your own data source:
 
 ```python
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     IDataExplorerProvider,
     DataExplorerExecutionContext,
     DataExplorerResult,
@@ -1653,44 +1653,44 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 
 | Package | Import | Description |
 |---|---|---|
-| [`qodalis-cli-server-plugin-users`](plugins/users/README.md) | `qodalis_cli_users` | Sign-in, users, groups and permissions, sessions, API tokens; protects the whole server; mounts the audit plugin |
-| [`qodalis-cli-server-plugin-identity`](plugins/identity/README.md) | `qodalis_cli_identity` | Sign in with external providers on top of the users plugin: sign-in, sign-up and linked accounts, a provider contract (each provider is its own plugin); the API (`/api/v1/qcli/identity`) and terminal `identity`; links in memory |
-| [`qodalis-cli-server-plugin-identity-github`](plugins/identity-github/README.md) | `qodalis_cli_identity_github` | "Continue with GitHub" for the identity plugin: OAuth with PKCE, optional organization allow-list |
-| [`qodalis-cli-server-plugin-secrets-hashicorp`](plugins/secrets-hashicorp/README.md) | `qodalis_cli_secrets_hashicorp` | HashiCorp Vault (KV 2 or 1, token or AppRole) as an external backend of the secrets vault, attached to a folder by a mount |
-| [`qodalis-cli-server-plugin-secrets-aws`](plugins/secrets-aws/README.md) | `qodalis_cli_secrets_aws` | AWS Secrets Manager as an external backend of the secrets vault (SigV4, no SDK) |
-| [`qodalis-cli-server-plugin-secrets-azure`](plugins/secrets-azure/README.md) | `qodalis_cli_secrets_azure` | Azure Key Vault as an external backend of the secrets vault (client credentials) |
-| [`qodalis-cli-server-plugin-audit`](plugins/audit/README.md) | `qodalis_cli_audit` | Audit log and its API (`/api/v1/qcli/audit`), in memory or a store of your own |
-| [`qodalis-cli-server-plugin-admin`](plugins/admin/README.md) | `qodalis_cli_admin` | Qodalis Console at `/qcli/admin` and its API (status, configuration through the [config providers](#config-providers), logs) and the `admin` command |
-| [`qodalis-cli-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_cli_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
-| [`qodalis-cli-server-plugin-events-database`](plugins/events-database/README.md) | `qodalis_cli_events_database` | Events over the server's database: broadcast between copies, groups with retries and dead letters, and the outbox |
-| [`qodalis-cli-server-plugin-events-rabbitmq`](plugins/events-rabbitmq/README.md) | `qodalis_cli_events_rabbitmq` | Events over RabbitMQ: signed CloudEvents, broadcast between copies, groups with retry queues and dead letters in the broker |
-| [`qodalis-cli-server-plugin-cache-redis`](plugins/cache-redis/README.md) | `qodalis_cli_cache_redis` | The server's cache in Redis, shared by every copy, with a two-level mode (memory in front) |
-| [`qodalis-cli-server-plugin-config-redis`](plugins/config-redis/README.md) | `qodalis_cli_config_redis` | `CliRedisConfigStore`: a [config provider](#config-providers)'s settings in Redis, one hash per section, versioned writes checked atomically |
-| [`qodalis-cli-server-plugin-databases`](plugins/databases/README.md) | `qodalis_cli_databases` | The server's PostgreSQL, MySQL, SQL Server and SQLite databases: stats (size, connections, load, largest tables) and versioned schema migrations under a lock with history and runs; the API (`/api/v1/qcli/databases`), terminal `databases`, MCP tools and the Console's Databases page |
-| [`qodalis-cli-server-plugin-content`](plugins/content/README.md) | `qodalis_cli_content` | Articles and news links (slugs with redirects, scheduling, categories, tags, taxonomies, revisions), RSS/Atom feed importers as jobs, moderated comments and a public API with feeds and a sitemap; in memory or in a database of the databases plugin; the API (`/api/v1/qcli/content`, public `/api/qcli/content/public`), terminal `content`, MCP tools and the Console's Content page |
-| [`qodalis-cli-server-plugin-reports`](plugins/reports/README.md) | `qodalis_cli_reports` | Reports: definitions with parameters, datasets (any data provider: the data explorer's sources, the visual query builder, code handlers) and blocks (stats, tables, charts, text), runs with stored history, CSV, JSON, HTML and SVG exports with signed download links, schedules on the jobs plugin delivered by hook or messaging, the API (`/api/v1/qcli/reports`), terminal `reports` (read, create and edit), MCP tools and the Console's Reports page; in memory or in a database of the databases plugin |
-| [`qodalis-cli-server-plugin-reports-xlsx`](plugins/reports-xlsx/README.md) | `qodalis_cli_reports_xlsx` | The `xlsx` export of reports (typed cells, a Summary sheet; openpyxl) |
-| [`qodalis-cli-server-plugin-reports-pdf`](plugins/reports-pdf/README.md) | `qodalis_cli_reports_pdf` | The `pdf` and `png` exports of reports (the HTML export printed by headless Chromium; Playwright) |
-| [`qodalis-cli-server-plugin-flows`](plugins/flows/README.md) | `qodalis_cli_flows` | Flows: automations of a trigger (manual, event, schedule, webhook) and steps (commands, HTTP calls, events, notifications, waits, branches, loops, subflows, tasks for people), kept as drafts and published versions, run durably with retries and history; HTTP API at `/api/v1/qcli/flows` and the Console's Flows page. Steps: `set`, `if`, `switch`, `wait`, `command`, `http`, `publish_event`, `notify`, `end`, `fail`, `task`, `log`, `check`, `loop`, `wait_for_event`, `run_flow`, plus those other plugins share as `flows.steps:<pluginId>` (`messaging.send`, `jobs.trigger`, `users.notify`, `filesystem.read`/`write`, `databases.query`, `reports.generate`, `docker.container`) and the host's `add_step`; custom actions made without code |
-| [`qodalis-cli-server-plugin-tasks`](plugins/tasks/README.md) | `qodalis_cli_tasks` | Tasks: projects with boards, workflow statuses, labels, members and roles, tasks with refs (`RB-42`), subtasks, comments and mentions, activity, watchers, and a My work list other plugins add kinds to; HTTP API at `/api/v1/qcli/tasks`, the `todo` commands, `tasks_*` MCP tools, notifications and a daily reminders digest; permissions `tasks:use` and `tasks:admin`; needs the users and databases plugins |
-| [`qodalis-cli-server-plugin-messaging`](plugins/messaging/README.md) | `qodalis_cli_messaging` | `ICliMessaging.send` for email, push and chat: queued, retried delivery with provider failover, idempotency keys, templates per type and language, a delivery log, suppression list, provider webhooks and unsubscribe links; built-in `console`, `capture` and `webhook` providers; the API (`/api/v1/qcli/messaging`, anonymous `/api/qcli/messaging`), terminal `messaging`, MCP tools and the Console's Messaging page. Providers: [`-smtp`](plugins/messaging-smtp/README.md), [`-resend`](plugins/messaging-resend/README.md), [`-fcm`](plugins/messaging-fcm/README.md), [`-telegram`](plugins/messaging-telegram/README.md) |
-| [`qodalis-cli-server-plugin-filesystem`](plugins/filesystem/README.md) | `qodalis_cli_filesystem` | `IFileStorageProvider` with in-memory and OS providers (installed with the server) |
-| [`...-filesystem-json`](plugins/filesystem-json/README.md), [`-sqlite`](plugins/filesystem-sqlite/README.md), [`-s3`](plugins/filesystem-s3/README.md) | `qodalis_cli_filesystem_json`, `_sqlite`, `_s3` | Persistent file storage |
-| [`qodalis-cli-server-plugin-data-explorer`](plugins/data-explorer/README.md) | `qodalis_cli_data_explorer` | Data explorer routes and executor |
-| [`...-data-explorer-sql`](plugins/data-explorer-sql/README.md), [`-postgres`](plugins/data-explorer-postgres/README.md), [`-mysql`](plugins/data-explorer-mysql/README.md), [`-mssql`](plugins/data-explorer-mssql/README.md), [`-mongo`](plugins/data-explorer-mongo/README.md), [`-redis`](plugins/data-explorer-redis/README.md), [`-elasticsearch`](plugins/data-explorer-elasticsearch/README.md) | `qodalis_cli_data_explorer_<name>` | Data explorer providers |
-| [`qodalis-cli-server-plugin-docker`](plugins/docker/README.md) | `qodalis_cli_docker` | Docker containers, images, compose stacks, volumes and networks of one or more hosts through the Docker Engine API: the API (`/api/v1/qcli/docker`), terminal `docker`, MCP tools, an interactive exec socket and the Console's Docker page; opt-in (needs an `endpoint`) |
-| [`qodalis-cli-server-plugin-weather`](plugins/weather/README.md) | `qodalis_cli_weather` | Example module (`weather current`, `weather forecast`) |
-| [`qodalis-cli-server-plugin-public-api`](plugins/public-api/README.md) | `qodalis_cli_public_api` | A public REST API of the host: routes guarded by `host` tokens with per-account quotas and `X-RateLimit-*` headers, usage per token, the public OpenAPI document and Swagger UI (`/qcli/api`) |
-| [`qodalis-cli-server-plugin-docs`](plugins/docs/README.md) | `qodalis_cli_docs` | Markdown guides from folders or code, with front matter and variables, served as JSON (`/qcli/docs`) and read with `docs` |
-| [`qodalis-cli-server-plugin-portal`](plugins/portal/README.md) | `qodalis_cli_portal` | The prebuilt portal site (guides and API reference) at one mount (`/qcli/portal`), with `portal.json` |
-| [AWS](plugins/aws/README.md) | `qodalis_cli_aws` | `aws` commands for S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, ECS (boto3) |
+| [`qodalis-server-plugin-users`](plugins/users/README.md) | `qodalis_server_users` | Sign-in, users, groups and permissions, sessions, API tokens; protects the whole server; mounts the audit plugin |
+| [`qodalis-server-plugin-identity`](plugins/identity/README.md) | `qodalis_server_identity` | Sign in with external providers on top of the users plugin: sign-in, sign-up and linked accounts, a provider contract (each provider is its own plugin); the API (`/api/v1/qd/identity`) and terminal `identity`; links in memory |
+| [`qodalis-server-plugin-identity-github`](plugins/identity-github/README.md) | `qodalis_server_identity_github` | "Continue with GitHub" for the identity plugin: OAuth with PKCE, optional organization allow-list |
+| [`qodalis-server-plugin-secrets-hashicorp`](plugins/secrets-hashicorp/README.md) | `qodalis_server_secrets_hashicorp` | HashiCorp Vault (KV 2 or 1, token or AppRole) as an external backend of the secrets vault, attached to a folder by a mount |
+| [`qodalis-server-plugin-secrets-aws`](plugins/secrets-aws/README.md) | `qodalis_server_secrets_aws` | AWS Secrets Manager as an external backend of the secrets vault (SigV4, no SDK) |
+| [`qodalis-server-plugin-secrets-azure`](plugins/secrets-azure/README.md) | `qodalis_server_secrets_azure` | Azure Key Vault as an external backend of the secrets vault (client credentials) |
+| [`qodalis-server-plugin-audit`](plugins/audit/README.md) | `qodalis_server_audit` | Audit log and its API (`/api/v1/qd/audit`), in memory or a store of your own |
+| [`qodalis-server-plugin-admin`](plugins/admin/README.md) | `qodalis_server_admin` | Qodalis Console at `/qd/admin` and its API (status, configuration through the [config providers](#config-providers), logs) and the `admin` command |
+| [`qodalis-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_server_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
+| [`qodalis-server-plugin-events-database`](plugins/events-database/README.md) | `qodalis_server_events_database` | Events over the server's database: broadcast between copies, groups with retries and dead letters, and the outbox |
+| [`qodalis-server-plugin-events-rabbitmq`](plugins/events-rabbitmq/README.md) | `qodalis_server_events_rabbitmq` | Events over RabbitMQ: signed CloudEvents, broadcast between copies, groups with retry queues and dead letters in the broker |
+| [`qodalis-server-plugin-cache-redis`](plugins/cache-redis/README.md) | `qodalis_server_cache_redis` | The server's cache in Redis, shared by every copy, with a two-level mode (memory in front) |
+| [`qodalis-server-plugin-config-redis`](plugins/config-redis/README.md) | `qodalis_server_config_redis` | `QdRedisConfigStore`: a [config provider](#config-providers)'s settings in Redis, one hash per section, versioned writes checked atomically |
+| [`qodalis-server-plugin-databases`](plugins/databases/README.md) | `qodalis_server_databases` | The server's PostgreSQL, MySQL, SQL Server and SQLite databases: stats (size, connections, load, largest tables) and versioned schema migrations under a lock with history and runs; the API (`/api/v1/qd/databases`), terminal `databases`, MCP tools and the Console's Databases page |
+| [`qodalis-server-plugin-content`](plugins/content/README.md) | `qodalis_server_content` | Articles and news links (slugs with redirects, scheduling, categories, tags, taxonomies, revisions), RSS/Atom feed importers as jobs, moderated comments and a public API with feeds and a sitemap; in memory or in a database of the databases plugin; the API (`/api/v1/qd/content`, public `/api/qd/content/public`), terminal `content`, MCP tools and the Console's Content page |
+| [`qodalis-server-plugin-reports`](plugins/reports/README.md) | `qodalis_server_reports` | Reports: definitions with parameters, datasets (any data provider: the data explorer's sources, the visual query builder, code handlers) and blocks (stats, tables, charts, text), runs with stored history, CSV, JSON, HTML and SVG exports with signed download links, schedules on the jobs plugin delivered by hook or messaging, the API (`/api/v1/qd/reports`), terminal `reports` (read, create and edit), MCP tools and the Console's Reports page; in memory or in a database of the databases plugin |
+| [`qodalis-server-plugin-reports-xlsx`](plugins/reports-xlsx/README.md) | `qodalis_server_reports_xlsx` | The `xlsx` export of reports (typed cells, a Summary sheet; openpyxl) |
+| [`qodalis-server-plugin-reports-pdf`](plugins/reports-pdf/README.md) | `qodalis_server_reports_pdf` | The `pdf` and `png` exports of reports (the HTML export printed by headless Chromium; Playwright) |
+| [`qodalis-server-plugin-flows`](plugins/flows/README.md) | `qodalis_server_flows` | Flows: automations of a trigger (manual, event, schedule, webhook) and steps (commands, HTTP calls, events, notifications, waits, branches, loops, subflows, tasks for people), kept as drafts and published versions, run durably with retries and history; HTTP API at `/api/v1/qd/flows` and the Console's Flows page. Steps: `set`, `if`, `switch`, `wait`, `command`, `http`, `publish_event`, `notify`, `end`, `fail`, `task`, `log`, `check`, `loop`, `wait_for_event`, `run_flow`, plus those other plugins share as `flows.steps:<pluginId>` (`messaging.send`, `jobs.trigger`, `users.notify`, `filesystem.read`/`write`, `databases.query`, `reports.generate`, `docker.container`) and the host's `add_step`; custom actions made without code |
+| [`qodalis-server-plugin-tasks`](plugins/tasks/README.md) | `qodalis_server_tasks` | Tasks: projects with boards, workflow statuses, labels, members and roles, tasks with refs (`RB-42`), subtasks, comments and mentions, activity, watchers, and a My work list other plugins add kinds to; HTTP API at `/api/v1/qd/tasks`, the `todo` commands, `tasks_*` MCP tools, notifications and a daily reminders digest; permissions `tasks:use` and `tasks:admin`; needs the users and databases plugins |
+| [`qodalis-server-plugin-messaging`](plugins/messaging/README.md) | `qodalis_server_messaging` | `IQdMessaging.send` for email, push and chat: queued, retried delivery with provider failover, idempotency keys, templates per type and language, a delivery log, suppression list, provider webhooks and unsubscribe links; built-in `console`, `capture` and `webhook` providers; the API (`/api/v1/qd/messaging`, anonymous `/api/qd/messaging`), terminal `messaging`, MCP tools and the Console's Messaging page. Providers: [`-smtp`](plugins/messaging-smtp/README.md), [`-resend`](plugins/messaging-resend/README.md), [`-fcm`](plugins/messaging-fcm/README.md), [`-telegram`](plugins/messaging-telegram/README.md) |
+| [`qodalis-server-plugin-filesystem`](plugins/filesystem/README.md) | `qodalis_server_filesystem` | `IFileStorageProvider` with in-memory and OS providers (installed with the server) |
+| [`...-filesystem-json`](plugins/filesystem-json/README.md), [`-sqlite`](plugins/filesystem-sqlite/README.md), [`-s3`](plugins/filesystem-s3/README.md) | `qodalis_server_filesystem_json`, `_sqlite`, `_s3` | Persistent file storage |
+| [`qodalis-server-plugin-data-explorer`](plugins/data-explorer/README.md) | `qodalis_server_data_explorer` | Data explorer routes and executor |
+| [`...-data-explorer-sql`](plugins/data-explorer-sql/README.md), [`-postgres`](plugins/data-explorer-postgres/README.md), [`-mysql`](plugins/data-explorer-mysql/README.md), [`-mssql`](plugins/data-explorer-mssql/README.md), [`-mongo`](plugins/data-explorer-mongo/README.md), [`-redis`](plugins/data-explorer-redis/README.md), [`-elasticsearch`](plugins/data-explorer-elasticsearch/README.md) | `qodalis_server_data_explorer_<name>` | Data explorer providers |
+| [`qodalis-server-plugin-docker`](plugins/docker/README.md) | `qodalis_server_docker` | Docker containers, images, compose stacks, volumes and networks of one or more hosts through the Docker Engine API: the API (`/api/v1/qd/docker`), terminal `docker`, MCP tools, an interactive exec socket and the Console's Docker page; opt-in (needs an `endpoint`) |
+| [`qodalis-server-plugin-weather`](plugins/weather/README.md) | `qodalis_server_weather` | Example module (`weather current`, `weather forecast`) |
+| [`qodalis-server-plugin-public-api`](plugins/public-api/README.md) | `qodalis_server_public_api` | A public REST API of the host: routes guarded by `host` tokens with per-account quotas and `X-RateLimit-*` headers, usage per token, the public OpenAPI document and Swagger UI (`/qd/api`) |
+| [`qodalis-server-plugin-docs`](plugins/docs/README.md) | `qodalis_server_docs` | Markdown guides from folders or code, with front matter and variables, served as JSON (`/qd/docs`) and read with `docs` |
+| [`qodalis-server-plugin-portal`](plugins/portal/README.md) | `qodalis_server_portal` | The prebuilt portal site (guides and API reference) at one mount (`/qd/portal`), with `portal.json` |
+| [AWS](plugins/aws/README.md) | `qodalis_server_aws` | `aws` commands for S3, EC2, Lambda, CloudWatch, SNS, SQS, IAM, DynamoDB, ECS (boto3) |
 
 Router-based plugins are built with a builder and mounted on the server; run their `startup()` / `shutdown()` from the app lifespan:
 
 ```python
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_users import QdUsersBuilder
 
-users_plugin = CliUsersBuilder().build()
+users_plugin = QdUsersBuilder().build()
 result.mount_plugin(users_plugin)  # protects every route and socket of the server
 # app lifespan: await users_plugin.startup() ... await users_plugin.shutdown()
 ```
@@ -1699,7 +1699,7 @@ The users plugin README shows the full lifespan wiring, server protection, permi
 
 ### Server plugins installed from code or the Console
 
-Every official plugin but the admin plugin has an **entry point** (`qodalis_cli.plugins` in its `pyproject.toml`,
+Every official plugin but the admin plugin has an **entry point** (`qodalis_server.plugins` in its `pyproject.toml`,
 `create_plugin(context)` in its `plugin` module) that reads all its options from its **settings**. The same entry
 serves both ways of installing it, so the Console's Config page shows the same settings either way:
 
@@ -1711,29 +1711,29 @@ serves both ways of installing it, so the Console's Config page shows the same s
   a function) reach the plugin as `context.options`.
 
 ```python
-from qodalis_cli_users import plugin as users
-from qodalis_cli_weather import plugin as weather
+from qodalis_server_users import plugin as users
+from qodalis_server_weather import plugin as weather
 
 def configure(builder):
     builder.add_plugin(users, {"defaultAdminPassword": os.environ["ROOT_PASSWORD"], "auth_adapter": my_adapter})
     builder.add_plugin(weather, {"defaultLocation": "Paris"})
 
-result = create_cli_server(CliServerOptions(data_dir="./qcli-data", configure=configure))
+result = create_qd_server(QdServerOptions(data_dir="./qd-data", configure=configure))
 ```
 
-The data directory (`CliServerOptions(data_dir=...)`; default: the `QCLI_DATA_DIR` environment variable, else
-`./qcli-data`, from the working directory) holds everything the server writes at runtime: `server-plugins/`, the admin
-plugin's `console-plugins/` (a `dashboard-plugins/` folder of an older version is moved to it on the first start),
+The data directory (`QdServerOptions(data_dir=...)`; default: the `QD_DATA_DIR` environment variable, else
+`./qd-data`, from the working directory) holds everything the server writes at runtime: `server-plugins/`, the admin
+plugin's `console-plugins/`,
 `plugin-data/<id>/` and `plugin-settings.json`, so it must be writable. In a container
 that runs as a non-root user, point it at a volume. When the admin plugin store is on and a plugins folder cannot be
 created or written, the server logs one startup WARNING naming it, and installing, updating or removing a plugin answers
 500 with `{ "error": "cannot write the plugins folder <folder>: permission denied (EACCES). Set data_dir (or
-QCLI_DATA_DIR) to a writable folder" }` (the `admin console|plugins install` commands print the same).
+QD_DATA_DIR) to a writable folder" }` (the `admin console|plugins install` commands print the same).
 
-`CliServerOptions(data_dir="./qcli-data", server_plugins=None | {"dir": ...} | False)`: `False` ignores the plugins
+`QdServerOptions(data_dir="./qd-data", server_plugins=None | {"dir": ...} | False)`: `False` ignores the plugins
 installed at runtime (those added in code still load). At startup (the app's lifespan, before it serves; or
 `await result.server_plugins.ready()`), `<data dir>/server-plugins` is added to `sys.path` **after** the server's own
-packages, then every plugin loads in its declared **order** (the entry module's `order`, `CLI_PLUGIN_LOAD_ORDER`:
+packages, then every plugin loads in its declared **order** (the entry module's `order`, `QD_PLUGIN_LOAD_ORDER`:
 `AUTH` 10 for the users plugin, `CONFIG_STORE` 20 for config-redis, `CORE` 30 for databases and the data explorer,
 `DEFAULT` 50, portal 60, `SOURCE` 70 for the data explorer sources, identity 72 and the identity providers 73; code plugins first on a tie). What an entry returns
 is mounted (a plugin result with `prefix` and `router`) or added (a module). A plugin's declared dependencies
@@ -1741,7 +1741,7 @@ is mounted (a plugin result with `prefix` and `router`) or added (a module). A p
 order of the plugins that require it (its *effective order*, which the `CONFIG_STORE` threshold uses). Without
 declarations the order is exactly the one above.
 
-States (`result.server_plugins.states()`, `GET /api/v1/qcli/plugins/installed` with `source`, `status`, `missing` and
+States (`result.server_plugins.states()`, `GET /api/v1/qd/plugins/installed` with `source`, `status`, `missing` and
 `settings`, `installed.json` for the installed ones):
 
 | Status | |
@@ -1752,7 +1752,7 @@ States (`result.server_plugins.states()`, `GET /api/v1/qcli/plugins/installed` w
 | `failed` | It raised (`error`, kept in `installed.json` until it loads); startup goes on |
 | `skipped` | The host has the same package (set up in code, or installed in the server's environment) |
 
-Settings: a plugin registers them with `await context.settings(title=..., settings=[...])`, a `CliStoredConfigProvider`
+Settings: a plugin registers them with `await context.settings(title=..., settings=[...])`, a `QdStoredConfigProvider`
 (default id: the plugin's id, section `settings`). While the server keeps its settings in memory, the plugins' are kept
 in `<data dir>/plugin-settings.json` (mode 0600) so they survive the restart they wait for; a store the host set wins.
 A setting marked `required=True` (or `validation.required`) without a value makes the plugin need configuration:
@@ -1762,21 +1762,21 @@ A setting marked `required=True` (or `validation.required`) without a value make
 A third-party plugin:
 
 ```toml
-[project.entry-points."qodalis_cli.plugins"]
+[project.entry-points."qodalis_server.plugins"]
 kanban = "acme_kanban.plugin:create_plugin"
 ```
 
 ```python
 # acme_kanban/plugin.py
-from qodalis_cli_server_abstractions import CliPluginEntryInfo
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
+from qodalis_server_abstractions import QdPluginEntryInfo
+from qodalis_server_abstractions.config import QdConfigSettingDefinition
 
-plugin = CliPluginEntryInfo(id="kanban", package="acme-kanban", title="Kanban", icon="🗂️")
+plugin = QdPluginEntryInfo(id="kanban", package="acme-kanban", title="Kanban", icon="🗂️")
 order = 50
 
 async def create_plugin(context):
     settings = await context.settings(title="Kanban", settings=[
-        CliConfigSettingDefinition(key="boardUrl", type="url", required=True),
+        QdConfigSettingDefinition(key="boardUrl", type="url", required=True),
     ])
     if settings.missing_required():
         return context.needs_configuration(settings.missing_required())
@@ -1794,12 +1794,12 @@ A plugin declares the plugins (or capabilities) it needs; the server loads them 
 are missing is not loaded instead of failing at runtime. The plugin store installer installs them with it and protects
 the plugins that need them. The same contract on the Node and .NET servers (shared test vectors).
 
-**Declaring.** Four fields on the entry module's `plugin` (`CliPluginEntryInfo`; in JSON and on the wire the same
+**Declaring.** Four fields on the entry module's `plugin` (`QdPluginEntryInfo`; in JSON and on the wire the same
 names in camelCase: `requiresCapability`). The plugin store lists them per version (read from the plugin's Node
 package) and the installer copies them into `installed.json`; a field on the entry wins over the record's:
 
 ```python
-plugin = CliPluginEntryInfo(
+plugin = QdPluginEntryInfo(
     id="store", package="acme-store",
     requires={"contacts": ">=1.2", "users": "before:*"},  # hard: not loaded without them
     optional={"search": "*"},                             # loaded first when present and in range; never blocks
@@ -1813,7 +1813,7 @@ plugin = CliPluginEntryInfo(
 - `before:<range>` (or `{"range": "*", "order": "before"}`): the plugin extends the other one and loads **before** it
   (users-postgres gives users its stores). Presence and version are checked the same way.
 - A package the host installed without an entry (`mount_plugin`, `add_module`) counts as a loaded plugin whose id is its
-  distribution name without `qodalis-cli-server-plugin-` (`qodalis-cli-server-plugin-users` -> `users`).
+  distribution name without `qodalis-server-plugin-` (`qodalis-server-plugin-users` -> `users`).
 - An invalid declaration (bad id or capability, a range that cannot be read, a plugin requiring itself) never raises:
   the dependency is `invalid` (and, when hard, the plugin `needs-dependencies`).
 
@@ -1828,7 +1828,7 @@ that cannot be read satisfies only `*`. `satisfies_plugin_version_range(version,
 **Statuses.** A plugin with a hard dependency `missing`, `incompatible` (outside the range), `invalid` or in a `cycle`
 is `needs-dependencies`: it registers nothing and startup goes on. So is a plugin whose dependency did not load at its
 turn (failed, needs configuration, needs dependencies itself): `not-loaded`. `result.server_plugins.states()` and the
-installed plugins (`GET /api/v1/qcli/plugins/installed`, with `pluginId`) carry `requires`, `optional`,
+installed plugins (`GET /api/v1/qd/plugins/installed`, with `pluginId`) carry `requires`, `optional`,
 `requiresCapability`, `provides`, `dependencies` (each `{ kind, id, range, order?, status, version?, providedBy?,
 message? }`) and `dependents`; `installed.json` keeps `status: "needs-dependencies"` with `unmetDependencies`. The log
 says `store needs dependencies: contacts (missing), messaging >=1.2 (found 1.1.0)`, and the notification
@@ -1836,11 +1836,11 @@ says `store needs dependencies: contacts (missing), messaging >=1.2 (found 1.1.0
 
 **Services between plugins.** `context.services` stays; `context.provide(name, value)` shares a service remembering
 its provider (a warning when another plugin replaces it), and `context.plugin(id)` describes a plugin or host package
-of this start, `CliPluginInfo(id, status, version)` (`None` when none, or one that loads later): how a plugin checks an
+of this start, `QdPluginInfo(id, status, version)` (`None` when none, or one that loads later): how a plugin checks an
 optional dependency, `info = context.plugin("search"); if info and info.status == "loaded": ...`. Interfaces of shared
 services belong in small `*-abstractions` packages versioned with their provider (a convention).
 
-**Installing.** The admin plugin's server plugin store (`/api/v1/qcli/server/marketplace`) reads the four fields from
+**Installing.** The admin plugin's server plugin store (`/api/v1/qd/server/marketplace`) reads the four fields from
 the plugin store's version records (an older plugin store without them: no dependencies, as before):
 
 - `GET /plan?action=install|update|remove&name=<id>&version=<v>`: what the change does: `install` and `update` (the
@@ -1857,7 +1857,7 @@ the plugin store's version records (an older plugin store without them: no depen
   "breaks-dependents", plan }` when an installed plugin requires a range it leaves, unless `force`.
 - `DELETE /installed/{name}?force=true`: `409 { code: "has-dependents", dependents }` while installed or loaded
   plugins require it (or a capability only it provides), unless `force`.
-- `GET /api/v1/qcli/plugins/dependencies`: the graph, `{ nodes: [{ id, package, version, status, source, provides }],
+- `GET /api/v1/qd/plugins/dependencies`: the graph, `{ nodes: [{ id, package, version, status, source, provides }],
   edges: [{ from, to, kind, range, order?, capability?, status, version?, message? }] }`; a dependency nobody has is a
   node with `status: "missing"`.
 
@@ -1898,16 +1898,16 @@ and audit (`adduser`, `token`, `link approve`, `audit`, ..., `@qodalis/cli-users
 ## Console Extensions
 
 A plugin can add its own pages to the Qodalis Console. It serves an ES module (built with the Console's kit,
-`@qodalis/cli-server-dashboard-kit`, `@qodalis/console-kit` once published, so it looks like the Console) and
+`@qodalis/console-kit`, `@qodalis/console-kit` once published, so it looks like the Console) and
 registers it; the Console lists the page in its navigation for users holding `permission`, loads the module when the
 page is opened and mounts it.
-Contract: [the Console's `docs/extensions.md`](https://github.com/qodalis-solutions/cli-server-dashboard/blob/develop/docs/extensions.md).
+Contract: [the Console's `docs/extensions.md`](https://github.com/qodalis-solutions/qodalis-console/blob/develop/docs/extensions.md).
 
 ```python
-from qodalis_cli.models import CliConsoleExtension
+from qodalis_server.models import QdConsoleExtension
 
-result.builder.add_console_extension(CliConsoleExtension(
-    id="billing",                          # /qcli/admin/x/billing
+result.builder.add_console_extension(QdConsoleExtension(
+    id="billing",                          # /qd/admin/x/billing
     title="Billing",
     titles={"de": "Abrechnung"},
     icon="💳",
@@ -1922,53 +1922,31 @@ result.builder.add_console_extension(CliConsoleExtension(
 ```
 
 A page built in the Console's repo (`modules/<name>`, npm `@qodalis/console-module-<name>`, formerly
-`@qodalis/cli-dashboard-module-<name>`) is embedded in the plugin that serves its API and served with
-`qodalis_cli_server_abstractions.console_modules`: `module_page_of(package_dir, directory, prefix, registration)`
+`@qodalis/console-module-<name>`) is embedded in the plugin that serves its API and served with
+`qodalis_server_abstractions.console_modules`: `module_page_of(package_dir, directory, prefix, registration)`
 finds the build (the package's `console/` copy) and returns a page (files served without caching at `prefix`, outside
 the API, and the extension with hashed `entry` and `styles`); a plugin lists it in `console_pages` and `mount_plugin`
 serves and registers it (`result.add_console_page(page)` for a page of your own). The Jobs, Audit, Users, Account, API
-tokens, Filesystem, Data explorer and Databases pages are served this way, at `/qcli/modules/<id>` (Databases at
-`/qcli/databases`; Account from the Users build). The group `account` lists a page in the Console's account menu (the
+tokens, Filesystem, Data explorer and Databases pages are served this way, at `/qd/modules/<id>` (Databases at
+`/qd/databases`; Account from the Users build). The group `account` lists a page in the Console's account menu (the
 signed-in user's menu) instead of the sidebar.
 
-The admin plugin lists them at `GET /api/v1/qcli/console/extensions` (also at the old
-`/api/v1/qcli/dashboard/extensions`, behind the Console's sign-in). Every page is listed whatever the caller's
+The admin plugin lists them at `GET /api/v1/qd/console/extensions` (also at the old
+`/api/v1/qd/console/extensions`, behind the Console's sign-in). Every page is listed whatever the caller's
 permissions; the Console hides what the user may not see and the plugin's own API enforces access. Invalid entries
 raise `ValueError` (`invalid Console extension: <reason>`, `Console extension already registered: <id>`).
-
-### Renamed from "dashboard"
-
-The admin UI was the "admin dashboard" before it became the **Qodalis Console**; the old names keep working for at
-least one release (as deprecated aliases, without warnings). Hosts and plugin authors should move to the new ones:
-
-| Old | New |
-|---|---|
-| `builder.add_dashboard_extension`, `remove_dashboard_extension`, `dashboard_extensions` | `add_console_extension`, `remove_console_extension`, `console_extensions` |
-| `CliServerOptions.dashboard_pages`, `result.add_dashboard_page` | `console_pages` (the old field reads and writes it), `add_console_page` |
-| plugin result members `dashboard_prefix`, `dashboard_app`, `dashboard_extensions`, `dashboard_pages` | `console_prefix`, `console_app`, `console_extensions`, `console_pages` (`mount_plugin` reads the new one, else the old one) |
-| `CliDashboardExtension`, `DASHBOARD_EXTENSION_GROUPS` (`qodalis_cli.models`, module `cli_dashboard_extension`) | `CliConsoleExtension`, `CONSOLE_EXTENSION_GROUPS` (module `cli_console_extension`) |
-| module `dashboard_modules` (abstractions and core): `DashboardModulePage`, `dashboard_module_page`, `find_dashboard_module`, `dashboard_module_identity`, `DASHBOARD_MODULES_PREFIX` | module `console_modules`: `ConsoleModulePage`, `console_module_page`, `find_console_module`, `console_module_identity`, `CONSOLE_MODULES_PREFIX` (`find_dashboard_module` still looks in a `dashboard/` folder) |
-| `set_dashboard_dir` (jobs, audit, databases, users), `set_users_dashboard_dir`, `CliAdminBuilder.set_dashboard_path` | `set_console_dir`, `set_users_console_dir`, `set_console_path` |
-| `*_DASHBOARD_PAGE`, `DATABASES_DASHBOARD_PREFIX`, module `qodalis_cli_databases.dashboard_page` | `*_CONSOLE_PAGE`, `DATABASES_CONSOLE_PREFIX`, module `console_page` |
-| permission `dashboard:install`, `DASHBOARD_INSTALL_PERMISSION` | `console:install`, `CONSOLE_INSTALL_PERMISSION` (equivalent: stored grants need no change) |
-| routes `/api/v1/qcli/dashboard/...`, event `dashboard:extensions-changed`, provider `dashboard-plugins`, `admin dashboard` | `/api/v1/qcli/console/...`, `console:extensions-changed`, `console-plugins`, `admin console` (the old ones still served, published, found and run) |
-
-`dashboard:install` and `console:install` (and `dashboard:*` / `console:*`) are the same permission wherever one is
-checked or granted: users' groups, API tokens and a host's own auth context (`qodalis_cli.security.auth_can` checks
-every name of a permission). The wire compatibility (routes, permission, events, provider, data folder, package names)
-is described in the [admin plugin's README](plugins/admin/README.md#renamed-from-dashboard).
 
 ## Docker
 
 ```bash
-docker run -p 8048:8048 ghcr.io/qodalis-solutions/cli-server-python
+docker run -p 8048:8048 ghcr.io/qodalis-solutions/server-python
 ```
 
 The image runs the demo server (all plugins, users plugin with `root` / `admin`). To build it from source: `docker compose up --build` (or `./docker-run.sh`).
 
 ## Versioning
 
-Every package in this repository (`qodalis-cli-server`, `qodalis-cli-server-abstractions` and every `qodalis-cli-server-plugin-*`) has the same version, and so do the .NET and Node servers' packages: `3.0.0` today (the same in PEP 440 and semver; the version line follows Qodalis CLI 3 and the Qodalis Console, and before 3.0.0 it was `1.0.0b59`, PEP 440 for `1.0.0-beta.59`). A release bumps all of them together, even packages that did not change, so one version number describes a whole server release. Install the same version of every `qodalis-cli-server*` package you use.
+Every package in this repository (`qodalis-server`, `qodalis-server-abstractions` and every `qodalis-server-plugin-*`) has the same version, and so do the .NET and Node servers' packages: `3.0.0` today (the same in PEP 440 and semver; the version line follows Qodalis CLI 3 and the Qodalis Console, and before 3.0.0 it was `1.0.0b59`, PEP 440 for `1.0.0-beta.59`). A release bumps all of them together, even packages that did not change, so one version number describes a whole server release. Install the same version of every `qodalis-server*` package you use.
 
 ## Development
 
@@ -1978,7 +1956,7 @@ pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesyst
     -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ -e plugins/docker/ \
     -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/flows/ -e plugins/tasks/ -e plugins/audit/ -e plugins/users/ -e plugins/identity/ -e plugins/identity-github/ -e plugins/secrets-hashicorp/ -e plugins/secrets-aws/ -e plugins/secrets-azure/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
-pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)
+pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QD_TEST_REDIS adds a real Redis)
 # The data explorer's wall-clock ratio tests run locally; where CI is set they only check that each input completes (under 60 s): DX_TIMING=1 asserts the ratios there too.
 ```
 
@@ -1992,8 +1970,8 @@ python main.py
 
 | Path | Contents |
 |---|---|
-| `src/qodalis_cli/` | Server: `create_cli_server`, controllers, services, MCP, shell security, the `http` command |
-| `packages/abstractions/` | `qodalis-cli-server-abstractions`, zero-dependency base types |
+| `src/qodalis_server/` | Server: `create_qd_server`, controllers, services, MCP, shell security, the `http` command |
+| `packages/abstractions/` | `qodalis-server-abstractions`, zero-dependency base types |
 | `plugins/` | Plugin packages |
 | `demo/` | Demo server with sample processors and every plugin |
 | `tests/` | pytest suite |
@@ -2011,4 +1989,4 @@ notify-on-call, employee-onboarding, task-follow-up) and `demo/jobs/*.job.yaml` 
 `hello-from-code`, the step `demo.roll_dice` and the custom actions `greet` and `create_account` are added in `demo/demo_flows.py`. The tasks of these flows go to the
 groups `admin`, `finance` and `it` and to the user named in the input. The demo seeds the groups `finance` and `it` and two users on every start (the users plugin keeps its data
 in memory): `ann` (finance) and `bob` (it), both with the password `demo`; `root` (password `root`) is in `admin`, `finance` and `it`. Try `flows run refund-approval --input
-'{"amount":120,"order":"A-17"}'`, then `flows tasks`; `GET /api/v1/qcli/flows/order-fulfilment/webhook` gives the URL an order is posted to.
+'{"amount":120,"order":"A-17"}'`, then `flows tasks`; `GET /api/v1/qd/flows/order-fulfilment/webhook` gives the URL an order is posted to.

@@ -13,13 +13,13 @@ from typing import Any, Iterator
 import pytest
 from starlette.testclient import WebSocketDisconnect
 
-from qodalis_cli_docker import DockerCaller, DockerService, DockerSettings
-from qodalis_cli_docker.engine import DockerError
+from qodalis_server_docker import DockerCaller, DockerService, DockerSettings
+from qodalis_server_docker.engine import DockerError
 
 from .command_helpers import ROOT_PASS, add_users, login
 from .docker_helpers import DOCKER, start_docker, until
 
-EXEC = "/ws/v1/qcli/docker/exec"
+EXEC = "/ws/v1/qd/docker/exec"
 CROSS = {"error": "cross-site requests are refused"}
 
 
@@ -38,9 +38,9 @@ def start() -> Iterator[Any]:
 
 
 def _users_without_protection(result: Any) -> Any:
-    from qodalis_cli_users import CliUsersBuilder
+    from qodalis_server_users import QdUsersBuilder
 
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).set_protect_server(False).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_min_password_length(4).set_protect_server(False).build()
     result.mount_plugin(users)
     return users
 
@@ -61,7 +61,7 @@ def test_a_principal_without_docker_exec_is_refused_4403_on_a_server_that_is_not
     tokens = add_users(h.client, {"reader": ["commands:execute", "docker:read"], "exec": ["commands:execute", "docker:exec"]})
 
     def ticket(who: str) -> str:
-        res = h.client.post("/api/v1/qcli/sessions/ws-ticket", headers={"Authorization": f"Bearer {tokens[who]}"})
+        res = h.client.post("/api/v1/qd/sessions/ws-ticket", headers={"Authorization": f"Bearer {tokens[who]}"})
         assert res.status_code == 201, res.text
         return res.json()["ticket"]
 
@@ -71,7 +71,7 @@ def test_a_principal_without_docker_exec_is_refused_4403_on_a_server_that_is_not
         assert ws.receive_json()["type"] == "ready"
         ws.receive_json()
         root = {"Authorization": f"Bearer {tokens['root']}"}
-        assert h.client.put("/api/v1/qcli/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
+        assert h.client.put("/api/v1/qd/groups/execs", headers=root, json={"permissions": ["commands:execute"]}).status_code == 200
         assert _drain(ws) == (4401, "permission removed")
 
 

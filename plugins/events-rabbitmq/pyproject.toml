@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-events-rabbitmq"
-version = "3.0.0"
+name = "qodalis-server-plugin-events-rabbitmq"
+version = "3.1.0"
 description = "Events over RabbitMQ for Qodalis CLI servers: signed CloudEvents, broadcast between copies and delivery groups with retry queues and dead letters in the broker"
 readme = "README.md"
 license = "MIT"
@@ -24,8 +24,8 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
-    "qodalis-cli-server-plugin-databases>=1.0.0b59",
+    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-plugin-databases>=3.1.0",
     "aio-pika>=9",
     "fastapi>=0.100",
 ]
@@ -33,19 +33,19 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=7.0", "pytest-asyncio>=0.21"]
 
-[project.entry-points."qodalis_cli.plugins"]
-events-rabbitmq = "qodalis_cli_events_rabbitmq.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+events-rabbitmq = "qodalis_server_events_rabbitmq.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_events_rabbitmq"]
+packages = ["qodalis_server_events_rabbitmq"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_events_rabbitmq/**", "README.md", "LICENSE"]
+include = ["qodalis_server_events_rabbitmq/**", "README.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

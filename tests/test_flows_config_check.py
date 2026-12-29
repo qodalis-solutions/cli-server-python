@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qodalis_cli_flows.steps.check_config import check_config, check_input, check_rendered_config, cron_problem, is_time_zone
+from qodalis_server_flows.steps.check_config import check_config, check_input, check_rendered_config, cron_problem, is_time_zone
 
 SCHEMA = {
     "type": "object",

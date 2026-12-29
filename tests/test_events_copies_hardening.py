@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
-from qodalis_cli.events.copies import MAX_COPIES, MAX_SAFE, CopiesService, CopiesSource, clean_peer_text, sum_events, validate_heartbeat
-from qodalis_cli.events.stats import MAX_UNDECLARED_TYPES, OTHER_UNDECLARED_TYPE
-from qodalis_cli.events.stats_api import add_peer_types
-from qodalis_cli_server_abstractions.events import create_cli_event
+from qodalis_server.events.copies import MAX_COPIES, MAX_SAFE, CopiesService, CopiesSource, clean_peer_text, sum_events, validate_heartbeat
+from qodalis_server.events.stats import MAX_UNDECLARED_TYPES, OTHER_UNDECLARED_TYPE
+from qodalis_server.events.stats_api import add_peer_types
+from qodalis_server_abstractions.events import create_qd_event
 
 
 class FakeBus:
@@ -66,7 +66,7 @@ def test_the_cpu_is_sampled_once_per_beat_and_building_an_answer_never_samples()
 def test_consumers_of_counts_this_copy_and_the_others_without_building_a_heartbeat():
     calls: list = []
     copies = service(calls)
-    copies._receive(create_cli_event("server:heartbeat", heartbeat("peer")))
+    copies._receive(create_qd_event("server:heartbeat", heartbeat("peer")))
     assert copies.consumers_of("a.group") == 2 and copies.consumers_of("other") == 0
     assert calls == []
 
@@ -75,15 +75,15 @@ def test_when_200_copies_are_remembered_the_stalest_is_replaced_by_a_new_one():
     now = [1000.0]
     copies = service([], clock=lambda: now[0])
     for i in range(MAX_COPIES):
-        copies._receive(create_cli_event("server:heartbeat", heartbeat(f"peer-{i}")))
+        copies._receive(create_qd_event("server:heartbeat", heartbeat(f"peer-{i}")))
         now[0] += 0.5
-    copies._receive(create_cli_event("server:heartbeat", heartbeat("new-copy")))
+    copies._receive(create_qd_event("server:heartbeat", heartbeat("new-copy")))
     assert len(copies._seen) == MAX_COPIES and "new-copy" in copies._seen and "peer-0" not in copies._seen
 
 
 def test_a_heartbeat_that_claims_this_copys_id_is_dropped():
     copies = service([])
-    copies._receive(create_cli_event("server:heartbeat", heartbeat("me", version="forged")))
+    copies._receive(create_qd_event("server:heartbeat", heartbeat("me", version="forged")))
     assert copies._seen == {} and copies.build()["version"] == "1"
 
 
@@ -117,8 +117,8 @@ def test_summed_type_rows_obey_the_200_undeclared_budget_in_one_pass():
 
 
 def test_log_remote_is_declared_by_the_core_next_to_server_heartbeat_and_not_by_the_admin_plugin():
-    from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-    from qodalis_cli_admin.events import ADMIN_EVENTS
+    from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+    from qodalis_server_admin.events import ADMIN_EVENTS
 
     core = {d.type: d for d in CORE_EVENT_DECLARATIONS}
     assert core["log:remote"].audience == "internal" and core["log:remote"].history is False and core["log:remote"].triggers is False
@@ -126,7 +126,7 @@ def test_log_remote_is_declared_by_the_core_next_to_server_heartbeat_and_not_by_
 
 
 def test_the_links_of_flow_subscribers_are_percent_encoded():
-    from qodalis_cli_flows.subscribers import register_flow_subscribers
+    from qodalis_server_flows.subscribers import register_flow_subscribers
 
     providers: dict = {}
 
@@ -150,11 +150,11 @@ def test_the_links_of_flow_subscribers_are_percent_encoded():
 def test_head_of_the_probes_answers_like_get_without_a_body():
     from fastapi.testclient import TestClient
 
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
     from .command_helpers import V1
 
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     with TestClient(cli.app) as c:
         for probe in ("live", "ready"):
             got, head = c.get(f"{V1}/status/{probe}"), c.head(f"{V1}/status/{probe}")

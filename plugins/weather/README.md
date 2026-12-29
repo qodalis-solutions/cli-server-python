@@ -1,28 +1,28 @@
-# qodalis-cli-server-plugin-weather
+# qodalis-server-plugin-weather
 
-Weather plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python): current
+Weather plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python): current
 conditions and a 3-day forecast from [Open-Meteo](https://open-meteo.com) (no key needed), as terminal commands, a REST API and a page of the Qodalis Console.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-weather
+pip install qodalis-server-plugin-weather
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_weather import CliWeatherBuilder
+from qodalis_server import create_qd_server
+from qodalis_server_weather import QdWeatherBuilder
 
-result = create_cli_server()
-# The commands, the API (/api/v1/qcli/weather) and the Console's Weather page (/qcli/modules/weather)
-result.mount_plugin(CliWeatherBuilder().set_default_location("Paris").build())
+result = create_qd_server()
+# The commands, the API (/api/v1/qd/weather) and the Console's Weather page (/qd/modules/weather)
+result.mount_plugin(QdWeatherBuilder().set_default_location("Paris").build())
 ```
 
 Only the commands: `builder.add_module(WeatherModule())` in `configure`.
 
-`CliWeatherBuilder`: `set_default_location(place or function)` (read on every command and request),
+`QdWeatherBuilder`: `set_default_location(place or function)` (read on every command and request),
 `set_fetch(fetch)` (how Open-Meteo's JSON is fetched for a URL, e.g. a fake in tests), `set_cache(WeatherCache(...))`,
 `set_console_dir(path | False)`.
 
@@ -65,10 +65,10 @@ Pressure (hPa): 1015
 
 ## REST API
 
-Mounted at `/api/v1/qcli/weather`. On a protected server (users plugin) the routes need a signed-in caller and no
+Mounted at `/api/v1/qd/weather`. On a protected server (users plugin) the routes need a signed-in caller and no
 specific permission, like the commands.
 
-`GET /api/v1/qcli/weather/current?location=<place>`: `location` is optional (missing or blank: the
+`GET /api/v1/qd/weather/current?location=<place>`: `location` is optional (missing or blank: the
 `defaultLocation` setting).
 
 ```json
@@ -85,7 +85,7 @@ zero). `observedAt` is Open-Meteo's observation time (`current.time`, local) con
 country, region or country code (`Paris, France`: the first result matching it is used) or coordinates
 (`51.5,-0.12`).
 
-`GET /api/v1/qcli/weather/forecast?location=<place>&days=<1-3>`: `days` is optional (missing: 3; blank, not 1 to 3 in
+`GET /api/v1/qd/weather/forecast?location=<place>&days=<1-3>`: `days` is optional (missing: 3; blank, not 1 to 3 in
 digits, or repeated: 400).
 
 ```json
@@ -110,12 +110,12 @@ cached. The commands always fetch live. The commands and the routes share one ma
 
 ## Console page
 
-The Qodalis Console's Weather page (`@qodalis/console-module-weather`), served at `/qcli/modules/weather` with a
+The Qodalis Console's Weather page (`@qodalis/console-module-weather`), served at `/qd/modules/weather` with a
 card on the Overview: a place field (empty: the default place), the current conditions, the 3-day forecast, recent
 places and a link to the `defaultLocation` setting. Registered as id `weather`, group `data`, order 30, no
 permission, widgets `overview`.
 
-The wheel embeds the module's build in `qodalis_cli_weather/console/` (`scripts/copy_console.py`: a sibling
+The wheel embeds the module's build in `qodalis_server_weather/console/` (`scripts/copy_console.py`: a sibling
 `qodalis-console/modules/weather/dist`, else the npm package `@qodalis/console-module-weather` in a `node_modules`
 above). Without a build the page is left out (a warning is logged); `set_console_dir(path)` serves another build.
 
@@ -131,12 +131,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_weather import plugin as weather
+from qodalis_server_weather import plugin as weather
 
 builder.add_plugin(weather, {...})
 ```
 
-Entry point `weather = "qodalis_cli_weather.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `weather = "qodalis_server_weather.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `weather`, section `settings`; `config set weather.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

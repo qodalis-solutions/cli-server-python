@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli.events.copies import ProblemTracker, consumers_of, sum_events, validate_heartbeat
+from qodalis_server.events.copies import ProblemTracker, consumers_of, sum_events, validate_heartbeat
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-copies-vectors.json").read_text(encoding="utf-8"))
 

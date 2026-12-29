@@ -11,19 +11,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from .command_helpers import add_users, protect, run_command
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_server_abstractions import (
-    CliAppInfo,
-    CliAttentionItem,
-    CliAttentionService,
-    CliServiceHealth,
-    ICliAttentionProvider,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_abstractions import (
+    QdAppInfo,
+    QdAttentionItem,
+    QdAttentionService,
+    QdServiceHealth,
+    IQdAttentionProvider,
 )
-from qodalis_cli_server_abstractions.jobs import JobExecution
+from qodalis_server_abstractions.jobs import JobExecution
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 class Clock:
@@ -38,20 +38,20 @@ class Clock:
 
 
 def test_app_info_from_the_options_and_environment_fallbacks():
-    app = CliAppInfo.resolve(CliAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"), {})
+    app = QdAppInfo.resolve(QdAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"), {})
     assert app.to_dict("S") == {"name": "RateBell", "version": "1.6.0", "builtAt": "2026-12-01T10:00:00.000Z", "startedAt": "S"}
-    env = {"QCLI_APP_VERSION": "2.0.1", "QCLI_APP_BUILT_AT": "2026-12-02T00:00:00Z"}
-    assert CliAppInfo.resolve(None, env).to_dict() == {
+    env = {"QD_APP_VERSION": "2.0.1", "QD_APP_BUILT_AT": "2026-12-02T00:00:00Z"}
+    assert QdAppInfo.resolve(None, env).to_dict() == {
         "name": None, "version": "2.0.1", "builtAt": "2026-12-02T00:00:00.000Z", "startedAt": None,
     }
     # The option wins over the environment; a dict of fields works too
-    assert CliAppInfo.resolve({"name": "X", "version": "9"}, env).version == "9"
-    assert CliAppInfo.resolve(None, {}).to_dict() == {"name": None, "version": None, "builtAt": None, "startedAt": None}
+    assert QdAppInfo.resolve({"name": "X", "version": "9"}, env).version == "9"
+    assert QdAppInfo.resolve(None, {}).to_dict() == {"name": None, "version": None, "builtAt": None, "startedAt": None}
 
 
 def _server(app=None, **kwargs):
-    result = create_cli_server(CliServerOptions(app=app, **kwargs))
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
+    result = create_qd_server(QdServerOptions(app=app, **kwargs))
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     admin.log_buffer.uninstall_handler()
@@ -67,21 +67,21 @@ def _token(client: TestClient) -> dict[str, str]:
 
 def test_built_at_is_an_instant_with_milliseconds_and_z_and_unparseable_is_none():
     def at(value):
-        return CliAppInfo.resolve(None, {"QCLI_APP_BUILT_AT": value}).to_dict()["builtAt"]
+        return QdAppInfo.resolve(None, {"QD_APP_BUILT_AT": value}).to_dict()["builtAt"]
 
     assert at("2026-12-01T10:00:00+02:00") == "2026-12-01T08:00:00.000Z"
     assert at("2026-12-01T10:00:00.1234567Z") == "2026-12-01T10:00:00.123Z"
     assert at("2026-12-01T10:00:00") == "2026-12-01T10:00:00.000Z"
     assert at("2026-12-01") == "2026-12-01T00:00:00.000Z"
     assert at("yesterday-ish") is None
-    assert CliAppInfo.resolve(CliAppInfo(built_at="not a date"), {}).built_at is None
-    assert CliAppInfo.resolve(CliAppInfo(built_at=datetime.datetime(2026, 12, 1, 10, tzinfo=datetime.timezone.utc)), {}).built_at \
+    assert QdAppInfo.resolve(QdAppInfo(built_at="not a date"), {}).built_at is None
+    assert QdAppInfo.resolve(QdAppInfo(built_at=datetime.datetime(2026, 12, 1, 10, tzinfo=datetime.timezone.utc)), {}).built_at \
         == "2026-12-01T10:00:00.000Z"
 
 
 def test_status_has_the_app_block_from_the_options(monkeypatch):
-    monkeypatch.delenv("QCLI_APP_VERSION", raising=False)
-    result, _ = _server(CliAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"))
+    monkeypatch.delenv("QD_APP_VERSION", raising=False)
+    result, _ = _server(QdAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"))
     with TestClient(result.app) as client:
         body = client.get(f"{V1}/status", headers=_token(client)).json()
     assert body["app"]["name"] == "RateBell" and body["app"]["version"] == "1.6.0"
@@ -90,14 +90,14 @@ def test_status_has_the_app_block_from_the_options(monkeypatch):
 
 
 def test_status_app_defaults_to_nulls_and_reads_the_environment(monkeypatch):
-    monkeypatch.delenv("QCLI_APP_VERSION", raising=False)
-    monkeypatch.delenv("QCLI_APP_BUILT_AT", raising=False)
+    monkeypatch.delenv("QD_APP_VERSION", raising=False)
+    monkeypatch.delenv("QD_APP_BUILT_AT", raising=False)
     result, _ = _server()
     with TestClient(result.app) as client:
         app = client.get(f"{V1}/status", headers=_token(client)).json()["app"]
     assert (app["name"], app["version"], app["builtAt"]) == (None, None, None)
-    monkeypatch.setenv("QCLI_APP_VERSION", "3.1.4")
-    monkeypatch.setenv("QCLI_APP_BUILT_AT", "2026-12-03T08:00:00Z")
+    monkeypatch.setenv("QD_APP_VERSION", "3.1.4")
+    monkeypatch.setenv("QD_APP_BUILT_AT", "2026-12-03T08:00:00Z")
     result, _ = _server()
     with TestClient(result.app) as client:
         app = client.get(f"{V1}/status", headers=_token(client)).json()["app"]
@@ -105,8 +105,8 @@ def test_status_app_defaults_to_nulls_and_reads_the_environment(monkeypatch):
 
 
 def test_the_status_command_prints_the_app(monkeypatch):
-    monkeypatch.delenv("QCLI_APP_VERSION", raising=False)
-    result, _ = _server(CliAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"))
+    monkeypatch.delenv("QD_APP_VERSION", raising=False)
+    result, _ = _server(QdAppInfo(name="RateBell", version="1.6.0", built_at="2026-12-01T10:00:00Z"))
     with TestClient(result.app) as client:
         out = run_command(client, result, "admin status")
     assert "App: RateBell 1.6.0" in out.plain
@@ -118,7 +118,7 @@ def test_the_status_command_prints_the_app(monkeypatch):
 
 def test_service_states_and_transitions():
     clock = Clock()
-    health = CliServiceHealth(clock)
+    health = QdServiceHealth(clock)
     health.register("mail", "Mail", "Sends the e-mails")
     [mail] = health.state()
     assert (mail["state"], mail["lastOkAt"], mail["lastFailureAt"], mail["lastError"]) == ("unknown", None, None, None)
@@ -139,7 +139,7 @@ def test_service_states_and_transitions():
 
 
 def test_reporting_an_unknown_id_registers_it_with_the_id_as_name():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.report_failure("push", "no token")
     [push] = health.state()
     assert push["id"] == "push" and push["name"] == "push" and push["state"] == "failing"
@@ -149,14 +149,14 @@ def test_reporting_an_unknown_id_registers_it_with_the_id_as_name():
 
 
 def test_the_error_is_cut_to_500_characters():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.report_failure("x", "e" * 900)
     assert len(health.state()[0]["lastError"]) == 500
 
 
 def test_counts_roll_over_24_hours_in_hourly_buckets():
     clock = Clock(1_800_000_000.0 - (1_800_000_000.0 % 3600))
-    health = CliServiceHealth(clock)
+    health = QdServiceHealth(clock)
     health.report_failure("a", "x")
     clock.now += 3600 * 23 + 60  # the 24th hour: still counted
     health.report_ok("a")
@@ -168,7 +168,7 @@ def test_counts_roll_over_24_hours_in_hourly_buckets():
 
 
 def test_services_are_ordered_failing_first_then_by_name():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     health.register("z", "Zeta")
     health.report_ok("b")
     health.register("a", "alpha")
@@ -180,7 +180,7 @@ def test_services_are_ordered_failing_first_then_by_name():
 def test_service_health_is_thread_safe():
     import threading
 
-    health = CliServiceHealth()
+    health = QdServiceHealth()
     threads = [threading.Thread(target=lambda: [health.report_ok("s") for _ in range(200)]) for _ in range(8)]
     [t.start() for t in threads]
     [t.join() for t in threads]
@@ -190,7 +190,7 @@ def test_service_health_is_thread_safe():
 # ------------------------------------------------------------------------------------------- attention
 
 
-class Fixed(ICliAttentionProvider):
+class Fixed(IQdAttentionProvider):
     def __init__(self, source, *items):
         self.source = source
         self.items = list(items)
@@ -201,14 +201,14 @@ class Fixed(ICliAttentionProvider):
         return list(self.items)
 
 
-class Throwing(ICliAttentionProvider):
+class Throwing(IQdAttentionProvider):
     source = "broken"
 
     async def get(self):
         raise RuntimeError("nope")
 
 
-class Slow(ICliAttentionProvider):
+class Slow(IQdAttentionProvider):
     source = "slow"
 
     async def get(self):
@@ -217,11 +217,11 @@ class Slow(ICliAttentionProvider):
 
 
 def item(id, level, time=None, **kw):
-    return CliAttentionItem(id=id, level=level, title=id, time=time, **kw)
+    return QdAttentionItem(id=id, level=level, title=id, time=time, **kw)
 
 
 async def test_attention_orders_errors_first_then_newest_first_and_fills_the_source():
-    service = CliAttentionService()
+    service = QdAttentionService()
     service.register(Fixed(
         "one",
         item("w-old", "warning", "2026-12-17T09:00:00.000Z"),
@@ -236,10 +236,10 @@ async def test_attention_orders_errors_first_then_newest_first_and_fills_the_sou
 
 
 async def test_attention_item_json_omits_unset_optionals_and_keeps_camel_case():
-    service = CliAttentionService()
-    service.register(Fixed("s", CliAttentionItem(id="a", level="warning", title="T", detail="D", count=3,
+    service = QdAttentionService()
+    service.register(Fixed("s", QdAttentionItem(id="a", level="warning", title="T", detail="D", count=3,
                                                  time="2026-12-17T10:00:00.000Z", path="/jobs/a"),
-                           CliAttentionItem(id="b", level="error", title="B")))
+                           QdAttentionItem(id="b", level="error", title="B")))
     items = {i["id"]: i for i in (await service.get())["items"]}
     assert items["a"] == {"id": "a", "level": "warning", "title": "T", "detail": "D", "count": 3,
                           "time": "2026-12-17T10:00:00.000Z", "path": "/jobs/a", "source": "s"}
@@ -247,7 +247,7 @@ async def test_attention_item_json_omits_unset_optionals_and_keeps_camel_case():
 
 
 async def test_a_throwing_and_a_slow_contributor_are_skipped_and_listed():
-    service = CliAttentionService(timeout=0.05)
+    service = QdAttentionService(timeout=0.05)
     service.register(Throwing())
     service.register(Slow())
     service.register(Fixed("ok", item("e", "error")))
@@ -262,7 +262,7 @@ async def test_a_throwing_and_a_slow_contributor_are_skipped_and_listed():
 async def test_the_result_is_cached_for_30_seconds():
     clock = Clock()
     provider = Fixed("p", item("a", "error"))
-    service = CliAttentionService(clock=clock)
+    service = QdAttentionService(clock=clock)
     service.register(provider)
     first = await service.get()
     clock.now += 29
@@ -275,7 +275,7 @@ async def test_the_result_is_cached_for_30_seconds():
 
 
 async def test_the_services_contributor_lists_one_error_per_failing_service():
-    result = create_cli_server()
+    result = create_qd_server()
     health = result.service_health
     health.register("mail", "Mail")
     health.report_failure("mail", "smtp down")
@@ -292,10 +292,10 @@ async def test_the_services_contributor_lists_one_error_per_failing_service():
 
 
 async def test_the_jobs_contributor_lists_failing_jobs_worst_first_with_the_console_path():
-    from qodalis_cli_jobs.jobs_attention import JobsAttentionProvider
+    from qodalis_server_jobs.jobs_attention import JobsAttentionProvider
 
-    result = create_cli_server()
-    jobs = CliJobsBuilder().build(event_bus=result.event_bus)
+    result = create_qd_server()
+    jobs = QdJobsBuilder().build(event_bus=result.event_bus)
     scheduler = jobs.scheduler
     now = datetime.datetime.now(datetime.timezone.utc)
 
@@ -328,9 +328,9 @@ async def test_the_jobs_contributor_lists_failing_jobs_worst_first_with_the_cons
 
 
 async def test_the_jobs_contributor_keeps_the_five_worst():
-    from qodalis_cli_jobs.jobs_attention import JobsAttentionProvider
+    from qodalis_server_jobs.jobs_attention import JobsAttentionProvider
 
-    scheduler = CliJobsBuilder().build().scheduler
+    scheduler = QdJobsBuilder().build().scheduler
     now = datetime.datetime.now(datetime.timezone.utc)
     runs = [
         JobExecution(id=f"j{n}-f", job_id=f"j{n}", job_name=f"j{n}", status="failed",
@@ -346,9 +346,9 @@ async def test_the_jobs_contributor_keeps_the_five_worst():
 
 
 async def test_the_jobs_contributor_reads_at_most_5000_runs():
-    from qodalis_cli_jobs.jobs_attention import MAX_RUNS, JobsAttentionProvider
+    from qodalis_server_jobs.jobs_attention import MAX_RUNS, JobsAttentionProvider
 
-    scheduler = CliJobsBuilder().build().scheduler
+    scheduler = QdJobsBuilder().build().scheduler
     now = datetime.datetime.now(datetime.timezone.utc)
     asked: list[int] = []
 
@@ -369,10 +369,10 @@ async def test_the_jobs_contributor_reads_at_most_5000_runs():
 
 
 def test_mounting_the_jobs_plugin_registers_its_contributor_once():
-    from qodalis_cli_jobs.jobs_attention import JobsAttentionProvider
+    from qodalis_server_jobs.jobs_attention import JobsAttentionProvider
 
-    result = create_cli_server()
-    jobs = CliJobsBuilder().build(event_bus=result.event_bus)
+    result = create_qd_server()
+    jobs = QdJobsBuilder().build(event_bus=result.event_bus)
     result.mount_plugin(jobs)
     jobs.on_mount(result)  # a second mount hook call must not add it again
     assert sum(isinstance(p, JobsAttentionProvider) for p in result.attention.providers) == 1
@@ -409,9 +409,9 @@ def test_the_routes_need_sign_in():
 
 
 def test_the_routes_and_the_command_need_admin_access_on_a_protected_server():
-    result = create_cli_server()
+    result = create_qd_server()
     users = protect(result)
-    admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").set_users_plugin(users).build(
+    admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("secret-for-server-health-tests-xx").set_users_plugin(users).build(
         AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder),
     )
     admin.log_buffer.uninstall_handler()
@@ -430,7 +430,7 @@ def test_the_routes_and_the_command_need_admin_access_on_a_protected_server():
 
 
 def test_the_attention_command_lists_items_or_says_nothing():
-    result = create_cli_server()
+    result = create_qd_server()
     with TestClient(result.app) as client:
         assert "Nothing needs attention." in run_command(client, result, "attention").plain
         result.service_health.report_failure("mail", "smtp down")
@@ -441,7 +441,7 @@ def test_the_attention_command_lists_items_or_says_nothing():
 
 def test_since_is_when_the_entry_entered_its_current_state():
     clock = Clock()
-    health = CliServiceHealth(clock)
+    health = QdServiceHealth(clock)
     health.register("db", "Database")
     [db] = health.state()
     assert db["since"] == "2027-01-15T08:00:00.000Z"

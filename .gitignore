@@ -44,10 +44,10 @@ Thumbs.db
 node_modules/
 
 # Portal site copied into the package at build time (scripts/copy_portal.py)
-plugins/portal/qodalis_cli_portal/site/
+plugins/portal/qodalis_server_portal/site/
 
 # Console plugins installed from the marketplace (admin plugin, default dir) and the rest of the data directory
-qcli-data/
+qd-data/
 
 # SQLite file the demo and its tests seed in the working directory
 demo.db

@@ -1,6 +1,6 @@
 """Helpers of the stored data explorer source tests: a fake source type whose providers record what happens to them, and servers over a temporary data folder.
 
-Ported from the helpers inside cli-server-node ``src/__tests__/data-explorer-sources*.test.ts``."""
+Ported from the helpers inside server-node ``src/__tests__/data-explorer-sources*.test.ts``."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from typing import Any, Callable, Optional
 
 import httpx
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import (
     DataExplorerLanguage,
     DataExplorerOutputFormat,
     DataExplorerProviderOptions,
@@ -22,10 +22,10 @@ from qodalis_cli_server_abstractions import (
     DataExplorerSchemaResult,
     IDataExplorerProvider,
 )
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
-from qodalis_cli_server_abstractions.data_explorer_sources import DataExplorerSourceType
+from qodalis_server_abstractions.connections import QdConnectionInput
+from qodalis_server_abstractions.data_explorer_sources import DataExplorerSourceType
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 PASSWORD = "p@ss:w/rd?#%-secret"
 
 
@@ -89,7 +89,7 @@ class Rig:
         return self.cli.builder.connections
 
     async def db(self, name: str, file: Optional[str] = None) -> Any:
-        return await self.connections.create(CliConnectionInput(name=name, type="sqlite", settings={"file": os.path.join(self.dir, file or f"{name}.db")}))
+        return await self.connections.create(QdConnectionInput(name=name, type="sqlite", settings={"file": os.path.join(self.dir, file or f"{name}.db")}))
 
     async def run(self, source: str, query: str = "select 1") -> Any:
         return await self.client.post(f"{DE}/execute", json={"source": source, "query": query})
@@ -111,7 +111,7 @@ def stop_server(cli: Any) -> None:
 
 async def boot(folder: str, calls: Optional[Calls] = None, configure: Optional[Callable[[Any], None]] = None, **options: Any) -> Rig:
     calls = calls or Calls()
-    cli = create_cli_server(CliServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=configure, **options))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=configure, **options))
     await cli.server_plugins.ready()
     return Rig(cli, calls, folder)
 
@@ -146,7 +146,7 @@ def new_folder(prefix: str) -> str:
     if not _ROOT:
         import atexit
 
-        _ROOT.append(tempfile.mkdtemp(prefix="qcli-de-"))
+        _ROOT.append(tempfile.mkdtemp(prefix="qd-de-"))
         atexit.register(shutil.rmtree, _ROOT[0], ignore_errors=True)
     return tempfile.mkdtemp(prefix=prefix, dir=_ROOT[0])
 

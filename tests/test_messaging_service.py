@@ -8,8 +8,8 @@ from datetime import timedelta
 
 import pytest
 
-from qodalis_cli_messaging import MessagingError, ProviderWebhookEvent, ProviderWebhookRequest, SYSTEM_CALLER, MessagingCaller
-from qodalis_cli_messaging.model import ProviderSendResult
+from qodalis_server_messaging import MessagingError, ProviderWebhookEvent, ProviderWebhookRequest, SYSTEM_CALLER, MessagingCaller
+from qodalis_server_messaging.model import ProviderSendResult
 
 from .messaging_helpers import KINDS, Clock, FakeProvider, build, permanent, secret_type, started, temporary
 
@@ -372,7 +372,7 @@ async def test_unsubscribe_links_are_signed_checked_and_never_raise_anything_but
     plugin = await started(kind, None, FakeProvider(), secret="s3cret", public_url="https://api.example.com/")
     service = plugin.service
     url = service.unsubscribe_url("email", "ana@example.com")
-    assert url.startswith("https://api.example.com/api/qcli/messaging/unsubscribe?t=")
+    assert url.startswith("https://api.example.com/api/qd/messaging/unsubscribe?t=")
     token = url.split("t=")[1]
     assert service.verify_unsubscribe(token) == ("email", "ana@example.com")
     payload, mac = token.split(".")
@@ -388,7 +388,7 @@ async def test_unsubscribe_links_are_signed_checked_and_never_raise_anything_but
     await service.tick()
     sent = {m.to[0]: m for m in plugin.service.providers["fake"].provider.sent}
     assert sent["new@example.com"].headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
-    assert sent["new@example.com"].headers["List-Unsubscribe"].startswith("<https://api.example.com/api/qcli/messaging/unsubscribe?t=")
+    assert sent["new@example.com"].headers["List-Unsubscribe"].startswith("<https://api.example.com/api/qd/messaging/unsubscribe?t=")
     assert sent["plain@example.com"].headers == {}
     # Another server secret: the link is no longer valid
     other = await started(kind, None, secret="another")
@@ -551,7 +551,7 @@ async def test_providers_made_from_stored_settings_never_read_files(kind):
         seen.append(deps.allow_files)
         return FakeProvider(provider_id, ("email",))
 
-    from qodalis_cli_messaging import ProviderType
+    from qodalis_server_messaging import ProviderType
 
     plugin = await started(kind, None)
     plugin.service.register_provider_type(ProviderType("files", "Files", ("email",), [], create))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_admin import CliAdminBuilder, is_branding_icon, validate_admin_branding
+from qodalis_server_admin import QdAdminBuilder, is_branding_icon, validate_admin_branding
 from tests.test_admin_theme import _console_app, _get
 
 
@@ -15,7 +15,7 @@ def test_unset_branding_is_left_out():
 
 def test_keeps_name_icon_and_terminal_name():
     assert validate_admin_branding(
-        {"name": " RateBell ", "iconUrl": "/favicon.svg", "cli_name": "RateBell CLI"}
+        {"name": " RateBell ", "iconUrl": "/favicon.svg", "qd_name": "RateBell CLI"}
     ) == {"name": "RateBell", "icon": "/favicon.svg", "cli": {"name": "RateBell CLI"}}
 
 
@@ -45,13 +45,13 @@ def test_rejects_other_icons(icon):
 def test_rejects_long_names_and_control_characters():
     with pytest.raises(ValueError, match="name"):
         validate_admin_branding({"name": "a" * 81})
-    with pytest.raises(ValueError, match="cli_name"):
-        validate_admin_branding({"cli_name": "a\u0007b"})
+    with pytest.raises(ValueError, match="qd_name"):
+        validate_admin_branding({"qd_name": "a\u0007b"})
 
 
 async def test_branding_is_served_in_theme_json(tmp_path):
-    app = _console_app(tmp_path, CliAdminBuilder().set_branding({"name": "RateBell", "cli_name": "RateBell CLI"}))
-    res = await _get(app, "/qcli/admin/theme.json")
+    app = _console_app(tmp_path, QdAdminBuilder().set_branding({"name": "RateBell", "qd_name": "RateBell CLI"}))
+    res = await _get(app, "/qd/admin/theme.json")
     assert res.json() == {
         "mode": "dark",
         "dark": {},

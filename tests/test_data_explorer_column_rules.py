@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from .data_explorer_fakes import ALICE, FullProvider, Harness, ok_result
-from qodalis_cli_data_explorer.policy.results import apply_column_policy
-from qodalis_cli_data_explorer.data_explorer_sets import finish_set
-from qodalis_cli_server_abstractions import (
+from qodalis_server_data_explorer.policy.results import apply_column_policy
+from qodalis_server_data_explorer.data_explorer_sets import finish_set
+from qodalis_server_abstractions import (
     DataExplorerBrowseRequest,
     DataExplorerBrowseResult,
     DataExplorerField,

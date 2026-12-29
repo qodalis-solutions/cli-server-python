@@ -1,12 +1,12 @@
 """The Console plugins' settings reach every copy (contract 35.2): the admin plugin reads a section again on ``config:changed`` from another copy.
-Ported from cli-server-node ``admin-config-reload-copies.test.ts``."""
+Ported from server-node ``admin-config-reload-copies.test.ts``."""
 
 from __future__ import annotations
 
 import httpx
 
-from qodalis_cli import CliServerConfigOptions
-from qodalis_cli_server_abstractions.config import InMemoryConfigStore
+from qodalis_server import QdServerConfigOptions
+from qodalis_server_abstractions.config import InMemoryConfigStore
 
 from .cache_copies_helpers import until
 from .console_marketplace_helpers import BASE, TICKETS, FakeNet, Host, start  # noqa: F401 - start is a fixture
@@ -28,7 +28,7 @@ async def test_a_setting_saved_on_a_is_read_by_b_the_subscription_is_a_system_on
     net = FakeNet()
     net.publish(TICKETS, [{"version": "1.0.0", "config": SETTINGS}], title="Tickets", icon="🎫")
     hub, store = Hub(), InMemoryConfigStore()
-    hosts = [start(net=net, config=CliServerConfigOptions(store=store), configure=lambda r: r.event_bus.use_transport(HubTransport(hub))) for _ in range(2)]
+    hosts = [start(net=net, config=QdServerConfigOptions(store=store), configure=lambda r: r.event_bus.use_transport(HubTransport(hub))) for _ in range(2)]
     clients = [Client(h) for h in hosts]
     a, b = hosts
     try:
@@ -42,7 +42,7 @@ async def test_a_setting_saved_on_a_is_read_by_b_the_subscription_is_a_system_on
         await until(lambda: _is(clients[1], 45))
         subs = [s for s in b.result.event_bus.subscriptions() if s.get("title") == "Reloads changed settings"]
         assert sorted((s["pattern"], s.get("system") is True, "admin" in s["source"]) for s in subs) == [("config:changed", True, False), ("config:changed", True, True)]
-        assert {s["source"] for s in subs} == {"core", "qodalis-cli-server-plugin-admin"}
+        assert {s["source"] for s in subs} == {"core", "qodalis-server-plugin-admin"}
     finally:
         for c in clients:
             await c.http.aclose()

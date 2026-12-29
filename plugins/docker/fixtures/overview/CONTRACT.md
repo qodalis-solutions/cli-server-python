@@ -59,7 +59,7 @@ is folded into one point when `start + 300 <= now - 3600` and it still holds raw
 folded, once, so a folded point is never folded with later raw points. Points with
 `t < now - statsHistoryHours * 3600` are dropped; a series left without points is removed.
 
-## 4. `GET /api/v1/qcli/docker/stats/history`
+## 4. `GET /api/v1/qd/docker/stats/history`
 
 Permission `docker:read`; the same host parameter, sign-in rule and error shape as `GET /stats`.
 
@@ -94,7 +94,7 @@ Answer:
 - `enabled` is false and `series`, `totals` are empty when `statsIntervalSeconds` is 0; `intervalSeconds` is the
   effective interval (0 when off, 5 for 1-4).
 
-## 5. Event counts and `GET /api/v1/qcli/docker/events/summary`
+## 5. Event counts and `GET /api/v1/qd/docker/events/summary`
 
 The counter keeps, per host and per hour (`hour = floor(time / 3600) * 3600`, UTC), the number of **container**
 events per action, and per container the same counts. Only these actions are counted, by the event's action text:

@@ -13,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_reports import MemoryReportsStore, ReportsSettings
-from qodalis_cli_reports.model import IReportExporter
-from qodalis_cli_reports.service import schedule_job_id
-from qodalis_cli_reports.sql_store import SqlReportsStore
-from qodalis_cli_server_abstractions import CliCollectingOutput, CliProcessCommand, render_plain_text
+from qodalis_server.mcp import McpCallContext
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_reports import MemoryReportsStore, ReportsSettings
+from qodalis_server_reports.model import IReportExporter
+from qodalis_server_reports.service import schedule_job_id
+from qodalis_server_reports.sql_store import SqlReportsStore
+from qodalis_server_abstractions import CliCollectingOutput, CliProcessCommand, render_plain_text
 
 from .reports_helpers import client_of, user
 from .reports_schedule_helpers import FakeScheduler, schedule_body, start
@@ -52,8 +52,8 @@ async def make(request):
 
     async def build(*, worker_dir: str | None = None, api_scheduler: bool = True, worker_poll_ms: float = 0, timeout_seconds: int = 60) -> Split:
         store = make_store(request.param)
-        bus = CliEventBus()
-        files = tempfile.mkdtemp(prefix="qcli-reports-shared-")
+        bus = QdEventBus()
+        files = tempfile.mkdtemp(prefix="qd-reports-shared-")
         dirs.append(files)
         settings = ReportsSettings(max_rows=50_000, timeout_seconds=timeout_seconds, run_retention_days=30)
         worker = await start(create_report=False, configure=lambda b, _h: b.use_store(store).files_dir(worker_dir or files).add_exporter(FakePdf())
@@ -179,7 +179,7 @@ class TestExports:
         assert [(f.data["runId"], f.data["format"]) for f in failures] == [(run_id, "pdf")]
 
     async def test_a_worker_whose_files_directory_is_not_the_apis_fails_the_status_with_file_unavailable(self, make):
-        other = tempfile.mkdtemp(prefix="qcli-reports-other-")
+        other = tempfile.mkdtemp(prefix="qd-reports-other-")
         try:
             s = await make(worker_dir=other)
             run_id = (await s.api.api("get", "/sales/export?format=pdf")).json()["runId"]
@@ -218,9 +218,9 @@ class TestExports:
         assert (await s.api.api("get", "/runs/00000000-0000-0000-0000-000000000000")).json()["code"] == "not_found"
         run_id = (await s.api.api("get", "/sales/export?format=pdf")).json()["runId"]
         async with client_of(s.api.plugin, headers=user("reports:run")) as c:
-            assert (await c.get(f"/api/v1/qcli/reports/runs/{run_id}")).status_code == 403
+            assert (await c.get(f"/api/v1/qd/reports/runs/{run_id}")).status_code == 403
         async with client_of(s.api.plugin, headers=user("reports:read")) as c:
-            assert (await c.get(f"/api/v1/qcli/reports/runs/{run_id}")).json()["status"] == "queued"
+            assert (await c.get(f"/api/v1/qd/reports/runs/{run_id}")).json()["status"] == "queued"
 
 
 class TestRunNow:
@@ -298,7 +298,7 @@ class TestCapabilitiesAndEntryPoints:
         s = await make(worker_poll_ms=20)
         code, plain = await terminal(s.api.plugin, "reports export sales --format pdf")
         assert code == 0, plain
-        assert "Exported sales-" in plain and "/api/qcli/reports/files/" in plain
+        assert "Exported sales-" in plain and "/api/qd/reports/files/" in plain
         run_id = (await s.api.api("get", "/sales/runs")).json()["items"][0]["id"]
         code, plain = await terminal(s.api.plugin, f"reports run-status {run_id}")
         assert code == 0 and "done" in plain

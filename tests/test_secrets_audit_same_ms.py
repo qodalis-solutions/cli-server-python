@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import CliSecretPut
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import QdSecretPut
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -21,14 +21,14 @@ class Log:
 
 def test_put_with_change_says_created_value_metadata_both_and_none_from_what_happened_with_a_fixed_clock(tmp_path):
     async def go():
-        s = CliSecrets(
-            store=JsonFileSecretStore(str(tmp_path / "s.json")), keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([3]) * 32).hex()}, str(tmp_path), allow_generated=False),
+        s = QdSecrets(
+            store=JsonFileSecretStore(str(tmp_path / "s.json")), keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([3]) * 32).hex()}, str(tmp_path), allow_generated=False),
             logger=Log(), now=lambda: 1_800_000_000_000,
         )
         await s.start()
 
         async def change(**kw):
-            return (await s.put_with_change("a", CliSecretPut(**kw)))[1]
+            return (await s.put_with_change("a", QdSecretPut(**kw)))[1]
 
         assert await change(value="first-value-123") == "created"
         assert await change(description="one") == "metadata"

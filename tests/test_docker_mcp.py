@@ -11,7 +11,7 @@ import pytest
 from .command_helpers import add_users, protect
 from .docker_helpers import start_docker
 
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 READ = ["docker_list_containers", "docker_inspect_container", "docker_logs", "docker_stats", "docker_list_images", "docker_list_stacks", "docker_system_info"]
 MANAGE = ["docker_start", "docker_stop", "docker_restart"]
 

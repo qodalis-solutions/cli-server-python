@@ -1,6 +1,6 @@
 """A pause on RabbitMQ lives in the broker (contract 32): a durable marker queue ``<exchange>.paused.<group>`` exists while the group is paused.  Every copy reads
 it with a passive declare, so a pause holds on every host, after any restart, and two pauses of different groups cannot overwrite each other.  Needs a broker
-(``QCLI_TEST_RABBITMQ``, see test_events_rabbitmq.py)."""
+(``QD_TEST_RABBITMQ``, see test_events_rabbitmq.py)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 
 from .test_events_rabbitmq import URL, Broker, event, until
 
-pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QCLI_TEST_RABBITMQ is not set")]
+pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QD_TEST_RABBITMQ is not set")]
 
 
 @pytest.fixture
@@ -124,7 +124,7 @@ async def test_a_rate_timer_that_would_fire_while_the_transport_stops_starts_not
 
 
 async def test_a_failed_check_of_the_delayed_events_table_is_tried_again_and_a_good_one_runs_once():
-    from qodalis_cli_events_rabbitmq.plugin import until_it_works
+    from qodalis_server_events_rabbitmq.plugin import until_it_works
 
     calls = {"n": 0}
 

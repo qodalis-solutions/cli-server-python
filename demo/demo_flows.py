@@ -7,7 +7,7 @@ import hashlib
 import random
 from typing import Any
 
-from qodalis_cli_server_abstractions import FlowStepPort, FlowStepType
+from qodalis_server_abstractions import FlowStepPort, FlowStepType
 
 
 async def _roll(ctx: Any) -> Any:
@@ -48,7 +48,7 @@ CREATE_ACCOUNT_ACTION = {
 def demo_user_id(name: str) -> str:
     """The users are kept in memory and the tasks in the demo database: an account gets the same id on every start (a UUID made from its name), so the
     members, reporters and assignees the tasks keep still point at someone after a restart."""
-    h = hashlib.sha256(f"qcli-demo-user:{name.lower()}".encode()).hexdigest()
+    h = hashlib.sha256(f"qd-demo-user:{name.lower()}".encode()).hexdigest()
     return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
@@ -109,7 +109,7 @@ async def seed_demo_flow(flows_plugin: Any, tasks_plugin: Any, users_plugin: Any
     without a person who is an admin) and the membership is written once, only when a member is missing (``replace_members`` keeps the others)."""
     from datetime import datetime, timezone
 
-    from qodalis_cli_flows import SYSTEM_CALLER as FLOWS_SYSTEM_CALLER
+    from qodalis_server_flows import SYSTEM_CALLER as FLOWS_SYSTEM_CALLER
 
     await tasks_plugin.ready()
     await flows_plugin.store.ready()

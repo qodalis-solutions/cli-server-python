@@ -1,6 +1,6 @@
 """Dashboard extensions (cli-server-dashboard ``docs/extensions.md``):
 ``builder.add_console_extension``, a mounted plugin's ``console_extensions``
-and ``GET /api/v1/qcli/dashboard/extensions`` (admin plugin)."""
+and ``GET /api/v1/qd/dashboard/extensions`` (admin plugin)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ from httpx import ASGITransport, AsyncClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
-from qodalis_cli.extensions import CliBuilder  # noqa: E402
-from qodalis_cli.models import CliConsoleExtension  # noqa: E402
-from qodalis_cli.services import CliCommandRegistry  # noqa: E402
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder  # noqa: E402
-from qodalis_cli_users import CliUsersBuilder  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
+from qodalis_server.extensions import QdBuilder  # noqa: E402
+from qodalis_server.models import QdConsoleExtension  # noqa: E402
+from qodalis_server.services import CliCommandRegistry  # noqa: E402
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder  # noqa: E402
+from qodalis_server_users import QdUsersBuilder  # noqa: E402
 from tests.test_admin_plugin import _StubEventSocketManager, _StubRegistry  # noqa: E402
 
 MARKETPLACE = {
@@ -30,14 +30,14 @@ MARKETPLACE = {
     "group": "data",
     "order": 10,
     "permission": "marketplace:moderate",
-    "entry": "/qcli/marketplace/admin/extension.js",
-    "styles": ["/qcli/marketplace/admin/extension.css"],
+    "entry": "/qd/marketplace/admin/extension.js",
+    "styles": ["/qd/marketplace/admin/extension.css"],
     "version": "0.1.0",
 }
 
 
-def _builder() -> CliBuilder:
-    return CliBuilder(CliCommandRegistry())
+def _builder() -> QdBuilder:
+    return QdBuilder(CliCommandRegistry())
 
 
 class TestRegistration:
@@ -45,7 +45,7 @@ class TestRegistration:
         builder = _builder()
         builder.add_console_extension(MARKETPLACE)
         builder.add_console_extension(
-            CliConsoleExtension(id="billing", title="Billing", entry="https://cdn.example.com/billing.js")
+            QdConsoleExtension(id="billing", title="Billing", entry="https://cdn.example.com/billing.js")
         )
         assert [e.to_dict() for e in builder.console_extensions] == [
             MARKETPLACE,
@@ -125,7 +125,7 @@ class _Plugin:
     """A host plugin bringing its own Console page."""
 
     prefix = "/billing"
-    cli_routes = False
+    qd_routes = False
 
     def __init__(self, extensions: list) -> None:
         self.router = APIRouter()
@@ -137,22 +137,22 @@ async def admin_client():
     builder = _builder()
     builder.add_console_extension(MARKETPLACE)
     builder.add_console_extension({"id": "billing", "title": "Billing", "entry": "/billing/admin.js"})
-    admin = CliAdminBuilder().set_credentials("admin", "pw").set_jwt_secret("s" * 32).build(
+    admin = QdAdminBuilder().set_credentials("admin", "pw").set_jwt_secret("s" * 32).build(
         AdminBuildDeps(registry=_StubRegistry(), event_socket_manager=_StubEventSocketManager(), builder=builder)
     )
     app = FastAPI()
-    app.include_router(admin.router, prefix="/api/v1/qcli")
+    app.include_router(admin.router, prefix="/api/v1/qd")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
 
 
 class TestEndpoint:
     async def test_lists_the_extensions_in_registration_order(self, admin_client: AsyncClient) -> None:
-        assert (await admin_client.get("/api/v1/qcli/console/extensions")).status_code == 401
-        login = await admin_client.post("/api/v1/qcli/auth/login", json={"username": "admin", "password": "pw"})
+        assert (await admin_client.get("/api/v1/qd/console/extensions")).status_code == 401
+        login = await admin_client.post("/api/v1/qd/auth/login", json={"username": "admin", "password": "pw"})
         admin_client.headers["Authorization"] = f"Bearer {login.json()['token']}"
 
-        res = await admin_client.get("/api/v1/qcli/console/extensions")
+        res = await admin_client.get("/api/v1/qd/console/extensions")
 
         assert res.status_code == 200
         assert res.headers["cache-control"] == "no-cache"
@@ -161,7 +161,7 @@ class TestEndpoint:
         }
 
     def test_mount_plugin_registers_a_plugins_extensions(self) -> None:
-        server = create_cli_server(CliServerOptions())
+        server = create_qd_server(QdServerOptions())
         server.builder.add_console_extension(MARKETPLACE)
         server.mount_plugin(_Plugin([{"id": "billing", "title": "Billing", "entry": "/billing/admin.js"}]))
         assert [e.id for e in server.builder.console_extensions] == ["marketplace", "billing"]
@@ -171,11 +171,11 @@ class TestEndpoint:
             server.mount_plugin(_Plugin([{"id": "n", "title": "N", "entry": "n.js"}]))
 
     def test_needs_a_sign_in_on_a_protected_server(self) -> None:
-        server = create_cli_server(CliServerOptions())
-        users = CliUsersBuilder().set_default_admin_password("root-pass-123").build()
+        server = create_qd_server(QdServerOptions())
+        users = QdUsersBuilder().set_default_admin_password("root-pass-123").build()
         server.mount_plugin(users)
         server.builder.add_console_extension(MARKETPLACE)
-        admin = CliAdminBuilder().set_jwt_secret("s" * 32).set_users_plugin(users).build(
+        admin = QdAdminBuilder().set_jwt_secret("s" * 32).set_users_plugin(users).build(
             AdminBuildDeps(
                 registry=server.registry,
                 event_socket_manager=server.event_socket_manager,
@@ -184,11 +184,11 @@ class TestEndpoint:
         )
         server.mount_plugin(admin)
         with TestClient(server.app) as client:
-            assert client.get("/api/v1/qcli/console/extensions").status_code == 401
-            login = client.post("/api/v1/qcli/sessions", json={"username": "root", "password": "root-pass-123"})
+            assert client.get("/api/v1/qd/console/extensions").status_code == 401
+            login = client.post("/api/v1/qd/sessions", json={"username": "root", "password": "root-pass-123"})
             assert login.status_code in (200, 201)
             res = client.get(
-                "/api/v1/qcli/console/extensions",
+                "/api/v1/qd/console/extensions",
                 headers={"Authorization": f"Bearer {login.json()['token']}"},
             )
             assert res.status_code == 200
@@ -204,20 +204,20 @@ class TestAssetRoutes:
             await PlainTextResponse("ok", media_type="text/javascript")(scope, receive, send)
 
         class _Asset:
-            prefix = "/qcli/assets-test"
+            prefix = "/qd/assets-test"
             handles = staticmethod(lambda path: path == "/hello.js")
 
         _Asset.app = staticmethod(app)
 
         class _Mounted:
-            prefix = "/api/v1/qcli/x"
+            prefix = "/api/v1/qd/x"
             router = APIRouter()
             asset_routes = [_Asset()]
 
-        server = create_cli_server(CliServerOptions())
+        server = create_qd_server(QdServerOptions())
         server.mount_plugin(_Mounted())
-        users = CliUsersBuilder().set_default_admin_password("root-pass-123").build()
+        users = QdUsersBuilder().set_default_admin_password("root-pass-123").build()
         server.mount_plugin(users)
         with TestClient(server.app) as client:
-            assert client.get("/qcli/assets-test/hello.js").text == "ok"
-            assert client.get("/qcli/assets-test/other.js").status_code == 404
+            assert client.get("/qd/assets-test/hello.js").text == "ok"
+            assert client.get("/qd/assets-test/other.js").status_code == 404

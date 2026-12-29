@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_tasks.my_work import MyWorkProvider, MyWorkRegistry
+from qodalis_server_tasks.my_work import MyWorkProvider, MyWorkRegistry
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 

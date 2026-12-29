@@ -1,5 +1,5 @@
 """The migrations runner against real databases: SQLite always; PostgreSQL, MySQL and SQL Server when their
-``QCLI_TEST_*`` variables are set (see ``migrations_targets``).  Each test uses its own table prefix, dropped
+``QD_TEST_*`` variables are set (see ``migrations_targets``).  Each test uses its own table prefix, dropped
 afterwards."""
 
 from __future__ import annotations
@@ -10,13 +10,13 @@ import tempfile
 
 import pytest
 
-from qodalis_cli_databases import (
-    CliMigration,
-    CliMigrationDatabaseOptions,
-    CliMigrationError,
-    CliMigrationRun,
-    CliMigrationRunner,
-    CliMigrationRunOptions as Opts,
+from qodalis_server_databases import (
+    QdMigration,
+    QdMigrationDatabaseOptions,
+    QdMigrationError,
+    QdMigrationRun,
+    QdMigrationRunner,
+    QdMigrationRunOptions as Opts,
     adopt_legacy_table,
     code_source,
     column_exists,
@@ -34,7 +34,7 @@ async def env(request):
     prefix = unique()
 
     def runner(*sources):
-        r = CliMigrationRunner("main", CliMigrationDatabaseOptions(connection, table_prefix=prefix))
+        r = QdMigrationRunner("main", QdMigrationDatabaseOptions(connection, table_prefix=prefix))
         for s in sources:
             r.add_source(s)
         return r
@@ -49,7 +49,7 @@ async def env(request):
 async def test_applies_a_folder_in_order_records_it_and_has_nothing_to_do_afterwards(env):
     connection, prefix, runner = env
     d = connection.dialect
-    directory = tempfile.mkdtemp(prefix="qcli-mig-")
+    directory = tempfile.mkdtemp(prefix="qd-mig-")
     a, b = f"{prefix}A", f"{prefix}B"
     files = {
         "0002_create_b.up.sql": create_table(b)[d],
@@ -66,7 +66,7 @@ async def test_applies_a_folder_in_order_records_it_and_has_nothing_to_do_afterw
         ("0001", "pending", True), ("0002", "pending", False), ("0010", "pending", False),
     ]
     run = await r.up(Opts(actor="root", trigger="api"))
-    assert isinstance(run, CliMigrationRun)
+    assert isinstance(run, QdMigrationRun)
     assert run.status == "succeeded"
     assert [x["id"] for x in run.applied] == ["0001", "0002", "0010"]
     states = await r.status()
@@ -91,8 +91,8 @@ async def test_applies_a_folder_in_order_records_it_and_has_nothing_to_do_afterw
 async def test_stops_at_to_and_a_dry_run_applies_nothing(env):
     connection, prefix, runner = env
     r = runner(code_source("app", [
-        CliMigration("1", "one", create_table(f"{prefix}One")),
-        CliMigration("2", "two", create_table(f"{prefix}Two")),
+        QdMigration("1", "one", create_table(f"{prefix}One")),
+        QdMigration("2", "two", create_table(f"{prefix}Two")),
     ]))
     dry = await r.up(Opts(dry_run=True))
     assert "-- app:1 one (up)" in dry["sql"]
@@ -102,7 +102,7 @@ async def test_stops_at_to_and_a_dry_run_applies_nothing(env):
     run = await r.up(Opts(to="1"))
     assert [x["id"] for x in run.applied] == ["1"]
     assert [s.status for s in await r.status()] == ["applied", "pending"]
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await r.up(Opts(to="9"))
     assert err.value.status == 404
     async with connection.session() as db:
@@ -111,22 +111,22 @@ async def test_stops_at_to_and_a_dry_run_applies_nothing(env):
 
 async def test_refuses_while_a_migration_changed_or_went_missing_unless_forced(env):
     _, prefix, runner = env
-    one = CliMigration("1", "one", create_table(f"{prefix}One"))
+    one = QdMigration("1", "one", create_table(f"{prefix}One"))
     await runner(code_source("app", [one])).up()
 
     edited = runner(code_source("app", [
-        CliMigration("1", "one", create_table(f"{prefix}One", ', "X" int')),
-        CliMigration("2", "two", create_table(f"{prefix}Two")),
+        QdMigration("1", "one", create_table(f"{prefix}One", ', "X" int')),
+        QdMigration("2", "two", create_table(f"{prefix}Two")),
     ]))
     assert [s.status for s in await edited.status()] == ["changed", "pending"]
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await edited.up()
     assert err.value.status == 409 and "app:1 (changed)" in err.value.message
     assert [x["id"] for x in (await edited.up(Opts(force=True))).applied] == ["2"]
 
-    gone = runner(code_source("app", [CliMigration("2", "two", create_table(f"{prefix}Two"))]))
+    gone = runner(code_source("app", [QdMigration("2", "two", create_table(f"{prefix}Two"))]))
     assert [(s.id, s.status) for s in await gone.status()] == [("2", "applied"), ("1", "missing")]
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await gone.up()
     assert err.value.status == 409
 
@@ -140,8 +140,8 @@ async def test_a_failing_migration_is_rolled_back_recorded_and_marked_failed_unt
         await db.exec("SELECT * FROM no_such_table_here")
 
     bad = runner(code_source("app", [
-        CliMigration("1", "ok", create_table(f"{prefix}Ok")),
-        CliMigration("2", "broken", broken),
+        QdMigration("1", "ok", create_table(f"{prefix}Ok")),
+        QdMigration("2", "broken", broken),
     ]))
     run = await bad.up()
     assert run.status == "failed"
@@ -159,8 +159,8 @@ async def test_a_failing_migration_is_rolled_back_recorded_and_marked_failed_unt
             await db.exec(create_table(t)[db.dialect])
 
     fixed = runner(code_source("app", [
-        CliMigration("1", "ok", create_table(f"{prefix}Ok")),
-        CliMigration("2", "broken", fixed_step),
+        QdMigration("1", "ok", create_table(f"{prefix}Ok")),
+        QdMigration("2", "broken", fixed_step),
     ]))
     assert (await fixed.up()).status == "succeeded"
     assert [s.status for s in await fixed.status()] == ["applied", "applied"]
@@ -169,9 +169,9 @@ async def test_a_failing_migration_is_rolled_back_recorded_and_marked_failed_unt
 async def test_rolls_back_with_the_down_steps_and_refuses_without_one(env):
     connection, prefix, runner = env
     r = runner(code_source("app", [
-        CliMigration("1", "one", create_table(f"{prefix}One"), drop_table(f"{prefix}One")),
-        CliMigration("2", "two", create_table(f"{prefix}Two"), drop_table(f"{prefix}Two")),
-        CliMigration("3", "three", create_table(f"{prefix}Three"), drop_table(f"{prefix}Three")),
+        QdMigration("1", "one", create_table(f"{prefix}One"), drop_table(f"{prefix}One")),
+        QdMigration("2", "two", create_table(f"{prefix}Two"), drop_table(f"{prefix}Two")),
+        QdMigration("3", "three", create_table(f"{prefix}Three"), drop_table(f"{prefix}Three")),
     ]))
     await r.up()
     dry = await r.down(Opts(to="1", dry_run=True))
@@ -185,9 +185,9 @@ async def test_rolls_back_with_the_down_steps_and_refuses_without_one(env):
         assert await table_exists(db, f"{prefix}One")
     assert [x["id"] for x in (await r.down(Opts(to="base"))).applied] == ["1"]
 
-    no_down = runner(code_source("app", [CliMigration("1", "one", create_table(f"{prefix}Solo"))]))
+    no_down = runner(code_source("app", [QdMigration("1", "one", create_table(f"{prefix}Solo"))]))
     await no_down.up()
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await no_down.down(Opts(to="base"))
     assert err.value.status == 409 and "no down step for app:1" in err.value.message
 
@@ -195,15 +195,15 @@ async def test_rolls_back_with_the_down_steps_and_refuses_without_one(env):
 async def test_applies_sources_in_order_and_tells_them_apart_in_targets(env):
     _, prefix, runner = env
     r = runner(
-        code_source("qcli-users", [CliMigration("1", "users", create_table(f"{prefix}Users"))]),
-        code_source("app", [CliMigration("1", "app", create_table(f"{prefix}App"))]),
+        code_source("qd-users", [QdMigration("1", "users", create_table(f"{prefix}Users"))]),
+        code_source("app", [QdMigration("1", "app", create_table(f"{prefix}App"))]),
     )
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await r.up(Opts(to="1"))
     assert err.value.status == 400
-    run = await r.up(Opts(to="qcli-users:1"))
-    assert [(a["source"], a["id"]) for a in run.applied] == [("qcli-users", "1")]
-    assert [f"{s.source}:{s.id}:{s.status}" for s in await r.status()] == ["qcli-users:1:applied", "app:1:pending"]
+    run = await r.up(Opts(to="qd-users:1"))
+    assert [(a["source"], a["id"]) for a in run.applied] == [("qd-users", "1")]
+    assert [f"{s.source}:{s.id}:{s.status}" for s in await r.status()] == ["qd-users:1:applied", "app:1:pending"]
 
 
 async def test_answers_busy_while_a_run_is_in_progress_and_waits_when_told_to(env):
@@ -214,10 +214,10 @@ async def test_answers_busy_while_a_run_is_in_progress_and_waits_when_told_to(en
         await gate.wait()
         await db.exec(create_table(f"{prefix}Slow")[db.dialect])
 
-    r = runner(code_source("app", [CliMigration("1", "slow", slow)]))
+    r = runner(code_source("app", [QdMigration("1", "slow", slow)]))
     first = asyncio.ensure_future(r.up())
     await asyncio.sleep(0.05)
-    with pytest.raises(CliMigrationError) as err:
+    with pytest.raises(QdMigrationError) as err:
         await r.up()
     assert err.value.status == 409
     waiting = asyncio.ensure_future(r.up(Opts(wait=True)))

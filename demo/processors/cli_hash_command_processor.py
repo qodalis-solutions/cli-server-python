@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import hashlib
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     get_positional_text,
 )
-from qodalis_cli import CliCommandExample
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server import CliCommandExample
+from qodalis_server_abstractions import CliOutput
 
 SUPPORTED_ALGORITHMS = ["md5", "sha1", "sha256", "sha512"]
 

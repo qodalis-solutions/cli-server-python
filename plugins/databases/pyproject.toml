@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-databases"
-version = "3.0.0"
+name = "qodalis-server-plugin-databases"
+version = "3.1.0"
 description = "Databases for Qodalis CLI servers — stats (size, connections, load, largest tables) and versioned schema migrations of PostgreSQL, MySQL, SQL Server and SQLite, with history, API, terminal and MCP"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
+    "qodalis-server-abstractions>=3.1.0",
     "fastapi>=0.100.0",
     # FastAPI 0.165.x depends on opentelemetry-api>=1.44.0 without an upper bound and calls
     # opentelemetry._logs.get_logger("fastapi", __version__, provider, ...) positionally;
@@ -39,19 +39,19 @@ postgres = ["asyncpg>=0.29.0"]
 mysql = ["aiomysql>=0.2.0"]
 mssql = ["pymssql>=2.3.0"]
 
-[project.entry-points."qodalis_cli.plugins"]
-databases = "qodalis_cli_databases.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+databases = "qodalis_server_databases.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_databases"]
+packages = ["qodalis_server_databases"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_databases/**"]
+include = ["qodalis_server_databases/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_databases/console/**"]
+artifacts = ["qodalis_server_databases/console/**"]

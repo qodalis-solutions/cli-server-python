@@ -1,5 +1,5 @@
 {
-  "request": "GET /api/v1/qcli/weather/current?location=London",
+  "request": "GET /api/v1/qd/weather/current?location=London",
   "status": 200,
   "body": {
     "query": "London",

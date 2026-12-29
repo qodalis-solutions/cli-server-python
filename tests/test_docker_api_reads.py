@@ -1,4 +1,4 @@
-"""The Docker plugin's REST API (``/api/v1/qcli/docker``) against the fake engine of the fixtures: the reads, the shapes,
+"""The Docker plugin's REST API (``/api/v1/qd/docker``) against the fake engine of the fixtures: the reads, the shapes,
 the compose file rules, hosts and errors (the Python port of the first half of ``docker-api.test.ts``)."""
 
 from __future__ import annotations

@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import json
 
-from qodalis_cli import CliServerOptions  # noqa: F401
-from qodalis_cli_server_abstractions import CliConnectionInput
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliStoredConfigProvider,
-    cli_config_context,
+from qodalis_server import QdServerOptions  # noqa: F401
+from qodalis_server_abstractions import QdConnectionInput
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdStoredConfigProvider,
+    qd_config_context,
 )
 
 from .command_helpers import V1
@@ -73,14 +73,14 @@ class TestTheFoldersOfAServer:
             cli, c = a.cli, a.c
             assert a.call("put", "/prod/redis-pass", "admin", {"value": "redis-pass-value1"}).status_code == 201
             connections = cli.builder.connections
-            c.portal.call(connections.create, CliConnectionInput(name="cache", type="redis", settings={"host": "localhost", "password": {"secretRef": "prod/redis-pass"}}))
-            provider = CliStoredConfigProvider(id="tester", title="Tester", sections=[CliConfigSectionDefinition(id="s", settings=[CliConfigSettingDefinition(key="k", type="secret")])])
+            c.portal.call(connections.create, QdConnectionInput(name="cache", type="redis", settings={"host": "localhost", "password": {"secretRef": "prod/redis-pass"}}))
+            provider = QdStoredConfigProvider(id="tester", title="Tester", sections=[QdConfigSectionDefinition(id="s", settings=[QdConfigSettingDefinition(key="k", type="secret")])])
             cli.builder.add_config_provider(provider)
             registry = cli.builder.config_registry
             c.portal.call(registry.ready)
-            from qodalis_cli.config import CliConfigService
+            from qodalis_server.config import QdConfigService
 
-            c.portal.call(CliConfigService(registry).update, "tester", "s", {"changes": {"k": {"secretRef": "prod/redis-pass"}}}, cli_config_context(None, "api"))
+            c.portal.call(QdConfigService(registry).update, "tester", "s", {"changes": {"k": {"secretRef": "prod/redis-pass"}}}, qd_config_context(None, "api"))
             assert a.call("post", "/-/folders/prod/rename", "writer", {"to": "live"}).status_code == 403
             renamed = a.call("post", "/-/folders/prod/rename", "admin", {"to": "live"})
             assert renamed.status_code == 200

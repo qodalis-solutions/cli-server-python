@@ -8,8 +8,8 @@ import os
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-import qodalis_cli_secrets_aws.plugin as aws_plugin
+from qodalis_server import QdServerOptions, create_qd_server
+import qodalis_server_secrets_aws.plugin as aws_plugin
 
 from .command_helpers import V1, add_users, protect
 
@@ -24,7 +24,7 @@ def rig(tmp_path, monkeypatch, settings):
     # The server's credentials are in the environment: they must not be used unasked
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAFROMTHEENVIRONMENT")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "environment-secret-key-0123456789")
-    cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_plugin(aws_plugin)))
+    cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_plugin(aws_plugin)))
     protect(cli)
     return cli
 

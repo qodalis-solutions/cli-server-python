@@ -25,8 +25,8 @@ from bson.objectid import ObjectId
 from bson.timestamp import Timestamp
 from pymongo import MongoClient
 
-from qodalis_cli_data_explorer_mongo import MongoDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_mongo import MongoDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import execute_confirming, RealServer, first_set, includes, real_server, rid, text_of, wait_until, start_server_with
 
@@ -381,7 +381,7 @@ class TestExport:
         csv = s.download({**body, "format": "csv"})
         assert csv.status_code == 200
         assert "csv" in csv.headers["content-type"]
-        assert csv.headers["x-qcli-export-max-rows"] == "100000"
+        assert csv.headers["x-qd-export-max-rows"] == "100000"
         lines = text_of(csv).lstrip("﻿").strip().split("\r\n")
         assert lines[0] == "n,label"
         assert len(lines) == 3501
@@ -411,7 +411,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": "db.it_py_big.find({}).sort({n: 1})", "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()
@@ -474,7 +474,7 @@ class TestFinalFixes:
     def test_a_browse_over_a_path_and_its_sub_paths_does_not_collide(self) -> None:
         import asyncio
 
-        from qodalis_cli_server_abstractions import (
+        from qodalis_server_abstractions import (
             DataExplorerBrowseRequest,
             DataExplorerObject,
             DataExplorerOperationContext,

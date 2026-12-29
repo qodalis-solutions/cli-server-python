@@ -10,12 +10,12 @@ import stat
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import CliSecretKeys, generate_secret_key, load_secret_keys
-from qodalis_cli.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
-from qodalis_cli_server_abstractions import (
-    CliSecretFilter,
-    CliSecretSetOptions,
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import QdSecretKeys, generate_secret_key, load_secret_keys
+from qodalis_server.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
+from qodalis_server_abstractions import (
+    QdSecretFilter,
+    QdSecretSetOptions,
     InMemoryConfigStore,
     SecretNoKeyError,
     SecretScopeError,
@@ -42,8 +42,8 @@ class Log:
         self.warnings.append(message % args if args else message)
 
 
-def keys_of(byte: int, tmp: str) -> CliSecretKeys:
-    return load_secret_keys({"QCLI_SECRETS_KEY": (bytes([byte]) * 32).hex()}, tmp, allow_generated=False)
+def keys_of(byte: int, tmp: str) -> QdSecretKeys:
+    return load_secret_keys({"QD_SECRETS_KEY": (bytes([byte]) * 32).hex()}, tmp, allow_generated=False)
 
 
 @pytest.fixture
@@ -54,13 +54,13 @@ def dir_(tmp_path):
 @pytest.fixture
 def made(dir_):
     """``make(**options)`` builds a service over ``<dir>/secrets.json`` with the key ``01..``; every service made is stopped at the end."""
-    services: list[CliSecrets] = []
+    services: list[QdSecrets] = []
 
-    def make(**options) -> CliSecrets:
+    def make(**options) -> QdSecrets:
         options.setdefault("store", JsonFileSecretStore(os.path.join(dir_, "secrets.json")))
         options.setdefault("keys", keys_of(1, dir_))
         options.setdefault("logger", Log())
-        service = CliSecrets(**options)
+        service = QdSecrets(**options)
         services.append(service)
         return service
 
@@ -72,7 +72,7 @@ def made(dir_):
 async def test_set_then_get_sync_and_get_return_the_value_list_never_carries_a_value_field(made):
     s = made()
     await s.start()
-    info = await s.set("db:password", "p@ss w\u00f6rd", CliSecretSetOptions(description="the db"))
+    info = await s.set("db:password", "p@ss w\u00f6rd", QdSecretSetOptions(description="the db"))
     assert (info.name, info.owner, info.managed, info.version, info.readable, info.description) == ("db:password", None, False, 1, True, "the db")
     assert s.get_sync("db:password") == "p@ss w\u00f6rd"
     assert await s.get("db:password") == "p@ss w\u00f6rd"
@@ -116,7 +116,7 @@ async def test_a_scoped_view_cannot_read_or_overwrite_another_plugins_secret_and
     s = made()
     await s.start()
     await s.set("shared", "S")
-    await s.set("a:own", "A", CliSecretSetOptions(owner="a"))
+    await s.set("a:own", "A", QdSecretSetOptions(owner="a"))
     a, b = s.scoped("a"), s.scoped("b")
     assert a.get_sync("shared") == "S"
     assert a.get_sync("a:own") == "A"
@@ -129,7 +129,7 @@ async def test_a_scoped_view_cannot_read_or_overwrite_another_plugins_secret_and
         await a.set("shared", "X")
     with pytest.raises(SecretScopeError):
         await b.delete("a:own")
-    made_ = await b.set("b:new", "B", CliSecretSetOptions(owner="other"))
+    made_ = await b.set("b:new", "B", QdSecretSetOptions(owner="other"))
     assert made_.owner == "b"
     assert sorted(i.name for i in (await b.list())["items"]) == ["b:new", "shared"]
     assert s.get_sync("a:own") == "A"
@@ -138,15 +138,15 @@ async def test_a_scoped_view_cannot_read_or_overwrite_another_plugins_secret_and
 async def test_managed_secrets_are_listed_with_managed_true(made):
     s = made()
     await s.start()
-    await s.set("config:p:key", "v", CliSecretSetOptions(managed=True, owner="p"))
+    await s.set("config:p:key", "v", QdSecretSetOptions(managed=True, owner="p"))
     await s.set("plain", "v")
-    managed = await s.list(CliSecretFilter(managed=True))
+    managed = await s.list(QdSecretFilter(managed=True))
     assert [i.name for i in managed["items"]] == ["config:p:key"]
     assert managed["items"][0].managed is True
-    assert [i.name for i in (await s.list(CliSecretFilter(q="PLA")))["items"]] == ["plain"]
-    assert (await s.list(CliSecretFilter(owner="p")))["total"] == 1
-    assert (await s.list(CliSecretFilter(owner=None)))["total"] == 1
-    assert len((await s.list(CliSecretFilter(size=1, page=2)))["items"]) == 1
+    assert [i.name for i in (await s.list(QdSecretFilter(q="PLA")))["items"]] == ["plain"]
+    assert (await s.list(QdSecretFilter(owner="p")))["total"] == 1
+    assert (await s.list(QdSecretFilter(owner=None)))["total"] == 1
+    assert len((await s.list(QdSecretFilter(size=1, page=2)))["items"]) == 1
     with pytest.raises(SecretValueError):
         await s.set("connection:x", "v")
 
@@ -168,8 +168,8 @@ async def test_on_change_fires_for_set_and_delete(made):
 async def test_a_second_service_on_the_same_config_store_secret_store_sees_a_write_after_refresh(dir_):
     settings = InMemoryConfigStore()
     keys = keys_of(1, dir_)
-    one = CliSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
-    two = CliSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
+    one = QdSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
+    two = QdSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
     try:
         await one.start()
         await two.start()
@@ -186,9 +186,9 @@ async def test_a_second_service_on_the_same_config_store_secret_store_sees_a_wri
         await one.delete("shared:key")
         await two.refresh()
         assert two.get_sync("shared:key") is None
-        # the stored record is one JSON string per name under qcli.secrets / items
+        # the stored record is one JSON string per name under qd.secrets / items
         await one.set("k2", "v")
-        assert list((await settings.read("qcli.secrets", "items")).values) == ["k2"]
+        assert list((await settings.read("qd.secrets", "items")).values) == ["k2"]
     finally:
         one.stop()
         two.stop()
@@ -197,8 +197,8 @@ async def test_a_second_service_on_the_same_config_store_secret_store_sees_a_wri
 async def test_two_copies_writing_the_same_secret_at_once_do_not_lose_a_version_silently(dir_):
     settings = InMemoryConfigStore()
     keys = keys_of(1, dir_)
-    one = CliSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
-    two = CliSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
+    one = QdSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
+    two = QdSecrets(store=ConfigStoreSecretStore(settings), keys=keys, logger=Log())
     try:
         await one.start()
         await two.start()
@@ -209,7 +209,7 @@ async def test_two_copies_writing_the_same_secret_at_once_do_not_lose_a_version_
         assert getattr(err.value, "code", None) == "conflict"
         await two.refresh()
         await two.set("k", "v2")
-        assert "k" in (await settings.read("qcli.secrets", "items")).values
+        assert "k" in (await settings.read("qd.secrets", "items")).values
     finally:
         one.stop()
         two.stop()
@@ -219,11 +219,11 @@ async def test_a_shared_store_with_a_generated_key_is_not_writable_and_set_throw
     keys = load_secret_keys({}, dir_, allow_generated=True)
     assert keys.source == "generated"
     log = Log()
-    s = CliSecrets(store=ConfigStoreSecretStore(InMemoryConfigStore()), keys=keys, logger=log)
+    s = QdSecrets(store=ConfigStoreSecretStore(InMemoryConfigStore()), keys=keys, logger=log)
     await s.start()
     try:
         assert s.status().writable is False
-        assert "QCLI_SECRETS_KEY" in "\n".join(log.warnings)
+        assert "QD_SECRETS_KEY" in "\n".join(log.warnings)
         with pytest.raises(SecretNoKeyError):
             await s.set("a", "b")
         with pytest.raises(SecretNoKeyError) as err:
@@ -288,8 +288,8 @@ def test_generate_secret_key_reads_the_file_when_another_process_created_it_firs
 async def test_a_scoped_view_never_sees_creates_or_overwrites_managed_secrets_and_cannot_use_reserved_names(made):
     s = made()
     await s.start()
-    await s.set("config:p:k", "managed-value", CliSecretSetOptions(managed=True, owner=None))
-    await s.set("connection:c:password", "conn-value", CliSecretSetOptions(managed=True, owner="p"))
+    await s.set("config:p:k", "managed-value", QdSecretSetOptions(managed=True, owner=None))
+    await s.set("connection:c:password", "conn-value", QdSecretSetOptions(managed=True, owner="p"))
     await s.set("shared", "S")
     p, q = s.scoped("p"), s.scoped("q")
     assert p.get_sync("config:p:k") is None
@@ -302,7 +302,7 @@ async def test_a_scoped_view_never_sees_creates_or_overwrites_managed_secrets_an
     assert [i.name for i in (await p.list())["items"]] == ["connection:c:password", "shared"]
     assert [i.name for i in (await q.list())["items"]] == ["shared"]
     with pytest.raises(SecretValueError):
-        await p.set("config:p:new", "x", CliSecretSetOptions(managed=True))
+        await p.set("config:p:new", "x", QdSecretSetOptions(managed=True))
     with pytest.raises(SecretValueError):
         await p.set("connection:p:new", "x")
     with pytest.raises(SecretScopeError):
@@ -311,13 +311,13 @@ async def test_a_scoped_view_never_sees_creates_or_overwrites_managed_secrets_an
         await p.set("config:p:k", "x")
     with pytest.raises(SecretScopeError):
         await p.delete("connection:c:password")
-    own = await p.set("own", "mine", CliSecretSetOptions(managed=True))
+    own = await p.set("own", "mine", QdSecretSetOptions(managed=True))
     assert own.managed is False
     seen: list[str] = []
     p.on_change(lambda name, change: seen.append(name))
-    await s.set("config:p:k", "again", CliSecretSetOptions(managed=True))
+    await s.set("config:p:k", "again", QdSecretSetOptions(managed=True))
     await s.set("shared", "S2")
-    await s.set("connection:c:password", "again", CliSecretSetOptions(managed=True))
+    await s.set("connection:c:password", "again", QdSecretSetOptions(managed=True))
     assert seen == ["shared", "connection:c:password"]
     assert s.get_sync("config:p:k") == "again"
 
@@ -330,7 +330,7 @@ async def test_starting_with_a_different_key_lists_the_secret_as_unreadable_keep
     first.stop()
     before = open(file, encoding="utf-8").read()
     log = Log()
-    second = CliSecrets(store=JsonFileSecretStore(file), keys=keys_of(2, dir_), logger=log)
+    second = QdSecrets(store=JsonFileSecretStore(file), keys=keys_of(2, dir_), logger=log)
     await second.start()
     try:
         assert second.get_sync("db:password") is None
@@ -361,9 +361,9 @@ async def test_a_previous_key_reads_the_record_and_rekey_wraps_it_under_the_curr
     await old.start()
     await old.set("k", "value")
     old.stop()
-    rotated = CliSecrets(
+    rotated = QdSecrets(
         store=JsonFileSecretStore(file),
-        keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([9]) * 32).hex(), "QCLI_SECRETS_KEY_PREVIOUS": (bytes([1]) * 32).hex()}, dir_, allow_generated=False),
+        keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([9]) * 32).hex(), "QD_SECRETS_KEY_PREVIOUS": (bytes([1]) * 32).hex()}, dir_, allow_generated=False),
         logger=Log(),
     )
     await rotated.start()
@@ -387,7 +387,7 @@ async def test_a_corrupt_secrets_json_is_moved_aside_and_the_service_starts_empt
     with open(file, "w", encoding="utf-8") as f:
         f.write("{ not json")
     log = Log()
-    s = CliSecrets(store=JsonFileSecretStore(file, log), keys=keys_of(1, dir_), logger=log)
+    s = QdSecrets(store=JsonFileSecretStore(file, log), keys=keys_of(1, dir_), logger=log)
     await s.start()
     try:
         assert (await s.list())["total"] == 0
@@ -433,7 +433,7 @@ async def test_a_value_over_64_kib_is_refused(made):
 
 
 async def test_the_refresh_timer_of_a_shared_store_runs_every_refresh_ms_and_stop_clears_it(dir_):
-    s = CliSecrets(store=ConfigStoreSecretStore(InMemoryConfigStore()), keys=keys_of(1, dir_), logger=Log(), refresh_ms=20)
+    s = QdSecrets(store=ConfigStoreSecretStore(InMemoryConfigStore()), keys=keys_of(1, dir_), logger=Log(), refresh_ms=20)
     calls = [0]
     original = s.refresh
 

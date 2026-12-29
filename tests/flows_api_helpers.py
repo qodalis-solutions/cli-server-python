@@ -9,12 +9,12 @@ from typing import Any, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import CliFlowsBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import QdFlowsBuilder
 
 from .command_helpers import add_users, protect
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 F = f"{V1}/flows"
 ALL = ["flows:read", "flows:edit", "flows:publish", "flows:run", "flows:admin"]
 
@@ -54,7 +54,7 @@ class Rig:
         raise AssertionError("the run did not finish")
 
     def make(self, name: str, definition: Any = HELLO, publish: bool = True) -> str:
-        from qodalis_cli_flows import SYSTEM_CALLER
+        from qodalis_server_flows import SYSTEM_CALLER
         import asyncio
 
         async def go() -> str:
@@ -68,8 +68,8 @@ class Rig:
 
 @contextmanager
 def rig(users: Optional[dict[str, list[str]]] = None, configure: Any = None, mcp: bool = False, **server: Any) -> Iterator[Rig]:
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, mcp=mcp, **server))
-    builder = CliFlowsBuilder().use_memory().set_console_dir(False)
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, mcp=mcp, **server))
+    builder = QdFlowsBuilder().use_memory().set_console_dir(False)
     if configure:
         configure(builder)
     flows = builder.build()

@@ -14,20 +14,20 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.paging import install_paging_error_handler
-from qodalis_cli_audit import CliAuditBuilder
-from qodalis_cli_databases import CliDatabasesBuilder, CliMigration, CliMigrationDatabaseOptions, sqlite_connection
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_server_abstractions.audit import AuditEntry
-from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob, JobExecution, JobLogEntry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.paging import install_paging_error_handler
+from qodalis_server_audit import QdAuditBuilder
+from qodalis_server_databases import QdDatabasesBuilder, QdMigration, QdMigrationDatabaseOptions, sqlite_connection
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_abstractions.audit import AuditEntry
+from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob, JobExecution, JobLogEntry
 
 _path = os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer")
 if _path not in sys.path:
     sys.path.insert(0, _path)
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry, create_data_explorer_router  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry, create_data_explorer_router  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerProviderOptions,
     DataExplorerSchemaColumn,
     DataExplorerSchemaResult,
@@ -60,15 +60,15 @@ def assert_paging(get, url: str, key: str, ids: list[str], extract) -> None:
 # --- jobs -------------------------------------------------------------------------------------------------------------
 
 
-class Quick(ICliJob):
+class Quick(IQdJob):
     async def execute_async(self, context, cancellation_event: asyncio.Event) -> None:
         return None
 
 
 async def _jobs_app(count: int = 25):
-    plugin = CliJobsBuilder()
+    plugin = QdJobsBuilder()
     for i in range(count):
-        plugin.add_job(Quick(), CliJobOptions(
+        plugin.add_job(Quick(), QdJobOptions(
             name=f"job{i:02d}", description="odd one" if i % 2 else "even one",
             group="g1" if i < 15 else "g2", tags=["t"] if i < 5 else [],
         ))
@@ -80,7 +80,7 @@ async def _jobs_app(count: int = 25):
     return built, AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-JOBS = "/api/v1/qcli/jobs"
+JOBS = "/api/v1/qd/jobs"
 
 
 async def test_jobs_paging_total_pages_and_bounds():
@@ -151,13 +151,13 @@ async def test_execution_log_lines_paging():
 
 # --- audit ------------------------------------------------------------------------------------------------------------
 
-AUDIT = "/api/v1/qcli/audit"
+AUDIT = "/api/v1/qd/audit"
 
 
 @pytest.fixture()
 def audit_client():
-    result = create_cli_server(CliServerOptions())
-    audit = CliAuditBuilder().build()
+    result = create_qd_server(QdServerOptions())
+    audit = QdAuditBuilder().build()
     result.mount_plugin(audit)
     with TestClient(result.app) as client:
         for i in range(25):
@@ -189,7 +189,7 @@ def test_audit_filters_with_paging_and_compatibility(audit_client):
 def test_audit_paging_reads_in_chunks_when_the_store_cannot_count():
     from dataclasses import replace
 
-    from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore
+    from qodalis_server_audit.in_memory_audit_store import InMemoryAuditStore
 
     class NoCount(InMemoryAuditStore):
         async def count(self, options=None):
@@ -199,8 +199,8 @@ def test_audit_paging_reads_in_chunks_when_the_store_cannot_count():
             return await super().get_entries(replace(options, q=None) if options else options)
 
     store = NoCount(max_entries=1000)
-    result = create_cli_server(CliServerOptions())
-    result.mount_plugin(CliAuditBuilder().set_store(store).build())
+    result = create_qd_server(QdServerOptions())
+    result.mount_plugin(QdAuditBuilder().set_store(store).build())
     with TestClient(result.app) as client:
         for i in range(600):
             client.portal.call(store.log, AuditEntry(event="e", username=f"u{i}", actor="a", details="x" if i % 2 else "y", timestamp=i))
@@ -230,11 +230,11 @@ def explorer_client():
     registry.register(SchemaProvider(), DataExplorerProviderOptions(name="main", description="d"))
     app = FastAPI()
     install_paging_error_handler(app)
-    app.include_router(create_data_explorer_router(registry, DataExplorerExecutor(registry)), prefix="/api/qcli/data-explorer")
+    app.include_router(create_data_explorer_router(registry, DataExplorerExecutor(registry)), prefix="/api/qd/data-explorer")
     return TestClient(app)
 
 
-SCHEMA = "/api/qcli/data-explorer/schema?source=main"
+SCHEMA = "/api/qd/data-explorer/schema?source=main"
 
 
 def test_schema_paging(explorer_client):
@@ -255,17 +255,17 @@ def test_schema_filter_with_paging_and_compatibility(explorer_client):
 
 # --- migrations -------------------------------------------------------------------------------------------------------
 
-DB = "/api/v1/qcli/databases/main/migrations"
+DB = "/api/v1/qd/databases/main/migrations"
 
 
 @pytest.fixture()
 def migrations_client():
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    migrations = [CliMigration(str(i), f"m{i}", f'CREATE TABLE "T{i}" ("Id" INTEGER)', f'DROP TABLE "T{i}"') for i in range(1, 26)]
-    result = create_cli_server(CliServerOptions())
+    migrations = [QdMigration(str(i), f"m{i}", f'CREATE TABLE "T{i}" ("Id" INTEGER)', f'DROP TABLE "T{i}"') for i in range(1, 26)]
+    result = create_qd_server(QdServerOptions())
     result.mount_plugin(
-        CliDatabasesBuilder()
-        .add_database("main", CliMigrationDatabaseOptions(sqlite_connection(db)))
+        QdDatabasesBuilder()
+        .add_database("main", QdMigrationDatabaseOptions(sqlite_connection(db)))
         .add_migrations("main", "app", migrations).build()
     )
     with TestClient(result.app) as client:
@@ -309,7 +309,7 @@ def test_audit_stats_count_the_whole_range_in_buckets(audit_client):
 
 
 def test_audit_stats_in_chunks_when_the_store_cannot_count():
-    from qodalis_cli_audit.in_memory_audit_store import InMemoryAuditStore
+    from qodalis_server_audit.in_memory_audit_store import InMemoryAuditStore
 
     class Plain(InMemoryAuditStore):
         async def stats(self, options, edges):
@@ -319,8 +319,8 @@ def test_audit_stats_in_chunks_when_the_store_cannot_count():
             return None
 
     store = Plain()
-    result = create_cli_server(CliServerOptions())
-    result.mount_plugin(CliAuditBuilder().set_store(store).build())
+    result = create_qd_server(QdServerOptions())
+    result.mount_plugin(QdAuditBuilder().set_store(store).build())
     with TestClient(result.app) as client:
         for i in range(700):
             client.portal.call(store.log, AuditEntry(event="a" if i % 2 else "b", username="u", actor="x", details="d", timestamp=i))
@@ -355,7 +355,7 @@ async def test_jobs_facets_count_by_status_tag_and_group_honouring_the_other_fil
 async def _executions_app():
     import datetime as dt
 
-    from qodalis_cli_server_abstractions.jobs import JobExecution
+    from qodalis_server_abstractions.jobs import JobExecution
 
     built, client = await _jobs_app(6)
     t0 = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
@@ -397,7 +397,7 @@ async def test_job_executions_paging_filters_and_by_status():
 
 
 async def test_capabilities_list_the_new_job_filters():
-    from qodalis_cli_jobs import JOB_FILTERS
+    from qodalis_server_jobs import JOB_FILTERS
 
     assert "runStatus" in JOB_FILTERS and "jobState" in JOB_FILTERS
 
@@ -430,9 +430,9 @@ async def test_job_executions_invalid_since_and_until_are_400_with_the_field():
 
 
 async def test_job_facets_order_tags_and_groups_by_name_ignoring_case():
-    from qodalis_cli_server_abstractions.jobs import CliJobOptions as Options
+    from qodalis_server_abstractions.jobs import QdJobOptions as Options
 
-    plugin = CliJobsBuilder()
+    plugin = QdJobsBuilder()
     for i, (group, tags) in enumerate([("beta", ["zeta", "Alpha"]), ("Alpha", ["beta"]), ("gamma", ["alpha"]), ("Beta2", [])]):
         plugin.add_job(Quick(), Options(name=f"f{i}", group=group, tags=tags))
     built = plugin.build()

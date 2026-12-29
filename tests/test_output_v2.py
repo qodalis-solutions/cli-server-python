@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli.abstractions import CliCommandProcessor, CliProcessCommand
-from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
-from qodalis_cli.services import CliPromptStreams
-from qodalis_cli_server_abstractions import (
+from qodalis_server.abstractions import CliCommandProcessor, CliProcessCommand
+from qodalis_server.create_qd_server import QdServerOptions, create_qd_server
+from qodalis_server.services import CliPromptStreams
+from qodalis_server_abstractions import (
     CliCollectingOutput,
     CliOutput,
     CliPromptUnavailableError,
@@ -69,7 +69,7 @@ def _client(timeout: float = 300) -> TestClient:
         builder.add_processor(AskProcessor())
         builder.add_processor(FailingOutputProcessor())
 
-    result = create_cli_server(CliServerOptions(configure=configure, prompt_timeout_seconds=timeout))
+    result = create_qd_server(QdServerOptions(configure=configure, prompt_timeout_seconds=timeout))
     return TestClient(result.app)
 
 
@@ -108,10 +108,10 @@ def test_rich_text_value_joins_spans() -> None:
 
 
 def test_table_from_objects_and_page() -> None:
-    from qodalis_cli_server_abstractions import CliPageRequest
+    from qodalis_server_abstractions import QdPageRequest
 
     out = CliCollectingOutput()
-    out.table([{"name": "a"}, ["b"]], [col.text("Name")], page=CliPageRequest(skip=0, take=2), total=5,
+    out.table([{"name": "a"}, ["b"]], [col.text("Name")], page=QdPageRequest(skip=0, take=2), total=5,
               interactive=True, id="t")
     assert out.blocks == [{
         "type": "table", "headers": ["Name"], "rows": [["a"], ["b"]],
@@ -216,12 +216,12 @@ async def test_prompt_streams_timeout_and_close() -> None:
 
 
 def test_capabilities_announce_v2_and_prompts() -> None:
-    caps = _client().get("/api/v1/qcli/capabilities").json()
+    caps = _client().get("/api/v1/qd/capabilities").json()
     assert caps["outputVersion"] == 2 and caps["prompts"] is True
 
 
 def test_execute_v2_collects_the_last_version_of_each_id() -> None:
-    body = _client().post("/api/v1/qcli/execute", json={"command": "typed", "outputVersion": 2}).json()
+    body = _client().post("/api/v1/qd/execute", json={"command": "typed", "outputVersion": 2}).json()
     assert body["exitCode"] == 0
     assert [o["type"] for o in body["outputs"]] == ["heading", "table", "text"]
     assert body["outputs"][1]["rowCommands"] == ["jobs show backup"]
@@ -229,7 +229,7 @@ def test_execute_v2_collects_the_last_version_of_each_id() -> None:
 
 
 def test_execute_without_version_downgrades() -> None:
-    body = _client().post("/api/v1/qcli/execute", json={"command": "typed"}).json()
+    body = _client().post("/api/v1/qd/execute", json={"command": "typed"}).json()
     assert body["outputs"] == [
         {"type": "text", "value": "Jobs"},
         {"type": "table", "headers": ["Name", "Size", "On"], "rows": [["backup", "1.5 KB", "yes"]]},
@@ -238,34 +238,34 @@ def test_execute_without_version_downgrades() -> None:
 
 
 def test_prompt_unavailable_ends_with_exit_code_1() -> None:
-    body = _client().post("/api/v1/qcli/execute", json={"command": "ask", "outputVersion": 2}).json()
+    body = _client().post("/api/v1/qd/execute", json={"command": "ask", "outputVersion": 2}).json()
     assert body["exitCode"] == 1
     assert body["outputs"] == [{
         "type": "text", "style": "error",
         "value": "This command needs an answer (Delete 14 runs?). Run it in an interactive terminal, or pass --yes",
     }]
-    body = _client().post("/api/v1/qcli/execute", json={"command": "ask", "args": {"yes": True}}).json()
+    body = _client().post("/api/v1/qd/execute", json={"command": "ask", "args": {"yes": True}}).json()
     assert body == {"exitCode": 0, "outputs": [{"type": "text", "value": "Deleted (x)", "style": "success"}]}
 
 
 def test_stream_v1_and_v2() -> None:
     client = _client()
-    v2 = _events(client.post("/api/v1/qcli/execute/stream",
+    v2 = _events(client.post("/api/v1/qd/execute/stream",
                              json={"command": "typed", "outputVersion": 2}).text)
     assert [k for k, _ in v2] == ["output"] * 4 + ["done"]
     assert v2[2][1] == {"type": "text", "id": "s", "value": "1 running"}
     assert v2[3][1] == {"type": "text", "id": "s", "value": "2 running"}
-    v1 = _events(client.post("/api/v1/qcli/execute/stream", json={"command": "typed"}).text)
+    v1 = _events(client.post("/api/v1/qd/execute/stream", json={"command": "typed"}).text)
     assert [d for _, d in v1][2:] == [{"type": "text", "value": "1 running"}, {"exitCode": 0}]
 
 
 def test_stream_not_interactive_and_failure() -> None:
     client = _client()
-    events = _events(client.post("/api/v1/qcli/execute/stream",
+    events = _events(client.post("/api/v1/qd/execute/stream",
                                  json={"command": "ask", "outputVersion": 2}).text)
     assert events[-1] == ("done", {"exitCode": 1})
     assert events[0][1]["style"] == "error"
-    events = _events(client.post("/api/v1/qcli/execute/stream", json={"command": "boom"}).text)
+    events = _events(client.post("/api/v1/qd/execute/stream", json={"command": "boom"}).text)
     assert events == [("output", {"type": "text", "value": "before"}),
                       ("error", {"message": "Error executing command: kaput"})]
 
@@ -274,15 +274,15 @@ async def test_interactive_prompt_answered() -> None:
     import httpx
     from fastapi import FastAPI
 
-    from qodalis_cli.controllers.cli_controller import create_cli_router
-    from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
+    from qodalis_server.controllers.qd_controller import create_qd_router
+    from qodalis_server.services import CliCommandExecutorService, CliCommandRegistry
 
     registry = CliCommandRegistry()
     registry.register(AskProcessor())
     streams = CliPromptStreams()
     app = FastAPI()
-    app.include_router(create_cli_router(registry, CliCommandExecutorService(registry), prompt_streams=streams),
-                       prefix="/api/v1/qcli")
+    app.include_router(create_qd_router(registry, CliCommandExecutorService(registry), prompt_streams=streams),
+                       prefix="/api/v1/qd")
 
     async def pending() -> Any:
         for _ in range(500):
@@ -294,24 +294,24 @@ async def test_interactive_prompt_answered() -> None:
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
         task = asyncio.ensure_future(client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "ask", "outputVersion": 2, "interactive": True},
         ))
         stream = await pending()
         assert stream.pending_id == "p1"
-        wrong = await client.post("/api/v1/qcli/execute/stream/answer",
+        wrong = await client.post("/api/v1/qd/execute/stream/answer",
                                   json={"streamId": stream.id, "id": "p2", "value": True})
         assert wrong.status_code == 404 and wrong.json() == {"error": "unknown or finished prompt"}
-        ok = await client.post("/api/v1/qcli/execute/stream/answer",
+        ok = await client.post("/api/v1/qd/execute/stream/answer",
                                json={"streamId": stream.id, "id": "p1", "value": True})
         assert ok.status_code == 204
         stream = await pending()
         assert stream.pending_id == "p2"
-        ok = await client.post("/api/v1/qcli/execute/stream/answer",
+        ok = await client.post("/api/v1/qd/execute/stream/answer",
                                json={"streamId": stream.id, "id": "p2", "cancelled": True})
         assert ok.status_code == 204
         events = _events((await task).text)
-        stale = await client.post("/api/v1/qcli/execute/stream/answer",
+        stale = await client.post("/api/v1/qd/execute/stream/answer",
                                   json={"streamId": stream.id, "id": "p2", "value": True})
         assert stale.status_code == 404
     assert [k for k, _ in events] == ["prompt", "prompt", "output", "done"]
@@ -323,7 +323,7 @@ async def test_interactive_prompt_answered() -> None:
 
 def test_interactive_prompt_times_out() -> None:
     events = _events(_client(timeout=0.05).post(
-        "/api/v1/qcli/execute/stream",
+        "/api/v1/qd/execute/stream",
         json={"command": "ask", "outputVersion": 2, "interactive": True},
     ).text)
     assert [k for k, _ in events] == ["prompt", "output", "done"]
@@ -345,13 +345,13 @@ def _expected(name: str) -> list[dict]:
 def _demo_client() -> TestClient:
     from .demo_processors import CliDemoCommandProcessor
 
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
     return TestClient(result.app)
 
 
 @pytest.mark.parametrize("version,fixture", [(2, "output-v2.expected.jsonl"), (1, "output-v1.expected.jsonl")])
 def test_demo_output_stream_matches_the_node_reference(version: int, fixture: str) -> None:
-    events = _events(_demo_client().post("/api/v1/qcli/execute/stream", json={
+    events = _events(_demo_client().post("/api/v1/qd/execute/stream", json={
         "command": "demo", "chainCommands": ["output"], "outputVersion": version,
     }).text)
     assert [d for k, d in events if k == "output"] == _expected(fixture)
@@ -359,7 +359,7 @@ def test_demo_output_stream_matches_the_node_reference(version: int, fixture: st
 
 
 def test_demo_output_execute_collects_the_progress_once() -> None:
-    body = _demo_client().post("/api/v1/qcli/execute", json={
+    body = _demo_client().post("/api/v1/qd/execute", json={
         "command": "demo", "chainCommands": ["output"], "outputVersion": 2,
     }).json()
     expected = _expected("output-v2.expected.jsonl")
@@ -368,20 +368,20 @@ def test_demo_output_execute_collects_the_progress_once() -> None:
 
 def test_demo_output_prompt() -> None:
     client = _demo_client()
-    body = client.post("/api/v1/qcli/execute", json={
+    body = client.post("/api/v1/qd/execute", json={
         "command": "demo", "chainCommands": ["output"], "outputVersion": 2, "args": {"prompt": True},
     }).json()
     assert body["outputs"][-2] == {"type": "text", "value": "Answer: yes"}
-    body = client.post("/api/v1/qcli/execute", json={
+    body = client.post("/api/v1/qd/execute", json={
         "command": "demo", "chainCommands": ["output"], "args": {"prompt": True, "yes": True},
     }).json()
     assert body["outputs"][-2] == {"type": "text", "value": "Answer: yes"}
 
 
 async def test_mcp_text_comes_from_the_downgraded_blocks() -> None:
-    from qodalis_cli.mcp import CommandsMcpToolProvider
-    from qodalis_cli.mcp.core import McpCallContext
-    from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
+    from qodalis_server.mcp import CommandsMcpToolProvider
+    from qodalis_server.mcp.core import McpCallContext
+    from qodalis_server.services import CliCommandExecutorService, CliCommandRegistry
 
     registry = CliCommandRegistry()
     registry.register(TypedProcessor())
@@ -398,7 +398,7 @@ def test_demo_output_stream_bytes_match_the_node_reference() -> None:
     import os
 
     for version, name in ((2, "output-v2.expected.jsonl"), (1, "output-v1.expected.jsonl")):
-        text = _demo_client().post("/api/v1/qcli/execute/stream", json={
+        text = _demo_client().post("/api/v1/qd/execute/stream", json={
             "command": "demo", "chainCommands": ["output"], "outputVersion": version,
         }).text
         assert text.endswith("\n\n")
@@ -411,16 +411,16 @@ def test_demo_output_stream_bytes_match_the_node_reference() -> None:
 def _router_app(*processors: Any) -> tuple[Any, CliPromptStreams]:
     from fastapi import FastAPI
 
-    from qodalis_cli.controllers.cli_controller import create_cli_router
-    from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
+    from qodalis_server.controllers.qd_controller import create_qd_router
+    from qodalis_server.services import CliCommandExecutorService, CliCommandRegistry
 
     registry = CliCommandRegistry()
     for p in processors:
         registry.register(p)
     streams = CliPromptStreams()
     app = FastAPI()
-    app.include_router(create_cli_router(registry, CliCommandExecutorService(registry), prompt_streams=streams),
-                       prefix="/api/v1/qcli")
+    app.include_router(create_qd_router(registry, CliCommandExecutorService(registry), prompt_streams=streams),
+                       prefix="/api/v1/qd")
     return app, streams
 
 
@@ -439,15 +439,15 @@ async def test_answer_of_the_wrong_type_cancels_and_bad_bodies_are_404() -> None
     app, streams = _router_app(AskProcessor())
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
         for body in ({}, {"streamId": "x"}, {"id": "p1"}, {"streamId": "x", "id": "p1", "value": True}):
-            res = await client.post("/api/v1/qcli/execute/stream/answer", json=body)
+            res = await client.post("/api/v1/qd/execute/stream/answer", json=body)
             assert res.status_code == 404 and "error" in res.json()
-        res = await client.post("/api/v1/qcli/execute/stream/answer", content=b"not json")
+        res = await client.post("/api/v1/qd/execute/stream/answer", content=b"not json")
         assert res.status_code == 404
         task = asyncio.ensure_future(client.post(
-            "/api/v1/qcli/execute/stream", json={"command": "ask", "outputVersion": 2, "interactive": True},
+            "/api/v1/qd/execute/stream", json={"command": "ask", "outputVersion": 2, "interactive": True},
         ))
         stream = await _pending(streams)
-        ok = await client.post("/api/v1/qcli/execute/stream/answer",
+        ok = await client.post("/api/v1/qd/execute/stream/answer",
                                json={"streamId": stream.id, "id": "p1", "value": "yes"})
         assert ok.status_code == 204
         events = _events((await task).text)
@@ -489,7 +489,7 @@ async def test_a_client_that_goes_away_cancels_the_waiting_prompt() -> None:
 
     scope = {
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/api/v1/qcli/execute/stream", "raw_path": b"/api/v1/qcli/execute/stream",
+        "scheme": "http", "path": "/api/v1/qd/execute/stream", "raw_path": b"/api/v1/qd/execute/stream",
         "query_string": b"", "root_path": "", "headers": [(b"content-type", b"application/json")],
         "client": ("127.0.0.1", 1), "server": ("t", 80),
     }

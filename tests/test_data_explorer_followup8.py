@@ -11,17 +11,17 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_data_explorer.data_explorer_policy import (
+from qodalis_server_data_explorer.data_explorer_policy import (
     INTERNAL_REFUSAL,
     is_sql_name_allowed,
     recognise,
     sql_reading_for,
     tokenize_sql,
 )
-from qodalis_cli_data_explorer.data_explorer_policy_ops import statement_refusal_sync
-from qodalis_cli_data_explorer.policy import sql_grammar
-from qodalis_cli_data_explorer.policy.sql_grammar import COLUMN_WORDS, RECURSIVE_PRODUCTIONS, NamePart
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
+from qodalis_server_data_explorer.data_explorer_policy_ops import statement_refusal_sync
+from qodalis_server_data_explorer.policy import sql_grammar
+from qodalis_server_data_explorer.policy.sql_grammar import COLUMN_WORDS, RECURSIVE_PRODUCTIONS, NamePart
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
 
 DIALECTS = ["mssql", "postgres", "mysql", "sqlite"]
 WITH_NONE: list[str | None] = [*DIALECTS, None]

@@ -10,10 +10,10 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from plugins.filesystem.providers import InMemoryFileStorageProvider
-from qodalis_cli.controllers.filesystem_controller import create_filesystem_router
-from qodalis_cli.notifications import CliNotificationService, CliNotificationViewer, create_notifications_router
-from qodalis_cli.paging import install_paging_error_handler
-from qodalis_cli_admin.controllers.ws_clients_controller import create_ws_clients_router
+from qodalis_server.controllers.filesystem_controller import create_filesystem_router
+from qodalis_server.notifications import QdNotificationService, QdNotificationViewer, create_notifications_router
+from qodalis_server.paging import install_paging_error_handler
+from qodalis_server_admin.controllers.ws_clients_controller import create_ws_clients_router
 
 from .conftest import EchoProcessor, FailingProcessor, StreamProcessor
 
@@ -32,7 +32,7 @@ def assert_bounds(client: TestClient, url: str, params: dict | None = None) -> N
 
 
 # ---------------------------------------------------------------------------
-# GET /api/qcli/fs/ls
+# GET /api/qd/fs/ls
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
@@ -47,11 +47,11 @@ def fs_client() -> TestClient:
     loop.close()
     app = FastAPI()
     install_paging_error_handler(app)
-    app.include_router(create_filesystem_router(provider), prefix="/api/qcli/fs")
+    app.include_router(create_filesystem_router(provider), prefix="/api/qd/fs")
     return TestClient(app)
 
 
-LS = "/api/qcli/fs/ls"
+LS = "/api/qd/fs/ls"
 
 
 class TestFsLs:
@@ -91,22 +91,22 @@ class TestFsLs:
 
 
 # ---------------------------------------------------------------------------
-# GET /api/v1/qcli/commands
+# GET /api/v1/qd/commands
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
 def commands_client() -> TestClient:
-    from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
+    from qodalis_server.create_qd_server import QdServerOptions, create_qd_server
 
     def configure(builder):
         builder.add_processor(EchoProcessor())
         builder.add_processor(FailingProcessor())
         builder.add_processor(StreamProcessor())
 
-    return TestClient(create_cli_server(CliServerOptions(configure=configure)).app)
+    return TestClient(create_qd_server(QdServerOptions(configure=configure)).app)
 
 
-CMDS = "/api/v1/qcli/commands"
+CMDS = "/api/v1/qd/commands"
 
 
 class TestCommands:
@@ -142,7 +142,7 @@ class TestCommands:
         assert none == {"items": [], "total": 0}
 
     def test_q_also_matches_the_module_and_the_required_permissions(self) -> None:
-        from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
+        from qodalis_server.create_qd_server import QdServerOptions, create_qd_server
 
         class Guarded(EchoProcessor):
             command = "guarded-thing"
@@ -153,7 +153,7 @@ class TestCommands:
             builder.add_processor(Guarded())
             builder.add_processor(EchoProcessor())
 
-        client = TestClient(create_cli_server(CliServerOptions(configure=configure)).app)
+        client = TestClient(create_qd_server(QdServerOptions(configure=configure)).app)
         by_permission = client.get(CMDS, params={"page": 1, "q": "WIDGETS:op"}).json()
         assert [c["command"] for c in by_permission["items"]] == ["guarded-thing"] and by_permission["total"] == 1
         everything = client.get(CMDS).json()
@@ -167,7 +167,7 @@ class TestCommands:
 
 
 # ---------------------------------------------------------------------------
-# GET /api/v1/qcli/notifications
+# GET /api/v1/qd/notifications
 # ---------------------------------------------------------------------------
 
 class _Clock:
@@ -181,8 +181,8 @@ class _Clock:
 
 @pytest.fixture()
 def notes_client() -> TestClient:
-    service = CliNotificationService(now=_Clock())
-    viewer = CliNotificationViewer("alice", lambda _p: True)
+    service = QdNotificationService(now=_Clock())
+    viewer = QdNotificationViewer("alice", lambda _p: True)
     for i in range(1, 8):
         service.notify({
             "key": f"k{i}", "kind": "test", "severity": "error" if i % 2 == 0 else "info",
@@ -191,11 +191,11 @@ def notes_client() -> TestClient:
     service.mark_read(viewer, service.get("k1")["id"])
     app = FastAPI()
     install_paging_error_handler(app)
-    app.include_router(create_notifications_router(service, lambda _r: viewer), prefix="/api/v1/qcli/notifications")
+    app.include_router(create_notifications_router(service, lambda _r: viewer), prefix="/api/v1/qd/notifications")
     return TestClient(app)
 
 
-NOTES = "/api/v1/qcli/notifications"
+NOTES = "/api/v1/qd/notifications"
 
 
 class TestNotifications:
@@ -256,11 +256,11 @@ def ws_client() -> TestClient:
 
     app = FastAPI()
     install_paging_error_handler(app)
-    app.include_router(create_ws_clients_router(_FakeSockets(clients), auth), prefix="/api/v1/qcli")
+    app.include_router(create_ws_clients_router(_FakeSockets(clients), auth), prefix="/api/v1/qd")
     return TestClient(app)
 
 
-WS = "/api/v1/qcli/ws/clients"
+WS = "/api/v1/qd/ws/clients"
 
 
 class TestWsClients:

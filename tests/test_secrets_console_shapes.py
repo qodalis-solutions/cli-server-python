@@ -98,7 +98,7 @@ class TestTheShapesTheConsoleReads:
             assert made.status_code < 300, made.text
             t = a.call("get", "/tokens", "admin", base=f"{V1}/choices")
             assert t.status_code == 200
-            assert "qcli_pat_" not in t.text
+            assert "qd_pat_" not in t.text
             assert [i["label"] for i in t.json()["items"]] == ["ci"]
 
     def test_resolved_true_lists_what_an_environment_resolves_its_own_value_environment_or_the_base_fallback_with_paging_and_access_rules(self, tmp_path):

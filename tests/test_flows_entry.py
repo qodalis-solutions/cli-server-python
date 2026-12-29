@@ -10,21 +10,21 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_databases import plugin as databases
-from qodalis_cli_flows import MemoryFlowsStore
-from qodalis_cli_flows import plugin as flows_entry
-from qodalis_cli_flows.plugin import settings as flows_settings
-from qodalis_cli_jobs import plugin as jobs
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_databases import plugin as databases
+from qodalis_server_flows import MemoryFlowsStore
+from qodalis_server_flows import plugin as flows_entry
+from qodalis_server_flows.plugin import settings as flows_settings
+from qodalis_server_jobs import plugin as jobs
 
 from .flows_api_helpers import HELLO
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def server(tmp_path: Any, configure: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
 
 
 def states(result: Any) -> dict[str, dict[str, Any]]:
@@ -48,7 +48,7 @@ def test_default_settings_loaded_in_memory_the_shared_service_the_attention_noti
     result = server(tmp_path, lambda b: b.add_plugin(flows_entry))
     with TestClient(result.app) as client:
         st = states(result)["flows"]
-        assert st["status"] == "loaded" and st["package"] == "qodalis-cli-server-plugin-flows"
+        assert st["status"] == "loaded" and st["package"] == "qodalis-server-plugin-flows"
         assert result.builder.plugin_services.has("flows")
         assert run_hello(client) == "completed"
         attention = client.portal.call(lambda: result.builder.attention.get(refresh=True))
@@ -70,7 +70,7 @@ def test_with_a_database_setting_it_uses_sqlite_through_the_databases_plugin_and
     with TestClient(result.app) as client:
         st = states(result)
         assert [(n, st[n]["status"]) for n in ("databases", "jobs", "flows")] == [("databases", "loaded"), ("jobs", "loaded"), ("flows", "loaded")]
-        assert "qcli-flows" in client.get(f"{V1}/databases/local/migrations").json()["sources"]
+        assert "qd-flows" in client.get(f"{V1}/databases/local/migrations").json()["sources"]
         assert run_hello(client) == "completed"
         attention = client.portal.call(lambda: result.builder.attention.get(refresh=True))
         assert not any(i["source"] == "flows" and "memory" in i["title"] for i in attention["items"])
@@ -117,7 +117,7 @@ def test_shutdown_drains_the_plugin_the_worker_stops_and_the_store_is_closed(tmp
 def test_the_entry_point_is_declared_in_the_package() -> None:
     with open(os.path.join(ROOT, "plugins", "flows", "pyproject.toml"), "rb") as f:
         project = tomllib.load(f)
-    assert project["project"]["entry-points"]["qodalis_cli.plugins"] == {"flows": "qodalis_cli_flows.plugin:create_plugin"}
+    assert project["project"]["entry-points"]["qodalis_server.plugins"] == {"flows": "qodalis_server_flows.plugin:create_plugin"}
     assert flows_entry.plugin.id == "flows" and flows_entry.plugin.provides == ["flows"]
 
 

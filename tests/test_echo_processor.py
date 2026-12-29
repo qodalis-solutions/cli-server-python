@@ -2,7 +2,7 @@
 
 import pytest
 
-from qodalis_cli.abstractions import CliProcessCommand, join_shell_words
+from qodalis_server.abstractions import CliProcessCommand, join_shell_words
 
 from .demo_processors import CliEchoCommandProcessor
 

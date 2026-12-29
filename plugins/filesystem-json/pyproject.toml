@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-filesystem-json"
-version = "3.0.0"
+name = "qodalis-server-plugin-filesystem-json"
+version = "3.1.0"
 description = "JSON file-based storage provider for the Qodalis CLI filesystem plugin"
 readme = "README.md"
 license = "MIT"
@@ -24,19 +24,19 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-plugin-filesystem",
+    "qodalis-server-plugin-filesystem",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-filesystem-json = "qodalis_cli_filesystem_json.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+filesystem-json = "qodalis_server_filesystem_json.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_filesystem_json"]
+packages = ["qodalis_server_filesystem_json"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_filesystem_json/**"]
+include = ["qodalis_server_filesystem_json/**"]

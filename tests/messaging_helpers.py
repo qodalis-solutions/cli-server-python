@@ -11,16 +11,16 @@ import httpx
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_messaging import (CliMessagingBuilder, MessagingService, OutboundMessage, ProviderError, ProviderSendResult,
+from qodalis_server_messaging import (QdMessagingBuilder, MessagingService, OutboundMessage, ProviderError, ProviderSendResult,
                                    ProviderSettingDefinition, ProviderSettingsError, ProviderType, ProviderWebhookEvent)
-from qodalis_cli_messaging.model import MessagingError
-from qodalis_cli_users.server_protection import declared_permission
-from qodalis_cli_users.services.auth_service import has_permission
+from qodalis_server_messaging.model import MessagingError
+from qodalis_server_users.server_protection import declared_permission
+from qodalis_server_users.services.auth_service import has_permission
 
 from .test_messaging_store import KINDS, make_store  # noqa: F401  (KINDS: the matrix; make_store registers the tables to drop)
 
-ADMIN = "/api/v1/qcli/messaging"
-PUBLIC = "/api/qcli/messaging"
+ADMIN = "/api/v1/qd/messaging"
+PUBLIC = "/api/qd/messaging"
 T0 = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
 
 
@@ -98,7 +98,7 @@ def secret_type() -> ProviderType:
 
 def build(kind: str = "memory", clock: Optional[Clock] = None, *providers: Any, secret: Optional[str] = None, **options: Any):
     """A built plugin (worker off: tests call ``service.tick()``) with the given providers in order (priority 10, 20, ...)."""
-    builder = CliMessagingBuilder().use_store(make_store(kind)).set_clock((clock or Clock()).now).tick_seconds(0).discover_provider_packages(False)
+    builder = QdMessagingBuilder().use_store(make_store(kind)).set_clock((clock or Clock()).now).tick_seconds(0).discover_provider_packages(False)
     if secret:
         builder.secret(secret)
     for key, value in options.items():
@@ -132,7 +132,7 @@ class FakeAuth:
         if user:
             ctx = SimpleNamespace(user=SimpleNamespace(name=user, id=f"id-{user}"), permissions=perms,
                                   can=lambda p, _perms=perms: has_permission(_perms, p))
-            scope.setdefault("state", {})["qcli_auth"] = ctx
+            scope.setdefault("state", {})["qd_auth"] = ctx
         if scope["path"].startswith(ADMIN):
             needed = declared_permission(scope["path"], scope["method"], self.plugin.route_permissions)
             if ctx is None:

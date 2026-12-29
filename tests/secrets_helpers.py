@@ -7,7 +7,7 @@ from typing import Any, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 
 from .command_helpers import add_users, protect
 
@@ -30,10 +30,10 @@ class AuditStore:
 
 
 @contextmanager
-def rig(data_dir: str, users: dict[str, list[str]], options: Optional[CliServerOptions] = None, **option_fields: Any) -> Iterator[tuple[Any, TestClient, dict[str, str], AuditStore]]:
+def rig(data_dir: str, users: dict[str, list[str]], options: Optional[QdServerOptions] = None, **option_fields: Any) -> Iterator[tuple[Any, TestClient, dict[str, str], AuditStore]]:
     """``with rig(dir, {...}) as (cli, client, tokens, audit)``: the server with the users plugin, the accounts of ``users`` (and ``root``), the app running."""
-    opts = options or CliServerOptions(data_dir=data_dir, **option_fields)
-    cli = create_cli_server(opts)
+    opts = options or QdServerOptions(data_dir=data_dir, **option_fields)
+    cli = create_qd_server(opts)
     audit = AuditStore()
     cli.builder.set_config_audit_store(audit)
     protect(cli)

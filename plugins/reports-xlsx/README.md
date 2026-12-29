@@ -1,21 +1,21 @@
-# qodalis-cli-server-plugin-reports-xlsx
+# qodalis-server-plugin-reports-xlsx
 
 Excel (`xlsx`) export for the [reports plugin](../reports/README.md) of the Qodalis server ([openpyxl](https://openpyxl.readthedocs.io)).
 
 ```bash
-pip install qodalis-cli-server-plugin-reports qodalis-cli-server-plugin-reports-xlsx
+pip install qodalis-server-plugin-reports qodalis-server-plugin-reports-xlsx
 ```
 
-The plugin is found by itself (entry point group `qodalis_cli.plugins`) or added in code, after the reports plugin (it
+The plugin is found by itself (entry point group `qodalis_server.plugins`) or added in code, after the reports plugin (it
 declares `requires: {"reports": "*"}`, order 71):
 
 ```python
-from qodalis_cli_reports_xlsx import plugin as xlsx_entry
+from qodalis_server_reports_xlsx import plugin as xlsx_entry
 builder.add_plugin(reports_entry).add_plugin(xlsx_entry)   # reports first
 ```
 
 It adds one exporter, `xlsx`, to the reports service (`context.services.get("reports").add_exporter(...)`). Download a
-report as Excel from the Console, `GET /api/v1/qcli/reports/<id>/export?format=xlsx`, the terminal
+report as Excel from the Console, `GET /api/v1/qd/reports/<id>/export?format=xlsx`, the terminal
 (`reports export <id> --format xlsx`) or a schedule's delivery.
 
 ## The workbook

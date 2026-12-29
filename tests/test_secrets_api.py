@@ -1,4 +1,4 @@
-"""The secrets API (``/api/v1/qcli/secrets``): permissions, status codes, values never in a body, reveal with a reason, audit, redaction."""
+"""The secrets API (``/api/v1/qd/secrets``): permissions, status codes, values never in a body, reveal with a reason, audit, redaction."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import stat
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.secrets import CliSecretCodeKeys  # noqa: F401 (the option's key type)
-from qodalis_cli_server_abstractions import CliSecretSetOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.secrets import QdSecretCodeKeys  # noqa: F401 (the option's key type)
+from qodalis_server_abstractions import QdSecretSetOptions
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -99,7 +99,7 @@ def test_put_a_body_without_a_value_changes_only_the_metadata_without_a_value_on
 def test_delete_404_409_managed_409_in_use_unless_force_true_needs_secrets_write(tmp_path):
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         assert c.put(f"{S}/gone", headers=bearer(t["writer"]), json={"value": "v"}).status_code == 201
-        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", "managed-value", CliSecretSetOptions(managed=True)))
+        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", "managed-value", QdSecretSetOptions(managed=True)))
 
         def delete(name, query="", token="writer"):
             return c.delete(f"{S}/{name}{query}", headers=bearer(t[token]))
@@ -176,7 +176,7 @@ def test_a_log_line_with_a_stored_value_in_it_comes_out_with_the_mask(tmp_path):
             def emit(self, record: logging.LogRecord) -> None:
                 lines.append(self.format(record))
 
-        log = logging.getLogger("qcli.test.secrets-redaction")
+        log = logging.getLogger("qd.test.secrets-redaction")
         handler = Keep()
         log.addHandler(handler)
         log.setLevel(logging.DEBUG)
@@ -204,17 +204,17 @@ def test_get_status_no_key_before_the_first_write_generated_and_writable_after_i
         assert stat.S_IMODE(os.stat(tmp_path / "secrets.json").st_mode) == 0o600
 
 
-def test_qcli_secrets_key_gives_key_source_env_and_no_key_file_a_malformed_one_stops_create_cli_server(tmp_path, monkeypatch):
+def test_qd_secrets_key_gives_key_source_env_and_no_key_file_a_malformed_one_stops_create_qd_server(tmp_path, monkeypatch):
     import base64
 
-    monkeypatch.setenv("QCLI_SECRETS_KEY", base64.b64encode(bytes([5]) * 32).decode())
+    monkeypatch.setenv("QD_SECRETS_KEY", base64.b64encode(bytes([5]) * 32).decode())
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         assert c.put(f"{S}/x", headers=bearer(t["writer"]), json={"value": "v"}).status_code == 201
         assert c.get(f"{S}/status", headers=bearer(t["writer"])).json()["keySource"] == "env"
         assert not os.path.exists(tmp_path / "secrets.key")
-    monkeypatch.setenv("QCLI_SECRETS_KEY", "not a key")
-    with pytest.raises(ValueError, match="QCLI_SECRETS_KEY"):
-        create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+    monkeypatch.setenv("QD_SECRETS_KEY", "not a key")
+    with pytest.raises(ValueError, match="QD_SECRETS_KEY"):
+        create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
 
 
 def test_admin_routes_migrate_and_rekey_need_secrets_admin_root_has_it_and_answer_their_counts_audited(tmp_path):
@@ -232,7 +232,7 @@ def test_admin_routes_migrate_and_rekey_need_secrets_admin_root_has_it_and_answe
 
 def test_a_wrong_master_key_lists_the_secrets_as_unreadable_rejects_reveal_with_the_kid_and_the_server_runs(tmp_path):
     def make(key: int):
-        return rig(str(tmp_path), {"w": ["secrets:read", "secrets:write", "secrets:reveal"]}, CliServerOptions(data_dir=str(tmp_path), secrets={"key": bytes([key]) * 32}))
+        return rig(str(tmp_path), {"w": ["secrets:read", "secrets:write", "secrets:reveal"]}, QdServerOptions(data_dir=str(tmp_path), secrets={"key": bytes([key]) * 32}))
 
     with make(1) as (one, c1, t1, a1):
         assert c1.put(f"{S}/db", headers=bearer(t1["w"]), json={"value": SECRET}).status_code == 201

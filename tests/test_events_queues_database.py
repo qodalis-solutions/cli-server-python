@@ -1,4 +1,4 @@
-"""Groups are the queues on the database transport (contract 28 and 30), on SQLite and, when ``QCLI_TEST_POSTGRES`` is set, PostgreSQL: rate, pause (a column every
+"""Groups are the queues on the database transport (contract 28 and 30), on SQLite and, when ``QD_TEST_POSTGRES`` is set, PostgreSQL: rate, pause (a column every
 copy reads), purge, replay all with a limit, delayed events in the database's own table, and the traps two reviews found."""
 
 from __future__ import annotations
@@ -11,16 +11,16 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus, CliEventScheduleError
-from qodalis_cli_events_database import DatabaseEventTransport
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import (
-    CliEvent,
-    CliEventGroup,
-    CliEventGroupDeclaration,
-    CliEventPublishOptions,
-    CliScheduledEvent,
-    CliScheduledLimits,
+from qodalis_server.services.qd_event_bus import QdEventBus, QdEventScheduleError
+from qodalis_server_events_database import DatabaseEventTransport
+from qodalis_server_abstractions import QdEventSubscribeOptions
+from qodalis_server_abstractions.events import (
+    QdEvent,
+    QdEventGroup,
+    QdEventGroupDeclaration,
+    QdEventPublishOptions,
+    QdScheduledEvent,
+    QdScheduledLimits,
 )
 
 from .test_events_database import BACKENDS, FAST, Rig, event, group, until
@@ -39,7 +39,7 @@ async def rows(rig: Rig, sql: str) -> list:
 async def test_a_group_registered_without_consuming_is_listed_and_its_deliveries_wait_for_a_copy_that_consumes_it(backend):
     async with Rig(backend, {}) as rig:
         a, b = await rig.make(0, "copy-a"), await rig.make(1, "copy-b")
-        await a.transport.add_group(CliEventGroup(name="q.idle", pattern="t:*", max_attempts=5, handler=lambda e: None, source="test", consume=False))
+        await a.transport.add_group(QdEventGroup(name="q.idle", pattern="t:*", max_attempts=5, handler=lambda e: None, source="test", consume=False))
         handled: list = []
         await a.transport.publish([event("t:job", 1)])
         await asyncio.sleep(0.15)
@@ -123,7 +123,7 @@ async def test_purge_drops_this_groups_pending_deliveries_only_another_group_the
         release = asyncio.Event()
         started: list = []
 
-        async def hold(e: CliEvent) -> None:
+        async def hold(e: QdEvent) -> None:
             started.append(e.data["n"])
             await release.wait()
 
@@ -150,7 +150,7 @@ async def test_replay_all_and_discard_all_take_at_most_the_limit_per_call_and_be
     async with Rig(backend, {}) as rig:
         a = await rig.make(0, "copy-a")
 
-        def fail(e: CliEvent) -> None:
+        def fail(e: QdEvent) -> None:
             raise RuntimeError("no")
 
         await a.transport.add_group(group("q.bad", "t:*", fail, 1))
@@ -188,12 +188,12 @@ async def test_a_paused_group_stays_paused_after_a_restart_and_when_a_group_is_a
 async def test_the_declaration_of_a_group_is_stored_with_it_so_a_copy_that_did_not_subscribe_it_still_lists_it_as_system_and_not_purgeable(backend):
     async with Rig(backend, {}) as rig:
         a, b = await rig.make(0, "copy-a"), await rig.make(1, "copy-b")
-        declaration = CliEventGroupDeclaration(title="Links", system=True, purge=False, pause_effect="links stay")
+        declaration = QdEventGroupDeclaration(title="Links", system=True, purge=False, pause_effect="links stay")
         await a.transport.add_group(group("q.links", "t:*", lambda e: None, declaration=declaration))
         listed = {g.group: g for g in (await b.transport.stats()).groups}
         stored = listed["q.links"].declaration
         assert stored is not None and (stored.system, stored.purge, stored.pause_effect, stored.title) == (True, False, "links stay", "Links")
-        bus = CliEventBus(transport=rig.transport(0))
+        bus = QdEventBus(transport=rig.transport(0))
         await bus.start()
         info = {g["group"]: g for g in await bus.list_groups()}["q.links"]
         assert (info["system"], info["purge"], info["pauseEffect"], info["consumers"]) == (True, False, "links stay", 0)
@@ -240,7 +240,7 @@ async def test_a_failed_release_of_claims_is_logged_and_the_pass_goes_on_with_th
 class TestScheduled:
     async def bus_of(self, rig: Rig, index: int, id_: str, **kw: Any) -> tuple:
         transport = rig.transport(index)
-        bus = CliEventBus(transport=transport, instance_id=id_, scheduled_sweep_ms=3_600_000, **kw)
+        bus = QdEventBus(transport=transport, instance_id=id_, scheduled_sweep_ms=3_600_000, **kw)
         got: list = []
         bus.subscribe("t:*", lambda e: got.append(e))
         await bus.start()
@@ -252,10 +252,10 @@ class TestScheduled:
             a, got_a = await self.bus_of(rig, 0, "copy-a")
             b, got_b = await self.bus_of(rig, 1, "copy-b")
             handled: list = []
-            a.subscribe("t:*", lambda e: handled.append("a"), CliEventSubscribeOptions(group="q.work"))
-            b.subscribe("t:*", lambda e: handled.append("b"), CliEventSubscribeOptions(group="q.work"))
+            a.subscribe("t:*", lambda e: handled.append("a"), QdEventSubscribeOptions(group="q.work"))
+            b.subscribe("t:*", lambda e: handled.append("b"), QdEventSubscribeOptions(group="q.work"))
             await asyncio.sleep(0.2)
-            await a.schedule_event("t:later", {"n": 1}, None, CliEventPublishOptions(id="late-1", not_before=iso(1)))
+            await a.schedule_event("t:later", {"n": 1}, None, QdEventPublishOptions(id="late-1", not_before=iso(1)))
             await asyncio.sleep(0.2)
             assert got_a == [] and got_b == [] and handled == []
             await asyncio.sleep(1.2)
@@ -275,7 +275,7 @@ class TestScheduled:
     async def test_a_copy_started_after_the_request_still_gets_the_event_it_is_a_row_fanned_out_at_release_retention_never_deletes_it(self, backend):
         async with Rig(backend, {}) as rig:
             a, _ = await self.bus_of(rig, 0, "copy-a")
-            await a.schedule_event("t:later", {}, None, CliEventPublishOptions(not_before=iso(1)))
+            await a.schedule_event("t:later", {}, None, QdEventPublishOptions(not_before=iso(1)))
             await a._transport.run_retention()
             b, got_b = await self.bus_of(rig, 1, "copy-b")
             await asyncio.sleep(1.2)
@@ -288,7 +288,7 @@ class TestScheduled:
         async with Rig(backend, {}) as rig:
             a, _ = await self.bus_of(rig, 0, "copy-a")
             for i in range(3):
-                await a.schedule_event("t:x" if i < 2 else "u:y", {"i": i}, None, CliEventPublishOptions(id=f"id-{i}", not_before=iso(1)))
+                await a.schedule_event("t:x" if i < 2 else "u:y", {"i": i}, None, QdEventPublishOptions(id=f"id-{i}", not_before=iso(1)))
             items, total = await a.list_scheduled("t:*", 1, 10)
             assert total == 2 and {e.id for e in items} == {"id-0", "id-1"}
             assert (await a.list_scheduled("u:y", 1, 10))[1] == 1 and (await a.list_scheduled("*", 1, 2))[0].__len__() == 2
@@ -308,7 +308,7 @@ class TestScheduled:
             ahead = datetime.now(timezone.utc) + timedelta(hours=5)
             a, got = await self.bus_of(rig, 0, "copy-a", clock=lambda: ahead.timestamp())
             # the row is due in an hour by the database; the copy's clock thinks it is five hours later
-            await a.schedule_event("t:later", {}, None, CliEventPublishOptions(not_before=iso(-1) if False else (ahead + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")))
+            await a.schedule_event("t:later", {}, None, QdEventPublishOptions(not_before=iso(-1) if False else (ahead + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")))
             assert await a.sweep_scheduled() == 0
             assert got == []
             await a.stop()
@@ -316,22 +316,22 @@ class TestScheduled:
 
 @pytest.mark.parametrize("backend", BACKENDS)
 class TestStore:
-    def row(self, id_: str, owner: str | None = None, data: dict | None = None) -> CliScheduledEvent:
-        return CliScheduledEvent(id=id_, type="t:x", data=data or {}, audience={}, source="core", hops=0, not_before=iso(600), requested_at=iso(), requested_by=owner)
+    def row(self, id_: str, owner: str | None = None, data: dict | None = None) -> QdScheduledEvent:
+        return QdScheduledEvent(id=id_, type="t:x", data=data or {}, audience={}, source="core", hops=0, not_before=iso(600), requested_at=iso(), requested_by=owner)
 
     async def test_the_caps_hold_30_adds_at_once_into_a_store_of_5_keep_5_the_owner_cap_does_not_count_other_owners_the_same_id_is_exists(self, backend):
         async with Rig(backend, {}) as rig:
             store = rig.transport(0).scheduled_events
-            results = await asyncio.gather(*[store.add(self.row(str(uuid.uuid4())), CliScheduledLimits(5, 500)) for _ in range(30)])
+            results = await asyncio.gather(*[store.add(self.row(str(uuid.uuid4())), QdScheduledLimits(5, 500)) for _ in range(30)])
             # SQLite has one writer, so the cap is exact; PostgreSQL may overshoot by the copies inserting at that instant (contract 30)
             assert results.count("added") >= 5 and set(results) <= {"added", "full"}
             if type(backend).__name__ == "SqliteBackend":
                 assert results.count("added") == 5 and await store.count() == 5
-            assert await store.add(self.row("after-the-burst"), CliScheduledLimits(5, 500)) == "full"
+            assert await store.add(self.row("after-the-burst"), QdScheduledLimits(5, 500)) == "full"
             other = rig.transport(1).scheduled_events
-            assert await other.add(self.row("same", "ann"), CliScheduledLimits(100, 2)) == "added"
-            assert await other.add(self.row("same", "ann"), CliScheduledLimits(100, 2)) == "exists"
-            assert await other.add(self.row("a2", "ann"), CliScheduledLimits(100, 2)) == "added"
-            assert await other.add(self.row("a3", "ann"), CliScheduledLimits(100, 2)) == "owner_full"
-            assert await other.add(self.row("b1", "bob"), CliScheduledLimits(100, 2)) == "added"
+            assert await other.add(self.row("same", "ann"), QdScheduledLimits(100, 2)) == "added"
+            assert await other.add(self.row("same", "ann"), QdScheduledLimits(100, 2)) == "exists"
+            assert await other.add(self.row("a2", "ann"), QdScheduledLimits(100, 2)) == "added"
+            assert await other.add(self.row("a3", "ann"), QdScheduledLimits(100, 2)) == "owner_full"
+            assert await other.add(self.row("b1", "bob"), QdScheduledLimits(100, 2)) == "added"
             assert (await other.get("a2")).requested_by == "ann"

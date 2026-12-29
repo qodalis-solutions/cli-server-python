@@ -1,6 +1,6 @@
-"""The sources admin API (``/api/qcli/data-explorer/admin/sources``, ``/source-types``) with real SQLite files: contract, permissions, paging, errors, no secret in any body.
+"""The sources admin API (``/api/qd/data-explorer/admin/sources``, ``/source-types``) with real SQLite files: contract, permissions, paging, errors, no secret in any body.
 
-Ported from cli-server-node ``src/__tests__/data-explorer-sources-api.test.ts``."""
+Ported from server-node ``src/__tests__/data-explorer-sources-api.test.ts``."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer_sql.sql_provider import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition, CliConfigValidation
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
-from qodalis_cli_server_abstractions.data_explorer_sources import DataExplorerSourceType
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer_sql.sql_provider import SqlDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
+from qodalis_server_abstractions.config import QdConfigSettingDefinition, QdConfigValidation
+from qodalis_server_abstractions.connections import QdConnectionInput
+from qodalis_server_abstractions.data_explorer_sources import DataExplorerSourceType
 
 from .command_helpers import V1, add_users, protect
 from .data_explorer_sources_helpers import DE, make_sqlite, new_folder, stop_server
@@ -39,7 +39,7 @@ def sqlite_type() -> DataExplorerSourceType:
     return DataExplorerSourceType(
         type="sqlite", title="SQLite", connection_types=["sqlite"], language=DataExplorerLanguage.SQL, dialect="sqlite", kind="relational",
         default_output_format=DataExplorerOutputFormat.TABLE,
-        settings=[CliConfigSettingDefinition(key="masking", label="Masking", type="enum", validation=CliConfigValidation(options=["strict", "results", "off"]))],
+        settings=[QdConfigSettingDefinition(key="masking", label="Masking", type="enum", validation=QdConfigValidation(options=["strict", "results", "off"]))],
         create=lambda connection, source: SqlDataExplorerProvider(str(connection.settings["file"])), check=check,
     )
 
@@ -60,9 +60,9 @@ class Api:
 async def api():
     folder = new_folder("api-")
     file = make_sqlite(folder)
-    cli = create_cli_server(CliServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, allow_anonymous_admin=True, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
     await cli.server_plugins.ready()
-    await cli.builder.connections.create(CliConnectionInput(name="app", type="sqlite", settings={"file": file}))
+    await cli.builder.connections.create(QdConnectionInput(name="app", type="sqlite", settings={"file": file}))
     made = Api(cli, folder, file)
     yield made
     await made.client.aclose()
@@ -187,11 +187,11 @@ async def test_get_sources_items_carry_type_and_origin(api):
 
 async def test_the_choice_provider_data_sources_lists_the_sources_with_the_type_as_badge_for_data_admin_or_data_query(api):
     await api.call("POST", "/admin/sources", {"name": "one", "connection": "app"})
-    from qodalis_cli_server_abstractions.config import CliConfigChoiceRequest
+    from qodalis_server_abstractions.config import QdConfigChoiceRequest
 
     async def asking(*held: str) -> Any:
         caller = type("C", (), {"has_permission": staticmethod(lambda p: p in held)})()
-        items, _total = await api.cli.builder.choices.list("data-sources", CliConfigChoiceRequest(params={}, caller=caller))
+        items, _total = await api.cli.builder.choices.list("data-sources", QdConfigChoiceRequest(params={}, caller=caller))
         return items
 
     assert [(c.value, c.badge) for c in await asking("data:admin")] == [("one", "sqlite")]
@@ -200,7 +200,7 @@ async def test_the_choice_provider_data_sources_lists_the_sources_with_the_type_
 
 
 async def test_never_leaks_a_password_or_connection_string_in_any_body(api):
-    await api.cli.builder.connections.create(CliConnectionInput(
+    await api.cli.builder.connections.create(QdConnectionInput(
         name="pg", type="postgres", settings={"host": "db.example.com", "database": "app", "username": "u", "password": "p@ss:w/rd?#%-secret"},
     ))
     bodies = [
@@ -219,7 +219,7 @@ async def test_never_leaks_a_password_or_connection_string_in_any_body(api):
 def test_permissions_data_admin_is_needed_data_query_alone_is_403_anonymous_is_401(tmp_path):
     folder = str(tmp_path)
     file = make_sqlite(folder)
-    cli = create_cli_server(CliServerOptions(data_dir=folder, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
+    cli = create_qd_server(QdServerOptions(data_dir=folder, configure=lambda b: b.add_data_explorer_source_type(sqlite_type())))
     protect(cli)
     with TestClient(cli.app) as client:
         tokens = add_users(client, USERS)

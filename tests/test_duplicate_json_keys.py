@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qodalis_cli.utils.duplicate_keys import find_duplicate_key
+from qodalis_server.utils.duplicate_keys import find_duplicate_key
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -58,7 +58,7 @@ class TestBodyWithAKeyGivenTwice:
 
     def test_is_refused_on_a_data_explorer_source_post(self, tmp_path):
         with rig(str(tmp_path), {"admin": PERMS}) as (_cli, c, t, _a):
-            res = raw(c, t["admin"], "post", "/api/qcli/data-explorer/admin/sources", '{"name":"s","name":"t","type":"x"}')
+            res = raw(c, t["admin"], "post", "/api/qd/data-explorer/admin/sources", '{"name":"s","name":"t","type":"x"}')
             assert res.status_code == 400
             assert res.json()["code"] == "invalid"
             assert res.json()["fields"] == {"name": "given twice"}

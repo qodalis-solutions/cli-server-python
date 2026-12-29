@@ -1,5 +1,5 @@
 """Core support for plugins that open interactive sessions and record audit entries: the output v2 ``session`` block
-(``out.session``, ``out.sessions``, ``CliSessionUnavailableError``, the request field ``sessions`` on ``/execute`` and
+(``out.session``, ``out.sessions``, ``QdSessionUnavailableError``, the request field ``sessions`` on ``/execute`` and
 ``/execute/stream``, the capability, the v1 downgrade) and ``context.audit`` (the server's audit sink, a no-op
 without one)."""
 
@@ -11,18 +11,18 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli.abstractions import CliCommandProcessor, CliProcessCommand
-from qodalis_cli.create_cli_server import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import (
+from qodalis_server.abstractions import CliCommandProcessor, CliProcessCommand
+from qodalis_server.create_qd_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import (
     AuditEntry,
     CliCollectingOutput,
     CliOutput,
-    CliSessionUnavailableError,
+    QdSessionUnavailableError,
     CliStreamingOutput,
     downgrade_output,
 )
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
 class SessionProcessor(CliCommandProcessor):
@@ -31,7 +31,7 @@ class SessionProcessor(CliCommandProcessor):
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
         out.text("connecting")
-        out.session("/ws/v1/qcli/demo/exec", {"container": "web"}, title="web")
+        out.session("/ws/v1/qd/demo/exec", {"container": "web"}, title="web")
         return 0
 
 
@@ -40,7 +40,7 @@ class UntitledProcessor(CliCommandProcessor):
     description = "Opens a session without a title"
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int | None:
-        out.session("/ws/v1/qcli/demo/exec")
+        out.session("/ws/v1/qd/demo/exec")
         return 0
 
 
@@ -49,7 +49,7 @@ def _client() -> TestClient:
         builder.add_processor(SessionProcessor())
         builder.add_processor(UntitledProcessor())
 
-    return TestClient(create_cli_server(CliServerOptions(configure=configure)).app)
+    return TestClient(create_qd_server(QdServerOptions(configure=configure)).app)
 
 
 def _events(text: str) -> list[tuple[str, Any]]:
@@ -65,10 +65,10 @@ def _events(text: str) -> list[tuple[str, Any]]:
 def test_the_session_block_and_its_flag() -> None:
     out = CliCollectingOutput(sessions=True)
     assert out.sessions is True
-    out.session("/ws/v1/qcli/demo/exec", {"a": "1"}, title="t")
+    out.session("/ws/v1/qd/demo/exec", {"a": "1"}, title="t")
     out.session("/ws/x")
     assert out.blocks == [
-        {"type": "session", "path": "/ws/v1/qcli/demo/exec", "params": {"a": "1"}, "title": "t"},
+        {"type": "session", "path": "/ws/v1/qd/demo/exec", "params": {"a": "1"}, "title": "t"},
         {"type": "session", "path": "/ws/x"},
     ]
     assert CliCollectingOutput().sessions is False
@@ -76,12 +76,12 @@ def test_the_session_block_and_its_flag() -> None:
 
 
 def test_without_sessions_the_call_raises_the_contracts_text() -> None:
-    with pytest.raises(CliSessionUnavailableError) as info:
+    with pytest.raises(QdSessionUnavailableError) as info:
         CliCollectingOutput().session("/ws/x", title="web")
     assert str(info.value) == (
         "This command opens an interactive session (web). Run it in a web CLI terminal, version 2.12 or newer"
     )
-    with pytest.raises(CliSessionUnavailableError) as bare:
+    with pytest.raises(QdSessionUnavailableError) as bare:
         CliCollectingOutput().session("/ws/x")
     assert str(bare.value) == "This command opens an interactive session. Run it in a web CLI terminal, version 2.12 or newer"
 
@@ -104,7 +104,7 @@ def test_execute_with_sessions_returns_the_block_last() -> None:
     assert body["exitCode"] == 0
     assert body["outputs"] == [
         {"type": "text", "value": "connecting"},
-        {"type": "session", "path": "/ws/v1/qcli/demo/exec", "params": {"container": "web"}, "title": "web"},
+        {"type": "session", "path": "/ws/v1/qd/demo/exec", "params": {"container": "web"}, "title": "web"},
     ]
     v1 = _client().post(f"{V1}/execute", json={"command": "sess", "sessions": True}).json()
     assert v1["outputs"] == [
@@ -125,7 +125,7 @@ def test_stream_with_and_without_sessions() -> None:
     client = _client()
     ok = _events(client.post(f"{V1}/execute/stream", json={
         "command": "sess", "outputVersion": 2, "sessions": True}).text)
-    assert ok[1] == ("output", {"type": "session", "path": "/ws/v1/qcli/demo/exec",
+    assert ok[1] == ("output", {"type": "session", "path": "/ws/v1/qd/demo/exec",
                                 "params": {"container": "web"}, "title": "web"})
     assert ok[-1] == ("done", {"exitCode": 0})
     refused = _events(client.post(f"{V1}/execute/stream", json={"command": "sess", "outputVersion": 2}).text)
@@ -153,14 +153,14 @@ def _plugin_server(tmp_path: Any, store: Any, captured: list[Any]) -> Any:
 
     module = types.ModuleType("acme_demo_plugin")
     module.create_plugin = lambda ctx: captured.append(ctx)  # type: ignore[attr-defined]
-    module.plugin = {"id": "demo", "package": "acme-cli-server-plugin-demo"}  # type: ignore[attr-defined]
+    module.plugin = {"id": "demo", "package": "acme-server-plugin-demo"}  # type: ignore[attr-defined]
 
     def configure(builder: Any) -> None:
         if store is not None:
             builder.set_config_audit_store(store)
         builder.add_plugin(module)
 
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
 
 
 def test_context_audit_reaches_the_servers_audit_sink(tmp_path: Any) -> None:

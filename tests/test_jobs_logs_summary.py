@@ -1,4 +1,4 @@
-"""Job history on large stores (cli-server-dotnet#96): lists may leave the logs
+"""Job history on large stores (server-dotnet#96): lists may leave the logs
 out (with ``log_count``), one run keeps them, and ``summarize_executions``
 counts runs per job and status."""
 
@@ -12,13 +12,13 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli_jobs import CliJobsBuilder, InMemoryJobStorageProvider
-from qodalis_cli_jobs.cli_job_scheduler import INTERRUPTED_ERROR, CliJobScheduler
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobOptions,
-    ICliJob,
-    ICliJobExecutionContext,
-    ICliJobStorageProvider,
+from qodalis_server_jobs import QdJobsBuilder, InMemoryJobStorageProvider
+from qodalis_server_jobs.qd_job_scheduler import INTERRUPTED_ERROR, QdJobScheduler
+from qodalis_server_abstractions.jobs import (
+    QdJobOptions,
+    IQdJob,
+    IQdJobExecutionContext,
+    IQdJobStorageProvider,
     JobExecution,
     JobExecutionQuery,
     JobExecutionSummary,
@@ -27,8 +27,8 @@ from qodalis_cli_server_abstractions.jobs import (
 )
 
 
-class IdleJob(ICliJob):
-    async def execute_async(self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event) -> None:
+class IdleJob(IQdJob):
+    async def execute_async(self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event) -> None:
         pass
 
 
@@ -48,7 +48,7 @@ class LogLessListStore(InMemoryJobStorageProvider):
         return (items if query.include_logs else [_without_logs(e) for e in items]), total
 
 
-class ListOnlyStore(ICliJobStorageProvider):
+class ListOnlyStore(IQdJobStorageProvider):
     """A third-party store with only the required methods (no query or summary)."""
 
     def __init__(self) -> None:
@@ -87,7 +87,7 @@ def _run(id: str, job_id: str, status: str, started: datetime.datetime, logs: in
     )
 
 
-async def _seed(storage: ICliJobStorageProvider) -> None:
+async def _seed(storage: IQdJobStorageProvider) -> None:
     cases = [("a", "completed", 1), ("a", "completed", 3), ("a", "failed", 2),
              ("b", "failed", 5), ("a", "completed", 30), ("c", "completed", 48)]
     for n, (job, status, hours) in enumerate(cases):
@@ -132,9 +132,9 @@ class TestLogsInLists:
     async def test_the_api_lists_the_stores_log_count_and_reads_the_logs_from_one_run(self):
         storage = LogLessListStore()
         plugin = (
-            CliJobsBuilder()
+            QdJobsBuilder()
             .set_storage_provider(storage)
-            .add_job(IdleJob(), CliJobOptions(id="j", name="j", interval="999s"))
+            .add_job(IdleJob(), QdJobOptions(id="j", name="j", interval="999s"))
             .build()
         )
         await storage.save_execution(_run("r1", "j", "completed", NOW, logs=2))
@@ -157,8 +157,8 @@ class TestLogsInLists:
         started = NOW - datetime.timedelta(minutes=10)
         await storage.save_execution(_run("left", "j", "running", started, logs=3))
 
-        scheduler = CliJobScheduler(storage)
-        scheduler.register(IdleJob(), CliJobOptions(id="j", name="j", interval="1h"))
+        scheduler = QdJobScheduler(storage)
+        scheduler.register(IdleJob(), QdJobOptions(id="j", name="j", interval="1h"))
         await scheduler.start()
         try:
             left = await storage.get_execution("left")

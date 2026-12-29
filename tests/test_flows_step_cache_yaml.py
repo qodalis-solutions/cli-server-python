@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from qodalis_cli_flows.flow_yaml import read_flow_yaml, write_flow_yaml
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.flow_yaml import read_flow_yaml, write_flow_yaml
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
 
 REGISTRY = FlowStepRegistry()
 register_built_in_steps(REGISTRY)

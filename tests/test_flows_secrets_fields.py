@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_flows.secrets import SecretMasker, create_secret_resolver
-from qodalis_cli_server_abstractions.expressions import evaluate, is_bare_secret_reference, parse_expression, render_template
+from qodalis_server_flows.secrets import SecretMasker, create_secret_resolver
+from qodalis_server_abstractions.expressions import evaluate, is_bare_secret_reference, parse_expression, render_template
 
 VAULT = {"prod/db": "pw-default", "prod/db#username": "ann", "prod/db#password": "pw-default", "plain": "plain-value-1", "cfg#smtp.user": "u"}
 RESOLVE = create_secret_resolver(env={}, service=lambda name: VAULT.get(name))

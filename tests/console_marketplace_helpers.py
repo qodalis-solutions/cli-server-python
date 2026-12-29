@@ -15,10 +15,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import (
     AdminBuildDeps,
-    CliAdminBuilder,
+    QdAdminBuilder,
     ConsoleMarketplaceOptions,
     MarketplaceResponse,
     compare_console_plugin_versions,
@@ -27,14 +27,12 @@ from qodalis_cli_admin import (
 from .command_helpers import V1, add_users, protect, run_command
 
 MARKET = "https://market.test"
-API = f"{MARKET}/api/v1/qcli/marketplace"
+API = f"{MARKET}/api/v1/qd/marketplace"
 JSDELIVR = "https://cdn.jsdelivr.net/npm"
 UNPKG = "https://unpkg.com"
 BASE = f"{V1}/console/marketplace"
-#: The old path of the same routes, still served.
-LEGACY_BASE = f"{V1}/dashboard/marketplace"
-TICKETS = "@acme/cli-dashboard-tickets"
-JOBS = "@qodalis/cli-dashboard-module-jobs"
+TICKETS = "@acme/console-plugin-tickets"
+JOBS = "@qodalis/console-module-jobs"
 _UNSET: Any = object()
 
 
@@ -77,7 +75,7 @@ class FakeNet:
         extension_id: Optional[str] = None, aliases: Optional[list[str]] = None,
     ) -> None:
         """Publishes ``name``; ``aliases``: old names that find the entry (an official module published under its old
-        name); a version's ``consoleApi`` is sent next to ``dashboardApi`` (a newer marketplace)."""
+        name); a version's Console API is sent as ``consoleApi`` next to ``dashboardApi``, as the plugin store does."""
         records = []
         for v in versions:
             js = v.get("js") or f"export default {{ id: '{name}', version: '{v['version']}' }};"
@@ -100,10 +98,8 @@ class FakeNet:
                 put(UNPKG, "dist/extension.css", css, _UNSET)
             record = {
                 "version": v["version"], "status": v.get("status", "listed"), "kind": kind, "files": files,
-                "dashboardApi": v.get("dashboardApi", 1), "publishedAt": "2026-11-20T10:00:00.000Z",
+                "dashboardApi": v.get("consoleApi", 1), "consoleApi": v.get("consoleApi", 1), "publishedAt": "2026-11-20T10:00:00.000Z",
             }
-            if "consoleApi" in v:
-                record["consoleApi"] = v["consoleApi"]
             if server_packages:
                 record["serverPackages"] = server_packages
             if "config" in v:
@@ -126,7 +122,7 @@ class FakeNet:
         plugin["publisher"] = {"id": scope.lstrip("@"), "name": scope, "verified": verified}
         plugin["latest"] = latest
         plugin["version"] = latest
-        plugin["dashboardApi"] = next((r["dashboardApi"] for r in records if r["version"] == latest), 1)
+        plugin["consoleApi"] = plugin["dashboardApi"] = next((r["consoleApi"] for r in records if r["version"] == latest), 1)
         if server_packages:
             plugin["serverPackages"] = server_packages
         if extension_id:
@@ -141,7 +137,7 @@ class FakeNet:
 
     def _marketplace(self, url: str) -> MarketplaceResponse:
         parts = urlsplit(url)
-        path = parts.path[len("/api/v1/qcli/marketplace"):]
+        path = parts.path[len("/api/v1/qd/marketplace"):]
         query = {k: v[0] for k, v in parse_qs(parts.query).items()}
         if path == "/plugins":
             text = query.get("query", "").lower()
@@ -190,7 +186,7 @@ class Host:
         self.net = net or FakeNet()
         self.dir = dir or str(tmp_path / f"plugins-{id(self)}")
         os.makedirs(self.dir, exist_ok=True)
-        self.result = create_cli_server(CliServerOptions(config=config, allow_anonymous_admin=anonymous_admin))
+        self.result = create_qd_server(QdServerOptions(config=config, allow_anonymous_admin=anonymous_admin))
         self.audit: list[Any] = []
         self.events: list[Any] = []
         if users is None:
@@ -205,7 +201,7 @@ class Host:
         if configure:
             configure(self.result)
         self.users = protect(self.result) if users is not None else None
-        builder = CliAdminBuilder().set_marketplace(
+        builder = QdAdminBuilder().set_marketplace(
             ConsoleMarketplaceOptions(url=MARKET, dir=self.dir, fetch=self.net.fetch, install=install),
         )
         if self.users is not None:

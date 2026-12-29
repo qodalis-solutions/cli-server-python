@@ -1,5 +1,5 @@
-"""The RabbitMQ events transport (contract sections 6, 3A.5 and 17).  The codec tests need no broker; the rest run when ``QCLI_TEST_RABBITMQ`` is set, e.g.
-``docker run --rm -d -p 55674:5672 rabbitmq:4`` and ``QCLI_TEST_RABBITMQ=amqp://guest:guest@localhost:55674``.  Every test uses an exchange of its own."""
+"""The RabbitMQ events transport (contract sections 6, 3A.5 and 17).  The codec tests need no broker; the rest run when ``QD_TEST_RABBITMQ`` is set, e.g.
+``docker run --rm -d -p 55674:5672 rabbitmq:4`` and ``QD_TEST_RABBITMQ=amqp://guest:guest@localhost:55674``.  Every test uses an exchange of its own."""
 
 from __future__ import annotations
 
@@ -10,17 +10,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_events_rabbitmq import RETRY_SUFFIXES, SIGNATURE_HEADER, RabbitEventTransport, binding_key, decode_event, encode_event, routing_key, sign, valid_signature
-from qodalis_cli_events_rabbitmq.codec import ATTEMPTS_HEADER
-from qodalis_cli_server_abstractions import CliEventAudience, CliEventPublishOptions, CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import CliEvent, CliEventGroup, CliEventTransportHost, create_cli_event
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_events_rabbitmq import RETRY_SUFFIXES, SIGNATURE_HEADER, RabbitEventTransport, binding_key, decode_event, encode_event, routing_key, sign, valid_signature
+from qodalis_server_events_rabbitmq.codec import ATTEMPTS_HEADER
+from qodalis_server_abstractions import QdEventAudience, QdEventPublishOptions, QdEventSubscribeOptions
+from qodalis_server_abstractions.events import QdEvent, QdEventGroup, QdEventTransportHost, create_qd_event
 
 # One xdist worker runs the whole file (run the suite with ``-n N --dist loadgroup``): the reconnect test closes every connection of the broker (rabbitmqctl
 # close_all_connections), which cuts the tests that run at that moment on another worker.
 pytestmark = pytest.mark.xdist_group("events-rabbitmq")
 
-URL = os.environ.get("QCLI_TEST_RABBITMQ")
+URL = os.environ.get("QD_TEST_RABBITMQ")
 SECRET = "a-secret-that-is-at-least-32-characters-long"
 
 
@@ -42,17 +42,17 @@ def test_routing_and_binding_keys():
     assert (binding_key("*"), binding_key("job:*"), binding_key("job:completed")) == ("#", "job.#", "job.completed")
 
 
-def test_an_event_is_a_cloudevents_document_with_the_qcli_extensions_and_comes_back_whole():
-    event = create_cli_event("demo:ping", {"note": "hi"}, CliEventAudience(user_id="u1"), CliEventPublishOptions(source="demo", correlation_id="c1", causation_id="p1", hops=2))
+def test_an_event_is_a_cloudevents_document_with_the_qd_extensions_and_comes_back_whole():
+    event = create_qd_event("demo:ping", {"note": "hi"}, QdEventAudience(user_id="u1"), QdEventPublishOptions(source="demo", correlation_id="c1", causation_id="p1", hops=2))
     doc = json.loads(encode_event(event))
-    assert doc["specversion"] == "1.0" and doc["id"] == event.id and doc["source"] == "qcli/demo" and doc["qcliaudience"] == {"userId": "u1"}
-    assert (doc["qclicorrelationid"], doc["qclicausationid"], doc["qclihops"], doc["data"]) == ("c1", "p1", 2, {"note": "hi"})
+    assert doc["specversion"] == "1.0" and doc["id"] == event.id and doc["source"] == "qd/demo" and doc["qdaudience"] == {"userId": "u1"}
+    assert (doc["qdcorrelationid"], doc["qdcausationid"], doc["qdhops"], doc["data"]) == ("c1", "p1", 2, {"note": "hi"})
     assert decode_event(encode_event(event)) == event
     assert decode_event(b"not json") is None and decode_event(b'{"specversion":"0.3"}') is None
 
 
 def test_the_signature_is_the_hex_hmac_sha256_of_the_body_a_changed_body_a_wrong_key_or_a_malformed_header_fail():
-    body = encode_event(create_cli_event("a:b", {}))
+    body = encode_event(create_qd_event("a:b", {}))
     signature = sign(SECRET, body)
     assert len(signature) == 64
     assert valid_signature(SECRET, body, signature) is True
@@ -62,7 +62,7 @@ def test_the_signature_is_the_hex_hmac_sha256_of_the_body_a_changed_body_a_wrong
 
 
 def test_decodes_strictly_a_time_a_source_of_ours_and_a_whole_hop_count_are_required():
-    base = {"specversion": "1.0", "id": "e1", "type": "a:b", "source": "qcli/test", "time": "2026-01-01T00:00:00.000Z", "data": {}}
+    base = {"specversion": "1.0", "id": "e1", "type": "a:b", "source": "qd/test", "time": "2026-01-01T00:00:00.000Z", "data": {}}
 
     def decode(doc: dict):
         return decode_event(json.dumps(doc).encode())
@@ -70,9 +70,9 @@ def test_decodes_strictly_a_time_a_source_of_ours_and_a_whole_hop_count_are_requ
     event = decode(base)
     assert (event.id, event.source, event.hops) == ("e1", "test", 0)
     assert decode({k: v for k, v in base.items() if k != "time"}) is None
-    for bad in ({"source": "somebody-else"}, {"source": "qcli/"}, {"qclihops": 1.5}, {"qclihops": -1}, {"qclihops": "2"}, {"data": [1]}):
+    for bad in ({"source": "somebody-else"}, {"source": "qd/"}, {"qdhops": 1.5}, {"qdhops": -1}, {"qdhops": "2"}, {"data": [1]}):
         assert decode({**base, **bad}) is None
-    assert decode({**base, "qclihops": 2}).hops == 2
+    assert decode({**base, "qdhops": 2}).hops == 2
 
 
 async def test_the_transport_refuses_a_short_secret_and_publish_rejects_at_once_while_the_broker_is_down():
@@ -81,26 +81,26 @@ async def test_the_transport_refuses_a_short_secret_and_publish_rejects_at_once_
     health: list[str] = []
     transport = RabbitEventTransport("amqp://guest:guest@127.0.0.1:1", SECRET)
 
-    async def deliver(event: CliEvent) -> None:
+    async def deliver(event: QdEvent) -> None:
         return None
 
-    await transport.start(CliEventTransportHost(instance_id="x", deliver_broadcast=deliver, log_warn=lambda *a: None, log_error=lambda *a: None,
+    await transport.start(QdEventTransportHost(instance_id="x", deliver_broadcast=deliver, log_warn=lambda *a: None, log_error=lambda *a: None,
                                                 health_ok=lambda: health.append("ok"), health_failing=lambda m: health.append(f"failing: {m}")))
     try:
         with pytest.raises(RuntimeError, match="not connected"):
-            await transport.publish([create_cli_event("a:b", {})])
+            await transport.publish([create_qd_event("a:b", {})])
         assert health[0].startswith("failing: the events broker is not reachable")
     finally:
         await transport.stop()
 
 
-pytestmark_broker = pytest.mark.skipif(not URL, reason="QCLI_TEST_RABBITMQ is not set")
+pytestmark_broker = pytest.mark.skipif(not URL, reason="QD_TEST_RABBITMQ is not set")
 
 
 class Copy:
     def __init__(self, transport: RabbitEventTransport, id_: str) -> None:
         self.transport, self.id = transport, id_
-        self.received: list[CliEvent] = []
+        self.received: list[QdEvent] = []
         self.logs: list[str] = []
         self.health: list[str] = []
 
@@ -118,18 +118,18 @@ class Broker:
         transport = RabbitEventTransport(URL, SECRET, exchange=self.exchange, **{**FAST, **options})
         copy = Copy(transport, id_)
 
-        async def deliver(event: CliEvent) -> None:
+        async def deliver(event: QdEvent) -> None:
             copy.received.append(event)
 
-        await transport.start(CliEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"),
+        await transport.start(QdEventTransportHost(instance_id=id_, deliver_broadcast=deliver, log_warn=lambda m, *a: copy.logs.append(f"warn: {m}"),
                                                     log_error=lambda m, *a: copy.logs.append(f"error: {m}"), health_ok=lambda: copy.health.append("ok"),
                                                     health_failing=lambda m: copy.health.append(f"failing: {m}")))
         self.copies.append(copy)
         return copy
 
-    def group(self, name: str, pattern: str, handler, max_attempts: int = 5, **extra) -> CliEventGroup:
+    def group(self, name: str, pattern: str, handler, max_attempts: int = 5, **extra) -> QdEventGroup:
         self.queues += [f"{self.exchange}.{name}", f"{self.exchange}.{name}.dead", *[f"{self.exchange}.{name}.retry.{s}" for s in RETRY_SUFFIXES]]
-        return CliEventGroup(name=name, pattern=pattern, max_attempts=max_attempts, handler=handler, source="test", **extra)
+        return QdEventGroup(name=name, pattern=pattern, max_attempts=max_attempts, handler=handler, source="test", **extra)
 
     async def close(self) -> None:
         import aio_pika
@@ -159,8 +159,8 @@ async def broker():
     await b.close()
 
 
-def event(type_: str, n: int = 0) -> CliEvent:
-    return create_cli_event(type_, {"n": n}, None, CliEventPublishOptions(source="test"))
+def event(type_: str, n: int = 0) -> QdEvent:
+    return create_qd_event(type_, {"n": n}, None, QdEventPublishOptions(source="test"))
 
 
 @pytestmark_broker
@@ -200,7 +200,7 @@ async def test_a_failing_handler_is_retried_through_the_retry_queues_and_dead_le
     state = {"fail": True}
     calls: list[float] = []
 
-    def handler(e: CliEvent) -> None:
+    def handler(e: QdEvent) -> None:
         calls.append(asyncio.get_running_loop().time())
         if state["fail"]:
             raise RuntimeError("x" * 2500)
@@ -337,7 +337,7 @@ async def test_a_signed_broadcast_older_than_5_minutes_is_dropped_and_counted_a_
         exchange = await channel.get_exchange(broker.exchange)
 
         async def send(type_: str, time: str) -> None:
-            body = encode_event(create_cli_event(type_, {"timestamp": time, "n": 1}, None, CliEventPublishOptions(source="test")))
+            body = encode_event(create_qd_event(type_, {"timestamp": time, "n": 1}, None, QdEventPublishOptions(source="test")))
             await exchange.publish(aio_pika.Message(body=body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT, message_id=type_, app_id="copy-x",
                                                     content_type="application/cloudevents+json", headers={SIGNATURE_HEADER: sign(SECRET, body)}), routing_key=routing_key(type_))
 
@@ -351,13 +351,13 @@ async def test_a_signed_broadcast_older_than_5_minutes_is_dropped_and_counted_a_
 
 @pytestmark_broker
 async def test_the_bus_over_the_rabbitmq_transport_a_group_acts_once_across_two_buses_and_the_broadcast_reaches_the_other_bus(broker):
-    bus1 = CliEventBus(transport=RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST), instance_id="bus-1")
-    bus2 = CliEventBus(transport=RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST), instance_id="bus-2")
+    bus1 = QdEventBus(transport=RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST), instance_id="bus-1")
+    bus2 = QdEventBus(transport=RabbitEventTransport(URL, SECRET, exchange=broker.exchange, **FAST), instance_id="bus-2")
     broker.queues += [f"{broker.exchange}.test.bus", f"{broker.exchange}.test.bus.dead", *[f"{broker.exchange}.test.bus.retry.{s}" for s in RETRY_SUFFIXES]]
     grouped: list[str] = []
     broadcast: list[str] = []
-    bus1.subscribe("z:*", lambda e: grouped.append(f"1:{e.type}"), CliEventSubscribeOptions(group="test.bus"))
-    bus2.subscribe("z:*", lambda e: grouped.append(f"2:{e.type}"), CliEventSubscribeOptions(group="test.bus"))
+    bus1.subscribe("z:*", lambda e: grouped.append(f"1:{e.type}"), QdEventSubscribeOptions(group="test.bus"))
+    bus2.subscribe("z:*", lambda e: grouped.append(f"2:{e.type}"), QdEventSubscribeOptions(group="test.bus"))
     bus2.subscribe("z:*", lambda e: broadcast.append(e.type))
     await bus1.start()
     await bus2.start()
@@ -371,14 +371,14 @@ async def test_the_bus_over_the_rabbitmq_transport_a_group_acts_once_across_two_
         await bus2.stop()
 
 
-@pytest.mark.skipif(not (URL and os.environ.get("QCLI_TEST_RABBITMQ_CONTAINER")), reason="QCLI_TEST_RABBITMQ and QCLI_TEST_RABBITMQ_CONTAINER (the docker container's name) are not set")
+@pytest.mark.skipif(not (URL and os.environ.get("QD_TEST_RABBITMQ_CONTAINER")), reason="QD_TEST_RABBITMQ and QD_TEST_RABBITMQ_CONTAINER (the docker container's name) are not set")
 async def test_the_connection_reconnects_publish_rejects_while_it_is_down_the_groups_consume_again_after(broker):
     import subprocess
 
     a = await broker.make("copy-a")
     handled: list[str] = []
     await a.transport.add_group(broker.group("test.reconnect", "t:*", lambda e: handled.append(e.type)))
-    subprocess.run(["docker", "exec", os.environ["QCLI_TEST_RABBITMQ_CONTAINER"], "rabbitmqctl", "close_all_connections", "test"], capture_output=True, check=False)
+    subprocess.run(["docker", "exec", os.environ["QD_TEST_RABBITMQ_CONTAINER"], "rabbitmqctl", "close_all_connections", "test"], capture_output=True, check=False)
     await asyncio.sleep(0.2)
     with pytest.raises(RuntimeError, match="not connected"):
         await a.transport.publish([event("t:down")])
@@ -418,7 +418,7 @@ async def test_an_unsigned_message_with_an_attempts_header_that_is_not_a_number_
 
 
 def test_a_broadcast_stamped_in_the_future_is_not_fresh_and_an_old_one_is_a_replay():
-    from qodalis_cli_events_rabbitmq.transport import broadcast_age_problem
+    from qodalis_server_events_rabbitmq.transport import broadcast_age_problem
 
     assert broadcast_age_problem(1_000, 300_000) is None
     assert broadcast_age_problem(-30_000, 300_000) is None  # clock skew
@@ -427,11 +427,11 @@ def test_a_broadcast_stamped_in_the_future_is_not_fresh_and_an_old_one_is_a_repl
 
 
 def test_decoding_refuses_a_time_that_is_not_iso_8601_and_hops_beyond_the_bound():
-    from qodalis_cli_server_abstractions.events.wire import cloud_event_to_event
+    from qodalis_server_abstractions.events.wire import cloud_event_to_event
 
-    good = {"specversion": "1.0", "id": "1", "type": "a:b", "time": "2026-12-25T10:00:00.000Z", "source": "qcli/x", "data": {}}
+    good = {"specversion": "1.0", "id": "1", "type": "a:b", "time": "2026-12-25T10:00:00.000Z", "source": "qd/x", "data": {}}
     assert cloud_event_to_event(good)[0] is not None
     assert cloud_event_to_event({**good, "time": "yesterday"})[0] is None
     assert cloud_event_to_event({**good, "time": "2026-12-25"})[0] is None
-    assert cloud_event_to_event({**good, "qclihops": 2000})[0] is None
-    assert cloud_event_to_event({**good, "qclihops": 16})[0] is not None
+    assert cloud_event_to_event({**good, "qdhops": 2000})[0] is None
+    assert cloud_event_to_event({**good, "qdhops": 16})[0] is not None

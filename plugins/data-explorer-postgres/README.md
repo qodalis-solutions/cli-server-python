@@ -1,19 +1,19 @@
-# qodalis-cli-server-plugin-data-explorer-postgres
+# qodalis-server-plugin-data-explorer-postgres
 
-PostgreSQL Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes SQL queries against a PostgreSQL database and returns structured results compatible with the Data Explorer API.
+PostgreSQL Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Executes SQL queries against a PostgreSQL database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-data-explorer-postgres
+pip install qodalis-server-plugin-data-explorer-postgres
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
 
 def configure(builder):
     builder.add_data_explorer_provider(
@@ -24,7 +24,7 @@ def configure(builder):
         ),
     )
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Connection String
@@ -40,7 +40,7 @@ postgresql://user:password@host:port/database
 As a server plugin it registers the source type `postgres` and a connection tester for `postgres` connections, and has no settings of its own. A source is made in the
 Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
 holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
-and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+and `POST /api/qd/data-explorer/admin/sources` is the same API (permission `data:admin`).
 
 The one source the older settings of this plugin described (PostgreSQL) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
 code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
@@ -90,7 +90,7 @@ The catalog queries use `pg_index.indnkeyatts` and `pg_attribute.attgenerated`, 
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-data-explorer`
+- `qodalis-server-plugin-data-explorer`
 - `asyncpg>=0.29.0`
 
 ## Terminal commands
@@ -104,12 +104,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 `admin plugins install data-explorer-postgres`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
-from qodalis_cli_data_explorer_postgres import plugin as data_explorer_postgres
+from qodalis_server_data_explorer_postgres import plugin as data_explorer_postgres
 
 builder.add_plugin(data_explorer_postgres, {...})
 ```
 
-Entry point `data-explorer-postgres = "qodalis_cli_data_explorer_postgres.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
+Entry point `data-explorer-postgres = "qodalis_server_data_explorer_postgres.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 - Reports its `dialect` (`postgres`) in the data explorer's source list.
 - Named parameters: `@name` in a query is bound from the request's `parameters` (sent as `$1, $2, ...` to asyncpg). An array expands to a list for `IN (@ids)`, an empty one to `NULL`; a missing name fails with `error_code == "missing_parameter"` (`errorCode` over HTTP); `@@` stays. Without parameters the query runs as written.

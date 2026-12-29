@@ -14,17 +14,17 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, CliShellOptions, create_cli_server
-from qodalis_cli import shell_security
+from qodalis_server import QdServerOptions, QdShellOptions, create_qd_server
+from qodalis_server import shell_security
 
-SHELL = "/ws/qcli/shell"
+SHELL = "/ws/qd/shell"
 SECRET = "s3cret-token"
 BEARER = {"Authorization": f"Bearer {SECRET}"}
 
 
 def _server(enable_shell: bool = True, **shell: Any):
     shell.setdefault("shell", "/bin/sh")
-    return create_cli_server(CliServerOptions(enable_shell=enable_shell, shell=CliShellOptions(**shell)))
+    return create_qd_server(QdServerOptions(enable_shell=enable_shell, shell=QdShellOptions(**shell)))
 
 
 def _rejected(client: TestClient, url: str, headers: dict | None = None) -> WebSocketDisconnect:
@@ -94,18 +94,18 @@ class TestModes:
     def test_disabled_closes_4404(self):
         result = _server(enable_shell=False)
         with TestClient(result.app) as c:
-            caps = c.get("/api/qcli/capabilities").json()
+            caps = c.get("/api/qd/capabilities").json()
             assert caps["shell"] is False
             assert "shellAuth" not in caps
             exc = _rejected(c, SHELL)
             assert (exc.code, exc.reason) == (4404, "shell disabled")
-            assert _rejected(c, "/ws/v1/qcli/shell").code == 4404
+            assert _rejected(c, "/ws/v1/qd/shell").code == 4404
 
     def test_enabled_without_mode_is_locked(self, caplog):
-        result = create_cli_server(CliServerOptions(enable_shell=True))
+        result = create_qd_server(QdServerOptions(enable_shell=True))
         with caplog.at_level(logging.INFO):
             with TestClient(result.app) as c:
-                for path in ("/api/qcli/capabilities", "/api/v1/qcli/capabilities"):
+                for path in ("/api/qd/capabilities", "/api/v1/qd/capabilities"):
                     caps = c.get(path).json()
                     assert caps["shell"] is True
                     assert caps["shellAuth"] == "locked"
@@ -121,7 +121,7 @@ class TestModes:
         result = _server(allow_anonymous=True)
         with caplog.at_level(logging.INFO):
             with TestClient(result.app) as c:
-                assert c.get("/api/qcli/capabilities").json()["shellAuth"] == "anonymous"
+                assert c.get("/api/qd/capabilities").json()["shellAuth"] == "anonymous"
                 out, code = _run(c, SHELL + "?cmd=echo%20anon-ok")
         assert "anon-ok" in out and code == 0
         assert any(
@@ -132,7 +132,7 @@ class TestModes:
     def test_token_via_header(self):
         result = _server(token=SECRET)
         with TestClient(result.app) as c:
-            assert c.get("/api/qcli/capabilities").json()["shellAuth"] == "token"
+            assert c.get("/api/qd/capabilities").json()["shellAuth"] == "token"
             out, code = _run(c, SHELL + "?cmd=echo%20token-ok", headers=BEARER)
             assert "token-ok" in out and code == 0
 
@@ -188,7 +188,7 @@ class TestModes:
 
         result = _server(authorize=allow_header)
         with TestClient(result.app) as c:
-            assert c.get("/api/qcli/capabilities").json()["shellAuth"] == "custom"
+            assert c.get("/api/qd/capabilities").json()["shellAuth"] == "custom"
             out, code = _run(c, SHELL + "?cmd=echo%20custom-ok", headers={"x-shell-key": "ok"})
             assert "custom-ok" in out and code == 0
             exc = _rejected(c, SHELL, headers={"x-shell-key": "no"})
@@ -219,7 +219,7 @@ class TestModes:
     def test_token_and_authorize_both_required(self):
         result = _server(token=SECRET, authorize=lambda ws: ws.headers.get("x-ok") == "1")
         with TestClient(result.app) as c:
-            assert c.get("/api/qcli/capabilities").json()["shellAuth"] == "token"
+            assert c.get("/api/qd/capabilities").json()["shellAuth"] == "token"
             assert _rejected(c, SHELL, headers={**BEARER, "x-ok": "0"}).code == 4403
             assert _rejected(c, SHELL, headers={"x-ok": "1"}).code == 4401
             out, _ = _run(c, SHELL + "?cmd=echo%20both-ok", headers={**BEARER, "x-ok": "1"})
@@ -228,7 +228,7 @@ class TestModes:
     def test_anonymous_flag_ignored_when_token_configured(self):
         result = _server(token=SECRET, allow_anonymous=True)
         with TestClient(result.app) as c:
-            assert c.get("/api/qcli/capabilities").json()["shellAuth"] == "token"
+            assert c.get("/api/qd/capabilities").json()["shellAuth"] == "token"
             assert _rejected(c, SHELL).code == 4401
 
 
@@ -356,17 +356,17 @@ class TestLimits:
                    # set by the shell itself
                    "PWD", "OLDPWD", "SHLVL", "_", "PS1", "PS2", "PS4", "OPTIND", "IFS", "PPID",
                    # per-shell process marker
-                   "QCLI_SHELL_ID"}
+                   "QD_SHELL_ID"}
         assert names <= allowed, names - allowed
-        assert re.search(r"QCLI_SHELL_ID=[0-9a-f]{32}\b", out)
+        assert re.search(r"QD_SHELL_ID=[0-9a-f]{32}\b", out)
 
     def test_shell_id_marker_cannot_be_overridden(self, monkeypatch):
-        monkeypatch.setenv("QCLI_SHELL_ID", "server-value")
+        monkeypatch.setenv("QD_SHELL_ID", "server-value")
         manager = _server(
-            allow_anonymous=True, env_allow=["QCLI_SHELL_ID"], env_set={"QCLI_SHELL_ID": "set-value"},
+            allow_anonymous=True, env_allow=["QD_SHELL_ID"], env_set={"QD_SHELL_ID": "set-value"},
         ).shell_session_manager
         env = manager.build_env("/bin/sh", 80, 24, shell_id="ab" * 16)
-        assert env["QCLI_SHELL_ID"] == "ab" * 16
+        assert env["QD_SHELL_ID"] == "ab" * 16
 
     def test_build_env_ignores_server_secrets(self, monkeypatch):
         monkeypatch.setenv("SECRET_X", "do-not-leak")
@@ -480,10 +480,10 @@ class TestProcessTree:
         import subprocess
         import sys
 
-        from qodalis_cli.services.cli_shell_session_manager import _collect_targets, _marked_pids
+        from qodalis_server.services.qd_shell_session_manager import _collect_targets, _marked_pids
 
         shell_id = os.urandom(16).hex()
-        env = dict(os.environ, QCLI_SHELL_ID=shell_id)
+        env = dict(os.environ, QD_SHELL_ID=shell_id)
         # Double fork: the sleep is re-parented and in its own session.
         launcher = subprocess.run(
             [sys.executable, "-c",
@@ -511,7 +511,7 @@ class TestProcessTree:
     def test_process_tree_lists_all_descendants(self):
         import subprocess
 
-        from qodalis_cli.services.cli_shell_session_manager import _process_tree
+        from qodalis_server.services.qd_shell_session_manager import _process_tree
 
         parent = subprocess.Popen(["/bin/sh", "-c", "sleep 7305 & sleep 7306 & wait"])
         try:
@@ -552,7 +552,7 @@ class TestPtyIO:
         import asyncio
         import threading
 
-        from qodalis_cli.services.cli_shell_session_manager import _ShellSession
+        from qodalis_server.services.qd_shell_session_manager import _ShellSession
 
         manager = _server(allow_anonymous=True).shell_session_manager
         r, w = os.pipe()
@@ -595,16 +595,16 @@ class TestPtyIO:
     def test_pty_master_is_non_blocking(self, monkeypatch):
         """A blocking master fd would freeze the whole server when the PTY
         input buffer fills up (Linux)."""
-        from qodalis_cli.services import cli_shell_session_manager as mod
+        from qodalis_server.services import qd_shell_session_manager as mod
 
         seen: list[bool] = []
-        original = mod.CliShellSessionManager._read_websocket_input
+        original = mod.QdShellSessionManager._read_websocket_input
 
         async def spy(self, websocket, master_fd, session):
             seen.append(os.get_blocking(master_fd))
             return await original(self, websocket, master_fd, session)
 
-        monkeypatch.setattr(mod.CliShellSessionManager, "_read_websocket_input", spy)
+        monkeypatch.setattr(mod.QdShellSessionManager, "_read_websocket_input", spy)
         result = _server(allow_anonymous=True)
         with TestClient(result.app) as c:
             _run(c, SHELL + "?cmd=echo%20nb")
@@ -667,7 +667,7 @@ class _FailingReadySocket:
 
 class TestPtyReaping:
     async def test_child_ignoring_hup_and_term_is_reaped_when_setup_fails(self, monkeypatch):
-        from qodalis_cli.services import cli_shell_session_manager as mod
+        from qodalis_server.services import qd_shell_session_manager as mod
 
         pids: list[int] = []
         original_fork = mod.pty.fork
@@ -700,7 +700,7 @@ class TestStdinEncoding:
     async def test_lone_surrogate_in_stdin_does_not_end_the_shell(self):
         import asyncio
 
-        from qodalis_cli.services.cli_shell_session_manager import _ShellSession
+        from qodalis_server.services.qd_shell_session_manager import _ShellSession
 
         manager = _server(allow_anonymous=True).shell_session_manager
         r, w = os.pipe()
@@ -734,7 +734,7 @@ class TestStdinEncoding:
 
 class TestProcessLookup:
     def test_parse_proc_stat_reads_fields_after_last_paren(self):
-        from qodalis_cli.services.cli_shell_session_manager import _ProcInfo, _parse_proc_stat
+        from qodalis_server.services.qd_shell_session_manager import _ProcInfo, _parse_proc_stat
 
         text = "4242 (we) ird) (name) S 17 4200 4100 34816 4242 4194560 0 0\n"
         assert _parse_proc_stat(4242, text) == _ProcInfo(4242, 17, 4200, 4100)
@@ -743,46 +743,46 @@ class TestProcessLookup:
         assert _parse_proc_stat(1, "1 (x) S a b c") is None
 
     def test_environ_marker_matching(self):
-        from qodalis_cli.services.cli_shell_session_manager import _environ_has_marker
+        from qodalis_server.services.qd_shell_session_manager import _environ_has_marker
 
         sid = "0123456789abcdef0123456789abcdef"
-        assert _environ_has_marker(b"PATH=/bin\0QCLI_SHELL_ID=" + sid.encode() + b"\0HOME=/", sid)
-        assert _environ_has_marker(b"QCLI_SHELL_ID=" + sid.encode(), sid)
-        assert not _environ_has_marker(b"QCLI_SHELL_ID=" + sid.encode() + b"0\0", sid)
-        assert not _environ_has_marker(b"XQCLI_SHELL_ID=" + sid.encode() + b"\0", sid)
-        assert not _environ_has_marker(b"FOO=QCLI_SHELL_ID=" + sid.encode(), sid)
+        assert _environ_has_marker(b"PATH=/bin\0QD_SHELL_ID=" + sid.encode() + b"\0HOME=/", sid)
+        assert _environ_has_marker(b"QD_SHELL_ID=" + sid.encode(), sid)
+        assert not _environ_has_marker(b"QD_SHELL_ID=" + sid.encode() + b"0\0", sid)
+        assert not _environ_has_marker(b"XQD_SHELL_ID=" + sid.encode() + b"\0", sid)
+        assert not _environ_has_marker(b"FOO=QD_SHELL_ID=" + sid.encode(), sid)
         assert not _environ_has_marker(b"", sid)
 
     def test_ps_marker_matching_requires_whole_token(self):
-        from qodalis_cli.services.cli_shell_session_manager import _ps_marked_pids
+        from qodalis_server.services.qd_shell_session_manager import _ps_marked_pids
 
         sid = "0123456789abcdef0123456789abcdef"
         out = (
-            f"  101 sleep 10 PATH=/bin QCLI_SHELL_ID={sid} HOME=/\n"
-            f"  102 sleep 10 QCLI_SHELL_ID={sid}0\n"
-            f"  103 sleep 10 XQCLI_SHELL_ID={sid}\n"
-            f"  104 sleep 10 QCLI_SHELL_ID={sid}\n"
-            f"QCLI_SHELL_ID={sid}\n"
+            f"  101 sleep 10 PATH=/bin QD_SHELL_ID={sid} HOME=/\n"
+            f"  102 sleep 10 QD_SHELL_ID={sid}0\n"
+            f"  103 sleep 10 XQD_SHELL_ID={sid}\n"
+            f"  104 sleep 10 QD_SHELL_ID={sid}\n"
+            f"QD_SHELL_ID={sid}\n"
             f"  105 -bash\n"
         )
         assert _ps_marked_pids(out, sid) == {101, 104}
 
     def test_parse_ps_table(self):
-        from qodalis_cli.services.cli_shell_session_manager import _ProcInfo, _parse_ps_table
+        from qodalis_server.services.qd_shell_session_manager import _ProcInfo, _parse_ps_table
 
         out = "    1     0     1\n  200     1   200\nbad line\n  300   200\n"
         assert _parse_ps_table(out) == [_ProcInfo(1, 0, 1, None), _ProcInfo(200, 1, 200, None)]
 
     def test_proc_fixture_lookup(self, tmp_path, monkeypatch):
-        from qodalis_cli.services import cli_shell_session_manager as m
+        from qodalis_server.services import qd_shell_session_manager as m
 
         sid = "f" * 32
         entries = {
             # pid: (stat, environ or None when unreadable)
-            500: ("500 (bash) S 1 500 500 0", b"QCLI_SHELL_ID=" + sid.encode() + b"\0"),
+            500: ("500 (bash) S 1 500 500 0", b"QD_SHELL_ID=" + sid.encode() + b"\0"),
             501: ("501 (sleep) S 500 501 500 0", b"PATH=/bin\0"),          # job: own group, same session
-            502: ("502 (my (odd) name) S 1 502 502 0", b"QCLI_SHELL_ID=" + sid.encode()),  # setsid'd orphan
-            503: ("503 (other) S 1 503 503 0", b"QCLI_SHELL_ID=" + b"e" * 32),
+            502: ("502 (my (odd) name) S 1 502 502 0", b"QD_SHELL_ID=" + sid.encode()),  # setsid'd orphan
+            503: ("503 (other) S 1 503 503 0", b"QD_SHELL_ID=" + b"e" * 32),
             504: ("504 (secret) S 1 504 504 0", None),
         }
         (tmp_path / "self").mkdir()
@@ -804,7 +804,7 @@ class TestProcessLookup:
         assert m._collect_targets(500, None, include_tree=False) == {500, 501}
 
     def test_collect_targets_never_includes_the_server(self, monkeypatch):
-        from qodalis_cli.services import cli_shell_session_manager as m
+        from qodalis_server.services import qd_shell_session_manager as m
 
         own, group = os.getpid(), os.getpgrp()
         procs = [

@@ -1,5 +1,5 @@
-"""What only a real Redis shows (contract 11.1, 20.4, 35-39).  Skipped without ``QCLI_TEST_REDIS``; the restart test also needs
-``QCLI_TEST_REDIS_CONTAINER`` (the name of the Docker container that runs that Redis) and the ``maxmemory`` test changes the server's ``maxmemory`` for
+"""What only a real Redis shows (contract 11.1, 20.4, 35-39).  Skipped without ``QD_TEST_REDIS``; the restart test also needs
+``QD_TEST_REDIS_CONTAINER`` (the name of the Docker container that runs that Redis) and the ``maxmemory`` test changes the server's ``maxmemory`` for
 its duration (a Redis of its own, please).  Every test uses a key prefix of its own."""
 
 from __future__ import annotations
@@ -17,25 +17,25 @@ import time
 import pytest
 import pytest_asyncio
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_cache_redis import HybridCacheStore, RedisCacheStore
-from qodalis_cli_config_redis import CliRedisConfigStore
-from qodalis_cli_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CACHE_MISS, CliCacheOptions, CliCacheStored, MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_cache_redis import HybridCacheStore, RedisCacheStore
+from qodalis_server_config_redis import QdRedisConfigStore
+from qodalis_server_abstractions.cache import CACHE_INVALIDATED_EVENT, CACHE_MISS, QdCacheOptions, QdCacheStored, MemoryCacheStore
 
-URL = os.environ.get("QCLI_TEST_REDIS")
-CONTAINER = os.environ.get("QCLI_TEST_REDIS_CONTAINER")
-needs_redis = pytest.mark.skipif(not URL, reason="QCLI_TEST_REDIS is not set")
-needs_container = pytest.mark.skipif(not (URL and CONTAINER), reason="QCLI_TEST_REDIS and QCLI_TEST_REDIS_CONTAINER are not set")
+URL = os.environ.get("QD_TEST_REDIS")
+CONTAINER = os.environ.get("QD_TEST_REDIS_CONTAINER")
+needs_redis = pytest.mark.skipif(not URL, reason="QD_TEST_REDIS is not set")
+needs_container = pytest.mark.skipif(not (URL and CONTAINER), reason="QD_TEST_REDIS and QD_TEST_REDIS_CONTAINER are not set")
 
 
 def fresh_prefix() -> str:
-    return "qcli:testreal:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
+    return "qd:testreal:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
 
 
-def entry(value, tags=(), ttl_ms=60_000) -> CliCacheStored:
+def entry(value, tags=(), ttl_ms=60_000) -> QdCacheStored:
     now = time.time() * 1000
-    return CliCacheStored(value=json.dumps(value, ensure_ascii=False), written_at=now, expires_at=now + ttl_ms, stale_until=now + ttl_ms, tags=list(tags))
+    return QdCacheStored(value=json.dumps(value, ensure_ascii=False), written_at=now, expires_at=now + ttl_ms, stale_until=now + ttl_ms, tags=list(tags))
 
 
 @pytest_asyncio.fixture
@@ -102,7 +102,7 @@ async def test_a_ttl_really_expires_in_redis_the_entry_and_a_tag_set_with_no_liv
     assert await store.get("e:1") is None and await store.delete_by_tag("short") == 0
     # A stale-while-revalidate entry stays in Redis for its whole window; the store hides it once the window passed
     now = time.time() * 1000
-    await store.set("e:2", CliCacheStored(value="1", written_at=now, expires_at=now + 100, stale_until=now + 400, tags=[]))
+    await store.set("e:2", QdCacheStored(value="1", written_at=now, expires_at=now + 100, stale_until=now + 400, tags=[]))
     await asyncio.sleep(0.2)
     assert await store.get("e:2") is not None
     await asyncio.sleep(0.4)
@@ -115,7 +115,7 @@ async def test_the_config_stores_scripts_really_run_the_version_script_and_the_w
     things, prefixes = cleanup
     prefix = fresh_prefix()
     prefixes.append(prefix)
-    store = CliRedisConfigStore(url=URL, key_prefix=prefix)
+    store = QdRedisConfigStore(url=URL, key_prefix=prefix)
     things.append(store.close)
     assert await store.versions([("p", "a"), ("p", "b")]) == [0, 0]
     await store.write("p", "a", {"x": 1})
@@ -149,7 +149,7 @@ async def test_fifty_thousand_keys_list_in_pages_with_scan_and_stats_and_a_prefi
     store = await make_store(cleanup)
     p = store.key_prefix
     now = time.time() * 1000
-    blob = json.dumps(CliCacheStored(value='"v"', written_at=now, expires_at=now + 600_000, stale_until=now + 600_000, tags=["bulk"]).to_dict())
+    blob = json.dumps(QdCacheStored(value='"v"', written_at=now, expires_at=now + 600_000, stale_until=now + 600_000, tags=["bulk"]).to_dict())
     for start in range(0, 50_000, 5_000):
         pipe = store.client.pipeline()
         for i in range(start, start + 5_000):
@@ -180,7 +180,7 @@ async def test_fifty_thousand_keys_list_in_pages_with_scan_and_stats_and_a_prefi
 @pytest.mark.asyncio
 async def test_binary_unicode_and_five_megabyte_values_round_trip_through_the_store_and_the_cache(cleanup):
     store = await make_store(cleanup)
-    cache = CliCache(store, max_entry_bytes=8 * 1024 * 1024)
+    cache = QdCache(store, max_entry_bytes=8 * 1024 * 1024)
     values = {
         "unicode": "日本語 ключ 🎉 é́ \U0001f469‍\U0001f4bb",
         "controls": "".join(chr(c) for c in range(0, 32)) + "\u007f\u0085  ﻿￿",
@@ -189,17 +189,17 @@ async def test_binary_unicode_and_five_megabyte_values_round_trip_through_the_st
         "nested": {"kü": [1, 2.5, None, True, {"": ""}], "big": list(range(1000))},
     }
     for name, value in values.items():
-        await cache.set(f"rt:{name}", value, CliCacheOptions(ttl=60, tags=["rt"]))
+        await cache.set(f"rt:{name}", value, QdCacheOptions(ttl=60, tags=["rt"]))
         assert await cache.get(f"rt:{name}") == value, name
     big = "ж" * 2_800_000  # 5.6 MB as UTF-8
     assert len(big.encode("utf-8")) > 5 * 1024 * 1024
-    await cache.set("rt:big", big, CliCacheOptions(ttl=60))
+    await cache.set("rt:big", big, QdCacheOptions(ttl=60))
     assert await cache.get("rt:big") == big
     items, total = await store.keys("rt:", "big", 1, 10)
     assert total == 1 and items[0].bytes == len(json.dumps(big, ensure_ascii=False).encode("utf-8"))
     # The default limit of one entry still refuses it (one MB), without an error
-    small = CliCache(store)
-    await small.set("rt:over", "x" * 1_200_000, CliCacheOptions(ttl=60))
+    small = QdCache(store)
+    await small.set("rt:over", "x" * 1_200_000, QdCacheOptions(ttl=60))
     assert await small.get("rt:over") is CACHE_MISS
     assert await cache.delete_by_tag("rt") == len(values)
 
@@ -212,8 +212,8 @@ async def two_shared_copies(cleanup, hybrid: bool):
     for i in range(2):
         back = RedisCacheStore(url=URL, key_prefix=prefix)
         store = HybridCacheStore(back, MemoryCacheStore(max_entries=100)) if hybrid else back
-        cache = CliCache(store)
-        bus = CliEventBus()
+        cache = QdCache(store)
+        bus = QdEventBus()
         seen: list = []
         bus.subscribe(CACHE_INVALIDATED_EVENT, lambda e, seen=seen: seen.append(e.data))
         # ``transport_shared``: a shared event transport, as with RabbitMQ or the database: a store that is not shared would announce
@@ -227,9 +227,9 @@ async def two_shared_copies(cleanup, hybrid: bool):
 @pytest.mark.asyncio
 async def test_two_servers_on_one_redis_see_each_others_writes_and_announce_nothing_in_redis_mode(cleanup):
     (a, _, seen_a), (b, _, seen_b) = await two_shared_copies(cleanup, hybrid=False)
-    await a.set("app:one", {"v": 1}, CliCacheOptions(ttl=60, tags=["g"]))
+    await a.set("app:one", {"v": 1}, QdCacheOptions(ttl=60, tags=["g"]))
     assert await b.get("app:one") == {"v": 1}
-    await b.set("app:two", {"v": 2}, CliCacheOptions(ttl=60))
+    await b.set("app:two", {"v": 2}, QdCacheOptions(ttl=60))
     assert await a.get("app:two") == {"v": 2}
     await a.set("app:one", {"v": 3})  # a replacement is seen at once, with no memory in front to empty
     assert await b.get("app:one") == {"v": 3}
@@ -249,7 +249,7 @@ async def test_in_hybrid_mode_copy_b_memory_is_dropped_when_copy_a_deletes_and_e
     (a, bus_a, seen_a), (b, bus_b, seen_b) = copies
     # The test's buses are separate memory transports: forward the announcement of one to the other, as a shared transport does
     bus_a.subscribe(CACHE_INVALIDATED_EVENT, lambda e: asyncio.ensure_future(bus_b.publish(CACHE_INVALIDATED_EVENT, e.data)) if e.data.get("origin") == "copy-0" else None)
-    await a.set("app:one", 1, CliCacheOptions(ttl=60, tags=["g"]))
+    await a.set("app:one", 1, QdCacheOptions(ttl=60, tags=["g"]))
     assert await b.get("app:one") == 1
     front_b = b.store.front
     assert await front_b.get("app:one") is not None  # B holds it in memory now
@@ -289,13 +289,13 @@ async def test_a_redis_restart_mid_use_fails_cleanly_health_follows_and_nothing_
     loop.set_exception_handler(lambda _loop, ctx: unhandled.append(ctx))
     states: list = []
     store = HybridCacheStore(RedisCacheStore(url=URL, key_prefix=prefix), MemoryCacheStore(max_entries=100), retry_seconds=(0.2,))
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"))
-    bus = CliEventBus()
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"))
+    bus = QdEventBus()
     await cache.start("copy-0", bus)
     things.append(cache.stop)
     probe = aioredis.from_url(URL)
     try:
-        await cache.set("app:k", {"v": 1}, CliCacheOptions(ttl=300, tags=["g"]))
+        await cache.set("app:k", {"v": 1}, QdCacheOptions(ttl=300, tags=["g"]))
         assert await cache.get("app:k") == {"v": 1}
         assert await cache.verify() is True
         before = await connections_received(probe)
@@ -315,7 +315,7 @@ async def test_a_redis_restart_mid_use_fails_cleanly_health_follows_and_nothing_
                 errors[type(err).__name__] = errors.get(type(err).__name__, 0) + 1
             # The cache over it never raises: a read misses, a write is dropped, health says failing
             assert await cache.get("app:nothing") is CACHE_MISS
-            await cache.set("app:during", 1, CliCacheOptions(ttl=60))
+            await cache.set("app:during", 1, QdCacheOptions(ttl=60))
             await cache.delete("app:during")
             if time.time() - started > 60:
                 raise AssertionError("Redis did not come back")
@@ -324,7 +324,7 @@ async def test_a_redis_restart_mid_use_fails_cleanly_health_follows_and_nothing_
         assert set(errors) <= {"ConnectionError", "TimeoutError", "BusyLoadingError", "ClientConnectionError"}, errors
         assert errors, "the restart was not noticed"
         # Without restarting anything here: the cache works again and the health entry is ok again
-        await cache.set("app:after", {"v": 2}, CliCacheOptions(ttl=60))
+        await cache.set("app:after", {"v": 2}, QdCacheOptions(ttl=60))
         assert await cache.get("app:after") == {"v": 2}
         assert states and states[0] == "failing" and states[-1] == "ok", states
         # No reconnect storm: a few connections, not one per attempt
@@ -349,11 +349,11 @@ async def test_a_redis_restart_mid_use_fails_cleanly_health_follows_and_nothing_
 @needs_redis
 @pytest.mark.asyncio
 async def test_a_tag_set_or_an_entry_evicted_by_redis_is_harmless_to_the_cache_and_the_step_cache_key(cleanup):
-    from qodalis_cli_flows.steps.step_cache_key import STEP_KEY_ENTRY, STEP_KEY_NAMESPACE, StepCacheKey
+    from qodalis_server_flows.steps.step_cache_key import STEP_KEY_ENTRY, STEP_KEY_NAMESPACE, StepCacheKey
 
     store = await make_store(cleanup)
     p = store.key_prefix
-    cache = CliCache(store)
+    cache = QdCache(store)
     view = cache.namespace_for(STEP_KEY_NAMESPACE, "flows")
     first = await StepCacheKey(lambda: view).get()
     assert first is not None and len(first) == 32
@@ -363,13 +363,13 @@ async def test_a_tag_set_or_an_entry_evicted_by_redis_is_harmless_to_the_cache_a
     second = await StepCacheKey(lambda: view).get()
     assert second is not None and second != first and await StepCacheKey(lambda: view).get() == second
     # A tag set: the entries it listed stay in Redis until their own time, a tag delete answers 0 and raises nothing; no new write is confused by it
-    await cache.set("t:1", 1, CliCacheOptions(ttl=60, tags=["g"]))
+    await cache.set("t:1", 1, QdCacheOptions(ttl=60, tags=["g"]))
     await store.client.delete(f"{p}~tag:g")
     assert await cache.delete_by_tag("g") == 0
-    await cache.set("t:2", 2, CliCacheOptions(ttl=60, tags=["g"]))
+    await cache.set("t:2", 2, QdCacheOptions(ttl=60, tags=["g"]))
     assert await cache.delete_by_tag("g") == 1 and await cache.get("t:2") is CACHE_MISS and await cache.delete("t:1") is True
     # An entry evicted while its tag set lives: the tag delete skips it and removes the member
-    await cache.set("t:3", 3, CliCacheOptions(ttl=60, tags=["g"]))
+    await cache.set("t:3", 3, QdCacheOptions(ttl=60, tags=["g"]))
     await store.client.delete(f"{p}t:3")
     assert await cache.delete_by_tag("g") == 0 and await store.client.exists(f"{p}~tag:g") == 0
     assert (await store.stats()).entries == 1  # the step cache key
@@ -384,7 +384,7 @@ async def test_real_eviction_under_maxmemory_allkeys_lru_never_makes_an_operatio
     admin = aioredis.from_url(URL, decode_responses=True)
     old_max = (await admin.config_get("maxmemory"))["maxmemory"]
     old_policy = (await admin.config_get("maxmemory-policy"))["maxmemory-policy"]
-    cache = CliCache(store)
+    cache = QdCache(store)
     filler = f"{store.key_prefix}filler:"
     try:
         used = int((await admin.info("memory"))["used_memory"])
@@ -393,12 +393,12 @@ async def test_real_eviction_under_maxmemory_allkeys_lru_never_makes_an_operatio
         evicted_before = int((await admin.info("stats"))["evicted_keys"])
         payload = "x" * 20_000
         for i in range(2_000):  # 40 MB through a 6 MB room
-            await cache.set(f"fill:{i}", payload, CliCacheOptions(ttl=300, tags=[f"t{i % 7}"]))
+            await cache.set(f"fill:{i}", payload, QdCacheOptions(ttl=300, tags=[f"t{i % 7}"]))
         assert int((await admin.info("stats"))["evicted_keys"]) > evicted_before, "Redis did not evict"
         for tag in (f"t{i}" for i in range(7)):
             assert await cache.delete_by_tag(tag) >= 0
         assert await cache.delete_by_prefix("fill:") >= 0
-        await cache.set("fill:last", 1, CliCacheOptions(ttl=60))
+        await cache.set("fill:last", 1, QdCacheOptions(ttl=60))
         assert await cache.get("fill:last") == 1
         assert (await store.stats()).entries == 1
     finally:
@@ -433,8 +433,8 @@ async def test_five_hundred_concurrent_calls_all_succeed_on_a_bounded_number_of_
     assert [r for r in results if isinstance(r, Exception)] == []
     after = int((await store.client.info("clients"))["connected_clients"])
     assert after - before <= store.client.connection_pool.max_connections
-    cache = CliCache(store)
-    got = await asyncio.gather(*[cache.get_or_create("c:made", _slow_value, CliCacheOptions(ttl=30)) for _ in range(400)])
+    cache = QdCache(store)
+    got = await asyncio.gather(*[cache.get_or_create("c:made", _slow_value, QdCacheOptions(ttl=30)) for _ in range(400)])
     assert got == [{"made": 1}] * 400
 
 
@@ -450,9 +450,9 @@ async def test_after_a_redis_restart_an_idle_cache_turns_ok_again_by_itself(clea
     prefix = fresh_prefix()
     prefixes.append(prefix)
     states: list = []
-    cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix), health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.2,))
+    cache = QdCache(RedisCacheStore(url=URL, key_prefix=prefix), health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.2,))
     things.append(cache.stop)
-    await cache.start("copy-0", CliEventBus())
+    await cache.start("copy-0", QdEventBus())
     await docker("pause", CONTAINER)
     try:
         assert await cache.get("app:k") is CACHE_MISS  # the first call that fails reports it ...
@@ -470,9 +470,9 @@ async def test_while_redis_hangs_a_get_or_create_waits_for_one_timeout_not_three
     things, prefixes = cleanup
     prefix = fresh_prefix()
     prefixes.append(prefix)
-    cache = CliCache(RedisCacheStore(url=URL, key_prefix=prefix), probe_seconds=(0.2,))
+    cache = QdCache(RedisCacheStore(url=URL, key_prefix=prefix), probe_seconds=(0.2,))
     things.append(cache.stop)
-    await cache.start("copy-0", CliEventBus())
+    await cache.start("copy-0", QdEventBus())
     runs = {"n": 0}
 
     async def factory():
@@ -492,10 +492,10 @@ async def test_while_redis_hangs_a_get_or_create_waits_for_one_timeout_not_three
     try:
         started = time.monotonic()
         # The read waits for the socket timeout (2 s); the lock and the write after it are refused at once: before, each waited its own 2 s (6+ s in all)
-        assert await cache.get_or_create("app:hung", factory, CliCacheOptions(ttl=30)) == {"v": 1}
+        assert await cache.get_or_create("app:hung", factory, QdCacheOptions(ttl=30)) == {"v": 1}
         first = time.monotonic() - started
         started = time.monotonic()
-        answers = await asyncio.gather(*[cache.get_or_create(f"app:hung{i}", factory, CliCacheOptions(ttl=30)) for i in range(50)])
+        answers = await asyncio.gather(*[cache.get_or_create(f"app:hung{i}", factory, QdCacheOptions(ttl=30)) for i in range(50)])
         second = time.monotonic() - started
     finally:
         await docker("unpause", CONTAINER)

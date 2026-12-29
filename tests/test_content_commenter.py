@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import CliContentBuilder, ContentCommenter, MemoryContentStore
+from qodalis_server_content import QdContentBuilder, ContentCommenter, MemoryContentStore
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, build_plugin, client_of, editor
 
@@ -95,7 +95,7 @@ async def test_hook_exception_answers_500(env):
 
 
 async def test_async_hook_through_the_builder():
-    plugin = CliContentBuilder().use_store(MemoryContentStore()).commenter(async_commenter).build()
+    plugin = QdContentBuilder().use_store(MemoryContentStore()).commenter(async_commenter).build()
     assert plugin.service.commenter is async_commenter
     async with client_of(plugin) as client:
         await client.post(f"{ADMIN}/articles", headers=EDITOR, json={"kind": "article", "title": "A", "body": "x", "status": "published"})

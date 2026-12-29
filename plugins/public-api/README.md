@@ -1,29 +1,29 @@
-# qodalis-cli-server-plugin-public-api
+# qodalis-server-plugin-public-api
 
-A public REST API for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python):
+A public REST API for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/server-python):
 the host's own routes, guarded by `host` API tokens of the [users plugin](../users/README.md), counted and limited per
-account, with usage per token on the token views (`GET /api/v1/qcli/tokens`, the Qodalis Console).
+account, with usage per token on the token views (`GET /api/v1/qd/tokens`, the Qodalis Console).
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-public-api
+pip install qodalis-server-plugin-public-api
 ```
 
 ## Quick Start
 
 ```python
 from fastapi import Depends
-from qodalis_cli import CliPermission, CliServerOptions, create_cli_server
-from qodalis_cli_public_api import CliPublicApiBuilder, PublicApiQuota
-from qodalis_cli_users import ApiTokenCreateOptions, CliUsersBuilder, QcliCaller
+from qodalis_server import QdPermission, QdServerOptions, create_qd_server
+from qodalis_server_public_api import QdPublicApiBuilder, PublicApiQuota
+from qodalis_server_users import ApiTokenCreateOptions, QdUsersBuilder, QdCaller
 
-result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions([
-    CliPermission(name="rates:read", description="Official exchange rates", group="Rates"),
+result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions([
+    QdPermission(name="rates:read", description="Official exchange rates", group="Rates"),
 ])))
-users = CliUsersBuilder().build()
+users = QdUsersBuilder().build()
 public_api = (
-    CliPublicApiBuilder()
+    QdPublicApiBuilder()
     .set_users(users)
     .set_quota(lambda caller: PublicApiQuota(requests_per_day=1000, requests_per_minute=60))
     .build()
@@ -33,7 +33,7 @@ result.mount_plugin(public_api)   # after the users plugin
 
 
 @result.app.get("/v1/rates")
-async def rates(caller: QcliCaller = Depends(public_api.guard("rates:read"))):
+async def rates(caller: QdCaller = Depends(public_api.guard("rates:read"))):
     return {"account": caller.user_id, "rates": [...]}
 
 # The host creates its customers' tokens (shown once):
@@ -41,12 +41,12 @@ async def rates(caller: QcliCaller = Depends(public_api.guard("rates:read"))):
 ```
 
 Mount the plugin with `mount_plugin`: it then answers refusals as `{"error": "..."}`, adds the rate-limit headers and
-the token views' `usage`. Its routes are host routes (`cli_routes = False`), never treated as CLI routes.
+the token views' `usage`. Its routes are host routes (`qd_routes = False`), never treated as CLI routes.
 
 ## The guard
 
-`public_api.guard(permission=None)` is a FastAPI dependency returning the `QcliCaller` (also
-`request.state.qcli_caller`). It checks, in this order, and the first failure answers (nothing is counted):
+`public_api.guard(permission=None)` is a FastAPI dependency returning the `QdCaller` (also
+`request.state.qd_caller`). It checks, in this order, and the first failure answers (nothing is counted):
 
 | # | Condition | Answer |
 |---|---|---|
@@ -59,7 +59,7 @@ the token views' `usage`. Its routes are host routes (`cli_routes = False`), nev
 | 7 | the account's requests this minute reached `requests_per_minute` | 429 `too many requests: <n> per minute`, `Retry-After` = seconds to the next UTC minute |
 | — | otherwise | the request is counted, then the handler runs |
 
-The guard carries `qcli_permission` and `qcli_host_token_only = True`: the public OpenAPI document shows them as
+The guard carries `qd_permission` and `qd_host_token_only = True`: the public OpenAPI document shows them as
 `x-required-permission` and `x-host-token-only`.
 
 ## Quotas
@@ -88,7 +88,7 @@ No headers are sent when both limits are `None`.
 
 ## Usage
 
-- `GET /api/v1/qcli/tokens` and `users.api_tokens.list(user_id)` add `usage` to each token view:
+- `GET /api/v1/qd/tokens` and `users.api_tokens.list(user_id)` add `usage` to each token view:
   `{"today": 12, "last30Days": 340, "days": [{"date": "2026-10-21", "requests": 0}, ...]}` (30 days, oldest first,
   the last one today in UTC). Creating a token returns no `usage`.
 - `await public_api.usage.account(user_id)` returns a `PublicApiAccountUsage` (`today`, `quota`, `tokens`:
@@ -102,7 +102,7 @@ No headers are sent when both limits are `None`.
 | `GET <base>/openapi.json` | 200 `application/json; charset=utf-8`, `Cache-Control: no-cache`, `Access-Control-Allow-Origin: *`: the public document. No sign-in; credentials are ignored |
 | `GET <base>/swagger`, `<base>/swagger/` | 200 `text/html`: Swagger UI 5 for that document only (`persistAuthorization: false`, `tryItOutEnabled: true`), titled with the document's `info.title` |
 
-`<base>` is `/qcli/api` (`set_base_path(path)`: starts with `/`, no trailing `/`, not `/` itself, no `//`, whitespace,
+`<base>` is `/qd/api` (`set_base_path(path)`: starts with `/`, no trailing `/`, not `/` itself, no `//`, whitespace,
 `?`, `#` or `\`; otherwise `build()` raises `ValueError("invalid public-api base path: <path>")`). Other paths under it
 are not handled. Both routes answer HEAD too and are served without sign-in, also under `/api/` on a protected server
 (the plugin's `public_paths`). Under an ASGI `root_path` the `servers` URL, the Swagger page's document URL and its
@@ -124,7 +124,7 @@ lose it in the document.
 
 ```python
 public = APIRouter()
-public_api = CliPublicApiBuilder().set_users(users).set_openapi(public).set_title("RateBell API").build()
+public_api = QdPublicApiBuilder().set_users(users).set_openapi(public).set_title("RateBell API").build()
 
 @public.get("/v1/rates", tags=["Rates"])
 async def rates(caller=Depends(public_api.guard("rates:read"))): ...
@@ -135,8 +135,8 @@ result.mount_plugin(public_api)
 
 The plugin adds, unless the document has its own (the host's values always win):
 
-- `components.securitySchemes.qcliToken` (`http` bearer, `bearerFormat: qcli_pat`) and a top-level
-  `security: [{"qcliToken": []}]`;
+- `components.securitySchemes.qdToken` (`http` bearer, `bearerFormat: qd_pat`) and a top-level
+  `security: [{"qdToken": []}]`;
 - `servers: [{"url": <set_server_url(url) or the request's scheme://host and root path>}]`;
 - for routers and apps, `x-required-permission` and `x-host-token-only: true` on each operation guarded by
   `public_api.guard(...)` or `users.require_host_token(...)` (`x-required-permission` alone for
@@ -144,7 +144,7 @@ The plugin adds, unless the document has its own (the host's values always win):
 
 The host's own `x-codeSamples` are passed through untouched; the portal generates the other code samples.
 Swagger UI is served from files vendored in this package: **swagger-ui-dist 5.35.1** (Apache-2.0; its `LICENSE`,
-`NOTICE` and the bundle's licence notes are in `qodalis_cli_public_api/swagger_ui/`), at `<base>/swagger/swagger-ui-bundle.js`,
+`NOTICE` and the bundle's licence notes are in `qodalis_server_public_api/swagger_ui/`), at `<base>/swagger/swagger-ui-bundle.js`,
 `<base>/swagger/swagger-ui.css` and `<base>/swagger/favicon-32x32.png`. Only these three files are served; anything else
 under `<base>/swagger/` is 404 `{"error": "not found"}`. The page loads nothing from another origin, and every URL in
 it is escaped. `set_swagger_assets(js_url, css_url)` points the page at copies the host serves itself (root-relative
@@ -161,7 +161,7 @@ back (best effort).
   `set_base_url(url)`, `{{baseUrl}}`) come from the request's `Host` header. Behind a proxy or with an untrusted
   `Host`, set them.
 - **"Try it" from another origin.** The portal's "try it" box and Swagger UI call the host's API from the browser.
-  When the portal is served from another origin than the API, the API needs CORS (`CliServerOptions(cors_origins=[...])`
+  When the portal is served from another origin than the API, the API needs CORS (`QdServerOptions(cors_origins=[...])`
   or the host's own CORS middleware) with `Authorization` allowed, and `Access-Control-Expose-Headers:
   X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After` so the page can read the rate-limit
   headers.
@@ -185,7 +185,7 @@ two minutes; the guard prunes at most once an hour.
 | `set_quota(resolver)` | unlimited | the account's limits |
 | `set_usage_store(store)` | in memory | the counters |
 | `set_usage_retention_days(days)` | `31` | days of per-day counters kept |
-| `set_base_path(path)` | `/qcli/api` | where the OpenAPI document and Swagger UI are served |
+| `set_base_path(path)` | `/qd/api` | where the OpenAPI document and Swagger UI are served |
 | `set_title(title)` | `API reference` | the portal's label of the API section (and `info.title` of a router or app document, default `API`) |
 | `set_version(version)` | `1.0.0` | `info.version` of a router or app document |
 | `set_openapi(source)` | an empty document | the public document |
@@ -236,17 +236,17 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_public_api import plugin as public_api
+from qodalis_server_public_api import plugin as public_api
 
 builder.add_plugin(public_api, {...})
 ```
 
-Entry point `public-api = "qodalis_cli_public_api.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `public-api = "qodalis_server_public_api.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `public-api`, section `settings`; `config set public-api.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |
 |---|---|---|---|
-| `basePath` | string | `"/qcli/api"` | Where the OpenAPI document and Swagger UI are served |
+| `basePath` | string | `"/qd/api"` | Where the OpenAPI document and Swagger UI are served |
 | `title` | string | `"API reference"` | Title |
 | `openApiFile` | string |  | A JSON file (relative paths from the plugin's data directory); empty: an empty document |
 | `serverUrl` | string |  | The document's servers URL; empty: the request's |

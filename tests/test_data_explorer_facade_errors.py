@@ -13,14 +13,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli_data_explorer import DataExplorerExecutor, DataExplorerRegistry
-from qodalis_cli_data_explorer.data_explorer_controller import create_data_explorer_router
-from qodalis_cli_data_explorer.data_explorer_facade import DataAnswer, DataCall, DataExplorerFacade, DataExplorerFacadeOptions
-from qodalis_cli_data_explorer.saved_queries.controller import SavedQueriesOptions
-from qodalis_cli_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerCaller, DataExplorerProviderOptions, IDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage as L
+from qodalis_server_data_explorer import DataExplorerExecutor, DataExplorerRegistry
+from qodalis_server_data_explorer.data_explorer_controller import create_data_explorer_router
+from qodalis_server_data_explorer.data_explorer_facade import DataAnswer, DataCall, DataExplorerFacade, DataExplorerFacadeOptions
+from qodalis_server_data_explorer.saved_queries.controller import SavedQueriesOptions
+from qodalis_server_data_explorer.saved_queries.memory_store import MemorySavedQueryStore
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerCaller, DataExplorerProviderOptions, IDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage as L
 
 from .data_explorer_fakes import opts as base_opts
 
@@ -79,7 +79,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     store = MemorySavedQueryStore()
     facade = DataExplorerFacade(DataExplorerFacadeOptions(registry=lambda: registry, executor=lambda: executor, saved_queries=SavedQueriesOptions(store=lambda: store)))
     app = FastAPI()
-    app.include_router(create_data_explorer_router(registry, executor, caller=lambda request: everything, saved_queries=SavedQueriesOptions(store=lambda: store)), prefix="/api/qcli/data-explorer")
+    app.include_router(create_data_explorer_router(registry, executor, caller=lambda request: everything, saved_queries=SavedQueriesOptions(store=lambda: store)), prefix="/api/qd/data-explorer")
     yield {"facade": facade, "client": TestClient(app)}
 
 
@@ -178,7 +178,7 @@ class TestEveryErrorPathOfTheFacadeYieldsACode:
         assert no_sources.error_code == "unknown_source"
 
     def test_a_failure_without_a_route_code_is_the_one_its_status_stands_for(self) -> None:
-        from qodalis_cli_data_explorer.data_explorer_facade import error_code_of_status
+        from qodalis_server_data_explorer.data_explorer_facade import error_code_of_status
 
         assert [error_code_of_status(s) for s in (400, 401, 403, 404, 409, 413, 429, 500, 502)] == [
             "invalid_argument", "unauthorized", "forbidden", "not_found", "conflict", "query_too_long", "rate_limited", "internal_error", "internal_error",
@@ -186,7 +186,7 @@ class TestEveryErrorPathOfTheFacadeYieldsACode:
 
 
 class TestTheRestRoutesAnswerTheSameCodes:
-    BASE = "/api/qcli/data-explorer"
+    BASE = "/api/qd/data-explorer"
 
     def body(self, world: dict[str, Any], method: str, url: str, payload: Any = None) -> tuple[int, Any]:
         res = getattr(world["client"], method)(f"{self.BASE}{url}", **({"json": payload} if payload is not None else {}))

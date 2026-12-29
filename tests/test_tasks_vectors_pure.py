@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_tasks import model, ranks
-from qodalis_cli_tasks.line import parse_line, signed
-from qodalis_cli_tasks.when import day_bounds, parse_due_text, reminder_kind, reminder_windows
+from qodalis_server_tasks import model, ranks
+from qodalis_server_tasks.line import parse_line, signed
+from qodalis_server_tasks.when import day_bounds, parse_due_text, reminder_kind, reminder_windows
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-tasks-vectors.json").read_text(encoding="utf-8"))
 
@@ -286,7 +286,7 @@ def test_signed_values(c):
 def test_my_work_order(c):
     import functools
 
-    service = pytest.importorskip("qodalis_cli_tasks.service")
+    service = pytest.importorskip("qodalis_server_tasks.service")
     items = [{**i, "title": "", "subtitle": "", "url": "", "dueAt": None, "state": "", "source": "tasks"} for i in c["items"]]
     got = sorted(items, key=functools.cmp_to_key(service.compare_items))
     assert [i["id"] for i in got] == c["expect"]
@@ -296,13 +296,13 @@ def test_my_work_order(c):
 
 
 def test_the_notification_kinds_are_the_six_of_the_spec_in_order_of_precedence():
-    notifications = pytest.importorskip("qodalis_cli_tasks.notifications")
+    notifications = pytest.importorskip("qodalis_server_tasks.notifications")
     assert list(notifications.NOTIFY_KINDS) == ["assigned", "mentioned", "comment", "status", "due", "overdue"]
 
 
 @pytest.mark.parametrize("c", VECTORS["listQuery"]["cases"], ids=lambda c: json.dumps(c["options"]))
 def test_the_query_of_todo_ls(c):
-    actions = pytest.importorskip("qodalis_cli_tasks.actions")
+    actions = pytest.importorskip("qodalis_server_tasks.actions")
     if c.get("error"):
         with pytest.raises(Exception):
             actions.list_query_of(c["options"])
@@ -311,7 +311,7 @@ def test_the_query_of_todo_ls(c):
 
 
 def test_the_statuses_todo_done_toggle_and_move_reach():
-    actions = pytest.importorskip("qodalis_cli_tasks.actions")
+    actions = pytest.importorskip("qodalis_server_tasks.actions")
     targets = VECTORS["statusTargets"]
     wf = targets["statuses"]
     assert actions.first_of_category(wf, "done")["id"] == targets["done"]

@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import asyncio
 
-from qodalis_cli_server_abstractions.jobs import ICliJob, ICliJobExecutionContext
+from qodalis_server_abstractions.jobs import IQdJob, IQdJobExecutionContext
 
 
-class SampleHealthCheckJob(ICliJob):
+class SampleHealthCheckJob(IQdJob):
     """A simple demo job that simulates a health check."""
 
     async def execute_async(
         self,
-        context: ICliJobExecutionContext,
+        context: IQdJobExecutionContext,
         cancellation_event: asyncio.Event,
     ) -> None:
         context.logger.info("Running health check...")

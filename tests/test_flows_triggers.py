@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_flows.compile import CompiledCache
-from qodalis_cli_flows.engine import FlowEngine
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import SYSTEM_CALLER, FlowsService, limits_of, trigger_of
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.store import PageRequest
-from qodalis_cli_flows.triggers import FlowTriggerIndex, FlowTriggers
-from qodalis_cli_flows.worker import FlowWorker
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions, create_cli_event
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_flows.compile import CompiledCache
+from qodalis_server_flows.engine import FlowEngine
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import SYSTEM_CALLER, FlowsService, limits_of, trigger_of
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.store import PageRequest
+from qodalis_server_flows.triggers import FlowTriggerIndex, FlowTriggers
+from qodalis_server_flows.worker import FlowWorker
+from qodalis_server_abstractions.events import QdEventPublishOptions, create_qd_event
 
 from .flows_helpers import Counting, FakeTime, flush
 
@@ -60,7 +60,7 @@ class GroupBus:
     the group as a one-event delivery that the publisher waits for."""
 
     def __init__(self) -> None:
-        self.real = CliEventBus()
+        self.real = QdEventBus()
         self.handler = None
 
     def subscribe(self, pattern, handler, options=None):
@@ -73,7 +73,7 @@ class GroupBus:
     async def publish(self, type, data=None, audience=None, *, options=None):  # noqa: A002
         await self.real.publish(type, data, audience, options=options)
         if self.handler is not None:
-            await self.handler([create_cli_event(type, data, audience, options)])
+            await self.handler([create_qd_event(type, data, audience, options)])
 
 
 class Perm:
@@ -135,7 +135,7 @@ async def env(scheduler: bool = True, store: MemoryFlowsStore | None = None, max
         return (await t.raw.list_runs(flow_id=flow_id, paging=PageRequest(1, 100, 0)))["items"]
 
     async def emit(type_, data=None, **opts):
-        await t.bus.publish(type_, data or {}, None, options=CliEventPublishOptions(**opts) if opts else None)
+        await t.bus.publish(type_, data or {}, None, options=QdEventPublishOptions(**opts) if opts else None)
 
     async def settle():
         await t.time.advance(0)
@@ -145,7 +145,7 @@ async def env(scheduler: bool = True, store: MemoryFlowsStore | None = None, max
         await t.bus.handler(events)
 
     def event_of(type_, data=None, id_=None):
-        return create_cli_event(type_, data or {}, None, CliEventPublishOptions(id=id_) if id_ else None)
+        return create_qd_event(type_, data or {}, None, QdEventPublishOptions(id=id_) if id_ else None)
 
     t.deliver, t.event_of = deliver, event_of
     t.event_flow, t.schedule_flow, t.runs, t.emit, t.settle = event_flow, schedule_flow, runs, emit, settle

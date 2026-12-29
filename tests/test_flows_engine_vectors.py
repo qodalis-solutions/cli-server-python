@@ -6,7 +6,7 @@ import pytest
 
 from .json_text import same_json
 
-from qodalis_cli_server_abstractions import FlowStepError, FlowStepPort
+from qodalis_server_abstractions import FlowStepError, FlowStepPort
 
 from .flows_helpers import Env, fixture, hang
 

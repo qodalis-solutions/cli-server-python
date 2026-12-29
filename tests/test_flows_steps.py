@@ -14,25 +14,25 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.services import get_cli_caller
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_flows.compile import CompiledCache
-from qodalis_cli_flows.engine import FlowEngine
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import SYSTEM_CALLER, FlowsService
-from qodalis_cli_flows.steps.command import create_command_step
-from qodalis_cli_flows.steps.http import create_http_step
-from qodalis_cli_flows.steps.notify import create_notify_step
-from qodalis_cli_flows.steps.publish_event import create_publish_event_step
-from qodalis_cli_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.store import PageRequest
-from qodalis_cli_flows.triggers import FlowTriggers
-from qodalis_cli_flows.worker import FlowWorker
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.services import get_qd_caller
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_flows.compile import CompiledCache
+from qodalis_server_flows.engine import FlowEngine
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import SYSTEM_CALLER, FlowsService
+from qodalis_server_flows.steps.command import create_command_step
+from qodalis_server_flows.steps.http import create_http_step
+from qodalis_server_flows.steps.notify import create_notify_step
+from qodalis_server_flows.steps.publish_event import create_publish_event_step
+from qodalis_server_flows.steps.registry import BuiltInStepDeps, FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.store import PageRequest
+from qodalis_server_flows.triggers import FlowTriggers
+from qodalis_server_flows.worker import FlowWorker
+from qodalis_server_abstractions import (
     COMMANDS_EXECUTOR_SERVICE,
-    CliCaller,
+    QdCaller,
     CliCommandProcessor,
     CliProcessCommand,
     FlowContext,
@@ -40,7 +40,7 @@ from qodalis_cli_server_abstractions import (
     FlowStepError,
     guarded_fetch,
 )
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_server_abstractions.events import QdEventPublishOptions
 
 
 def Proc(command: str, handler=None, **attrs: Any) -> CliCommandProcessor:  # noqa: N802
@@ -59,7 +59,7 @@ def command_server():
 
     def who(c):
         ran.append("who")
-        caller = get_cli_caller()
+        caller = get_qd_caller()
         return caller.user_id if caller else "nobody"
 
     def secret(c):
@@ -76,7 +76,7 @@ def command_server():
         b.add_processor(Proc("secret", secret, required_permissions=["secret:read"]))
         b.add_processor(Proc("boom", boom))
 
-    cli = create_cli_server(CliServerOptions(configure=configure))
+    cli = create_qd_server(QdServerOptions(configure=configure))
     return cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE), ran
 
 
@@ -86,7 +86,7 @@ def step_ctx(config: dict, permissions=None, trigger=None, correlation_id="corr-
         context=FlowContext(trigger=trigger or {"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": run_id, "correlationId": correlation_id, "hops": hops},
                             flow={"id": "flow-1", "name": flow_name, "version": 1}),
         idempotency_key="run-1:n:1", cancellation_event=asyncio.Event(), timeout_ms=timeout_ms,
-        caller=CliCaller(user_id=f"flow:{flow_name}", user_name=f"flow:{flow_name}", permissions=permissions or []), logger=None,
+        caller=QdCaller(user_id=f"flow:{flow_name}", user_name=f"flow:{flow_name}", permissions=permissions or []), logger=None,
         now=lambda: datetime(2026, 12, 24, 10, tzinfo=timezone.utc), flow={"id": "flow-1", "name": flow_name, "version": 1}, run_id=run_id, node_id="n")
 
 
@@ -262,7 +262,7 @@ async def test_http_a_network_failure_is_http_error(server):
 # -- action.publishEvent -------------------------------------------------------------------------------------------------
 
 def publish_setup(declared=None):
-    bus = CliEventBus()
+    bus = QdEventBus()
     seen: list[Any] = []
     bus.subscribe("*", lambda e: seen.append(e))
     declared = declared or {}
@@ -388,7 +388,7 @@ def test_a_registry_without_dependencies_keeps_the_action_types_as_available_met
 async def test_publishing_a_flow_that_uses_an_unavailable_type_answers_invalid_definition():
     registry = FlowStepRegistry()
     register_built_in_steps(registry, deps=BuiltInStepDeps())
-    service = FlowsService(MemoryFlowsStore(), registry, CliEventBus(), type("P", (), {"has": lambda self, n: True})())
+    service = FlowsService(MemoryFlowsStore(), registry, QdEventBus(), type("P", (), {"has": lambda self, n: True})())
     definition = {"schema": 1, "nodes": [{"id": "trigger", "type": "trigger.manual", "config": {}}, {"id": "n", "type": "action.notify", "config": {"title": "T", "message": "M"}}],
                   "edges": [{"id": "e1", "from": "trigger", "to": "n", "port": "out"}]}
     flow = await service.create(SYSTEM_CALLER, {"name": "x", "definition": definition})
@@ -442,8 +442,8 @@ async def make_store(kind: str):
         return MemoryFlowsStore(), lambda: None
     import sqlite3
 
-    from qodalis_cli_databases import sqlite_connection
-    from qodalis_cli_flows.sql_store import SqlFlowsStore
+    from qodalis_server_databases import sqlite_connection
+    from qodalis_server_flows.sql_store import SqlFlowsStore
 
     db = sqlite3.connect(":memory:", check_same_thread=False)
     sql = SqlFlowsStore(sqlite_connection(db))
@@ -456,7 +456,7 @@ async def e2e(fetch=None, store=None, register=None, kind="memory", interval=20,
     close_store = lambda: None  # noqa: E731
     if store is None:
         store, close_store = await make_store(kind)
-    bus = CliEventBus()
+    bus = QdEventBus()
     events: list[Any] = []
     bus.subscribe("*", lambda e: events.append(e))
     notes = FakeNotifications()
@@ -574,9 +574,9 @@ async def test_an_event_flow_with_if_command_and_publish_event_the_published_eve
                   {"id": "e4", "from": "big", "to": "announce", "port": "out"}, {"id": "e5", "from": "small", "to": "announce", "port": "out"}, {"id": "e6", "from": "announce", "to": "done", "port": "out"}],
     }
     flow = await e.publish("check-order", definition)
-    await e.bus.publish("shop:order", {"id": "A1", "total": 50}, None, options=CliEventPublishOptions(source="shop"))
-    await e.bus.publish("shop:order", {"id": "B2", "total": 250}, None, options=CliEventPublishOptions(source="shop", correlation_id="chain-7", hops=2))
-    await e.bus.publish("shop:order", {"id": "C3", "total": 900}, None, options=CliEventPublishOptions(source="shop"))
+    await e.bus.publish("shop:order", {"id": "A1", "total": 50}, None, options=QdEventPublishOptions(source="shop"))
+    await e.bus.publish("shop:order", {"id": "B2", "total": 250}, None, options=QdEventPublishOptions(source="shop", correlation_id="chain-7", hops=2))
+    await e.bus.publish("shop:order", {"id": "C3", "total": 900}, None, options=QdEventPublishOptions(source="shop"))
 
     async def two_checked():
         got = [x for x in e.events if x.type == "shop:checked"]
@@ -606,7 +606,7 @@ async def test_a_flow_that_listens_to_its_own_published_event_is_stopped_by_the_
         "edges": [{"id": "e1", "from": "trigger", "to": "again", "port": "out"}],
     }
     flow = await e.publish("echo-loop", definition)
-    await e.bus.publish("loop:ping", {"round": 0}, None, options=CliEventPublishOptions(source="test"))
+    await e.bus.publish("loop:ping", {"round": 0}, None, options=QdEventPublishOptions(source="test"))
 
     async def refused():
         return True if any(a["event"] == "flows.trigger.refused" for a in e.audits) else None

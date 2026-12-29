@@ -9,12 +9,12 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events.copies import COPY_TTL_SECONDS, HEARTBEAT_EVENT, MAX_COPIES, MAX_HEARTBEAT_BYTES
-from qodalis_cli.events.remote_logs import LOG_REMOTE_PER_SECOND, RemoteLogs, validate_remote_log
-from qodalis_cli.events.stats_api import StatsContext, StatsLookupError, event_stats
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import create_cli_event
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events.copies import COPY_TTL_SECONDS, HEARTBEAT_EVENT, MAX_COPIES, MAX_HEARTBEAT_BYTES
+from qodalis_server.events.remote_logs import LOG_REMOTE_PER_SECOND, RemoteLogs, validate_remote_log
+from qodalis_server.events.stats_api import StatsContext, StatsLookupError, event_stats
+from qodalis_server_abstractions import QdEventSubscribeOptions
+from qodalis_server_abstractions.events import create_qd_event
 
 from .command_helpers import V1, add_users, protect
 from .events_copies_helpers import Clock, Gate, Hub, heartbeat, make_copy
@@ -23,7 +23,7 @@ STATUS = f"{V1}/status"
 
 
 def event_of(data):
-    event = create_cli_event(HEARTBEAT_EVENT, data if isinstance(data, dict) else {}, None, None)
+    event = create_qd_event(HEARTBEAT_EVENT, data if isinstance(data, dict) else {}, None, None)
     event.data = data  # what a peer sent, as it arrived
     return event
 
@@ -115,10 +115,10 @@ async def test_text_from_a_peer_is_clean_a_control_character_never_reaches_the_l
 
 async def test_the_memory_transport_sends_no_heartbeat_there_is_no_other_copy():
     clock = Clock()
-    from qodalis_cli.services.cli_event_bus import CliEventBus
-    from qodalis_cli.events.copies import CopiesService, CopiesSource
+    from qodalis_server.services.qd_event_bus import QdEventBus
+    from qodalis_server.events.copies import CopiesService, CopiesSource
 
-    bus = CliEventBus()
+    bus = QdEventBus()
     published: list = []
     bus.subscribe(HEARTBEAT_EVENT, lambda e: published.append(e))
     copies = CopiesService(bus, CopiesSource(version="1", plugins=lambda: [], runs=lambda: {"jobs": None, "flows": None, "outbox": None}, failing=lambda: [], status=lambda: {"cpu": None, "memory": None}), clock=clock)
@@ -128,9 +128,9 @@ async def test_the_memory_transport_sends_no_heartbeat_there_is_no_other_copy():
 
 async def test_the_group_consumers_come_from_the_heartbeats_of_the_copies():
     hub, clock, (a_bus, a), (b_bus, b) = await two_copies()
-    a_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.work", source="test"))
-    b_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.work", source="test"))
-    b_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.only-b", source="test"))
+    a_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.work", source="test"))
+    b_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.work", source="test"))
+    b_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.only-b", source="test"))
     await settle()
     await b.tick()
     rows = {g["group"]: g for g in await a_bus.list_groups()}
@@ -141,8 +141,8 @@ async def test_the_group_consumers_come_from_the_heartbeats_of_the_copies():
 
 async def test_event_numbers_are_summed_over_the_copies_and_copy_asks_for_one():
     hub, clock, (a_bus, a), (b_bus, b) = await two_copies()
-    b_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.work", source="test"))
-    a_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="q.work", source="test"))
+    b_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.work", source="test"))
+    a_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="q.work", source="test"))
     for _ in range(3):
         await a_bus.publish("t:one", {})
     for _ in range(5):
@@ -204,7 +204,7 @@ async def test_a_group_with_a_backlog_nobody_consumes_is_reported_after_60_s_as_
     problems = a.problems()
     assert [p["key"] for p in problems] == ["no_consumer:mail.send"] and problems[0]["kind"] == "no_consumer"
     assert ("no_consumer:mail.send", True) in reports.calls
-    b_bus.subscribe("t:*", lambda e: None, CliEventSubscribeOptions(group="mail.send", source="test"))
+    b_bus.subscribe("t:*", lambda e: None, QdEventSubscribeOptions(group="mail.send", source="test"))
     await b.tick()
     await a.tick()
     assert a.problems() == [] and ("no_consumer:mail.send", False) in reports.calls
@@ -268,7 +268,7 @@ async def test_beats_never_overlap_and_the_loop_survives_a_failing_beat_logging_
 
     copies.source.status = status
     await bus.start()
-    with caplog.at_level(logging.WARNING, logger="qodalis_cli.events.copies"):
+    with caplog.at_level(logging.WARNING, logger="qodalis_server.events.copies"):
         copies.start()
         for _ in range(3):
             for _ in range(200):
@@ -316,7 +316,7 @@ async def test_start_sends_a_heartbeat_at_once_and_every_beat_after_the_wait_sto
 
 
 def test_live_and_ready_need_no_sign_in_copies_needs_admin_access_and_ready_is_503_until_the_server_started():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     protect(cli)
     not_started = TestClient(cli.app, base_url="http://localhost")
     assert not_started.get(f"{STATUS}/live").json() == {"status": "ok"}
@@ -336,7 +336,7 @@ def test_live_and_ready_need_no_sign_in_copies_needs_admin_access_and_ready_is_5
 
 
 def test_events_stats_answers_copies_and_a_command_sums_too():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     with TestClient(cli.app, base_url="http://localhost") as c:
         body = c.get(f"{V1}/events/stats").json()
         assert body["copies"] == 1
@@ -404,7 +404,7 @@ async def test_a_copy_sending_more_than_20_lines_a_second_is_cut_off_on_both_sid
     assert len(got_b) == LOG_REMOTE_PER_SECOND + 1
     # the receiver limits a peer that is not limited by its own sender
     for i in range(30):
-        b._receive(create_cli_event("log:remote", {"instanceId": "rogue", "level": "ERROR", "message": f"m{i}"}, None, None))
+        b._receive(create_qd_event("log:remote", {"instanceId": "rogue", "level": "ERROR", "message": f"m{i}"}, None, None))
     assert len([e for e in got_b if e["instanceId"] == "rogue"]) == LOG_REMOTE_PER_SECOND
     await a_bus.stop()
     await b_bus.stop()
@@ -422,9 +422,9 @@ def test_a_forwarded_line_is_data_from_a_peer_the_level_must_be_warn_or_error_te
 
 
 async def test_nothing_is_forwarded_on_the_memory_transport():
-    from qodalis_cli.services.cli_event_bus import CliEventBus
+    from qodalis_server.services.qd_event_bus import QdEventBus
 
-    bus = CliEventBus()
+    bus = QdEventBus()
     sent: list = []
     bus.subscribe("log:remote", lambda e: sent.append(e))
     RemoteLogs(bus, lambda: None).start()

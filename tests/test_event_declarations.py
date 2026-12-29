@@ -8,13 +8,13 @@ import re
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_audit import CliAuditBuilder
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_tasks import TASKS_EVENTS, CliTasksBuilder
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server import create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_audit import QdAuditBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_tasks import TASKS_EVENTS, QdTasksBuilder
+from qodalis_server_users import QdUsersBuilder
 
 from .command_helpers import run_command
 
@@ -22,7 +22,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
 def test_the_core_declares_its_events_and_the_events_command_lists_them():
-    cli = create_cli_server()
+    cli = create_qd_server()
     catalog = cli.event_catalog
     assert catalog.find("command:executed").source == "core"
     with TestClient(cli.app) as client:
@@ -55,11 +55,11 @@ def test_every_type_in_the_readme_event_tables_is_declared():
     expected = sorted(t for t in types if t.split(":")[0] in namespaces and not re.search(r":(read|write|manage|clear|execute)$", t))
     assert len(expected) > 20
 
-    cli = create_cli_server()
-    cli.mount_plugin(CliJobsBuilder().build())
-    cli.mount_plugin(CliAuditBuilder().build())
-    cli.mount_plugin(CliUsersBuilder().set_default_admin_password("rootpass1").build())
-    admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-declaration-tests-1234567").build(
+    cli = create_qd_server()
+    cli.mount_plugin(QdJobsBuilder().build())
+    cli.mount_plugin(QdAuditBuilder().build())
+    cli.mount_plugin(QdUsersBuilder().set_default_admin_password("rootpass1").build())
+    admin = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-declaration-tests-1234567").build(
         AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder),
     )
     admin.log_buffer.uninstall_handler()
@@ -75,8 +75,8 @@ def test_every_type_in_the_readme_event_tables_is_declared():
 def test_the_tasks_plugin_declares_its_events():
     """The events of the tasks plugin are in the catalog under the group Tasks, for every signed-in account (each publish narrows them to the people who can
     see the project)."""
-    cli = create_cli_server()
-    cli.mount_plugin(CliTasksBuilder().set_console_dir(False).build())
+    cli = create_qd_server()
+    cli.mount_plugin(QdTasksBuilder().set_console_dir(False).build())
     types = ["task:created", "task:updated", "task:moved", "task:deleted", "task:commented", "task:mentions-read", "task:project-changed"]
     assert [e.type for e in TASKS_EVENTS] == types
     for type_ in types:

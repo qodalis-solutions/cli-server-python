@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from .data_explorer_timing import assert_linear
-from qodalis_cli_data_explorer.data_explorer_policy import (
+from qodalis_server_data_explorer.data_explorer_policy import (
     MAX_DEPTH,
     is_sql_name_allowed,
     masked_column_error,
@@ -21,9 +21,9 @@ from qodalis_cli_data_explorer.data_explorer_policy import (
     sql_reading_for,
     tokenize_sql,
 )
-from qodalis_cli_data_explorer.data_explorer_policy_ops import statement_refusal_sync
-from qodalis_cli_data_explorer.policy.sql_grammar import NamePart
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
+from qodalis_server_data_explorer.data_explorer_policy_ops import statement_refusal_sync
+from qodalis_server_data_explorer.policy.sql_grammar import NamePart
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions
 
 
 def options(dialect: str | None, **extra: Any) -> DataExplorerProviderOptions:

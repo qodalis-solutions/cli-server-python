@@ -7,8 +7,8 @@ import json
 import time
 from typing import Any
 
-from qodalis_cli_flows import SYSTEM_CALLER
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCaller
+from qodalis_server_flows import SYSTEM_CALLER
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE, QdCaller
 
 from .command_helpers import run_command
 from .flows_api_helpers import BOOM, HELLO, WAITER, rig
@@ -75,7 +75,7 @@ def test_stats_blocks_and_text_json_is_the_service_answer_range_a_bad_range_the_
 
 
 def test_stats_durations_are_shown_as_ms_or_seconds_with_halves_rounded_up() -> None:
-    from qodalis_cli_flows.commands import _ms
+    from qodalis_server_flows.commands import _ms
 
     assert [_ms(v) for v in (None, 0, 840, 999, 1000, 1125, 4100, 9995, 10_000, 10_250, 12_349, 61_000)] == ["-", "0 ms", "840 ms", "999 ms", "1.00 s", "1.13 s", "4.10 s", "9.99 s", "10.0 s", "10.3 s", "12.3 s", "61.0 s"]
 
@@ -213,9 +213,9 @@ def test_permissions_refused_through_the_gate_and_through_the_executor_for_a_cal
         assert (bare.status, bare.exit_code) == (200, 1) and "flows:read" in bare.text
         # the executor sees the same permissions, with the caller's
         executor = r.cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)
-        denied = call(r, executor.execute, "flows publish hello", CliCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
+        denied = call(r, executor.execute, "flows publish hello", QdCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
         assert denied.exit_code == 1 and "permission_denied: flows:publish" in json.dumps([o if isinstance(o, dict) else o.model_dump() for o in denied.outputs])
-        allowed = call(r, executor.execute, "flows list --json", CliCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
+        allowed = call(r, executor.execute, "flows list --json", QdCaller(user_id="u", user_name="u", permissions=["commands:execute", "flows:read"]))
         assert allowed.exit_code == 0
 
 
@@ -224,7 +224,7 @@ def test_commands_executor_round_trip_quotes_and_json_with_spaces_survive_the_pa
         r.make("hello")
         r.make("nightly")
         executor = r.cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)
-        caller = CliCaller(user_id="u", user_name="u", permissions=["*"])
+        caller = QdCaller(user_id="u", user_name="u", permissions=["*"])
         ran = call(r, executor.execute, """flows run hello --input '{"name":"Ana Maria"}' --wait""", caller)
         assert ran.exit_code == 0 and "Hello, Ana Maria!" in json.dumps([o if isinstance(o, dict) else o.model_dump() for o in ran.outputs])
         refused = call(r, executor.execute, "flows delete nightly", caller)

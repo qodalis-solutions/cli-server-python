@@ -1,13 +1,13 @@
 """Settings catch up (contract 36): a failed reload is tried again with a backoff, and a copy compares its sections' versions with the store
-on a timer.  Ported from cli-server-node ``config-reloader.test.ts``; the timers are a fake scheduler the test fires by hand."""
+on a timer.  Ported from server-node ``config-reloader.test.ts``; the timers are a fake scheduler the test fires by hand."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
-from qodalis_cli.config.config_reloader import ConfigReloader, ConfigReloaderOptions
-from qodalis_cli_server_abstractions.config import ICliConfigStore, InMemoryConfigStore
+from qodalis_server.config.config_reloader import ConfigReloader, ConfigReloaderOptions
+from qodalis_server_abstractions.config import IQdConfigStore, InMemoryConfigStore
 
 
 class FakeScheduler:
@@ -30,7 +30,7 @@ class FakeScheduler:
         timer["fn"]()
 
 
-def fake_provider(store: ICliConfigStore, held: dict[str, int], failures: Optional[dict[str, int]] = None):
+def fake_provider(store: IQdConfigStore, held: dict[str, int], failures: Optional[dict[str, int]] = None):
     calls: list[str] = []
 
     class Provider:
@@ -57,7 +57,7 @@ def fake_provider(store: ICliConfigStore, held: dict[str, int], failures: Option
     return Provider(), calls
 
 
-def rig(store: ICliConfigStore, held: dict[str, int], failures: Optional[dict[str, int]] = None):
+def rig(store: IQdConfigStore, held: dict[str, int], failures: Optional[dict[str, int]] = None):
     provider, calls = fake_provider(store, held, failures)
     health = SimpleNamespace(oks=0, failures=[])
     health.ok = lambda: setattr(health, "oks", health.oks + 1)

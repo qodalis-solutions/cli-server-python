@@ -1,24 +1,24 @@
-# qodalis-cli-jobs
+# qodalis-server-jobs
 
-Background job scheduling plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Provides cron and interval-based job scheduling, execution history, retry policies, and a REST API for management.
+Background job scheduling plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Provides cron and interval-based job scheduling, execution history, retry policies, and a REST API for management.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-jobs
+pip install qodalis-server-jobs
 ```
 
 ## Quick Start
 
-1. Implement `ICliJob`:
+1. Implement `IQdJob`:
 
 ```python
-from qodalis_cli_server_abstractions.jobs import ICliJob, ICliJobExecutionContext
+from qodalis_server_abstractions.jobs import IQdJob, IQdJobExecutionContext
 import asyncio
 
-class HealthCheckJob(ICliJob):
+class HealthCheckJob(IQdJob):
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         context.logger.info("Running health check...")
         # your logic here
@@ -28,14 +28,14 @@ class HealthCheckJob(ICliJob):
 2. Build the plugin and mount it:
 
 ```python
-from qodalis_cli_server_abstractions.jobs import CliJobOptions
-from qodalis_cli_jobs import CliJobsBuilder
+from qodalis_server_abstractions.jobs import QdJobOptions
+from qodalis_server_jobs import QdJobsBuilder
 
 jobs_plugin = (
-    CliJobsBuilder()
+    QdJobsBuilder()
     .add_job(
         HealthCheckJob(),
-        CliJobOptions(
+        QdJobOptions(
             name="health-check",
             description="Periodic health check",
             group="monitoring",
@@ -46,7 +46,7 @@ jobs_plugin = (
     .build()
 )
 
-# Using create_cli_server:
+# Using create_qd_server:
 result.mount_plugin(jobs_plugin)
 
 # Or on an existing FastAPI app:
@@ -57,14 +57,14 @@ await jobs_plugin.scheduler.start()
 
 ### Inside a job
 
-The `ICliJobExecutionContext` gives a run:
+The `IQdJobExecutionContext` gives a run:
 
 - `logger`: the run's log lines (`info`, `warning`, ...), kept with the execution.
 - `properties`: the run's own values, saved with the execution (whatever its outcome) and returned by the API, e.g. `context.properties["items"] = 32`. Values must serialize to JSON.
 - `discard()`: leaves a completed run out of the history, for a frequent job whose run found nothing to do. Failed runs are always kept; the job's last run is still updated.
 
 ```python
-class SyncOrdersJob(ICliJob):
+class SyncOrdersJob(IQdJob):
     async def execute_async(self, context, cancellation_event):
         synced = await sync_orders()
         if synced == 0:
@@ -73,7 +73,7 @@ class SyncOrdersJob(ICliJob):
         context.properties["synced"] = synced
 ```
 
-To run a job from your own code (e.g. when something happened), use the plugin's scheduler (`ICliJobScheduler`):
+To run a job from your own code (e.g. when something happened), use the plugin's scheduler (`IQdJobScheduler`):
 `await jobs_plugin.scheduler.trigger("sync-orders")`; `scheduler.jobs` lists the registrations with their status.
 Python has no service container, so there is no per-run service scope (the .NET `context.Services`).
 
@@ -95,7 +95,7 @@ Python has no service container, so there is no per-run service scope (the .NET 
 | `timeout` | `str \| None` | `None` | Max execution duration (same format as interval) |
 | `overlap_policy` | `str` | `skip` | What a due run does when every slot is taken: `skip`, `queue` or `cancel` (see [Concurrency](#concurrency)) |
 | `max_concurrent_runs` | `int` | `1` | Runs of the job at the same time (an integer >= 1) |
-| `history` | `CliJobHistoryOptions \| None` | `None` | The job's own history retention (see [History Retention](#history-retention)) |
+| `history` | `QdJobHistoryOptions \| None` | `None` | The job's own history retention (see [History Retention](#history-retention)) |
 
 ## Time zone of a cron schedule
 
@@ -136,10 +136,10 @@ published for them.
 The plugin keeps every run unless history retention is configured (off by default). Set it on the builder:
 
 ```python
-from qodalis_cli_server_abstractions.jobs import CliJobHistoryOptions, JobHistoryRetention
+from qodalis_server_abstractions.jobs import QdJobHistoryOptions, JobHistoryRetention
 
 plugin = (
-    CliJobsBuilder()
+    QdJobsBuilder()
     .set_history_retention(JobHistoryRetention(
         max_age="30d",              # delete runs older than this
         max_runs_per_job=500,       # keep at most this many runs per job (newest kept)
@@ -147,10 +147,10 @@ plugin = (
         failed_max_runs_per_job=None,
         prune_interval="6h",        # how often the plugin prunes (default "1d")
     ))
-    .add_job(FetchJob(), CliJobOptions(id="fetch", interval="30m",
-                                       history=CliJobHistoryOptions(max_runs_per_job=50)))
-    .add_job(ReportJob(), CliJobOptions(id="monthly-report", schedule="0 0 1 * *",
-                                        history=CliJobHistoryOptions(keep_all=True)))
+    .add_job(FetchJob(), QdJobOptions(id="fetch", interval="30m",
+                                       history=QdJobHistoryOptions(max_runs_per_job=50)))
+    .add_job(ReportJob(), QdJobOptions(id="monthly-report", schedule="0 0 1 * *",
+                                        history=QdJobHistoryOptions(keep_all=True)))
     .build()
 )
 ```
@@ -165,7 +165,7 @@ plugin = (
   against `max_runs_per_job`, newest first.
 - **Never deleted:** running executions and the latest run of each job (they still take a place in the count).
 - Runs of job ids that are no longer registered follow the global limits, so the history of removed jobs does not grow.
-- **Per job:** `CliJobOptions.history` (`CliJobHistoryOptions`, the same four limits plus `keep_all`). A field set there
+- **Per job:** `QdJobOptions.history` (`QdJobHistoryOptions`, the same four limits plus `keep_all`). A field set there
   replaces the global one for that job; `keep_all=True` keeps every run. Per-job limits work without global ones.
 - With any limit in effect (global, or a job's `history` with a limit; `keep_all` alone does not count), the plugin
   registers the system job **`jobs:prune-history`** (id and name, group `system`, tag `system`, interval
@@ -185,12 +185,12 @@ with `maxAge`, `maxRunsPerJob`, `failedMaxAge` and `failedMaxRunsPerJob`, change
 `config set jobs.history.maxAge 30d` or MCP `config_set`; the next `jobs:prune-history` run applies them
 (`scheduler.set_history_defaults(retention)`). `pruneInterval` is read-only (set in code). Changes are kept in the
 server's config store, so they survive a restart with a file, database or Redis store;
-`CliJobsBuilder().set_config_store(store)` gives the provider a store of its own instead of the server's default one
-(the host's `CliServerConfigOptions(stores={"jobs": ...})` still wins).
+`QdJobsBuilder().set_config_store(store)` gives the provider a store of its own instead of the server's default one
+(the host's `QdServerConfigOptions(stores={"jobs": ...})` still wins).
 
 ## REST API
 
-All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qcli/jobs`).
+All endpoints are mounted at the plugin's built-in prefix (`/api/v1/qd/jobs`).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -223,7 +223,7 @@ attempts (retry delays), when `runningExecutionIds` is empty; a trigger is refus
 `running`, `paused`, `stopped` or `failing` (the last run failed); anything else on `/stats` is 400 `INVALID_QUERY`), `tag` (repeatable, all must match) and
 `group`. They combine with AND and with `job`; a filter that matches no job answers empty results, not every job. On
 `/executions` only `all`, `active`, `paused`, `stopped` and `failing` pick jobs; `running` and every other value (`failed`,
-`completed`, ...) is the run-status filter as before. The server announces the filters in `GET /api/qcli/capabilities` (and the versioned one) as
+`completed`, ...) is the run-status filter as before. The server announces the filters in `GET /api/qd/capabilities` (and the versioned one) as
 `"jobs": { "filters": ["search", "status", "tag", "group"] }` when the jobs plugin is mounted (the plugin result's `job_filters`). Executions carry `properties`, the job's own
 values. `GET /stats` counts every run started in `[since, until)` (it pages through the storage's execution query, so
 any storage works) per time column by outcome (`succeeded`, `failed`, `cancelled`, `running`), with totals and per-job
@@ -256,13 +256,13 @@ When mounted with `result.mount_plugin(jobs_plugin)` on a server with the MCP en
 
 ## Custom Storage
 
-By default, execution history is stored in memory. Provide a custom `ICliJobStorageProvider` for persistence:
+By default, execution history is stored in memory. Provide a custom `IQdJobStorageProvider` for persistence:
 
 ```python
 plugin = (
-    CliJobsBuilder()
+    QdJobsBuilder()
     .set_storage_provider(MyDatabaseStorageProvider())
-    .add_job(HealthCheckJob(), CliJobOptions(name="health-check", interval="30s"))
+    .add_job(HealthCheckJob(), QdJobOptions(name="health-check", interval="30s"))
     .build()
 )
 ```
@@ -290,11 +290,11 @@ logs in its lists.
 ## Console page
 
 The Qodalis Console's Jobs page is the module `@qodalis/console-module-jobs` (formerly
-`@qodalis/cli-dashboard-module-jobs`), embedded in this package (`qodalis_cli_jobs/console`, copied at build by
+`@qodalis/cli-dashboard-module-jobs`), embedded in this package (`qodalis_server_jobs/console`, copied at build by
 `scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
-under either name) and served at `/qcli/modules/jobs`, outside the API, when the plugin is mounted; it is listed as a
+under either name) and served at `/qd/modules/jobs`, outside the API, when the plugin is mounted; it is listed as a
 Console extension (permission `jobs:read`), with cards on the Overview (`widgets`: `overview`), entries in the command
-palette (`palette`) and a search (`/?q=`). `CliJobsBuilder().set_console_dir(path)` serves another build,
+palette (`palette`) and a search (`/?q=`). `QdJobsBuilder().set_console_dir(path)` serves another build,
 `set_console_dir(False)` leaves the page out.
 
 The old names still work: `set_dashboard_dir`, the result's `dashboard_pages` and `JOBS_DASHBOARD_PAGE`.
@@ -330,12 +330,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_jobs import plugin as jobs
+from qodalis_server_jobs import plugin as jobs
 
 builder.add_plugin(jobs, {...})
 ```
 
-Entry point `jobs = "qodalis_cli_jobs.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `jobs = "qodalis_server_jobs.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (the run history retention is the provider `jobs`; the settings below are the provider `jobs-definitions`, section `settings`;
 `config set jobs-definitions.settings.<key> <value>`, `database` needs a restart):
 
@@ -365,17 +365,17 @@ notify_on_failure: true
 ```
 
 - **Kinds** (`run.type`): `command` (commands in order, `continue_on_error`), `http` (`method`, `url`, `headers`, `body`, `expect_status`; guarded against private addresses, `httpAllowedHosts`), `flow` (starts a published flow and waits for it; needs the flows plugin, cancelling the job run cancels the flow run) and, with the flows plugin, **any action**: `action.notify`, `action.publishEvent` (source `jobs`, the execution id as correlation id), every plugin, host and custom action step (`messaging.send`, `jobs.trigger`, `custom.<name>`, ...) whose ports are `out` or `out` and `error`; never a trigger or control step, and not `action.command`/`action.http` (they are the kinds `command` and `http`). Its settings go under `with`; the job's `permissions` must cover what the type needs.
-- **Parameters** (`params`): the shared parameter list (`name`, `title`, `description`, `type` string|text|number|boolean|select|json, `required`, `default`, `options`). `POST /jobs/{id}/trigger`, `POST /jobs/definitions/{id}/test`, `jobs trigger <id> --params <json>`, `jobs definitions test <name> --params <json>` and the MCP tools `jobs_trigger` and `jobs_definitions_test` take `{ params }` (400 `invalid_input` with the field; defaults fill the rest); a scheduled, interval or event run uses the defaults, so a required parameter without a default on such a job is an issue at save. The run's properties record the values. A code job may declare `params` (a `params` property of its `ICliJob`) and gets the checked values in `context.params`; `GET /jobs` carries `params` so the Console can build the trigger form.
+- **Parameters** (`params`): the shared parameter list (`name`, `title`, `description`, `type` string|text|number|boolean|select|json, `required`, `default`, `options`). `POST /jobs/{id}/trigger`, `POST /jobs/definitions/{id}/test`, `jobs trigger <id> --params <json>`, `jobs definitions test <name> --params <json>` and the MCP tools `jobs_trigger` and `jobs_definitions_test` take `{ params }` (400 `invalid_input` with the field; defaults fill the rest); a scheduled, interval or event run uses the defaults, so a required parameter without a default on such a job is an issue at save. The run's properties record the values. A code job may declare `params` (a `params` property of its `IQdJob`) and gets the checked values in `context.params`; `GET /jobs` carries `params` so the Console can build the trigger form.
 - **Templates**: every text of `run` (not keys) is a template of the shared expression language over `{ params, job: { id, name }, run: { id }, event?, secrets? }` (`event` for an `on_event` job: `type`, `data`, `id`; `secrets` only with the flows plugin, masked in the log). It works without the flows plugin; a kind `flow` passes its templated `input`; `jobs.trigger` takes `params` for the job it starts.
 - **When**: exactly one of `schedule` (cron, `time_zone`), `interval` (at least `10s`) or `on_event` (an event type or `namespace:*`, with an optional `filter` expression, which needs the flows plugin). None of them: manual only.
 - **Identity and permissions**: a run executes as `job:<name>` with exactly the `permissions` listed. Saving needs `jobs:edit` (testing a definition and triggering need `jobs:manage`), and an editor cannot grant a permission they lack (403 `permission_escalation`). Files and the system are trusted.
 - **Versions**: every save is a version (`definitionVersion` is recorded on each run); `expectedRevision` guards against lost updates (409 `conflict` with the current `revision`); a version can be restored (saved as a new one).
-- **Storage**: `<dataDir>/jobs/definitions.json` (atomic writes) or, with the `database` setting (or `use_database` / `use_connection`), the tables `QcliJobDefinitions` and `QcliJobDefinitionVersions` (migration source `qcli-jobs`).
+- **Storage**: `<dataDir>/jobs/definitions.json` (atomic writes) or, with the `database` setting (or `use_database` / `use_connection`), the tables `QdJobDefinitions` and `QdJobDefinitionVersions` (migration source `qd-jobs`).
 - **Files**: `add_job_files(globs)`, `add_job_directory(dir)`, `add_package_jobs`, or the settings `definitionFiles` / `definitionDirectory` (relative to the data directory). A job file is always read-only and follows its file (there is no `definitionMode` for jobs). A broken file keeps the last good job and raises the attention item `jobs.source` and the notification `jobs:source:<id>`; a removed file unregisters the job and keeps its history. Files are checked by polling every 2 seconds.
 - **Notifications**: `notify_on_failure` raises `jobs:failed:<name>` after the last attempt and resolves it on the next good run.
 - **Scheduler limits**: runtime jobs default to no retry, always have a timeout (default `5m`, at most `24h`), and `on_event` jobs are started by the event bus through the scheduler's manual trigger. The test route runs the job once directly (not in the history, no retries or overlap policy).
 
-### Definitions API (`/api/v1/qcli/jobs/definitions`)
+### Definitions API (`/api/v1/qd/jobs/definitions`)
 
 | Method | Path | Permission | Answer |
 |---|---|---|---|

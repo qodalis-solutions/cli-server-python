@@ -6,8 +6,8 @@ import json
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions.cache import CACHE_MISS
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions.cache import CACHE_MISS
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -33,7 +33,7 @@ def rig(c, cli):
 
 
 def test_stats_list_main_and_local_and_no_namespace_carries_the_local_suffix():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as c:
         h, _ = rig(c, cli)
@@ -47,7 +47,7 @@ def test_stats_list_main_and_local_and_no_namespace_carries_the_local_suffix():
 
 
 def test_keys_entry_delete_and_clear_work_on_local_and_an_unknown_store_is_400():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as c:
         h, _ = rig(c, cli)
@@ -65,7 +65,7 @@ def test_keys_entry_delete_and_clear_work_on_local_and_an_unknown_store_is_400()
 
 
 def test_a_principal_and_a_per_token_answer_are_private_in_every_store_by_route_and_by_command():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as c:
         h, token = rig(c, cli)
@@ -78,7 +78,7 @@ def test_a_principal_and_a_per_token_answer_are_private_in_every_store_by_route_
 
 
 def test_the_cache_command_takes_store_for_stats_keys_get_and_clear():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as c:
         _, token = rig(c, cli)
@@ -90,7 +90,7 @@ def test_the_cache_command_takes_store_for_stats_keys_get_and_clear():
 
 
 def test_items_of_the_keys_list_carry_private_for_private_entries_only():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as c:
         h, _ = rig(c, cli)

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qodalis_cli_tasks.ranks import is_rank
+from qodalis_server_tasks.ranks import is_rank
 
 from .tasks_api_helpers import expect, make_project, make_task, match, status_of, world
 

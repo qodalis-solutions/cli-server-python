@@ -6,12 +6,12 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
-from qodalis_cli.abstractions import CliCommandProcessor
-from qodalis_cli.models import CliServerResponse
-from qodalis_cli.models.cli_server_output import CliServerTextOutput
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
+from qodalis_server.abstractions import CliCommandProcessor
+from qodalis_server.models import CliServerResponse
+from qodalis_server.models.cli_server_output import CliServerTextOutput
 
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
 
@@ -42,7 +42,7 @@ class _Leaf(CliCommandProcessor):
 
 
 def _tools(processors: list) -> list[str]:
-    cli = create_cli_server(CliServerOptions(mcp=CliMcpOptions(), configure=lambda b: [b.add_processor(p) for p in processors] and None))
+    cli = create_qd_server(QdServerOptions(mcp=QdMcpOptions(), configure=lambda b: [b.add_processor(p) for p in processors] and None))
     with TestClient(cli.app) as client:
         res = client.post(MCP, headers=HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         assert res.status_code == 200

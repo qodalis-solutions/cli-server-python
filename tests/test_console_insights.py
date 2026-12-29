@@ -13,27 +13,27 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.services.cli_command_usage import CliCommandUsageTracker
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_admin.services.log_ring_buffer import LogEntry, LogRingBuffer
-from qodalis_cli_admin.services.status_history import MAX_SAMPLES, StatusHistory
-from qodalis_cli_audit import CliAuditBuilder, InMemoryAuditStore
-from qodalis_cli_jobs import CliJobsBuilder, InMemoryJobStorageProvider
-from qodalis_cli_jobs.job_stats import outcome_of
-from qodalis_cli_server_abstractions.audit import AuditEntry, AuditQueryOptions
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobOptions,
-    ICliJob,
-    ICliJobExecutionContext,
-    ICliJobStorageProvider,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.services.cli_command_usage import CliCommandUsageTracker
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_admin.services.log_ring_buffer import LogEntry, LogRingBuffer
+from qodalis_server_admin.services.status_history import MAX_SAMPLES, StatusHistory
+from qodalis_server_audit import QdAuditBuilder, InMemoryAuditStore
+from qodalis_server_jobs import QdJobsBuilder, InMemoryJobStorageProvider
+from qodalis_server_jobs.job_stats import outcome_of
+from qodalis_server_abstractions.audit import AuditEntry, AuditQueryOptions
+from qodalis_server_abstractions.jobs import (
+    QdJobOptions,
+    IQdJob,
+    IQdJobExecutionContext,
+    IQdJobStorageProvider,
     JobExecution,
 )
 
 from .conftest import EchoProcessor, FailingProcessor, StreamProcessor
 
 UTC = datetime.timezone.utc
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 JOBS = BASE + "/jobs"
 DAY = datetime.datetime(2026, 11, 4, tzinfo=UTC)
 SINCE = "2026-11-04T00:00:00Z"
@@ -55,12 +55,12 @@ def assert_error(res, status: int = 400) -> None:
 # =========================================================================
 
 
-class _NoopJob(ICliJob):
-    async def execute_async(self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event) -> None:
+class _NoopJob(IQdJob):
+    async def execute_async(self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event) -> None:
         return None
 
 
-class _PerJobOnlyStorage(ICliJobStorageProvider):
+class _PerJobOnlyStorage(IQdJobStorageProvider):
     """Only the required methods: the default cross-job query raises without
     job ids, so the scheduler merges per job."""
 
@@ -109,12 +109,12 @@ SAMPLE_RUNS = [
 ]
 
 
-async def _jobs_client(storage: ICliJobStorageProvider, runs: list[JobExecution]):
+async def _jobs_client(storage: IQdJobStorageProvider, runs: list[JobExecution]):
     plugin = (
-        CliJobsBuilder()
+        QdJobsBuilder()
         .set_storage_provider(storage)
-        .add_job(_NoopJob(), CliJobOptions(name="a", group="Reports"))
-        .add_job(_NoopJob(), CliJobOptions(name="b", group="other"))
+        .add_job(_NoopJob(), QdJobOptions(name="a", group="Reports"))
+        .add_job(_NoopJob(), QdJobOptions(name="b", group="other"))
         .build()
     )
     for run in runs:
@@ -322,8 +322,8 @@ class TestLogHistogram:
         assert log_buffer.query(service="api")[1] == 0
 
     async def test_endpoint(self, log_buffer) -> None:
-        server = create_cli_server(CliServerOptions())
-        plugin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("x" * 40).build(AdminBuildDeps(
+        server = create_qd_server(QdServerOptions())
+        plugin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("x" * 40).build(AdminBuildDeps(
             registry=server.registry, event_socket_manager=server.event_socket_manager, builder=server.builder,
         ))
         for entry in list(log_buffer._buffer):
@@ -459,8 +459,8 @@ class TestStatusHistory:
         assert len(history.samples) == count
 
     def test_runs_with_the_app_lifespan(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("y" * 40).build(AdminBuildDeps(
+        result = create_qd_server(QdServerOptions())
+        admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("y" * 40).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
         result.mount_plugin(admin)
@@ -488,8 +488,8 @@ class TestStatusHistory:
         assert not history.running
 
     def test_minutes_are_clamped(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        admin = CliAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("y" * 40).build(AdminBuildDeps(
+        result = create_qd_server(QdServerOptions())
+        admin = QdAdminBuilder().set_credentials("admin", "pass").set_jwt_secret("y" * 40).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder,
         ))
         result.mount_plugin(admin)
@@ -524,7 +524,7 @@ def _server_client() -> TestClient:
         builder.add_processor(FailingProcessor())
         builder.add_processor(StreamProcessor())
 
-    return TestClient(create_cli_server(CliServerOptions(configure=configure)).app)
+    return TestClient(create_qd_server(QdServerOptions(configure=configure)).app)
 
 
 class TestCommandUsage:
@@ -596,18 +596,18 @@ class TestCommandUsage:
         def configure(builder):
             builder.add_processor(EchoProcessor())
 
-        result = create_cli_server(CliServerOptions(configure=configure, mcp=True))
+        result = create_qd_server(QdServerOptions(configure=configure, mcp=True))
         with TestClient(result.app) as client:
             headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-            client.post("/api/qcli/mcp", headers=headers, content=json.dumps({
+            client.post("/api/qd/mcp", headers=headers, content=json.dumps({
                 "jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},
             }))
-            tools = client.post("/api/qcli/mcp", headers=headers, content=json.dumps({
+            tools = client.post("/api/qd/mcp", headers=headers, content=json.dumps({
                 "jsonrpc": "2.0", "id": 2, "method": "tools/list",
             })).json()["result"]["tools"]
             echo = next(t["name"] for t in tools if "echo" in t["name"])
-            client.post("/api/qcli/mcp", headers=headers, content=json.dumps({
+            client.post("/api/qd/mcp", headers=headers, content=json.dumps({
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": echo, "arguments": {}},
             }))
             stats = client.get(f"{BASE}/commands/stats").json()["commands"]
@@ -631,8 +631,8 @@ class TestAuditTimeFilter:
         assert names(await store.get_entries(AuditQueryOptions(from_=1000, to=5000, limit=1, offset=1))) == ["3000"]
 
     def test_api_from_to_iso_and_epoch(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        audit = CliAuditBuilder().build()
+        result = create_qd_server(QdServerOptions())
+        audit = QdAuditBuilder().build()
         result.mount_plugin(audit)
         start = int(DAY.timestamp() * 1000)
         hour = 3_600_000

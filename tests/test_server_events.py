@@ -12,31 +12,31 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import (
-    CliEvent,
-    CliEventPublishOptions,
-    CliEventAudience,
-    CliEventBus,
-    CliServerOptions,
-    ICliEventBus,
+from qodalis_server import (
+    QdEvent,
+    QdEventPublishOptions,
+    QdEventAudience,
+    QdEventBus,
+    QdServerOptions,
+    IQdEventBus,
     InMemoryFileStorageProvider,
-    cli_event_pattern_matches,
-    create_cli_server,
+    qd_event_pattern_matches,
+    create_qd_server,
 )
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE, CliEventCatalog
-from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
+from qodalis_server.events import EVENTS_CATALOG_SERVICE, QdEventCatalog
+from qodalis_server_abstractions import QdEventDeclaration, event_fields
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli.filesystem.event_publishing_provider import EventPublishingFileStorageProvider
-from qodalis_cli_audit import AuditEntry, CliAuditBuilder
-from qodalis_cli_jobs import CliJobScheduler, CliJobsBuilder, InMemoryJobStorageProvider
-from qodalis_cli_server_abstractions import CliCommandProcessor, ICliStreamCommandProcessor, cli_event_bus_with_source
-from qodalis_cli_server_abstractions.jobs import CliJobOptions, ICliJob
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+from qodalis_server.filesystem.event_publishing_provider import EventPublishingFileStorageProvider
+from qodalis_server_audit import AuditEntry, QdAuditBuilder
+from qodalis_server_jobs import QdJobScheduler, QdJobsBuilder, InMemoryJobStorageProvider
+from qodalis_server_abstractions import CliCommandProcessor, ICliStreamCommandProcessor, qd_event_bus_with_source
+from qodalis_server_abstractions.jobs import QdJobOptions, IQdJob
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-BASE = "/api/v1/qcli"
-EVENTS = "/ws/v1/qcli/events"
-MCP = "/api/qcli/mcp"
+BASE = "/api/v1/qd"
+EVENTS = "/ws/v1/qd/events"
+MCP = "/api/qd/mcp"
 ROOT_PASS = "rootpass1"
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 
@@ -44,7 +44,7 @@ ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 def declare(result: Any, event_type: str, audience: Any, *fields: str) -> None:
     """Declares a test type in the server's catalog (an undeclared type is internal and reaches no socket)."""
     catalog = result.event_catalog
-    catalog.add("tests", [CliEventDeclaration(
+    catalog.add("tests", [QdEventDeclaration(
         event_type, f"test event {event_type}", "Tests", audience=audience, publishable=True,
         schema=event_fields(*fields) if fields else None,
     )])
@@ -73,18 +73,18 @@ class TestPatternMatching:
         ("user:created", "job:*", False),
     ])
     def test_matches(self, event_type: str, pattern: str, expected: bool):
-        assert cli_event_pattern_matches(event_type, pattern) is expected
+        assert qd_event_pattern_matches(event_type, pattern) is expected
 
 
 class TestBus:
     def test_is_an_event_bus(self):
-        assert isinstance(CliEventBus(), ICliEventBus)
+        assert isinstance(QdEventBus(), IQdEventBus)
 
     async def test_handlers_run_in_order_with_matching_patterns(self):
-        bus = CliEventBus()
+        bus = QdEventBus()
         calls: list[str] = []
 
-        async def async_handler(event: CliEvent) -> None:
+        async def async_handler(event: QdEvent) -> None:
             calls.append(f"async:{event.type}")
 
         bus.subscribe("job:*", lambda e: calls.append(f"jobs:{e.type}"))
@@ -99,7 +99,7 @@ class TestBus:
         ]
 
     async def test_unsubscribe(self):
-        bus = CliEventBus()
+        bus = QdEventBus()
         calls: list[str] = []
         handler = lambda e: calls.append(e.type)  # noqa: E731
         unsubscribe = bus.subscribe("*", handler)
@@ -110,13 +110,13 @@ class TestBus:
         assert calls == ["x:y"]
 
     async def test_handler_errors_are_isolated(self, caplog: pytest.LogCaptureFixture):
-        bus = CliEventBus()
+        bus = QdEventBus()
         calls: list[str] = []
 
-        def boom(event: CliEvent) -> None:
+        def boom(event: QdEvent) -> None:
             raise RuntimeError("sync boom")
 
-        async def async_boom(event: CliEvent) -> None:
+        async def async_boom(event: QdEvent) -> None:
             raise RuntimeError("async boom")
 
         bus.subscribe("*", boom)
@@ -128,12 +128,12 @@ class TestBus:
         assert "sync boom" in caplog.text and "async boom" in caplog.text
 
     async def test_event_shape_and_flat_wire_format(self):
-        catalog = CliEventCatalog()
-        catalog.add("tests", [CliEventDeclaration("job:completed", "done", "Jobs", audience={"permission": "jobs:read"}, schema=event_fields({"jobId": "string", "duration": "number"}))])
-        bus = CliEventBus(catalog=lambda: catalog)
-        events: list[CliEvent] = []
+        catalog = QdEventCatalog()
+        catalog.add("tests", [QdEventDeclaration("job:completed", "done", "Jobs", audience={"permission": "jobs:read"}, schema=event_fields({"jobId": "string", "duration": "number"}))])
+        bus = QdEventBus(catalog=lambda: catalog)
+        events: list[QdEvent] = []
         bus.subscribe("*", events.append)
-        await bus.publish("job:completed", {"jobId": "a", "duration": 5, "type": "ignored"}, CliEventAudience(user_id="u1"), options=CliEventPublishOptions(source="tests"))
+        await bus.publish("job:completed", {"jobId": "a", "duration": 5, "type": "ignored"}, QdEventAudience(user_id="u1"), options=QdEventPublishOptions(source="tests"))
 
         event = events[0]
         assert event.type == "job:completed"
@@ -147,8 +147,8 @@ class TestBus:
         }
 
     async def test_an_undeclared_type_is_internal(self):
-        bus = CliEventBus(catalog=lambda: CliEventCatalog())
-        events: list[CliEvent] = []
+        bus = QdEventBus(catalog=lambda: QdEventCatalog())
+        events: list[QdEvent] = []
         bus.subscribe("*", events.append)
         await bus.publish("a:b", {"timestamp": "2026-11-06T10:15:00.000Z"})
         await bus.publish("a:b")
@@ -157,20 +157,20 @@ class TestBus:
         assert events[1].audience.internal
 
     async def test_publisher_timestamp_is_kept(self):
-        bus = CliEventBus()
-        events: list[CliEvent] = []
+        bus = QdEventBus()
+        events: list[QdEvent] = []
         bus.subscribe("*", events.append)
         await bus.publish("a:b", {"timestamp": "2026-11-06T10:15:00.000Z"})
         assert events[0].timestamp == "2026-11-06T10:15:00.000Z"
 
     def test_audience_helpers(self):
-        assert CliEventAudience.everyone().is_everyone
-        assert CliEventAudience.with_permission("p") == CliEventAudience(permission="p")
-        assert CliEventAudience.user("u") == CliEventAudience(user_id="u")
+        assert QdEventAudience.everyone().is_everyone
+        assert QdEventAudience.with_permission("p") == QdEventAudience(permission="p")
+        assert QdEventAudience.user("u") == QdEventAudience(user_id="u")
 
     def test_server_exposes_the_bus(self):
-        result = create_cli_server()
-        assert isinstance(result.event_bus, CliEventBus)
+        result = create_qd_server()
+        assert isinstance(result.event_bus, QdEventBus)
         assert result.executor.event_bus is result.event_bus
 
 
@@ -181,8 +181,8 @@ class TestBus:
 MARKER = "test:marker"
 
 
-def _publish(client: TestClient, bus: CliEventBus, event_type: str, data: dict | None = None,
-             audience: CliEventAudience | None = None) -> None:
+def _publish(client: TestClient, bus: QdEventBus, event_type: str, data: dict | None = None,
+             audience: QdEventAudience | None = None) -> None:
     client.portal.call(bus.publish, event_type, data, audience)
 
 
@@ -203,19 +203,19 @@ def _types(messages: list[dict[str, Any]], prefix: str = "test:") -> list[str]:
 
 class TestUnprotectedDelivery:
     def test_every_declared_event_reaches_every_socket(self):
-        result = create_cli_server()
+        result = create_qd_server()
         declare(result, "test:everyone", "authenticated", "n")
         declare(result, "test:permission", {"permission": "jobs:read"}, "n")
         declare(result, "test:user", {"user": True}, "n")
         declare(result, MARKER, "authenticated")
         with TestClient(result.app) as client:
-            with client.websocket_connect(EVENTS) as a, client.websocket_connect("/ws/qcli/events") as b:
+            with client.websocket_connect(EVENTS) as a, client.websocket_connect("/ws/qd/events") as b:
                 for ws in (a, b):
                     assert json.loads(ws.receive_text()) == {"type": "connected"}
                 bus = result.event_bus
                 _publish(client, bus, "test:everyone", {"n": "1"})
                 _publish(client, bus, "test:permission", {"n": "2"})
-                _publish(client, bus, "test:user", {"n": "3"}, CliEventAudience(user_id="u1"))
+                _publish(client, bus, "test:user", {"n": "3"}, QdEventAudience(user_id="u1"))
                 # a type nobody declared is internal: no socket receives it
                 _publish(client, bus, "test:undeclared", {"n": "4"})
                 _publish(client, bus, MARKER)
@@ -227,7 +227,7 @@ class TestUnprotectedDelivery:
                     assert ISO_UTC.match(first["timestamp"])
 
     def test_broadcast_message_goes_through_the_bus(self):
-        result = create_cli_server()
+        result = create_qd_server()
         declare(result, "test:legacy", "authenticated")
         with TestClient(result.app) as client:
             with client.websocket_connect(EVENTS) as ws:
@@ -274,7 +274,7 @@ class _Server:
         return self.c.websocket_connect(f"{EVENTS}?ticket={res.json()['ticket']}")
 
     def publish(self, event_type: str, data: dict | None = None,
-                audience: CliEventAudience | None = None) -> None:
+                audience: QdEventAudience | None = None) -> None:
         _publish(self.c, self.result.event_bus, event_type, data, audience)
 
 
@@ -284,8 +284,8 @@ def _protected_server(**opts: Any):
         builder.add_processor(StreamProcessor())
         builder.set_file_storage_provider(InMemoryFileStorageProvider())
 
-    result = create_cli_server(CliServerOptions(configure=configure, **opts))
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    result = create_qd_server(QdServerOptions(configure=configure, **opts))
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     return result, users
 
@@ -314,9 +314,9 @@ class TestAudienceDelivery:
                 assert json.loads(ws.receive_text())["type"] == "connected"
             srv.publish("test:everyone")
             srv.publish("test:jobs")
-            srv.publish("test:user", audience=CliEventAudience(user_id=bob["id"]))
-            srv.publish("test:user", audience=CliEventAudience(user_id=alice["id"]))
-            srv.publish("test:either", audience=CliEventAudience(user_id=bob["id"]))
+            srv.publish("test:user", audience=QdEventAudience(user_id=bob["id"]))
+            srv.publish("test:user", audience=QdEventAudience(user_id=alice["id"]))
+            srv.publish("test:either", audience=QdEventAudience(user_id=bob["id"]))
             # a user type without a user goes to no socket
             srv.publish("test:user")
             srv.publish(MARKER)
@@ -356,14 +356,14 @@ class TestAudienceDelivery:
 
 
 class Recorder:
-    def __init__(self, bus: CliEventBus) -> None:
-        self.events: list[CliEvent] = []
+    def __init__(self, bus: QdEventBus) -> None:
+        self.events: list[QdEvent] = []
         bus.subscribe("*", self.events.append)
 
-    def of(self, event_type: str) -> list[CliEvent]:
+    def of(self, event_type: str) -> list[QdEvent]:
         return [e for e in self.events if e.type == event_type]
 
-    def one(self, event_type: str) -> CliEvent:
+    def one(self, event_type: str) -> QdEvent:
         found = self.of(event_type)
         assert len(found) == 1, (event_type, [e.type for e in self.events])
         return found[0]
@@ -393,7 +393,7 @@ class TestUsersEvents:
         user_id = res.json()["id"]
         event = rec.one("user:created")
         assert event.data == {"userId": user_id, "username": "dave", "actor": "root"}
-        assert event.audience == CliEventAudience(permission="users:read")
+        assert event.audience == QdEventAudience(permission="users:read")
 
         rec.clear()
         assert c.put(BASE + "/users/dave", headers=_h(root), json={"disabled": True}).status_code == 200
@@ -403,7 +403,7 @@ class TestUsersEvents:
         assert c.post(BASE + "/groups", headers=_h(root), json={"name": "ops"}).status_code == 201
         event = rec.one("group:created")
         assert event.data == {"group": "ops", "actor": "root"}
-        assert event.audience == CliEventAudience(permission="groups:read")
+        assert event.audience == QdEventAudience(permission="groups:read")
         assert c.put(BASE + "/groups/ops", headers=_h(root), json={"description": "Ops"}).status_code == 200
         assert rec.one("group:updated").data["group"] == "ops"
 
@@ -440,18 +440,18 @@ class TestUsersEvents:
         created = rec.one("token:created")
         owner = created.data["userId"]
         assert created.data == {"tokenId": token["id"], "name": "ci", "userId": owner, "actor": "root"}
-        assert created.audience == CliEventAudience(permission="tokens:read", user_id=owner)
+        assert created.audience == QdEventAudience(permission="tokens:read", user_id=owner)
 
         assert srv.c.delete(f"{BASE}/tokens/{token['id']}", headers=_h(root)).status_code == 204
         revoked = rec.one("token:revoked")
         assert revoked.data == {"tokenId": token["id"], "name": "ci", "userId": owner, "actor": "root"}
-        assert revoked.audience == CliEventAudience(permission="tokens:read", user_id=owner)
+        assert revoked.audience == QdEventAudience(permission="tokens:read", user_id=owner)
 
     def test_session_events(self, srv: _Server):
         rec = Recorder(srv.result.event_bus)
         token = srv.root
         opened = rec.one("session:opened")
-        assert opened.audience == CliEventAudience(permission="sessions:read")
+        assert opened.audience == QdEventAudience(permission="sessions:read")
         assert opened.data["username"] == "root"
         session_id = opened.data["sessionId"]
 
@@ -488,7 +488,7 @@ class TestAuditEvents:
         recorded = [e for e in rec.of("audit:recorded") if e.data["event"] == "login"]
         assert len(recorded) == 1
         event = recorded[0]
-        assert event.audience == CliEventAudience(permission="audit:read")
+        assert event.audience == QdEventAudience(permission="audit:read")
         assert event.data["username"] == "root" and "id" in event.data
         assert ISO_UTC.match(event.timestamp)
         # The same entry as the audit API returns it (its time is the event's).
@@ -497,8 +497,8 @@ class TestAuditEvents:
         assert {**entry, "timestamp": None} == {**event.data, "timestamp": None}
 
     def test_audit_plugin_log_and_clear(self):
-        result = create_cli_server()
-        audit = CliAuditBuilder().build()
+        result = create_qd_server()
+        audit = QdAuditBuilder().build()
         result.mount_plugin(audit)
         rec = Recorder(result.event_bus)
         with TestClient(result.app) as client:
@@ -518,7 +518,7 @@ class TestCommandEvents:
         res = srv.c.post(BASE + "/execute", headers=_h(root), json={"command": "echo", "value": "secret-input"})
         assert res.status_code == 200
         event = rec.one("command:executed")
-        assert event.audience == CliEventAudience(permission="audit:read")
+        assert event.audience == QdEventAudience(permission="audit:read")
         assert set(event.data) == {"command", "success", "durationMs", "userId"}
         assert event.data["command"] == "echo" and event.data["success"] is True
         assert event.data["userId"] == user_id
@@ -545,7 +545,7 @@ class TestCommandEvents:
         assert event.data["command"] == "echo" and event.data["userId"] == user_id
 
     def test_unknown_commands_and_unprotected_servers(self):
-        result = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliEchoCommandProcessor())))
+        result = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(CliEchoCommandProcessor())))
         rec = Recorder(result.event_bus)
         with TestClient(result.app) as client:
             client.post(BASE + "/execute", json={"command": "nope"})
@@ -559,8 +559,8 @@ class TestFilesystemEvents:
         rec = Recorder(srv.result.event_bus)
         root = srv.root
         c = srv.c
-        assert c.post("/api/qcli/fs/mkdir", headers=_h(root), json={"path": "/docs"}).status_code == 200
-        res = c.post("/api/qcli/fs/upload", headers=_h(root), data={"path": "/docs/a.txt"},
+        assert c.post("/api/qd/fs/mkdir", headers=_h(root), json={"path": "/docs"}).status_code == 200
+        res = c.post("/api/qd/fs/upload", headers=_h(root), data={"path": "/docs/a.txt"},
                      files={"file": ("a.txt", b"hello", "text/plain")})
         assert res.status_code == 200, res.text
         res = c.post(MCP, headers=_h(root), json={
@@ -568,15 +568,15 @@ class TestFilesystemEvents:
             "params": {"name": "fs_write", "arguments": {"path": "/docs/b.txt", "content": "hi"}},
         })
         assert res.status_code == 200 and not res.json()["result"].get("isError"), res.text
-        assert c.delete("/api/qcli/fs/rm", headers=_h(root), params={"path": "/docs/a.txt"}).status_code == 200
+        assert c.delete("/api/qd/fs/rm", headers=_h(root), params={"path": "/docs/a.txt"}).status_code == 200
 
         changes = [(e.data["action"], e.data["path"]) for e in rec.of("fs:changed")]
         assert changes == [("mkdir", "/docs"), ("upload", "/docs/a.txt"), ("write", "/docs/b.txt"),
                            ("delete", "/docs/a.txt")]
-        assert all(e.audience == CliEventAudience(permission="files:read") for e in rec.of("fs:changed"))
+        assert all(e.audience == QdEventAudience(permission="files:read") for e in rec.of("fs:changed"))
 
     async def test_move_and_copy(self):
-        bus = CliEventBus()
+        bus = QdEventBus()
         rec = Recorder(bus)
         provider = EventPublishingFileStorageProvider(InMemoryFileStorageProvider(), bus)
         await provider.write_file("/a.txt", "x")
@@ -593,22 +593,22 @@ class TestFilesystemEvents:
 # --- jobs ----------------------------------------------------------------
 
 
-class QuickJob(ICliJob):
+class QuickJob(IQdJob):
     async def execute_async(self, context, cancellation_event) -> None:
         return None
 
 
-class FailingJob(ICliJob):
+class FailingJob(IQdJob):
     async def execute_async(self, context, cancellation_event) -> None:
         raise RuntimeError("broken")
 
 
-class WaitingJob(ICliJob):
+class WaitingJob(IQdJob):
     async def execute_async(self, context, cancellation_event) -> None:
         await cancellation_event.wait()
 
 
-class SlowJob(ICliJob):
+class SlowJob(IQdJob):
     async def execute_async(self, context, cancellation_event) -> None:
         await asyncio.sleep(5)
 
@@ -622,17 +622,17 @@ async def _until(rec: Recorder, event_type: str, count: int = 1) -> None:
 
 
 class TestJobsEvents:
-    def _scheduler(self) -> tuple[CliJobScheduler, Recorder]:
-        from qodalis_cli_jobs.events import JOBS_EVENTS
+    def _scheduler(self) -> tuple[QdJobScheduler, Recorder]:
+        from qodalis_server_jobs.events import JOBS_EVENTS
 
-        catalog = CliEventCatalog()
+        catalog = QdEventCatalog()
         catalog.add("jobs", JOBS_EVENTS)
-        bus = CliEventBus(catalog=lambda: catalog)
-        return CliJobScheduler(InMemoryJobStorageProvider(), event_bus=cli_event_bus_with_source(bus, "jobs")), Recorder(bus)
+        bus = QdEventBus(catalog=lambda: catalog)
+        return QdJobScheduler(InMemoryJobStorageProvider(), event_bus=qd_event_bus_with_source(bus, "jobs")), Recorder(bus)
 
     async def test_run_events(self):
         scheduler, rec = self._scheduler()
-        scheduler.register(QuickJob(), CliJobOptions(id="quick"))
+        scheduler.register(QuickJob(), QdJobOptions(id="quick"))
         await scheduler.trigger("quick")
         await _until(rec, "job:completed")
         assert [e.type for e in rec.events] == ["job:triggered", "job:started", "job:completed"]
@@ -644,7 +644,7 @@ class TestJobsEvents:
 
     async def test_failed_and_retrying(self):
         scheduler, rec = self._scheduler()
-        scheduler.register(FailingJob(), CliJobOptions(id="bad", max_retries=1, retry_delay="0s"))
+        scheduler.register(FailingJob(), QdJobOptions(id="bad", max_retries=1, retry_delay="0s"))
         await scheduler.trigger("bad")
         await _until(rec, "job:failed", 2)
         assert rec.of("job:failed")[0].data["error"] == "broken"
@@ -655,8 +655,8 @@ class TestJobsEvents:
 
     async def test_cancelled_and_timed_out(self):
         scheduler, rec = self._scheduler()
-        scheduler.register(WaitingJob(), CliJobOptions(id="wait", max_retries=0))
-        scheduler.register(SlowJob(), CliJobOptions(id="slow", timeout="1s", max_retries=0))
+        scheduler.register(WaitingJob(), QdJobOptions(id="wait", max_retries=0))
+        scheduler.register(SlowJob(), QdJobOptions(id="slow", timeout="1s", max_retries=0))
         await scheduler.trigger("wait")
         await _until(rec, "job:started")
         await scheduler.cancel_current("wait")
@@ -668,7 +668,7 @@ class TestJobsEvents:
 
     async def test_pause_resume_stop_carry_status(self):
         scheduler, rec = self._scheduler()
-        scheduler.register(QuickJob(), CliJobOptions(id="q", interval="1h"))
+        scheduler.register(QuickJob(), QdJobOptions(id="q", interval="1h"))
         await scheduler.pause("q")
         await scheduler.resume("q")
         await scheduler.stop_job("q")
@@ -679,7 +679,7 @@ class TestJobsEvents:
         ]
 
     def test_api_and_mcp_actions(self, srv: _Server):
-        jobs = CliJobsBuilder().add_job(QuickJob(), CliJobOptions(id="quick", interval="1h")).build()
+        jobs = QdJobsBuilder().add_job(QuickJob(), QdJobOptions(id="quick", interval="1h")).build()
         srv.result.mount_plugin(jobs)
         # The plugin publishes through a view of the server's bus that stamps its id as the source
         assert jobs.scheduler.event_bus is not None and jobs.scheduler.event_bus is not srv.result.event_bus
@@ -694,7 +694,7 @@ class TestJobsEvents:
                 break
             c.get(jobs_base, headers=_h(root))
         assert rec.one("job:triggered").data == {"jobId": "quick"}
-        assert rec.one("job:triggered").source == "qodalis-cli-server-plugin-jobs"
+        assert rec.one("job:triggered").source == "qodalis-server-plugin-jobs"
         execution_id = rec.one("job:completed").data["executionId"]
 
         assert c.put(jobs_base, headers=_h(root), json={"description": "Quick"}).status_code == 200
@@ -725,17 +725,17 @@ class TestJobsEvents:
         async def broadcast(message: str) -> None:
             received.append(json.loads(message))
 
-        scheduler = CliJobScheduler(InMemoryJobStorageProvider(), broadcast_fn=broadcast)
-        scheduler.register(QuickJob(), CliJobOptions(id="q", interval="1h"))
+        scheduler = QdJobScheduler(InMemoryJobStorageProvider(), broadcast_fn=broadcast)
+        scheduler.register(QuickJob(), QdJobOptions(id="q", interval="1h"))
         await scheduler.pause("q")
         assert received[0]["type"] == "job:paused"
         assert received[0]["jobId"] == "q" and received[0]["status"] == "paused"
         assert "timestamp" in received[0]
 
     def test_mounting_keeps_a_bus_given_at_build(self):
-        own_bus = CliEventBus()
-        jobs = CliJobsBuilder().build(event_bus=own_bus)
-        create_cli_server().mount_plugin(jobs)
+        own_bus = QdEventBus()
+        jobs = QdJobsBuilder().build(event_bus=own_bus)
+        create_qd_server().mount_plugin(jobs)
         assert jobs.scheduler.event_bus is own_bus
 
 
@@ -798,7 +798,7 @@ async def _settle() -> None:
 
 class TestSocketFanOut:
     async def test_publish_does_not_wait_on_a_slow_socket(self):
-        result = create_cli_server()
+        result = create_qd_server()
         declare(result, "test:n", "authenticated", "n")
         manager, bus = result.event_socket_manager, result.event_bus
         slow, fast = FakeSocket(stalled=True), FakeSocket()
@@ -819,15 +819,15 @@ class TestSocketFanOut:
         assert manager.get_clients() == []
 
     async def test_authentication_state_is_read_on_every_event(self):
-        result = create_cli_server()
+        result = create_qd_server()
         manager = result.event_socket_manager
-        catalog = CliEventCatalog()
+        catalog = QdEventCatalog()
         catalog.add("tests", [
-            CliEventDeclaration("test:open", "open", "Tests", audience={"permission": "jobs:read"}, publishable=True),
-            CliEventDeclaration("test:scoped", "scoped", "Tests", audience={"permission": "jobs:read"}, publishable=True),
-            CliEventDeclaration("test:everyone", "all", "Tests", audience="authenticated", publishable=True),
+            QdEventDeclaration("test:open", "open", "Tests", audience={"permission": "jobs:read"}, publishable=True),
+            QdEventDeclaration("test:scoped", "scoped", "Tests", audience={"permission": "jobs:read"}, publishable=True),
+            QdEventDeclaration("test:everyone", "all", "Tests", audience="authenticated", publishable=True),
         ])
-        bus = CliEventBus(catalog=lambda: catalog)
+        bus = QdEventBus(catalog=lambda: catalog)
         manager.attach(bus)
         anonymous, alice = FakeSocket(), FakeSocket()
         tasks = [
@@ -852,7 +852,7 @@ class TestSocketFanOut:
     def test_users_plugin_marks_the_server_as_requiring_authentication(self):
         result, _ = _protected_server()
         assert result.event_socket_manager._requires_authentication() is True
-        assert create_cli_server().event_socket_manager._requires_authentication() is False
+        assert create_qd_server().event_socket_manager._requires_authentication() is False
 
 
 # =========================================================================
@@ -862,7 +862,7 @@ class TestSocketFanOut:
 
 class TestLogEvents:
     def test_log_lines_reach_the_sockets_with_logs_read(self, srv: _Server):
-        admin = CliAdminBuilder().set_users_plugin(srv.users).build(AdminBuildDeps(
+        admin = QdAdminBuilder().set_users_plugin(srv.users).build(AdminBuildDeps(
             registry=srv.result.registry,
             event_socket_manager=srv.result.event_socket_manager,
             builder=srv.result.builder,

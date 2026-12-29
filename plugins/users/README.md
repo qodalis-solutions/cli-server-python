@@ -1,26 +1,26 @@
-# qodalis-cli-server-plugin-users
+# qodalis-server-plugin-users
 
-User management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Adds FastAPI endpoints for authentication, users, groups with permissions, sessions and API tokens, records its events in the [audit plugin](../audit/README.md)'s log (which it mounts), backed by swappable storage interfaces with in-memory defaults. It is the server side of the `@qodalis/cli-users` plugin's *server mode* and implements the same contract as the node and .NET servers.
+User management plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Adds FastAPI endpoints for authentication, users, groups with permissions, sessions and API tokens, records its events in the [audit plugin](../audit/README.md)'s log (which it mounts), backed by swappable storage interfaces with in-memory defaults. It is the server side of the `@qodalis/cli-users` plugin's *server mode* and implements the same contract as the node and .NET servers.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-users
+pip install qodalis-server-plugin-users
 ```
 
 ## Quick Start
 
 ```python
 from contextlib import asynccontextmanager
-from qodalis_cli import create_cli_server
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server import create_qd_server
+from qodalis_server_users import QdUsersBuilder
 
-result = create_cli_server(...)
+result = create_qd_server(...)
 
-users_plugin = CliUsersBuilder().build()
-# Mounts the routes at /api/v1/qcli, protects every route and socket of the
+users_plugin = QdUsersBuilder().build()
+# Mounts the routes at /api/v1/qd, protects every route and socket of the
 # server, delivers user events only to that user's event sockets and mounts
-# the audit plugin (/api/v1/qcli/audit).
+# the audit plugin (/api/v1/qd/audit).
 result.mount_plugin(users_plugin)
 
 original_lifespan = result.app.router.lifespan_context
@@ -46,7 +46,7 @@ result.app.router.lifespan_context = lifespan
 | `set_user_store` / `set_session_store` / `set_credential_store` / `set_group_store` / `set_audit_store` / `set_api_token_store` | in-memory | Storage implementations |
 | `set_allow_non_expiring_tokens(bool)` | `False` | Allow API tokens that never expire (`expiresInDays: null`) |
 | `set_allow_api_tokens(bool)` | `False` | With an external auth adapter, also accept API tokens and terminal links (see [API tokens](#api-tokens)) |
-| `set_link_approval_url(url)` | `/qcli/admin/link` | The page where users approve a terminal's link request (absolute or root-relative; `{code}` is replaced, otherwise `?code=` is appended) |
+| `set_link_approval_url(url)` | `/qd/admin/link` | The page where users approve a terminal's link request (absolute or root-relative; `{code}` is replaced, otherwise `?code=` is appended) |
 | `set_default_admin_password(str)` | generated | Password of the seeded `root` user |
 | `set_session_timeout(ms)` | `1800000` (30 min) | Idle timeout, checked on every request |
 | `set_max_session_lifetime(ms)` | `43200000` (12 h) | Absolute session lifetime |
@@ -62,7 +62,7 @@ result.app.router.lifespan_context = lifespan
 | `set_read_only_users(bool=True)` | `False` | The host owns the users: user writes answer `501` (see [Read-only stores](#read-only-stores)) |
 | `set_read_only_groups(bool=True)` | `False` | The host owns the groups: group writes answer `501` |
 | `set_auth_adapter(adapter)` | `None` | Delegate authentication to the host app (a sync or async callable; see below) |
-| `build(broadcast_fn=None, event_bus=None)` | | Returns a `CliUsersPlugin` (`prefix`, `router`, `startup()`, `shutdown()`, `require_auth`, `require_permission(p)`, `require_cli_auth`, `api_tokens`, `protect(app)`, `auth_service`, stores) |
+| `build(broadcast_fn=None, event_bus=None)` | | Returns a `QdUsersPlugin` (`prefix`, `router`, `startup()`, `shutdown()`, `require_auth`, `require_permission(p)`, `require_qd_auth`, `api_tokens`, `protect(app)`, `auth_service`, stores) |
 
 When mounted with `result.mount_plugin(...)`, user-scoped events (`session-kicked`) go only to event sockets authenticated as that user, and the [server events](#server-events) go to the server's event bus. `broadcast_fn` (JSON strings, sync or async) is only used when the plugin is not mounted on a CLI server (and has no `event_bus`).
 
@@ -76,7 +76,7 @@ async def handler(ctx = Depends(users_plugin.require_permission("deploy:run"))):
 
 `users_plugin.require_auth` only requires an authenticated session.
 
-Once a guard has fully passed (authentication, audience, permission), it makes the caller available to the handler as `request.state.qcli_caller` (a refused request has none), a frozen `QcliCaller(user_id,
+Once a guard has fully passed (authentication, audience, permission), it makes the caller available to the handler as `request.state.qd_caller` (a refused request has none), a frozen `QdCaller(user_id,
 user_name, token_id, audience, permissions)` (`token_id` / `audience` are `None` for a session or an adapter user;
 `audience` is `cli` or `host` for a token; `permissions` are the live, scope-narrowed ones; `to_dict()` gives the
 camelCase JSON). The returned `AuthContext` has it too (`ctx.caller`).
@@ -86,10 +86,10 @@ a session, an adapter user or a `cli` token gets `403 forbidden: a host token is
 checked (`403 missing permission: <permission>`). Its refusals answer `{"error": "..."}` (the plugin installs the
 handler when mounted); `require_auth` / `require_permission` keep FastAPI's `{"detail": "..."}` on host routes.
 
-The guards carry `qcli_permission` and `qcli_host_token_only`, read by the
+The guards carry `qd_permission` and `qd_host_token_only`, read by the
 [public-api plugin](../public-api/README.md)'s OpenAPI document (`x-required-permission`, `x-host-token-only`).
 
-These two guards are the only places that accept [host tokens](#host-tokens): API tokens a host application issues for its own routes. `users_plugin.require_cli_auth` is `require_auth` that refuses them (`403 forbidden: host tokens cannot use CLI routes`); use it for routes of a CLI plugin of your own that you include by hand. The admin plugin's API uses it.
+These two guards are the only places that accept [host tokens](#host-tokens): API tokens a host application issues for its own routes. `users_plugin.require_qd_auth` is `require_auth` that refuses them (`403 forbidden: host tokens cannot use CLI routes`); use it for routes of a CLI plugin of your own that you include by hand. The admin plugin's API uses it.
 
 ## Config provider
 
@@ -98,8 +98,8 @@ The plugin brings the `users` config provider (`config_providers`, registered by
 at runtime (read on every sign-in, request and password change) and `serverAccess` (`serverAccessPermission`, see
 [A permission to use the server at all](#a-permission-to-use-the-server-at-all)) too; `access` (protectServer, signIn,
 allowNonExpiringTokens, apiTokensWithExternalAuth, usersReadOnly, groupsReadOnly) is read-only. Changes are kept in
-the server's default config store, or in the provider's own with `CliUsersBuilder().set_config_store(store)` (the
-host's `CliServerConfigOptions(stores={"users": ...})` still wins). The server's live
+the server's default config store, or in the provider's own with `QdUsersBuilder().set_config_store(store)` (the
+host's `QdServerConfigOptions(stores={"users": ...})` still wins). The server's live
 allowed origins (`result.allowed_origins`, changed by the `cors` provider) are used for the CSRF check unless
 `set_allowed_origins` set the plugin's own.
 
@@ -112,18 +112,18 @@ Groups carry `permissions` (`resource:action` strings, `*` wildcards such as `us
 The server keeps a catalog of the permissions a token can be given, each with a description and a group, for the Console's and the web CLI's token pickers. Core registers 14 entries (`commands:execute`, `shell:execute`, `http:request`, `files:read`, `files:write`, `data:query`, `jobs:read`, `jobs:manage`, `logs:read`, `admin:access`, `config:read`, `config:write`, `audit:read`, `audit:clear`) and this plugin adds 12 when mounted (`users:*`, `groups:*`, `sessions:read|revoke`, `tokens:read|revoke`), all with surface `cli`. The host adds its own routes' permissions with surface `host`:
 
 ```python
-from qodalis_cli import CliPermission
+from qodalis_server import QdPermission
 
 def configure(builder):
     builder.add_permissions([
-        CliPermission(name="rates:read", description="Official exchange rates", group="Rates"),
+        QdPermission(name="rates:read", description="Official exchange rates", group="Rates"),
         {"name": "banks:read", "description": "Banks and their buy and sell rates", "group": "Rates"},
     ])  # surface="host" by default; plugins pass surface="cli"
 ```
 
 The catalog is for choosing, not for validation: groups and `cli` tokens keep accepting any permission, unknown and wildcard ones included. Only [host tokens](#host-tokens) are checked against it. Registering a name that is already registered fails startup (`permission already registered: <name>`, case-insensitive), so a host that registers `users:read` itself makes mounting this plugin raise. A malformed entry raises `invalid permission entry: <name>`: the name must match `^[a-z0-9_.-]+:[a-z0-9_.-]+$`, the description must be one line of 1-200 characters and the group 1-64 characters.
 
-`GET /api/v1/qcli/permissions` lists the entries: every `cli` entry in registration order (core, then plugins), then every `host` entry.
+`GET /api/v1/qd/permissions` lists the entries: every `cli` entry in registration order (core, then plugins), then every `host` entry.
 
 | Request | Result |
 |---|---|
@@ -140,13 +140,13 @@ A caller can never grant or exercise more than it holds: group permissions it gr
 
 ### Server protection
 
-When mounted on a CLI server, every route and socket requires a users session except `POST /api/v1/qcli/sessions`, version discovery (`/api/qcli/versions`, `/api/v1/qcli/version`, `/api/v1/qcli/capabilities`) and health endpoints:
+When mounted on a CLI server, every route and socket requires a users session except `POST /api/v1/qd/sessions`, version discovery (`/api/qd/versions`, `/api/v1/qd/version`, `/api/v1/qd/capabilities`) and health endpoints:
 
 | Surface | Permission |
 |---|---|
 | `GET /commands`, `/commands/stats` | authenticated |
 | `POST /execute`, `/execute/stream` | `commands:execute` + the processor's `required_permissions` |
-| `POST /api/qcli/mcp` (MCP endpoint) | `commands:execute`; each tool also needs its own permissions |
+| `POST /api/qd/mcp` (MCP endpoint) | `commands:execute`; each tool also needs its own permissions |
 | fs `ls`, `cat`, `stat`, `download` | `files:read` |
 | fs `upload`, `mkdir`, `rm` | `files:write` |
 | data explorer | `data:query` |
@@ -161,19 +161,19 @@ WebSockets authenticate with a single-use ticket: `POST /sessions/ws-ticket` →
 #### A permission to use the server at all
 
 ```python
-CliUsersBuilder().set_server_access_permission("admin:access")   # default: none, nothing changes
+QdUsersBuilder().set_server_access_permission("admin:access")   # default: none, nothing changes
 ```
 
 Also the `serverAccessPermission` setting of the `users` config provider (section `serverAccess`, empty = none, changeable at run time, read on every request; a caller cannot set a value they do not hold themselves: 400 `errors.serverAccessPermission` "you do not hold this permission yourself"). It needs a protected server: on an unprotected one the rule is off (no refusals, no `serverAccess` field). A signed-in account (session or `cli` API token) that does not hold the permission (through its groups; `*` holds everything; permission aliases apply; members of the group `admin` always have access) is refused on every route and socket the gate protects, with `403 {"error": "forbidden: this account cannot use this server", "code": "server_access"}`. Events and logs upgrades are refused with a bare 403, the shell and plugin sockets close 4403 with that text, and open events, logs, shell and plugin sockets close 4401 `permission removed` when the account loses access. Self-service means the caller's own things; the rest is refused:
 
-- `GET /api/v1/qcli/auth/me` (the Console's admin plugin; with the option set it answers 200 to such an account even without `admin:access`, with `"serverAccess": false`, and `true` for everyone else; the field is absent when the option is unset)
+- `GET /api/v1/qd/auth/me` (the Console's admin plugin; with the option set it answers 200 to such an account even without `admin:access`, with `"serverAccess": false`, and `true` for everyone else; the field is absent when the option is unset)
 - sign-out `DELETE /sessions/current`, the caller's own password (`PUT /users/{id}/password` only when `{id}` resolves to the caller's account), the caller's own API tokens (`GET /tokens` without `all=true`, `POST /tokens`, `DELETE /tokens/{id}` of their own token)
 - the identity plugin's signed-in routes: `GET /identity/links`, `POST /identity/link-intents`, `POST /identity/links/confirm`, `DELETE /identity/links/{provider}`
-- routes you register: `result.add_self_service_route("GET", "/api/v1/qcli/my-plugin/me")` (exact upper-case method and path, or a prefix ending in `/*`; `plugin.add_self_service_route(...)` on the users plugin does the same), or a plugin's `self_service_routes = ["GET /api/v1/qcli/my-plugin/me"]` (must lie under its own mount). A self-service route still needs a sign-in and the route's own permission; only the server access check is skipped.
+- routes you register: `result.add_self_service_route("GET", "/api/v1/qd/my-plugin/me")` (exact upper-case method and path, or a prefix ending in `/*`; `plugin.add_self_service_route(...)` on the users plugin does the same), or a plugin's `self_service_routes = ["GET /api/v1/qd/my-plugin/me"]` (must lie under its own mount). A self-service route still needs a sign-in and the route's own permission; only the server access check is skipped.
 
 Where a public route accepts an optional sign-in, a caller without access is anonymous there. Public routes (no sign-in), `host` tokens (never subject to the rule; a host route mounted on the CLI app under the gate is refused to a *session* of an account without access like any other route) and your own guards (`require_auth`, `require_permission`, `require_host_token`) are not affected: a host that wants the rule on its own routes checks the permission itself. Order of checks: authentication (401), password change required, server access (403 `server_access`), the route's own permission.
 
-**Host tokens are refused on every CLI route and socket**, with `403 forbidden: host tokens cannot use CLI routes` (4403 with that text on sockets), whether or not the server is protected. CLI routes are the core's (`/api/qcli`, `/api/v1/qcli`, `/ws/qcli`, `/ws/v1/qcli`, ...), the server's `base_path`, and the API and Console prefixes of every plugin mounted with `result.mount_plugin(...)` (`result.cli_route_prefixes`). A plugin router you include by hand counts only after `result.add_cli_route_prefix(prefix)`. With `set_protect_server(False)` the CLI routes stay unauthenticated, and anonymous and `cli`-token requests are untouched; only `qcli_pat_` bearers that are host tokens are refused (a look-up by hash: no `lastUsedAt` update, no adapter call).
+**Host tokens are refused on every CLI route and socket**, with `403 forbidden: host tokens cannot use CLI routes` (4403 with that text on sockets), whether or not the server is protected. CLI routes are the core's (`/api/qd`, `/api/v1/qd`, `/ws/qd`, `/ws/v1/qd`, ...), the server's `base_path`, and the API and Console prefixes of every plugin mounted with `result.mount_plugin(...)` (`result.qd_route_prefixes`). A plugin router you include by hand counts only after `result.add_qd_route_prefix(prefix)`. With `set_protect_server(False)` the CLI routes stay unauthenticated, and anonymous and `cli`-token requests are untouched; only `qd_pat_` bearers that are host tokens are refused (a look-up by hash: no `lastUsedAt` update, no adapter call).
 
 Events and logs sockets stay bound to the session behind their ticket: on logout, revoke (kick), the user being disabled or deleted, or session expiry (detected on every session/user/group change and by the background sweep) they are closed with 4401 `session ended`. Revocations (kick, disable, delete, password reset) first send `session-kicked` to the user's event sockets. Sockets opened through an external auth adapter are re-checked through the adapter every `session_check_interval` (see [External auth adapter](#external-auth-adapter)).
 
@@ -183,7 +183,7 @@ While `mustChangePassword` is true a session may only use `GET`/`DELETE /session
 
 ## API Endpoints
 
-All routes are mounted under `/api/v1/qcli`; collections accept paths with and without a trailing slash. Authenticated routes expect `Authorization: Bearer <token>`. Errors are always `{ "error": "<message>" }` (validation errors are `400`).
+All routes are mounted under `/api/v1/qd`; collections accept paths with and without a trailing slash. Authenticated routes expect `Authorization: Bearer <token>`. Errors are always `{ "error": "<message>" }` (validation errors are `400`).
 
 | Endpoint | Requirement | Description |
 |----------|-------------|-------------|
@@ -234,14 +234,14 @@ The Qodalis Console plugin keeps its own login at `/auth/login`; both plugins ca
 
 ## API tokens
 
-Long-lived, revocable bearer tokens for MCP clients, CI and scripts (sessions expire and need a password sign-in). A token is `qcli_pat_` + 32 random bytes (base64url, no padding); it is shown **once** at creation and only its SHA-256 hash is stored (`IApiTokenStore`, in-memory by default — replace it with `set_api_token_store`).
+Long-lived, revocable bearer tokens for MCP clients, CI and scripts (sessions expire and need a password sign-in). A token is `qd_pat_` + 32 random bytes (base64url, no padding); it is shown **once** at creation and only its SHA-256 hash is stored (`IApiTokenStore`, in-memory by default — replace it with `set_api_token_store`).
 
 ```bash
 # create (needs a session: an API token gets 403, an external-adapter identity 501 unless set_allow_api_tokens())
-curl -X POST http://localhost:8048/api/v1/qcli/tokens \
+curl -X POST http://localhost:8048/api/v1/qd/tokens \
   -H "Authorization: Bearer <session token>" -H "Content-Type: application/json" \
   -d '{"name": "claude", "expiresInDays": 30, "permissions": ["commands:execute", "files:read"]}'
-# → 201 { "token": "qcli_pat_…", "apiToken": { "id", "name", "userId", "userName", "createdAt", "expiresAt", "lastUsedAt", "audience", "permissions" } }
+# → 201 { "token": "qd_pat_…", "apiToken": { "id", "name", "userId", "userName", "createdAt", "expiresAt", "lastUsedAt", "audience", "permissions" } }
 ```
 
 - `name`: 1-64 characters of `[A-Za-z0-9._ -]`, unique per user (case-insensitive; duplicate → `409`). At most 20 non-expired tokens per user (`400`; expired tokens stay listed until revoked).
@@ -250,9 +250,9 @@ curl -X POST http://localhost:8048/api/v1/qcli/tokens \
 - Views never contain the token or its hash; `lastUsedAt` is `null` until first use and updated at most once a minute.
 - `audience` is always in the view: `cli` (every token `POST /tokens` creates) or `host` (see [Host tokens](#host-tokens)).
 
-`Authorization: Bearer qcli_pat_…` is accepted everywhere a session token is (HTTP routes, `POST /sessions/ws-ticket`, the MCP endpoint). An unknown, revoked or expired token, or one whose user is disabled or deleted, gets `401`; `mustChangePassword` applies as for sessions. With a token, `GET`/`DELETE /sessions/current` answer `404 not a session` and password changes `403 forbidden: API tokens cannot change passwords`. Sockets opened with a token's ticket are closed with 4401 `session ended` when the token is revoked or expires or the user is disabled.
+`Authorization: Bearer qd_pat_…` is accepted everywhere a session token is (HTTP routes, `POST /sessions/ws-ticket`, the MCP endpoint). An unknown, revoked or expired token, or one whose user is disabled or deleted, gets `401`; `mustChangePassword` applies as for sessions. With a token, `GET`/`DELETE /sessions/current` answer `404 not a session` and password changes `403 forbidden: API tokens cannot change passwords`. Sockets opened with a token's ticket are closed with 4401 `session ended` when the token is revoked or expires or the user is disabled.
 
-With an external auth adapter (`set_auth_adapter`) tokens are off: `POST /tokens` and link approval answer `501` and `qcli_pat_` bearer tokens go to the adapter. `set_allow_api_tokens()` turns them on next to the host's sign-in: `qcli_pat_` bearer tokens are checked against the token store before the adapter (which never sees them), and users signed in by the host create tokens and approve terminal links. The token's user is read from the user store by id, so the store must find the adapter's users and report `disabled`; keep the tokens in a persistent `IApiTokenStore` (the default one forgets them on restart).
+With an external auth adapter (`set_auth_adapter`) tokens are off: `POST /tokens` and link approval answer `501` and `qd_pat_` bearer tokens go to the adapter. `set_allow_api_tokens()` turns them on next to the host's sign-in: `qd_pat_` bearer tokens are checked against the token store before the adapter (which never sees them), and users signed in by the host create tokens and approve terminal links. The token's user is read from the user store by id, so the store must find the adapter's users and report `disabled`; keep the tokens in a persistent `IApiTokenStore` (the default one forgets them on restart).
 
 Deleting a user deletes their tokens; disabling a user makes their tokens fail (they work again after re-enabling). Creation and revocation are audited as `token_created` / `token_revoked` (details: token name and id).
 
@@ -261,12 +261,12 @@ Deleting a user deletes their tokens; disabling a user makes their tokens fail (
 A host application can give its users API tokens for its **own** routes, for example an exchange-rates app with `rates:read`. These tokens have the audience `host`. The host creates them through `users_plugin.api_tokens` (`ApiTokenManager`), never through `POST /tokens`. They are accepted only by `users_plugin.require_auth` and `users_plugin.require_permission(...)`, and refused on every CLI route and socket (see [Server protection](#server-protection)).
 
 ```python
-from qodalis_cli_users import ApiTokenCreateOptions, UsersApiError
+from qodalis_server_users import ApiTokenCreateOptions, UsersApiError
 
 created = await users_plugin.api_tokens.create(user.id, ApiTokenCreateOptions(
     name="rates", audience="host", permissions=["rates:read"], expires_in_days=30, actor="rates-app",
 ))
-created.token        # qcli_pat_… (shown once)
+created.token        # qd_pat_… (shown once)
 created.to_dict()    # {"token": ..., "apiToken": {..., "audience": "host", "permissions": ["rates:read"]}}
 
 await users_plugin.api_tokens.list(user.id)                        # views, oldest first, both audiences
@@ -287,12 +287,12 @@ await users_plugin.api_tokens.grantable_permissions(user.id, "host")         # c
 
 A `None` or empty `user_id` raises `ValueError` in every method, before any store is read. `grantable_permissions(user_id, "cli")` returns every catalog entry the user holds, `"host"` only the host ones; an unknown user is `404 user not found`.
 
-The catalog is checked only when a token is created; on every request the guard checks the user's live permissions, so a host token keeps working when its entry is no longer registered. Revocation (`DELETE /tokens/{id}`, deleting or disabling the user) is the same for both audiences, and the 20-token limit and name uniqueness count both. A stored audience that is missing, `None` or empty reads as `cli`; **any other value but `cli` is treated as host** (fail closed). A host route without a guard can tell a host token from the context the protection middleware stored: `qodalis_cli.security.get_auth_context(request).is_host_token`.
+The catalog is checked only when a token is created; on every request the guard checks the user's live permissions, so a host token keeps working when its entry is no longer registered. Revocation (`DELETE /tokens/{id}`, deleting or disabling the user) is the same for both audiences, and the 20-token limit and name uniqueness count both. A stored audience that is missing, `None` or empty reads as `cli`; **any other value but `cli` is treated as host** (fail closed). A host route without a guard can tell a host token from the context the protection middleware stored: `qodalis_server.security.get_auth_context(request).is_host_token`.
 
 Use a token with the server's MCP endpoint — see the main README, [*Using the MCP endpoint from an MCP client*](../../README.md#using-the-mcp-endpoint-from-an-mcp-client):
 
 ```bash
-claude mcp add --transport http qcli http://localhost:8048/api/qcli/mcp \
+claude mcp add --transport http qd http://localhost:8048/api/qd/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
@@ -306,18 +306,18 @@ failing provider is logged and the views are returned without `usage`. Creating 
 
 ### Guard-only mode
 
-`CliUsersBuilder().set_guard_only()` builds a users plugin for a second service that only validates tokens (a public
+`QdUsersBuilder().set_guard_only()` builds a users plugin for a second service that only validates tokens (a public
 API next to the service running the CLI): no users routes (sign-in, users, groups, sessions, tokens, permissions, link,
-audit), no seeding, no session or link sweeps and no server protection. Its guards authenticate `qcli_pat_` tokens
+audit), no seeding, no session or link sweeps and no server protection. Its guards authenticate `qd_pat_` tokens
 against the stores you share with the other service (`set_user_store`, `set_group_store`, `set_api_token_store`).
 
-It needs a server without CLI routes: mounting it on a server with `cli_routes=True` raises
-`ValueError("guard-only needs cli_routes=False")`, and its guards answer 500 (logging that text) until it is mounted on
+It needs a server without CLI routes: mounting it on a server with `qd_routes=True` raises
+`ValueError("guard-only needs qd_routes=False")`, and its guards answer 500 (logging that text) until it is mounted on
 one.
 
 ```python
-result = create_cli_server(CliServerOptions(cli_routes=False, configure=add_permissions))
-users = CliUsersBuilder().set_user_store(users_db).set_group_store(groups_db).set_api_token_store(tokens_db).set_guard_only().build()
+result = create_qd_server(QdServerOptions(qd_routes=False, configure=add_permissions))
+users = QdUsersBuilder().set_user_store(users_db).set_group_store(groups_db).set_api_token_store(tokens_db).set_guard_only().build()
 result.mount_plugin(users)
 ```
 
@@ -332,15 +332,15 @@ under either name) and served outside the
 API when the plugin is mounted (not in guard-only mode; also when the host application signs users in):
 
 - **Users** (users, groups, sessions; `users:read`, with the palette's user search): the module
-  `@qodalis/console-module-users` (formerly `@qodalis/cli-dashboard-module-users`) in `qodalis_cli_users/console_users`,
-  served at `/qcli/modules/users`.
+  `@qodalis/console-module-users` (formerly `@qodalis/cli-dashboard-module-users`) in `qodalis_server_users/console_users`,
+  served at `/qd/modules/users`.
 - **Account** (the signed-in user's profile and password change; every user, in the Console's account menu, group
-  `account`): the same build, served again at `/qcli/modules/account`; the module renders the page for this id and
+  `account`): the same build, served again at `/qd/modules/account`; the module renders the page for this id and
   hides the password change when the host application signs users in.
 - **API tokens** (each user sees their own tokens): `@qodalis/console-module-tokens` (formerly
-  `@qodalis/cli-dashboard-module-tokens`) in `qodalis_cli_users/console`, served at `/qcli/modules/tokens`.
+  `@qodalis/cli-dashboard-module-tokens`) in `qodalis_server_users/console`, served at `/qd/modules/tokens`.
 
-`CliUsersBuilder().set_users_console_dir(path)` (Users and Account) and `set_console_dir(path)` (API tokens) serve
+`QdUsersBuilder().set_users_console_dir(path)` (Users and Account) and `set_console_dir(path)` (API tokens) serve
 another build; `False` leaves the pages out. The old names still work: `set_users_dashboard_dir`, `set_dashboard_dir`,
 the result's `dashboard_pages` and `USERS_DASHBOARD_PAGE`, `ACCOUNT_DASHBOARD_PAGE`, `TOKENS_DASHBOARD_PAGE`.
 
@@ -351,7 +351,7 @@ and session and API token permission lists name `console:install` next to it.
 
 `server add` in the web CLI links a terminal to the server through the browser, like the OAuth device flow:
 
-1. The terminal sends `POST /link` with its name (`{ "client": "Qodalis CLI on Pixel 7" }`, optionally `permissions` for a scoped token) and gets a `linkId` (secret), a code such as `ABCD-2345` and the approval page (`/qcli/admin/link?code=ABCD-2345`, the Qodalis Console).
+1. The terminal sends `POST /link` with its name (`{ "client": "Qodalis CLI on Pixel 7" }`, optionally `permissions` for a scoped token) and gets a `linkId` (secret), a code such as `ABCD-2345` and the approval page (`/qd/admin/link?code=ABCD-2345`, the Qodalis Console).
 2. The user opens the page, signs in, compares the code and approves. Approving creates an API token for that user named `link <client>`, with the requested permissions (never more than the user has), listed and revocable like any token.
 3. The terminal polls `GET /link/{linkId}` every `interval` seconds and receives the token once.
 
@@ -385,13 +385,13 @@ Reasons: `revoked`, `user_deleted`, `user_disabled`, `password_changed`. A `@qod
 
 ## Audit log
 
-The audit log is the [audit plugin](../audit/README.md)'s (`qodalis-cli-server-plugin-audit`, a dependency of this
+The audit log is the [audit plugin](../audit/README.md)'s (`qodalis-server-plugin-audit`, a dependency of this
 plugin): mounting the users plugin mounts it, so a host that only mounts the users plugin keeps its audit log at
-`/api/v1/qcli/audit`. When the host mounts an audit plugin of its own (before or after), the users plugin records in it
-instead. `set_audit_store(store)` does the same as `CliAuditBuilder().set_store(store)`; a store set on either side is
+`/api/v1/qd/audit`. When the host mounts an audit plugin of its own (before or after), the users plugin records in it
+instead. `set_audit_store(store)` does the same as `QdAuditBuilder().set_store(store)`; a store set on either side is
 kept. `users_plugin.audit_plugin` is the audit plugin and `users_plugin.audit_store` its store. The contract
-(`AuditEntry`, `AuditMetadata`, `AuditQueryOptions`, `IAuditStore`) is in `qodalis_cli_server_abstractions.audit`;
-`qodalis_cli_users` still re-exports `AuditEntry`, `AuditQueryOptions`, `IAuditStore` and `InMemoryAuditStore`.
+(`AuditEntry`, `AuditMetadata`, `AuditQueryOptions`, `IAuditStore`) is in `qodalis_server_abstractions.audit`;
+`qodalis_server_users` still re-exports `AuditEntry`, `AuditQueryOptions`, `IAuditStore` and `InMemoryAuditStore`.
 Server protection checks `audit:read` / `audit:clear` on the audit routes; without it (`set_protect_server(False)`) the
 users plugin guards them itself.
 
@@ -408,10 +408,10 @@ An application records its own changes in the same log through `IAuditStore.log`
 
 ## Custom storage
 
-Implement any of `IUserStore`, `ISessionStore`, `ICredentialStore`, `IAuditStore`, `IGroupStore` or `IApiTokenStore` (see `qodalis_cli_users.stores.interfaces`; `IAuditStore` is `qodalis_cli_server_abstractions.audit.IAuditStore`) and pass the instance to the builder:
+Implement any of `IUserStore`, `ISessionStore`, `ICredentialStore`, `IAuditStore`, `IGroupStore` or `IApiTokenStore` (see `qodalis_server_users.stores.interfaces`; `IAuditStore` is `qodalis_server_abstractions.audit.IAuditStore`) and pass the instance to the builder:
 
 ```python
-users_plugin = CliUsersBuilder().set_user_store(PostgresUserStore(pool)).build()
+users_plugin = QdUsersBuilder().set_user_store(PostgresUserStore(pool)).build()
 ```
 
 An `IApiTokenStore` must persist `ApiToken.audience`: a store that drops it turns host tokens into CLI tokens (rows without it read as `cli`).
@@ -429,23 +429,23 @@ async def host_auth(request):
     current = await user_access.current(request)   # e.g. a database lookup
     if current is None:
         return None
-    return ExternalAuthResult(user=to_cli_user(current), is_admin=current.is_admin)
+    return ExternalAuthResult(user=to_qd_user(current), is_admin=current.is_admin)
 
-users_plugin = CliUsersBuilder().set_auth_adapter(host_auth).build()
+users_plugin = QdUsersBuilder().set_auth_adapter(host_auth).build()
 ```
 
 Hosts with their own roles can grant permissions directly instead of keeping a group per permission:
 
 ```python
 return ExternalAuthResult(
-    user=to_cli_user(account),                       # groups may be empty
+    user=to_qd_user(account),                       # groups may be empty
     permissions=["commands:execute", "logs:read"],   # added to the groups' permissions
 )
 ```
 
 **Shells opened by adapter identities** have no stored session to re-check, so at every shell re-check (right after the shell opens, on every change event and every `session_check_interval`) the adapter is **run again on a snapshot of the request it accepted**: the `POST /sessions/ws-ticket` request the shell's ticket came from (request line, headers and cookies, client address and app; no body and no state set by middleware). The adapter must therefore be able to authenticate that request again on its own. `None`, an exception, a different user or a disabled user closes the shell with 4401 `session ended` (audit reason `session ended`); a user without `shell:execute` closes it too (audit reason `permission removed`).
 
-**Events and logs sockets opened by adapter identities** are re-checked the same way: every `session_check_interval` (the server's `CliShellOptions.session_check_interval`, default 30 s, capped at 60 s; it applies whether or not the shell is enabled) the adapter runs again on the snapshot of the ticket request. `None`, a different user, a disabled user, an exception, or a user who no longer holds the socket's permission (`logs:read` for the logs socket; the events socket only needs authentication) closes the socket with 4401 `session ended`. The checks run from `startup()` (call it from the app's lifespan, see [Quick Start](#quick-start)), one at a time: a slow adapter delays the next check rather than stacking them. `users_plugin.recheck_external_sockets()` runs one on demand.
+**Events and logs sockets opened by adapter identities** are re-checked the same way: every `session_check_interval` (the server's `QdShellOptions.session_check_interval`, default 30 s, capped at 60 s; it applies whether or not the shell is enabled) the adapter runs again on the snapshot of the ticket request. `None`, a different user, a disabled user, an exception, or a user who no longer holds the socket's permission (`logs:read` for the logs socket; the events socket only needs authentication) closes the socket with 4401 `session ended`. The checks run from `startup()` (call it from the app's lifespan, see [Quick Start](#quick-start)), one at a time: a slow adapter delays the next check rather than stacking them. `users_plugin.recheck_external_sockets()` runs one on demand.
 
 A user the adapter returns with `disabled=True` is refused (401 `account disabled`) on requests, ticket issuance and re-checks.
 
@@ -455,7 +455,7 @@ When the host application owns the users or groups (a custom `IUserStore`/`IGrou
 
 ```python
 users_plugin = (
-    CliUsersBuilder()
+    QdUsersBuilder()
     .set_auth_adapter(host_auth)
     .set_user_store(HostUserStore())   # only the read methods need real implementations
     .set_read_only_users()
@@ -523,12 +523,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_users import plugin as users
+from qodalis_server_users import plugin as users
 
 builder.add_plugin(users, {...})
 ```
 
-Entry point `users = "qodalis_cli_users.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 10. Its settings
+Entry point `users = "qodalis_server_users.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 10. Its settings
 (provider `users-plugin`, section `settings`; `config set users-plugin.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

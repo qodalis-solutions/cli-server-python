@@ -17,8 +17,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-elasticsearch"))
 
-import qodalis_cli_data_explorer_elasticsearch.elasticsearch_provider as ep  # noqa: E402
-from qodalis_cli_data_explorer_elasticsearch.elasticsearch_support import (  # noqa: E402
+import qodalis_server_data_explorer_elasticsearch.elasticsearch_provider as ep  # noqa: E402
+from qodalis_server_data_explorer_elasticsearch.elasticsearch_support import (  # noqa: E402
     EngineError,
     engine_message,
     flatten_mapping,
@@ -30,7 +30,7 @@ from qodalis_cli_data_explorer_elasticsearch.elasticsearch_support import (  # n
     parse_request,
     properties_of,
 )
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerBrowseRequest,
     DataExplorerExecutionContext,
     DataExplorerLanguage,

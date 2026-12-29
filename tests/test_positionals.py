@@ -9,18 +9,18 @@ import hashlib
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server, CliServerOptions
-from qodalis_cli.abstractions import (
+from qodalis_server import create_qd_server, QdServerOptions
+from qodalis_server.abstractions import (
     CliProcessCommand,
     get_positional_text,
     get_positionals,
     split_shell_words,
 )
-from qodalis_cli.controllers.cli_controller import ExecuteRequest
-from qodalis_cli.mcp.commands import _raw_command, quote_shell_word
+from qodalis_server.controllers.qd_controller import ExecuteRequest
+from qodalis_server.mcp.commands import _raw_command, quote_shell_word
 from .demo_processors import CliBase64CommandProcessor, CliEchoCommandProcessor, CliHashCommandProcessor
-from qodalis_cli.processors.cli_http_command_processor import _url
-from qodalis_cli_weather.weather_module import _get_location
+from qodalis_server.processors.cli_http_command_processor import _url
+from qodalis_server_weather.weather_module import _get_location
 
 
 @pytest.mark.parametrize(
@@ -110,16 +110,16 @@ def test_execute_endpoint_with_positionals() -> None:
         builder.add_processor(CliBase64CommandProcessor())
         builder.add_processor(CliEchoCommandProcessor())
 
-    result = create_cli_server(CliServerOptions(configure=configure))
+    result = create_qd_server(QdServerOptions(configure=configure))
     with TestClient(result.app) as client:
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "base64", "chainCommands": ["encode"], "value": '"a b"', "positionals": ["a b"]},
         )
         assert resp.status_code == 200
         assert resp.json()["outputs"][0]["value"] == base64.b64encode(b"a b").decode()
         # older browsers: no positionals, value split like a shell
-        resp = client.post("/api/v1/qcli/execute", json={"command": "echo", "value": '"a b" c'})
+        resp = client.post("/api/v1/qd/execute", json={"command": "echo", "value": '"a b" c'})
         assert resp.json()["outputs"][0]["value"] == "a b c"
 
 

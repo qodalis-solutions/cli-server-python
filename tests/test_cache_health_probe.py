@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import asyncio
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_server_abstractions.cache import CliCacheOptions, MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server_abstractions.cache import QdCacheOptions, MemoryCacheStore
 
 
 class _Redisish(MemoryCacheStore):
@@ -40,7 +40,7 @@ async def until(condition, seconds: float = 3.0) -> None:
 async def test_a_failing_cache_probes_the_store_and_reports_ok_when_it_answers_with_no_cache_call_in_between():
     store = _Redisish()
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.02, 0.05))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.02, 0.05))
     store.down = True
     assert await cache.get("app:k") is not None and states == ["failing"]  # a miss (CACHE_MISS), the failure is reported once
     await until(lambda: store.pings >= 2)  # it keeps probing while the store is down
@@ -56,11 +56,11 @@ async def test_a_failing_cache_probes_the_store_and_reports_ok_when_it_answers_w
 async def test_a_call_that_works_ends_the_probe_and_stop_cancels_it():
     store = _Redisish()
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.02,))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(0.02,))
     store.down = True
     await cache.get("app:k")
     store.down = False
-    await cache.set("app:k", 1, CliCacheOptions(ttl=30))  # the next store call that works reports ok
+    await cache.set("app:k", 1, QdCacheOptions(ttl=30))  # the next store call that works reports ok
     assert states == ["failing", "ok"]
     await asyncio.sleep(0.1)
     assert cache._probe_task is None or cache._probe_task.done()
@@ -93,16 +93,16 @@ class _FrontBack(MemoryCacheStore):
 
 
 async def test_a_hybrid_read_answered_by_the_memory_does_not_make_a_failing_cache_ok():
-    from qodalis_cli_cache_redis import HybridCacheStore
-    from qodalis_cli_server_abstractions.cache import CliCacheStored
+    from qodalis_server_cache_redis import HybridCacheStore
+    from qodalis_server_abstractions.cache import QdCacheStored
 
     back = _FrontBack()
     front = MemoryCacheStore()
     store = HybridCacheStore(back, front)
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
     now = 1e12
-    await front.set("app:near", CliCacheStored(value="1", written_at=now, expires_at=now * 2, stale_until=now * 2, tags=[]))
+    await front.set("app:near", QdCacheStored(value="1", written_at=now, expires_at=now * 2, stale_until=now * 2, tags=[]))
     back.down = True
     assert await cache.get("app:far") is not None and states == ["failing"]
     assert await cache.get("app:near") == 1  # the memory answers; Redis was not asked
@@ -114,7 +114,7 @@ async def test_a_hybrid_read_answered_by_the_memory_does_not_make_a_failing_cach
 
 
 async def test_a_hybrid_delete_Redis_refused_is_answered_but_does_not_make_a_failing_cache_ok():
-    from qodalis_cli_cache_redis import HybridCacheStore
+    from qodalis_server_cache_redis import HybridCacheStore
 
     class Back(_FrontBack):
         async def delete(self, key):  # noqa: ANN001
@@ -125,7 +125,7 @@ async def test_a_hybrid_delete_Redis_refused_is_answered_but_does_not_make_a_fai
     back = Back()
     store = HybridCacheStore(back, MemoryCacheStore(), retry_seconds=(30,))
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
     back.down = True
     await cache.get("app:far")
     assert states == ["failing"]
@@ -136,7 +136,7 @@ async def test_a_hybrid_delete_Redis_refused_is_answered_but_does_not_make_a_fai
 
 async def test_the_answer_of_one_call_never_clears_the_mark_of_another_running_at_the_same_time():
     """A delete awaits its announcement after the hybrid answered without Redis: other calls in between must not make it count as a working call."""
-    from qodalis_cli_cache_redis import HybridCacheStore
+    from qodalis_server_cache_redis import HybridCacheStore
 
     class Back(_FrontBack):
         async def delete(self, key):  # noqa: ANN001
@@ -147,7 +147,7 @@ async def test_the_answer_of_one_call_never_clears_the_mark_of_another_running_a
     back = Back()
     store = HybridCacheStore(back, MemoryCacheStore(), retry_seconds=(30,))
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"), probe_seconds=(30,))
 
     class SlowBus:
         async def publish(self, *a):  # noqa: ANN002
@@ -175,7 +175,7 @@ async def test_a_failing_cache_is_pinged_every_5_seconds_by_default(monkeypatch)
     store = _Redisish()
     store.down = True
     states: list = []
-    cache = CliCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"))
+    cache = QdCache(store, health_ok=lambda: states.append("ok"), health_failing=lambda m: states.append("failing"))
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     await cache.get("app:k")
     await until(lambda: store.pings >= 4)

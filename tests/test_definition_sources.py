@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     DefinitionLoadContext,
     DefinitionReloadError,
     DefinitionSourceError,
@@ -24,7 +24,7 @@ from qodalis_cli_server_abstractions import (
     package_source,
     sanitize_source_id,
 )
-from qodalis_cli_server_abstractions.definitions import glob_regexp
+from qodalis_server_abstractions.definitions import glob_regexp
 
 EXT = [".flow.yaml", ".flow.yml", ".flow.json"]
 CTX = DefinitionLoadContext(logger=None)
@@ -189,7 +189,7 @@ async def test_the_watch_ignores_files_the_patterns_cannot_match_and_does_not_fo
 
 async def test_the_watch_reads_the_tree_in_a_thread_not_on_the_event_loop(tmp_path):
     import threading
-    from qodalis_cli_server_abstractions.definitions import definition_sources as mod
+    from qodalis_server_abstractions.definitions import definition_sources as mod
 
     put(tmp_path, "a.flow.yaml", "one")
     threads: list[int] = []

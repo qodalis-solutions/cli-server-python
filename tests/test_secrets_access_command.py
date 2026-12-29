@@ -94,12 +94,12 @@ def test_rules_are_changed_with_secrets_admin_or_the_admin_right_and_audited_wit
 
 
 def test_missing_secrets_take_no_rules_and_managed_ones_refuse_them(tmp_path):
-    from qodalis_cli_server_abstractions import CliSecretSetOptions
+    from qodalis_server_abstractions import QdSecretSetOptions
 
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         assert "no secret nope" in run_command(c, cli, "secrets rules-set nope --clear", t["admin"]).text
         assert "no secret nope" in run_command(c, cli, "secrets rules nope", t["admin"]).text
-        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", VALUE, CliSecretSetOptions(managed=True)))
+        c.portal.call(lambda: cli.builder.secrets.set("config:p:s:k", VALUE, QdSecretSetOptions(managed=True)))
         assert "is managed by the server and takes no rules" in run_command(c, cli, "secrets rules-set config:p:s:k --clear", t["admin"]).text
 
 

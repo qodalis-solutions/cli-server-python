@@ -8,10 +8,10 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE, CliEventCatalog
-from qodalis_cli.events.custom_types import CustomEventTypes
-from qodalis_cli_server_abstractions import CliEvent, CliEventDeclaration, CliEventSubscribeOptions, event_fields
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE, QdEventCatalog
+from qodalis_server.events.custom_types import CustomEventTypes
+from qodalis_server_abstractions import QdEvent, QdEventDeclaration, QdEventSubscribeOptions, event_fields
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -23,13 +23,13 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def server():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     catalog = cli.event_catalog
     catalog.add("test", [
-        CliEventDeclaration("demo:open", "open", "Demo", audience="authenticated", publishable=True, schema={"type": "object", "properties": {"n": {"type": "number"}}, "required": ["n"]}),
-        CliEventDeclaration("demo:closed", "closed", "Demo", audience="authenticated", schema=event_fields("n")),
-        CliEventDeclaration("demo:secret", "secret", "Demo", audience={"permission": "demo:read"}, schema=event_fields("n")),
-        CliEventDeclaration("demo:inner", "inner", "Demo", audience="internal"),
+        QdEventDeclaration("demo:open", "open", "Demo", audience="authenticated", publishable=True, schema={"type": "object", "properties": {"n": {"type": "number"}}, "required": ["n"]}),
+        QdEventDeclaration("demo:closed", "closed", "Demo", audience="authenticated", schema=event_fields("n")),
+        QdEventDeclaration("demo:secret", "secret", "Demo", audience={"permission": "demo:read"}, schema=event_fields("n")),
+        QdEventDeclaration("demo:inner", "inner", "Demo", audience="internal"),
     ])
     return cli, catalog
 
@@ -37,7 +37,7 @@ def server():
 class TestPublish:
     def test_publishes_a_publishable_declared_type_and_an_undeclared_one_refuses_a_reserved_type_and_checks_the_schema(self):
         cli, _ = server()
-        seen: list[CliEvent] = []
+        seen: list[QdEvent] = []
         cli.event_bus.subscribe("*", lambda e: seen.append(e))
         with TestClient(cli.app) as c:
             ok = c.post(f"{E}/publish", json={"type": "demo:open", "data": {"n": 1}})
@@ -71,13 +71,13 @@ class TestCustomTypes:
             assert sorted(i["field"] for i in invalid.json()["issues"]) == ["audience", "description", "type"]
             listed = c.get(f"{E}/types").json()
             assert listed["total"] == 1 and listed["items"][0]["type"] == "app:order.paid"
-            seen: list[CliEvent] = []
+            seen: list[QdEvent] = []
             cli.event_bus.subscribe("app:*", lambda e: seen.append(e))
             assert c.post(f"{E}/publish", json={"type": "app:order.paid", "data": {"id": "o1"}}).status_code == 201
             assert seen[0].audience.permission == "orders:read"
 
             # kept in the config store: a fresh catalog reads it back
-            again = CliEventCatalog()
+            again = QdEventCatalog()
             c.portal.call(CustomEventTypes(again, lambda: cli.builder.config_registry.default_store).load)
             found = again.find("app:order.paid")
             assert found.description == "An order was paid" and found.custom is True
@@ -112,21 +112,21 @@ class TestCustomTypes:
 class TestTransportHistoryCatalog:
     def test_transport_name_durable_instance_id_and_the_groups_sorted_by_name(self):
         cli, _ = server()
-        cli.event_bus.subscribe("demo:*", lambda e: None, CliEventSubscribeOptions(group="zeta.group"))
-        cli.event_bus.subscribe("demo:*", lambda e: None, CliEventSubscribeOptions(group="alpha.group"))
+        cli.event_bus.subscribe("demo:*", lambda e: None, QdEventSubscribeOptions(group="zeta.group"))
+        cli.event_bus.subscribe("demo:*", lambda e: None, QdEventSubscribeOptions(group="alpha.group"))
         with TestClient(cli.app) as c:
             body = c.get(f"{E}/transport").json()
             assert (body["name"], body["durable"], body["instanceId"]) == ("memory", False, cli.event_bus.instance_id)
             assert [g["group"] for g in body["groups"]] == ["alpha.group", "zeta.group"]
 
     def test_history_newest_first_type_is_a_pattern_and_q_and_correlation_id_filter(self):
-        from qodalis_cli_server_abstractions import CliEventPublishOptions
+        from qodalis_server_abstractions import QdEventPublishOptions
 
         cli, _ = server()
         with TestClient(cli.app) as c:
             run = c.portal.call
             run(cli.event_bus.publish, "demo:open", {"n": 1})
-            run(lambda: cli.event_bus.publish("demo:closed", {"n": 2, "hidden": "x"}, None, options=CliEventPublishOptions(correlation_id="c-1")))
+            run(lambda: cli.event_bus.publish("demo:closed", {"n": 2, "hidden": "x"}, None, options=QdEventPublishOptions(correlation_id="c-1")))
             run(cli.event_bus.publish, "demo:inner", {"secretValue": 1})
             body = c.get(f"{E}/history").json()
             # anonymous with allow_anonymous_admin is an administrator: it sees internal events with all their data
@@ -138,10 +138,10 @@ class TestTransportHistoryCatalog:
             assert c.get(f"{E}/history?q=closed&size=1").json()["total"] == 1
 
     def test_catalog_source_filter_and_a_type_outside_the_callers_audience_is_listed_without_schema_and_sample(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         cli.event_catalog.add("test", [
-            CliEventDeclaration("demo:secret", "s", "D", audience={"permission": "demo:read"}, schema=event_fields("n"), sample={"n": 1}),
-            CliEventDeclaration("demo:plain", "p", "D", audience="authenticated", schema=event_fields("n"), sample={"n": 1}),
+            QdEventDeclaration("demo:secret", "s", "D", audience={"permission": "demo:read"}, schema=event_fields("n"), sample={"n": 1}),
+            QdEventDeclaration("demo:plain", "p", "D", audience="authenticated", schema=event_fields("n"), sample={"n": 1}),
         ])
         protect(cli)
         with TestClient(cli.app) as c:
@@ -160,10 +160,10 @@ class TestTransportHistoryCatalog:
 
 class TestPermissions:
     def test_events_admin_guards_connections_types_dead_letters_and_internal_history_events_publish_guards_publish(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         cli.event_catalog.add("test", [
-            CliEventDeclaration("demo:inner", "i", "D", audience="internal", schema=event_fields("a")),
-            CliEventDeclaration("demo:mine", "m", "D", audience="authenticated", schema=event_fields("a")),
+            QdEventDeclaration("demo:inner", "i", "D", audience="internal", schema=event_fields("a")),
+            QdEventDeclaration("demo:mine", "m", "D", audience="authenticated", schema=event_fields("a")),
         ])
         protect(cli)
         with TestClient(cli.app) as c:
@@ -189,7 +189,7 @@ class TestPermissions:
 
 def test_connections_lists_the_open_events_sockets_with_protocol_subscriptions_sent_and_dropped():
     cli, _ = server()
-    with TestClient(cli.app) as c, c.websocket_connect("/ws/v2/qcli/events") as ws:
+    with TestClient(cli.app) as c, c.websocket_connect("/ws/v2/qd/events") as ws:
         ws.receive_text()
         ws.send_text(json.dumps({"op": "subscribe", "id": "a", "patterns": ["demo:*"]}))
         assert json.loads(ws.receive_text())["op"] == "subscribed"
@@ -208,7 +208,7 @@ class TestDeadLetters:
             if state["fail"]:
                 raise RuntimeError("boom")
 
-        cli.event_bus.subscribe("demo:open", handler, CliEventSubscribeOptions(group="demo.worker", max_attempts=1))
+        cli.event_bus.subscribe("demo:open", handler, QdEventSubscribeOptions(group="demo.worker", max_attempts=1))
         c.portal.call(cli.event_bus.publish, "demo:open", {"n": 1})
         c.portal.call(cli.event_bus.idle)
         return state
@@ -253,7 +253,7 @@ class TestDeadLetters:
             assert run_command(c, cli, "events connections").exit_code == 0
 
     async def test_events_tail_streams_the_events_the_caller_may_see_until_stopped(self):
-        from qodalis_cli_server_abstractions import CliProcessCommand
+        from qodalis_server_abstractions import CliProcessCommand
 
         cli, _ = server()
         tail = next(p for p in cli.registry.find_processor("events").processors if p.command == "tail")

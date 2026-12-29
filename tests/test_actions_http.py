@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
-    CliActionError,
+from qodalis_server_abstractions import (
+    QdActionError,
     HttpActionDeps,
     HttpActionInput,
     GuardedResponse,
@@ -85,10 +85,10 @@ async def local(url: str, **kwargs: Any) -> GuardedResponse:
 DEPS = HttpActionDeps(fetch=local)
 
 
-async def fails(coro) -> CliActionError:
+async def fails(coro) -> QdActionError:
     try:
         await coro
-    except CliActionError as err:
+    except QdActionError as err:
         return err
     raise AssertionError("expected an error")
 
@@ -233,7 +233,7 @@ async def test_a_cancelled_request_is_http_error(base):
 
 
 def test_is_public_address_judges_special_and_embedded_forms():
-    from qodalis_cli_server_abstractions import is_public_address
+    from qodalis_server_abstractions import is_public_address
 
     for ip in ["8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"]:
         assert is_public_address(ip) is True, ip

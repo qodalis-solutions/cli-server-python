@@ -9,20 +9,20 @@ from typing import Any
 import os
 import pytest
 
-from qodalis_cli_databases.connection import sqlite_connection
-from qodalis_cli_databases.flow_steps import create_databases_flow_steps, not_read_only
-from qodalis_cli_docker.engine import DockerError
-from qodalis_cli_docker.flow_steps import create_docker_flow_steps
-from qodalis_cli_filesystem.errors import FileStorageNotFoundError
-from qodalis_cli_filesystem.flow_steps import create_filesystem_flow_steps
-from qodalis_cli_reports.flow_steps import create_reports_flow_steps
-from qodalis_cli_reports.model import ReportError
-from qodalis_cli_server_abstractions import CliCaller, FlowStepError, FlowStepPort
-from qodalis_cli_users.flow_steps import create_users_flow_steps
+from qodalis_server_databases.connection import sqlite_connection
+from qodalis_server_databases.flow_steps import create_databases_flow_steps, not_read_only
+from qodalis_server_docker.engine import DockerError
+from qodalis_server_docker.flow_steps import create_docker_flow_steps
+from qodalis_server_filesystem.errors import FileStorageNotFoundError
+from qodalis_server_filesystem.flow_steps import create_filesystem_flow_steps
+from qodalis_server_reports.flow_steps import create_reports_flow_steps
+from qodalis_server_reports.model import ReportError
+from qodalis_server_abstractions import QdCaller, FlowStepError, FlowStepPort
+from qodalis_server_users.flow_steps import create_users_flow_steps
 
 
 def ctx(config: dict[str, Any], *permissions: str) -> Any:
-    return NS(config=config, caller=CliCaller(user_id="u", user_name="flow", permissions=list(permissions)), flow=NS(id="f1", name="demo"), run_id="r1", node_id="n1", visit=1)
+    return NS(config=config, caller=QdCaller(user_id="u", user_name="flow", permissions=list(permissions)), flow=NS(id="f1", name="demo"), run_id="r1", node_id="n1", visit=1)
 
 
 async def fails(coro: Any, code: str) -> FlowStepError:
@@ -157,7 +157,7 @@ async def test_docker_container_checks_action_and_permission_and_maps_statuses()
 
 @pytest.mark.asyncio
 async def test_databases_query_cannot_write_on_sqlite_by_keyword_check_or_by_the_database_itself() -> None:
-    from qodalis_cli_databases.flow_steps import run_read_only
+    from qodalis_server_databases.flow_steps import run_read_only
 
     conn = sqlite3.connect(":memory:")
     conn.executescript("create table t(a integer); insert into t values (1),(2),(3);")
@@ -196,8 +196,8 @@ async def test_databases_query_fetches_at_most_max_rows_plus_one() -> None:
 @pytest.mark.skipif(not os.environ.get("FLOWS_TEST_PG"), reason="needs FLOWS_TEST_PG")
 @pytest.mark.asyncio
 async def test_on_a_real_postgres_a_write_in_the_read_only_transaction_is_refused_by_the_server_and_the_connection_is_clean_afterwards() -> None:  # pragma: no cover
-    from qodalis_cli_databases.flow_steps import run_read_only
-    from qodalis_cli_databases.plugin import open_connection
+    from qodalis_server_databases.flow_steps import run_read_only
+    from qodalis_server_databases.plugin import open_connection
 
     connection, close = await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "")
     table = f"ro_{os.urandom(3).hex()}"

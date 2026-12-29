@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import CONTENT_PERMISSION_ENTRIES
+from qodalis_server_content import CONTENT_PERMISSION_ENTRIES
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, Clock, Feeds, build_plugin, client_of, editor
 

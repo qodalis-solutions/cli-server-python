@@ -3,10 +3,10 @@ their order do not change.  Port of the Node secrets-backend-field-groups tests.
 
 from __future__ import annotations
 
-from qodalis_cli_secrets_aws import aws_setting_definitions
-from qodalis_cli_secrets_azure import azure_setting_definitions
-from qodalis_cli_secrets_hashicorp import hashicorp_setting_definitions
-from qodalis_cli_server_abstractions.config import cli_config_condition_holds
+from qodalis_server_secrets_aws import aws_setting_definitions
+from qodalis_server_secrets_azure import azure_setting_definitions
+from qodalis_server_secrets_hashicorp import hashicorp_setting_definitions
+from qodalis_server_abstractions.config import qd_config_condition_holds
 
 
 def advanced_of(settings):
@@ -15,7 +15,7 @@ def advanced_of(settings):
 
 def shows(settings, key, values):
     when = next(s for s in settings if s.key == key).visible_when
-    return cli_config_condition_holds(when, lambda k: values.get(k)) if when else True
+    return qd_config_condition_holds(when, lambda k: values.get(k)) if when else True
 
 
 class TestTheFieldGroupsOfTheSecretBackends:

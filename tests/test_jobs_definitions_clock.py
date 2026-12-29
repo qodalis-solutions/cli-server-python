@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from qodalis_cli_jobs.definitions.service import JobDefinitionsService
+from qodalis_server_jobs.definitions.service import JobDefinitionsService
 
 
 def test_a_timestamp_is_built_from_one_clock_read() -> None:

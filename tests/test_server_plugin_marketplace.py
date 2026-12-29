@@ -1,4 +1,4 @@
-"""Server plugins from the marketplace: the admin plugin's ``/api/v1/qcli/server/marketplace`` and ``admin plugins``
+"""Server plugins from the marketplace: the admin plugin's ``/api/v1/qd/server/marketplace`` and ``admin plugins``
 on a fake marketplace, PyPI and pip (no network): browsing, installs checked before anything is stored, the restart,
 the next start loading the plugin, updates, removal, the trust policy and permissions."""
 
@@ -15,8 +15,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder, ConsoleMarketplaceOptions, read_wheel, satisfies_server_range
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder, ConsoleMarketplaceOptions, read_wheel, satisfies_server_range
 
 from .command_helpers import V1, add_users, protect, run_command
 from .server_plugin_helpers import (
@@ -57,7 +57,7 @@ class Host:
         self.net = net or FakeServerNet()
         self.pip = FakePip()
         self.data_dir = data_dir
-        self.result = create_cli_server(CliServerOptions(
+        self.result = create_qd_server(QdServerOptions(
             data_dir=data_dir, server_plugins=server_plugins, allow_anonymous_admin=anonymous_admin,
             notifications=notifications,
         ))
@@ -76,7 +76,7 @@ class Host:
             self.result.builder.set_config_audit_store(_Store())
         self.result.event_bus.subscribe("server:*", self.events.append)
         self.users = protect(self.result) if users is not None else None
-        builder = CliAdminBuilder().set_marketplace(ConsoleMarketplaceOptions(
+        builder = QdAdminBuilder().set_marketplace(ConsoleMarketplaceOptions(
             url=MARKET, dir=os.path.join(data_dir, "console-plugins"), fetch=self.net.fetch, install=install,
             pypi_url=PYPI, pip=self.pip, server_version=SERVER_VERSION, trusted_dependencies=trusted,
         ))
@@ -153,9 +153,9 @@ def test_server_ranges_and_wheels():
     assert satisfies_server_range("1.0.0b31", ">=1.0.0b7")
     assert not satisfies_server_range("1.0.0b29", ">=1.0.0b30")
     assert satisfies_server_range("1.0.0b31", None) and satisfies_server_range("1.0.0b31", "*")
-    info = read_wheel(make_wheel("2.0.0", requires=["qodalis-cli-server>=1.0.0b7", "rich>=13"]))
+    info = read_wheel(make_wheel("2.0.0", requires=["qodalis-server>=1.0.0b7", "rich>=13"]))
     assert (info.name, info.version, info.entry_points) == (HELLO_PACKAGE, "2.0.0", ["hello"])
-    assert info.requires == ["qodalis-cli-server>=1.0.0b7", "rich>=13"]
+    assert info.requires == ["qodalis-server>=1.0.0b7", "rich>=13"]
 
 
 # --------------------------------------------------------------------------- browsing
@@ -187,7 +187,7 @@ def _seed_platforms(host: Any) -> None:
     host.net.publish(versions=["1.1.0", "1.2.0"], platforms=["node", "python", "dotnet"])
     host.net.publish("nodeonly", platforms=["node"])
     host.net.publish("dotnetonly", platforms=["dotnet"])
-    host.net.publish("jobs", package="qodalis-cli-server-plugin-jobs", platforms=["python"])
+    host.net.publish("jobs", package="qodalis-server-plugin-jobs", platforms=["python"])
 
 
 def _list(host: Any, platform: Optional[str] = None) -> tuple[Any, dict[str, list[str]], dict[str, Any]]:
@@ -255,7 +255,7 @@ def test_an_older_marketplace_ignoring_the_filter_other_platforms_plugins_are_no
     _, _, items = _list(host, "node")
     # Node's view (not available for node) is not this server's: jobs keeps its Python package
     assert (items["jobs"]["compatible"], items["jobs"]["reason"]) == (False, "not available for node")
-    assert items["jobs"]["platform"]["package"] == "qodalis-cli-server-plugin-jobs" and items["jobs"]["platform"]["compatible"] is True
+    assert items["jobs"]["platform"]["package"] == "qodalis-server-plugin-jobs" and items["jobs"]["platform"]["compatible"] is True
     assert items["jobs"].get("blockedReason") != "not available for node"
     assert _has(items["dotnetonly"], _NOT_FOR_PYTHON)
 
@@ -307,8 +307,8 @@ def test_install_verifies_the_wheel_installs_it_marks_a_restart_and_the_next_sta
     assert body["needsConfiguration"] == ["settings.url"]
     record = read_installed(host.dir)[0]
     assert record["integrity"].startswith("sha256-") and record["file"].endswith(".whl") and record["installedBy"] == "admin"
-    assert os.path.isfile(os.path.join(host.dir, "qcli_hello_plugin", "plugin.py"))
-    assert os.path.isdir(os.path.join(host.dir, "qcli_hello_plugin-1.2.0.dist-info"))
+    assert os.path.isfile(os.path.join(host.dir, "qd_hello_plugin", "plugin.py"))
+    assert os.path.isdir(os.path.join(host.dir, "qd_hello_plugin-1.2.0.dist-info"))
     assert not [d for d in os.listdir(host.dir) if d.startswith(".staging")]
     assert host.pip.calls[0][:4] == ["install", "--target", host.pip.calls[0][2], "--no-deps"]
     assert host.pending() == ["plugin:hello"]
@@ -318,15 +318,15 @@ def test_install_verifies_the_wheel_installs_it_marks_a_restart_and_the_next_sta
     assert host.install({"name": "hello"}).status_code == 409
     # The next start loads it
     forget_fixture_modules()
-    again = create_cli_server(CliServerOptions(data_dir=host.data_dir))
+    again = create_qd_server(QdServerOptions(data_dir=host.data_dir))
     with TestClient(again.app) as client:
         assert {s.name: s.status for s in again.server_plugins.states()} == {"hello": "loaded"}
         assert client.get(f"{V1}/hello").json()["greeting"] == "Hello"
 
 
 DEPS = [
-    "qodalis-cli-server>=1.0.0b7", "qodalis-cli-server-abstractions>=1.0.0b7", "fastapi>=0.100",
-    "qcli-test-missing-dep>=1.0", "colorama; sys_platform == 'never'", "extra-only; extra == 'docs'",
+    "qodalis-server>=1.0.0b7", "qodalis-server-abstractions>=1.0.0b7", "fastapi>=0.100",
+    "qd-test-missing-dep>=1.0", "colorama; sys_platform == 'never'", "extra-only; extra == 'docs'",
 ]
 
 
@@ -336,90 +336,90 @@ def test_without_pins_a_dependency_the_host_does_not_trust_is_refused(start):
     res = host.install({"name": "hello"})
     assert res.status_code == 400
     assert res.json()["error"] == (
-        "untrusted dependency: qcli-test-missing-dep (the plugin store pins none and the server does not trust it)"
+        "untrusted dependency: qd-test-missing-dep (the plugin store pins none and the server does not trust it)"
     )
     assert host.pip.calls == [] and not os.path.exists(os.path.join(host.dir, "installed.json"))
 
 
-@pytest.mark.parametrize("trusted", [["qcli-test-missing-dep"], ["qcli-test-*"], ["QCLI_Test_Missing_Dep"]])
+@pytest.mark.parametrize("trusted", [["qd-test-missing-dep"], ["qd-test-*"], ["QD_Test_Missing_Dep"]])
 def test_without_pins_trusted_dependencies_install_never_the_servers_packages(start, trusted):
     host = start(trusted=trusted)
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS))
-    host.net.add_pypi("qcli-test-missing-dep", "0.9")
-    sha = host.net.add_pypi("qcli-test-missing-dep", "1.3", requires=["fastapi>=0.1", "colorama; sys_platform == 'never'"])
-    host.net.add_pypi("qcli-test-missing-dep", "2.0", wheel=False)  # newest, no wheel: skipped
+    host.net.add_pypi("qd-test-missing-dep", "0.9")
+    sha = host.net.add_pypi("qd-test-missing-dep", "1.3", requires=["fastapi>=0.1", "colorama; sys_platform == 'never'"])
+    host.net.add_pypi("qd-test-missing-dep", "2.0", wheel=False)  # newest, no wheel: skipped
     # pip never resolves: whatever it might bring is dropped anyway, it never shadows the server's
     host.pip.brings = ["fastapi"]
     assert host.install({"name": "hello"}).status_code == 202
     deps = host.pip.calls[1]
     assert deps[:2] == ["install", "--target"] and "--no-deps" in deps and "--require-hashes" in deps
     assert deps[deps.index("--only-binary") + 1] == ":all:"
-    assert host.pip.requirements == f"qcli-test-missing-dep==1.3 --hash=sha256:{sha}\n"
+    assert host.pip.requirements == f"qd-test-missing-dep==1.3 --hash=sha256:{sha}\n"
     infos = sorted(d for d in os.listdir(host.dir) if d.endswith(".dist-info"))
-    assert infos == ["qcli_hello_plugin-1.2.0.dist-info", "qcli_test_missing_dep-9.9.9.dist-info"]
+    assert infos == ["qd_hello_plugin-1.2.0.dist-info", "qd_test_missing_dep-9.9.9.dist-info"]
 
 
 def test_without_pins_every_transitive_dependency_is_resolved_trusted_and_hash_pinned(start):
-    host = start(trusted=["qcli-test-*"])
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-a>=1"]))
-    a = host.net.add_pypi("qcli-test-a", "1.0", requires=["qcli-test-b[fast]<3", "fastapi"])
-    b = host.net.add_pypi("qcli-test-b", "2.5", requires=["qcli-test-c; extra == 'fast'", "qcli-test-d; extra == 'slow'"])
-    c = host.net.add_pypi("qcli-test-c", "0.1")
-    host.net.add_pypi("qcli-test-b", "3.0")
+    host = start(trusted=["qd-test-*"])
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-a>=1"]))
+    a = host.net.add_pypi("qd-test-a", "1.0", requires=["qd-test-b[fast]<3", "fastapi"])
+    b = host.net.add_pypi("qd-test-b", "2.5", requires=["qd-test-c; extra == 'fast'", "qd-test-d; extra == 'slow'"])
+    c = host.net.add_pypi("qd-test-c", "0.1")
+    host.net.add_pypi("qd-test-b", "3.0")
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
     assert host.pip.requirements == (
-        f"qcli-test-a==1.0 --hash=sha256:{a}\n"
-        f"qcli-test-b==2.5 --hash=sha256:{b}\n"
-        f"qcli-test-c==0.1 --hash=sha256:{c}\n"
+        f"qd-test-a==1.0 --hash=sha256:{a}\n"
+        f"qd-test-b==2.5 --hash=sha256:{b}\n"
+        f"qd-test-c==0.1 --hash=sha256:{c}\n"
     )
     assert "--no-deps" in host.pip.calls[1]
 
 
 def test_without_pins_an_untrusted_transitive_dependency_is_refused(start):
-    host = start(trusted=["qcli-test-a"])
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-a"]))
-    host.net.add_pypi("qcli-test-a", "1.0", requires=["evil-package>=1"])
+    host = start(trusted=["qd-test-a"])
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-a"]))
+    host.net.add_pypi("qd-test-a", "1.0", requires=["evil-package>=1"])
     host.net.add_pypi("evil-package", "1.0")
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        "untrusted dependency: evil-package (needed by qcli-test-a; the plugin store pins none and the server does not "
+        "untrusted dependency: evil-package (needed by qd-test-a; the plugin store pins none and the server does not "
         "trust it)"
     )})
     assert host.pip.calls == [] and not os.path.exists(os.path.join(host.dir, "installed.json"))
 
 
 @pytest.mark.parametrize("wheel_requires,pypi_requires", [
-    (["qcli-test-a @ https://evil.test/qcli_test_a-1.0-py3-none-any.whl"], None),
-    (["qcli-test-a"], ["qcli-test-b @ git+https://evil.test/b.git"]),
+    (["qd-test-a @ https://evil.test/qd_test_a-1.0-py3-none-any.whl"], None),
+    (["qd-test-a"], ["qd-test-b @ git+https://evil.test/b.git"]),
 ])
 def test_a_direct_url_requirement_is_refused_even_trusted(start, wheel_requires, pypi_requires):
     host = start(trusted=["*"])
     host.net.publish(wheel=lambda v: make_wheel(v, requires=wheel_requires))
-    host.net.add_pypi("qcli-test-a", "1.0", requires=pypi_requires)
+    host.net.add_pypi("qd-test-a", "1.0", requires=pypi_requires)
     res = host.install({"name": "hello"})
     assert res.status_code == 400
-    assert res.json()["error"].startswith("direct-URL dependency refused: qcli-test-")
+    assert res.json()["error"].startswith("direct-URL dependency refused: qd-test-")
     assert host.pip.calls == [] and not os.path.exists(os.path.join(host.dir, "installed.json"))
 
 
 def test_a_direct_url_requirement_is_refused_with_pins_too(start):
     host = start()
     digest = "sha256-" + base64.b64encode(hashlib.sha256(b"dep").digest()).decode()
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-a @ https://evil.test/a.whl"]), dependencies=[
-        {"id": "qcli-test-a", "version": "1.0", "integrity": digest, "range": "*"},
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-a @ https://evil.test/a.whl"]), dependencies=[
+        {"id": "qd-test-a", "version": "1.0", "integrity": digest, "range": "*"},
     ])
     res = host.install({"name": "hello"})
-    assert res.json() == {"error": f"direct-URL dependency refused: qcli-test-a (needed by {HELLO_PACKAGE})"}
+    assert res.json() == {"error": f"direct-URL dependency refused: qd-test-a (needed by {HELLO_PACKAGE})"}
     assert host.pip.calls == []
 
 
 def test_without_pins_conflicting_requirements_are_refused(start):
-    host = start(trusted=["qcli-test-*"])
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-a", "qcli-test-b"]))
-    host.net.add_pypi("qcli-test-a", "1.0", requires=["qcli-test-b<2"])
-    host.net.add_pypi("qcli-test-b", "2.0")
+    host = start(trusted=["qd-test-*"])
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-a", "qd-test-b"]))
+    host.net.add_pypi("qd-test-a", "1.0", requires=["qd-test-b<2"])
+    host.net.add_pypi("qd-test-b", "2.0")
     res = host.install({"name": "hello"})
-    assert (res.status_code, res.json()) == (400, {"error": "conflicting dependency: qcli-test-a needs qcli-test-b<2, 2.0 is chosen"})
+    assert (res.status_code, res.json()) == (400, {"error": "conflicting dependency: qd-test-a needs qd-test-b<2, 2.0 is chosen"})
     assert host.pip.calls == []
 
 
@@ -427,8 +427,8 @@ def test_pinned_dependencies_install_hash_checked_without_resolving(start):
     host = start()
     digest = "sha256-" + base64.b64encode(hashlib.sha256(b"dep").digest()).decode()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": digest, "range": ">=1.0"},
-        {"id": "qcli-test-transitive", "version": "2.0.0", "integrity": digest, "range": ">=2"},
+        {"id": "qd-test-missing-dep", "version": "1.4.0", "integrity": digest, "range": ">=1.0"},
+        {"id": "qd-test-transitive", "version": "2.0.0", "integrity": digest, "range": ">=2"},
         {"id": "fastapi", "version": "0.1.0", "integrity": digest, "range": "*"},
     ])
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
@@ -436,8 +436,8 @@ def test_pinned_dependencies_install_hash_checked_without_resolving(start):
     assert "--require-hashes" in deps and "--no-deps" in deps and "-r" in deps
     hex_digest = hashlib.sha256(b"dep").hexdigest()
     assert host.pip.requirements == (
-        f"qcli-test-missing-dep==1.4.0 --hash=sha256:{hex_digest}\n"
-        f"qcli-test-transitive==2.0.0 --hash=sha256:{hex_digest}\n"
+        f"qd-test-missing-dep==1.4.0 --hash=sha256:{hex_digest}\n"
+        f"qd-test-transitive==2.0.0 --hash=sha256:{hex_digest}\n"
     )
     assert not [f for f in os.listdir(host.dir) if f.startswith(".requirements")]
 
@@ -451,57 +451,57 @@ def test_a_pin_of_a_binary_package_passes_every_wheel_hash_to_pip(start):
     (``hashes``) and pip picks the one of this platform."""
     host = start()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": sri(b"linux"), "range": ">=1.0",
+        {"id": "qd-test-missing-dep", "version": "1.4.0", "integrity": sri(b"linux"), "range": ">=1.0",
          "hashes": [sri(b"linux"), sri(b"mac"), sri(b"win")]},
     ])
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
     hexes = " ".join(f"--hash=sha256:{hashlib.sha256(b).hexdigest()}" for b in (b"linux", b"mac", b"win"))
-    assert host.pip.requirements == f"qcli-test-missing-dep==1.4.0 {hexes}\n"
+    assert host.pip.requirements == f"qd-test-missing-dep==1.4.0 {hexes}\n"
 
 
 def test_a_malformed_wheel_hash_is_refused(start):
     host = start()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": "*", "hashes": [sri(b"a"), "md5-x"]},
+        {"id": "qd-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": "*", "hashes": [sri(b"a"), "md5-x"]},
     ])
     res = host.install({"name": "hello"})
-    assert res.status_code == 502 and res.json()["error"] == "invalid plugin store record: a wheel hash of the dependency qcli-test-missing-dep"
+    assert res.status_code == 502 and res.json()["error"] == "invalid plugin store record: a wheel hash of the dependency qd-test-missing-dep"
     assert host.pip.calls == []
 
 
 def test_one_package_pinned_twice_is_installed_once(start):
     host = start()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.0"},
-        {"id": "QCLI_Test_Missing_Dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.2"},
+        {"id": "qd-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.0"},
+        {"id": "QD_Test_Missing_Dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.2"},
     ])
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
-    assert host.pip.requirements == f"qcli-test-missing-dep==1.4.0 --hash=sha256:{hashlib.sha256(b'a').hexdigest()}\n"
+    assert host.pip.requirements == f"qd-test-missing-dep==1.4.0 --hash=sha256:{hashlib.sha256(b'a').hexdigest()}\n"
 
 
 def test_one_package_pinned_at_two_versions_is_refused(start):
     other = start()
     other.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.0"},
-        {"id": "qcli-test-missing-dep", "version": "1.1.0", "integrity": sri(b"b"), "range": "<1.2"},
+        {"id": "qd-test-missing-dep", "version": "1.4.0", "integrity": sri(b"a"), "range": ">=1.0"},
+        {"id": "qd-test-missing-dep", "version": "1.1.0", "integrity": sri(b"b"), "range": "<1.2"},
     ])
     res = other.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        "conflicting dependency: the plugin store pins qcli-test-missing-dep at 1.4.0 and 1.1.0 (one version per package)"
+        "conflicting dependency: the plugin store pins qd-test-missing-dep at 1.4.0 and 1.1.0 (one version per package)"
     )})
     assert other.pip.calls == []
 
 
-@pytest.mark.parametrize("pins", [None, [{"id": "qcli-test-other", "version": "1.0.0", "integrity": sri(b"o"), "range": "*"}]])
+@pytest.mark.parametrize("pins", [None, [{"id": "qd-test-other", "version": "1.0.0", "integrity": sri(b"o"), "range": "*"}]])
 def test_a_server_plugin_it_needs_is_named_to_install_first(start, pins):
-    """As ``filesystem-sqlite`` needs ``qodalis-cli-server-plugin-databases``, which the marketplace never pins (a
+    """As ``filesystem-sqlite`` needs ``qodalis-server-plugin-databases``, which the marketplace never pins (a
     plugin of its own): the error says to install it first, not "untrusted dependency"."""
     host = start(trusted=["*"])
-    requires = ["qodalis-cli-server>=1.0.0b7", "qodalis-cli-server-plugin-qcli-test-absent>=1.0.0b30"]
+    requires = ["qodalis-server>=1.0.0b7", "qodalis-server-plugin-qd-test-absent>=1.0.0b30"]
     host.net.publish(wheel=lambda v: make_wheel(v, requires=requires), **({"dependencies": pins} if pins else {}))
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        "needs the server plugin qcli-test-absent (qodalis-cli-server-plugin-qcli-test-absent>=1.0.0b30): install it first, "
+        "needs the server plugin qd-test-absent (qodalis-server-plugin-qd-test-absent>=1.0.0b30): install it first, "
         "then this one"
     )})
     assert host.pip.calls == []
@@ -515,53 +515,53 @@ def test_a_dependency_there_at_a_version_out_of_the_pins_range_is_replaced_not_d
     """filesystem-s3 brought boto3 1.26, aws pins boto3 1.34 (>=1.34): pip's environment is flat, so the old one is
     uninstalled and the new one moved in (before: both ``.dist-info`` stayed and aws ran on boto3 1.26's files)."""
     host = start()
-    write_dist(host.dir, "qcli-test-dep", "1.0")
+    write_dist(host.dir, "qd-test-dep", "1.0")
     host.pip.exact_versions = True
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-dep>=1.0"]), dependencies=[
-        {"id": "qcli-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=2"},
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-dep>=1.0"]), dependencies=[
+        {"id": "qd-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=2"},
     ])
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
-    assert _dists(host.dir, "qcli_test_dep") == ["qcli_test_dep-2.0.dist-info"]
-    with open(os.path.join(host.dir, "qcli_test_dep", "__init__.py")) as f:
+    assert _dists(host.dir, "qd_test_dep") == ["qd_test_dep-2.0.dist-info"]
+    with open(os.path.join(host.dir, "qd_test_dep", "__init__.py")) as f:
         assert f.read() == "VERSION = '2.0'\n"
 
 
 def test_a_dependency_there_meeting_the_pins_range_is_kept(start):
     host = start()
-    write_dist(host.dir, "qcli-test-dep", "1.5")
+    write_dist(host.dir, "qd-test-dep", "1.5")
     host.pip.exact_versions = True
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-dep>=1.0"]), dependencies=[
-        {"id": "qcli-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=1.2"},
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-dep>=1.0"]), dependencies=[
+        {"id": "qd-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=1.2"},
     ])
     assert host.install({"name": "hello"}).status_code == 202, host.pip.calls
-    assert _dists(host.dir, "qcli_test_dep") == ["qcli_test_dep-1.5.dist-info"]
+    assert _dists(host.dir, "qd_test_dep") == ["qd_test_dep-1.5.dist-info"]
     assert len(host.pip.calls) == 1  # the wheel only
 
 
 def test_replacing_a_dependency_another_installed_plugin_needs_is_refused(start):
     host = start()
-    write_dist(host.dir, "qcli-test-dep", "1.0")
-    write_dist(host.dir, "qcli-test-other-plugin", "3.0", requires=["qcli-test-dep<2"])
+    write_dist(host.dir, "qd-test-dep", "1.0")
+    write_dist(host.dir, "qd-test-other-plugin", "3.0", requires=["qd-test-dep<2"])
     host.pip.exact_versions = True
-    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qcli-test-dep>=1.0"]), dependencies=[
-        {"id": "qcli-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=2"},
+    host.net.publish(wheel=lambda v: make_wheel(v, requires=["qd-test-dep>=1.0"]), dependencies=[
+        {"id": "qd-test-dep", "version": "2.0", "integrity": sri(b"d"), "range": ">=2"},
     ])
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (400, {"error": (
-        f"conflicting dependency: qcli-test-other-plugin 3.0 (installed) needs qcli-test-dep<2, {HELLO_PACKAGE} needs "
-        "qcli-test-dep 2.0"
+        f"conflicting dependency: qd-test-other-plugin 3.0 (installed) needs qd-test-dep<2, {HELLO_PACKAGE} needs "
+        "qd-test-dep 2.0"
     )})
-    assert host.pip.calls == [] and _dists(host.dir, "qcli_test_dep") == ["qcli_test_dep-1.0.dist-info"]
+    assert host.pip.calls == [] and _dists(host.dir, "qd_test_dep") == ["qd_test_dep-1.0.dist-info"]
 
 
 def test_a_dependency_the_marketplace_did_not_pin_is_refused(start):
     host = start(trusted=["*"])
     digest = "sha256-" + base64.b64encode(hashlib.sha256(b"dep").digest()).decode()
     host.net.publish(wheel=lambda v: make_wheel(v, requires=DEPS), dependencies=[
-        {"id": "qcli-test-other", "version": "1.0.0", "integrity": digest, "range": "*"},
+        {"id": "qd-test-other", "version": "1.0.0", "integrity": digest, "range": "*"},
     ])
     res = host.install({"name": "hello"})
-    assert res.json() == {"error": "untrusted dependency: qcli-test-missing-dep (not pinned by the plugin store)"}
+    assert res.json() == {"error": "untrusted dependency: qd-test-missing-dep (not pinned by the plugin store)"}
     assert host.pip.calls == []
 
 
@@ -575,9 +575,9 @@ def test_a_package_of_the_server_at_another_version_is_never_installed_beside_it
 
 @pytest.mark.parametrize("change,status,message", [
     ({"marketplace_integrity": "sha256-" + "A" * 43 + "="}, 502, "integrity mismatch: the plugin store and PyPI disagree"),
-    ({"wheel": lambda v: make_wheel(v, entry_points="")}, 400, f"not a server plugin package: {HELLO_PACKAGE} (no qodalis_cli.plugins entry point)"),
-    ({"wheel": lambda v: make_wheel(v, requires=["qodalis-cli-server>=2.0"])}, 400,
-     f"incompatible: {HELLO_PACKAGE}==1.2.0 needs qodalis-cli-server>=2.0 (this server has {SERVER_VERSION})"),
+    ({"wheel": lambda v: make_wheel(v, entry_points="")}, 400, f"not a server plugin package: {HELLO_PACKAGE} (no qodalis_server.plugins entry point)"),
+    ({"wheel": lambda v: make_wheel(v, requires=["qodalis-server>=2.0"])}, 400,
+     f"incompatible: {HELLO_PACKAGE}==1.2.0 needs qodalis-server>=2.0 (this server has {SERVER_VERSION})"),
     ({"server_range": ">=1.0.0b40"}, 400, f"incompatible: {HELLO_PACKAGE}==1.2.0 needs server >=1.0.0b40 (this server has {SERVER_VERSION})"),
     ({"verified": False}, 403, "publisher not verified"),
     ({"platforms": ["node"]}, 400, "not available for python: hello"),
@@ -667,7 +667,7 @@ def test_pip_failing_is_502_and_leaves_nothing(start):
     res = host.install({"name": "hello"})
     assert (res.status_code, res.json()) == (502, {"error": "pip install failed (exit 1): ERROR: No space left on device"})
     assert not os.path.exists(os.path.join(host.dir, "installed.json"))
-    assert not os.path.isdir(os.path.join(host.dir, "qcli_hello_plugin"))
+    assert not os.path.isdir(os.path.join(host.dir, "qd_hello_plugin"))
     assert os.listdir(os.path.join(host.dir, "wheels")) == []
 
 
@@ -692,7 +692,7 @@ def test_server_plugins_disabled_refuses_changes(start):
 
 def test_a_package_the_servers_environment_has_is_enabled_without_a_download(start):
     host = start()
-    host.net.publish("weather", package="qodalis-cli-server-plugin-weather")
+    host.net.publish("weather", package="qodalis-server-plugin-weather")
     res = host.install({"name": "weather"})
     assert res.status_code == 202, res.text
     record = read_installed(host.dir)[0]
@@ -700,25 +700,25 @@ def test_a_package_the_servers_environment_has_is_enabled_without_a_download(sta
     assert host.pip.calls == [] and not [c for c in host.net.calls if c.startswith(PYPI)]
     assert host.update("weather", {}).json()["error"].endswith("it is updated with the server, not from here")
     assert host.remove("weather").status_code == 202
-    import qodalis_cli_weather
+    import qodalis_server_weather
 
-    assert os.path.isfile(qodalis_cli_weather.__file__)
+    assert os.path.isfile(qodalis_server_weather.__file__)
 
 
 def test_a_package_the_host_set_up_is_refused(start):
     host = start()
-    host.result.builder.add_installed_plugin("qcli-hello-plugin")
+    host.result.builder.add_installed_plugin("qd-hello-plugin")
     host.net.publish()
     assert host.install({"name": "hello"}).json() == {"error": f"already added in code: {HELLO_PACKAGE}"}
 
 
 def test_a_plugin_added_in_code_is_installed_with_source_code_and_install_is_refused(start):
-    from qodalis_cli.models.cli_installed_plugin import CliInstalledPlugin
+    from qodalis_server.models.qd_installed_plugin import QdInstalledPlugin
 
     host = start()
-    host.result.builder.add_installed_plugin(CliInstalledPlugin(id=HELLO_PACKAGE, name="Hello", version="1.1.0", source="code"))
+    host.result.builder.add_installed_plugin(QdInstalledPlugin(id=HELLO_PACKAGE, name="Hello", version="1.1.0", source="code"))
     host.net.publish(versions=["1.1.0", "1.2.0"])
-    host.net.publish("other", package="qcli-other-plugin")
+    host.net.publish("other", package="qd-other-plugin")
     items = {i["name"]: i for i in host.get("/plugins").json()["items"]}
     assert items["hello"]["installed"] == {"version": "1.1.0", "source": "code"}
     assert items["hello"]["updateAvailable"] is True and items["hello"]["platform"]["installed"] is None
@@ -743,15 +743,15 @@ def test_update_replaces_the_files_and_remove_deletes_them_clearing_the_restart(
     res = host.update("hello", {})
     assert res.status_code == 202
     assert (res.json()["version"], res.json()["previousVersion"], res.json()["changed"]) == ("1.2.0", "1.1.0", True)
-    assert sorted(d for d in os.listdir(host.dir) if d.endswith(".dist-info")) == ["qcli_hello_plugin-1.2.0.dist-info"]
-    assert os.listdir(os.path.join(host.dir, "wheels")) == ["qcli_hello_plugin-1.2.0-py3-none-any.whl"]
+    assert sorted(d for d in os.listdir(host.dir) if d.endswith(".dist-info")) == ["qd_hello_plugin-1.2.0.dist-info"]
+    assert os.listdir(os.path.join(host.dir, "wheels")) == ["qd_hello_plugin-1.2.0-py3-none-any.whl"]
     same = host.update("hello", {})
     assert same.status_code == 200 and same.json()["changed"] is False
     assert host.pending() == ["plugin:hello"]
     removed = host.remove("hello")
     assert removed.status_code == 202 and removed.json()["restartRequired"] is False
     assert host.pending() == []
-    assert not os.path.isdir(os.path.join(host.dir, "qcli_hello_plugin"))
+    assert not os.path.isdir(os.path.join(host.dir, "qd_hello_plugin"))
     assert not [d for d in os.listdir(host.dir) if d.endswith(".dist-info")]
     assert read_installed(host.dir) == []
     assert [e.event for e in host.audit] == ["server.plugin.install", "server.plugin.update", "server.plugin.remove"]
@@ -786,7 +786,7 @@ def test_a_plugin_waiting_for_its_settings_is_listed_with_its_version_and_settin
     assert first.install({"name": "hello"}).status_code == 202
     assert "settings" not in first.get("/installed").json()[0]  # not loaded yet: no provider
     forget_fixture_modules()
-    monkeypatch.setenv("QCLI_HELLO_NEEDS_CONFIGURATION", "1")
+    monkeypatch.setenv("QD_HELLO_NEEDS_CONFIGURATION", "1")
     host = start(first.data_dir.rsplit(os.sep, 1)[1], net=first.net, lifespan=True)
     [plugin] = host.get("/installed").json()
     assert (plugin["status"], plugin["loadedVersion"], plugin["missing"], plugin["settings"]) == (

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_messaging import ProviderWebhookEvent, TemplateDefault
+from qodalis_server_messaging import ProviderWebhookEvent, TemplateDefault
 
 from .messaging_helpers import (ADMIN, ADMINISTRATOR, KINDS, MANAGER, PUBLIC, READER, SENDER, Clock, FakeProvider, build, client_of,
                                 secret_type, started, user)

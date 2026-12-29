@@ -1,18 +1,18 @@
-# qodalis-cli-server-plugin-reports-pdf
+# qodalis-server-plugin-reports-pdf
 
 PDF (`pdf`) and PNG (`png`) export for the [reports plugin](../reports/README.md) of the Qodalis server, through headless
 Chromium ([Playwright](https://playwright.dev/python)).
 
 ```bash
-pip install qodalis-cli-server-plugin-reports qodalis-cli-server-plugin-reports-pdf
+pip install qodalis-server-plugin-reports qodalis-server-plugin-reports-pdf
 playwright install chromium
 ```
 
-The plugin is found by itself (entry point group `qodalis_cli.plugins`) or added in code, after the reports plugin (it
+The plugin is found by itself (entry point group `qodalis_server.plugins`) or added in code, after the reports plugin (it
 declares `requires: {"reports": "*"}`, order 71):
 
 ```python
-from qodalis_cli_reports_pdf import plugin as pdf_entry
+from qodalis_server_reports_pdf import plugin as pdf_entry
 builder.add_plugin(reports_entry).add_plugin(pdf_entry)   # reports first
 ```
 
@@ -24,8 +24,8 @@ It adds two exporters to the reports service (`context.services.get("reports").a
   (an 800 x 420 chart is a 1600 x 840 image).
 
 ```bash
-curl -o sales.pdf "http://localhost:8048/api/v1/qcli/reports/sales/export?format=pdf&pageSize=Letter&landscape=true"
-curl -o trend.png "http://localhost:8048/api/v1/qcli/reports/sales/export?format=png&block=trend"
+curl -o sales.pdf "http://localhost:8048/api/v1/qd/reports/sales/export?format=pdf&pageSize=Letter&landscape=true"
+curl -o trend.png "http://localhost:8048/api/v1/qd/reports/sales/export?format=png&block=trend"
 ```
 
 ## Settings

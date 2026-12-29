@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     DataExplorerCaller,
     MissingParameterError,
     bind_named_parameters,
@@ -78,8 +78,8 @@ class TestThroughTheExecutor:
         return h, calls
 
     async def test_a_t_sql_statement_with_its_own_variable_and_a_supplied_value_for_it(self) -> None:
-        from qodalis_cli_data_explorer import DataExplorerRunOptions  # noqa: F401
-        from qodalis_cli_server_abstractions import DataExplorerExecuteRequest
+        from qodalis_server_data_explorer import DataExplorerRunOptions  # noqa: F401
+        from qodalis_server_abstractions import DataExplorerExecuteRequest
 
         h, _calls = self.harness("mssql")
         result = await h.executor.execute_async(
@@ -90,7 +90,7 @@ class TestThroughTheExecutor:
         assert "The value given for @x is not used: the statement declares or assigns @x itself." in (result.messages or [])
 
     async def test_a_single_statement_and_postgres_and_no_declared_name(self) -> None:
-        from qodalis_cli_server_abstractions import DataExplorerExecuteRequest
+        from qodalis_server_abstractions import DataExplorerExecuteRequest
 
         h, _ = self.harness("mysql")
         single = await h.executor.execute_async(DataExplorerExecuteRequest(source="db", query="SET @x := 1", parameters={"x": 5, "p": 7}), DataExplorerCaller(user_id="a", user_name="A"))
@@ -105,28 +105,28 @@ class TestScriptDeclaredNamesInProviders:
     """A name one statement of a script declares is not bound as a parameter in a later statement of the script."""
 
     def test_mssql(self) -> None:
-        from qodalis_cli_data_explorer_mssql.mssql_provider import prepare
+        from qodalis_server_data_explorer_mssql.mssql_provider import prepare
 
         assert prepare("SELECT @x, @p", {"p": 7}, ["x"]).values == {"p": 7}
         with pytest.raises(Exception):
             prepare("SELECT @x, @p", {"p": 7})
 
     def test_mysql(self) -> None:
-        from qodalis_cli_data_explorer_mysql.mysql_provider import prepare
+        from qodalis_server_data_explorer_mysql.mysql_provider import prepare
 
         assert prepare("SELECT @x, @p", {"p": 7}, ["x"]).args == [7]
         with pytest.raises(Exception):
             prepare("SELECT @x, @p", {"p": 7})
 
     def test_sqlite(self) -> None:
-        from qodalis_cli_data_explorer_sql.sql_provider import prepare
+        from qodalis_server_data_explorer_sql.sql_provider import prepare
 
         assert prepare("SELECT @x, @p", {"p": 7}, ["x"]).text.count("@x") == 1
         with pytest.raises(Exception):
             prepare("SELECT @x, @p", {"p": 7})
 
     async def test_the_batch_passes_the_names_of_the_whole_script(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from qodalis_cli_data_explorer_mssql import mssql_provider as m
+        from qodalis_server_data_explorer_mssql import mssql_provider as m
 
         def no_server(*args: Any, **kwargs: Any) -> Any:
             raise OSError("no server")

@@ -5,7 +5,7 @@ store, ready() over every store, the plugin builders' set_config_store, and
 what GET /config, MCP, config list, the audit entry and the config:changed
 event say about each provider's store.
 
-Ported from cli-server-node ``src/__tests__/config-multi-store.test.ts``."""
+Ported from server-node ``src/__tests__/config-multi-store.test.ts``."""
 
 from __future__ import annotations
 
@@ -17,34 +17,34 @@ from typing import Any, Mapping, Optional
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.config import CliConfigRegistry, CliConfigService
-from qodalis_cli.create_cli_server import CliServerConfigOptions
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_databases import CliDatabaseConfigStore, sqlite_connection
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_portal import CliPortalBuilder
-from qodalis_cli_server_abstractions.audit import AuditEntry
-from qodalis_cli_server_abstractions.config import (
-    CliConfigError,
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigStoreDescription,
-    CliConfigStoredSection,
-    CliConfigUpdateResult,
-    CliStoredConfigProvider,
-    ICliConfigStore,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.config import QdConfigRegistry, QdConfigService
+from qodalis_server.create_qd_server import QdServerConfigOptions
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_databases import QdDatabaseConfigStore, sqlite_connection
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_portal import QdPortalBuilder
+from qodalis_server_abstractions.audit import AuditEntry
+from qodalis_server_abstractions.config import (
+    QdConfigError,
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigStoreDescription,
+    QdConfigStoredSection,
+    QdConfigUpdateResult,
+    QdStoredConfigProvider,
+    IQdConfigStore,
     InMemoryConfigStore,
     JsonFileConfigStore,
-    cli_config_context,
+    qd_config_context,
     create_custom_config_provider,
 )
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_users import QdUsersBuilder
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 JWT_SECRET = "jwt-secret-for-tests-that-is-long-enough-for-hmac"
-ALL = cli_config_context(None, "api")
+ALL = qd_config_context(None, "api")
 MEMORY = {"kind": "memory", "title": "In memory", "detail": "", "persistent": False}
 
 
@@ -57,30 +57,30 @@ class NamedStore(InMemoryConfigStore):
         self.kind = kind
         self.writes: list[str] = []
 
-    def describe(self) -> CliConfigStoreDescription:
-        return CliConfigStoreDescription(
+    def describe(self) -> QdConfigStoreDescription:
+        return QdConfigStoreDescription(
             kind=self.kind, title=self.name, detail=f"{self.name}-detail", persistent=self.kind != "memory",
         )
 
-    async def write(self, provider, section, changes, expected_version=None) -> CliConfigStoredSection:
+    async def write(self, provider, section, changes, expected_version=None) -> QdConfigStoredSection:
         self.writes.append(f"{provider}.{section}")
         return await super().write(provider, section, changes, expected_version)
 
 
 def provider(
-    id: str, store: Optional[ICliConfigStore] = None, applied: Optional[dict[str, Any]] = None,
-) -> CliStoredConfigProvider:
+    id: str, store: Optional[IQdConfigStore] = None, applied: Optional[dict[str, Any]] = None,
+) -> QdStoredConfigProvider:
     def apply(v: Any) -> None:
         if applied is not None:
             applied["limit"] = v
 
-    return CliStoredConfigProvider(
+    return QdStoredConfigProvider(
         id=id,
         title=id[0].upper() + id[1:],
         store=store,
-        sections=[CliConfigSectionDefinition(id="main", settings=[
-            CliConfigSettingDefinition(key="limit", type="number", default=5, apply=apply),
-            CliConfigSettingDefinition(key="name", type="string", default="x"),
+        sections=[QdConfigSectionDefinition(id="main", settings=[
+            QdConfigSettingDefinition(key="limit", type="number", default=5, apply=apply),
+            QdConfigSettingDefinition(key="name", type="string", default="x"),
         ])],
     )
 
@@ -94,13 +94,13 @@ class ReadOnly:
         return [{"id": "main", "entries": [{"key": "k", "type": "string", "value": "v"}]}]
 
 
-def describe_of(r: CliConfigRegistry, provider_id: str) -> Optional[dict[str, Any]]:
-    d = CliConfigService(r).describe_provider_store(provider_id)
+def describe_of(r: QdConfigRegistry, provider_id: str) -> Optional[dict[str, Any]]:
+    d = QdConfigService(r).describe_provider_store(provider_id)
     return d.to_dict() if d is not None else None
 
 
-async def refused(awaitable: Any) -> CliConfigError:
-    with pytest.raises(CliConfigError) as info:
+async def refused(awaitable: Any) -> QdConfigError:
+    with pytest.raises(QdConfigError) as info:
         await awaitable
     return info.value
 
@@ -115,7 +115,7 @@ class TestWhichStoreAProviderGets:
         host_store, own_store, other_own, default_store = (
             NamedStore("host"), NamedStore("own"), NamedStore("other-own"), NamedStore("default"),
         )
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         by_host = provider("byhost", own_store)
         by_own = provider("byown", other_own)
         by_default = provider("bydefault")
@@ -147,7 +147,7 @@ class TestWhichStoreAProviderGets:
 
     async def test_the_providers_are_attached_to_their_store_by_ready(self):
         host_store, own_store, default_store = NamedStore("host"), NamedStore("own"), NamedStore("default")
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.set_store(default_store)
         r.set_store(host_store, "byhost")
         by_host, by_own, by_default = provider("byhost", NamedStore("ignored")), provider("byown", own_store), provider("bydefault")
@@ -160,7 +160,7 @@ class TestWhichStoreAProviderGets:
         assert by_default.store is default_store
 
     async def test_a_provider_with_no_store_anywhere_keeps_its_changes_in_memory(self):
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.add(provider("plain"))
         r.start()
         assert describe_of(r, "plain") == MEMORY
@@ -174,7 +174,7 @@ class TestWhichStoreAProviderGets:
         assert bare.value("main", "limit") == 8
 
     async def test_the_provider_own_store_can_be_set_after_construction_not_once_registered(self):
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         own = NamedStore("own")
         p = provider("later").set_store(own)
         assert p.own_store is own
@@ -186,7 +186,7 @@ class TestWhichStoreAProviderGets:
             p.set_store(NamedStore("too-late"))
 
     async def test_a_store_for_an_id_may_be_set_after_the_server_started_until_that_provider_is_registered(self):
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.start()
         late = NamedStore("late")
         r.set_store(late, "plugin")
@@ -200,7 +200,7 @@ class TestWhichStoreAProviderGets:
             r.set_store(NamedStore("default"))
 
     def test_refuses_a_store_without_read_and_write_and_an_invalid_provider_id(self):
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         with pytest.raises(ValueError, match="invalid config store: it needs read and write"):
             r.set_store(object())  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="invalid config provider id: Bad Id"):
@@ -214,7 +214,7 @@ class TestWhichStoreAProviderGets:
         await b.write("first", "main", {"limit": 99})
         applied_first: dict[str, Any] = {}
         applied_second: dict[str, Any] = {}
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.set_store(a, "first")
         r.add(provider("first", None, applied_first))
         r.add(provider("second", b, applied_second))
@@ -233,10 +233,10 @@ class _Setup:
     def __init__(
         self,
         providers: list[Any],
-        default: Optional[ICliConfigStore] = None,
-        by_id: Optional[Mapping[str, ICliConfigStore]] = None,
+        default: Optional[IQdConfigStore] = None,
+        by_id: Optional[Mapping[str, IQdConfigStore]] = None,
     ) -> None:
-        self.registry = CliConfigRegistry()
+        self.registry = QdConfigRegistry()
         if default is not None:
             self.registry.set_store(default)
         for provider_id, store in (by_id or {}).items():
@@ -246,20 +246,20 @@ class _Setup:
         self.registry.start()
         self.audits: list[AuditEntry] = []
         self.events: list[Any] = []
-        bus = CliEventBus()
+        bus = QdEventBus()
         bus.subscribe("config:*", self.events.append)
 
         async def sink(entry: AuditEntry) -> None:
             self.audits.append(entry)
 
-        self.service = CliConfigService(self.registry, audit=lambda: sink, event_bus=lambda: bus)
+        self.service = QdConfigService(self.registry, audit=lambda: sink, event_bus=lambda: bus)
 
 
 class TestProvidersInDifferentStores:
     async def test_two_providers_in_two_stores_each_write_and_read_their_own(self, tmp_path):
         file = JsonFileConfigStore(tmp_path / "settings.json")
         db = sqlite3.connect(":memory:", check_same_thread=False)
-        database = CliDatabaseConfigStore(sqlite_connection(db))
+        database = QdDatabaseConfigStore(sqlite_connection(db))
         s = _Setup([provider("jobs"), provider("users", file)], by_id={"jobs": database})
         await s.service.ready()
 
@@ -268,12 +268,12 @@ class TestProvidersInDifferentStores:
         await s.service.update("jobs", "main", {"changes": {"name": "j"}}, ALL)
 
         # Each store holds only its provider
-        assert await database.read("jobs", "main") == CliConfigStoredSection({"limit": 7, "name": "j"}, 2)
-        assert await database.read("users", "main") == CliConfigStoredSection({}, 0)
+        assert await database.read("jobs", "main") == QdConfigStoredSection({"limit": 7, "name": "j"}, 2)
+        assert await database.read("users", "main") == QdConfigStoredSection({}, 0)
         assert json.loads((tmp_path / "settings.json").read_text("utf-8")) == {
             "users": {"main": {"values": {"limit": 3, "name": "u"}, "version": 1}},
         }
-        rows = db.execute('SELECT "Provider", "Section", "Version" FROM "QcliConfig"').fetchall()
+        rows = db.execute('SELECT "Provider", "Section", "Version" FROM "QdConfig"').fetchall()
         assert rows == [("jobs", "main", 2)]
 
         # And each reads back its own values and version
@@ -287,7 +287,7 @@ class TestProvidersInDifferentStores:
             ("limit", 3, "file"), ("name", "u", "file"),
         ]
         assert users["sections"][0]["version"] == "1"
-        assert jobs["store"] == {"kind": "database", "title": "Database", "detail": "SQLite, table QcliConfig", "persistent": True}
+        assert jobs["store"] == {"kind": "database", "title": "Database", "detail": "SQLite, table QdConfig", "persistent": True}
         assert users["store"] == {"kind": "file", "title": "JSON file", "detail": "settings.json", "persistent": True}
         db.close()
 
@@ -298,8 +298,8 @@ class TestProvidersInDifferentStores:
         await s.service.update("beta", "main", {"changes": {"limit": 2}}, ALL)
         await s.service.update("beta", "main", {"changes": {"limit": 3}}, ALL)
         assert shared.writes == ["alpha.main", "beta.main", "beta.main"]
-        assert await shared.read("alpha", "main") == CliConfigStoredSection({"limit": 1}, 1)
-        assert await shared.read("beta", "main") == CliConfigStoredSection({"limit": 3}, 2)
+        assert await shared.read("alpha", "main") == QdConfigStoredSection({"limit": 1}, 1)
+        assert await shared.read("beta", "main") == QdConfigStoredSection({"limit": 3}, 2)
         # gamma uses the default (memory): untouched by the others
         assert (await s.service.get("gamma", ALL))["sections"][0]["version"] == "0"
         assert len([x for x in s.registry.stores if x is shared]) == 1
@@ -322,8 +322,8 @@ class TestProvidersInDifferentStores:
         await right.write("right", "main", {"name": "by-another-server"})
         err = await refused(s.service.update("right", "main", {"changes": {"limit": 4}, "version": "1"}, ALL))
         assert (err.status, err.version) == (409, "2")
-        assert await left.read("left", "main") == CliConfigStoredSection({"limit": 2}, 2)
-        assert await right.read("right", "main") == CliConfigStoredSection({"limit": 9, "name": "by-another-server"}, 2)
+        assert await left.read("left", "main") == QdConfigStoredSection({"limit": 2}, 2)
+        assert await right.read("right", "main") == QdConfigStoredSection({"limit": 9, "name": "by-another-server"}, 2)
         # Only successful writes are audited and published
         assert [f"{a.properties['provider']}@{a.properties['version']}" for a in s.audits] == [
             "left@1", "left@2", "right@1",
@@ -364,7 +364,7 @@ class TestProvidersInDifferentStores:
                 return {}
 
             async def update(self, section_id: str, changes: Any, expected_version: Any = None, context: Any = None):
-                return CliConfigUpdateResult(applied=["k"], requires_restart=False, version="2")
+                return QdConfigUpdateResult(applied=["k"], requires_restart=False, version="2")
 
         s = _Setup([SelfSaving()])
         await s.service.update("self", "main", {"changes": {"k": "w"}}, ALL)
@@ -390,8 +390,8 @@ class TestReadyOverEveryStore:
             called.append(True)
 
         with_fn.ready = fn_ready  # type: ignore[attr-defined]
-        cli = create_cli_server(CliServerOptions(
-            config=CliServerConfigOptions(store=slow, stores={"fn": with_fn}),
+        cli = create_qd_server(QdServerOptions(
+            config=QdServerConfigOptions(store=slow, stores={"fn": with_fn}),
             configure=lambda b: b.add_config_provider(provider("fn")),
         ))
         task = asyncio.ensure_future(cli.config.ready())
@@ -404,7 +404,7 @@ class TestReadyOverEveryStore:
         await cli.config.ready()
 
     async def test_raises_when_one_of_the_stores_fails_even_one_only_a_single_provider_uses(self):
-        class Failing(ICliConfigStore):
+        class Failing(IQdConfigStore):
             source = "database"
 
             async def read(self, provider, section):
@@ -413,8 +413,8 @@ class TestReadyOverEveryStore:
             async def write(self, provider, section, changes, expected_version=None):
                 raise RuntimeError("redis down")
 
-        cli = create_cli_server(CliServerOptions(
-            config=CliServerConfigOptions(stores={"jobs": Failing()}),
+        cli = create_qd_server(QdServerOptions(
+            config=QdServerConfigOptions(stores={"jobs": Failing()}),
             configure=lambda b: b.add_config_provider(provider("jobs")),
         ))
         with pytest.raises(RuntimeError, match="redis down"):
@@ -425,7 +425,7 @@ class TestReadyOverEveryStore:
             async def ready(self) -> None:
                 raise RuntimeError("no table")
 
-        cli = create_cli_server(CliServerOptions(config=CliServerConfigOptions(stores={"jobs": NotReady()})))
+        cli = create_qd_server(QdServerOptions(config=QdServerConfigOptions(stores={"jobs": NotReady()})))
         cli.builder.add_config_provider(provider("jobs"))
         with pytest.raises(RuntimeError, match="no table"):
             await cli.config.ready()
@@ -447,31 +447,31 @@ class _Server:
         return {"Authorization": f"Bearer {self.token}"}
 
 
-FILE_SECTION = {"kind": "file", "title": "JSON file", "detail": "app.json, section qcli", "persistent": True}
+FILE_SECTION = {"kind": "file", "title": "JSON file", "detail": "app.json, section qd", "persistent": True}
 REDIS_LIKE = {"kind": "redis", "title": "Redis", "detail": "Redis-detail", "persistent": True}
 
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("qcli-multi-server")
+    directory = tmp_path_factory.mktemp("qd-multi-server")
     (directory / "app.json").write_text(json.dumps({"app": {"name": "demo"}}, indent=2))
     db = sqlite3.connect(":memory:", check_same_thread=False)
-    database = CliDatabaseConfigStore(sqlite_connection(db), database="qcli-demo.sqlite")
+    database = QdDatabaseConfigStore(sqlite_connection(db), database="qd-demo.sqlite")
     jobs_own, logs_store, redis_like = NamedStore("jobs-own"), NamedStore("logs-store", "custom"), NamedStore("Redis", "redis")
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         mcp=True,
-        config=CliServerConfigOptions(
-            store=JsonFileConfigStore(directory / "app.json", section="qcli"),
+        config=QdServerConfigOptions(
+            store=JsonFileConfigStore(directory / "app.json", section="qd"),
             # jobs: the host's store wins over the one the jobs builder sets
             stores={"jobs": database, "custom": redis_like},
         ),
         configure=lambda b: b.add_config_provider(provider("billing")).set_config_store(redis_like, "billing"),
     ))
     admin = (
-        CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).set_config_store(logs_store)
+        QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).set_config_store(logs_store)
         .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
     )
-    result.mount_plugin(CliJobsBuilder().set_config_store(jobs_own).build())
+    result.mount_plugin(QdJobsBuilder().set_config_store(jobs_own).build())
     result.mount_plugin(admin)
     try:
         with TestClient(result.app) as client:
@@ -504,7 +504,7 @@ class TestAServerWithProvidersInSeveralStores:
             "console-plugins": FILE_SECTION,
             "jobs": {
                 "kind": "database", "title": "Database",
-                "detail": "SQLite database qcli-demo.sqlite, table QcliConfig", "persistent": True,
+                "detail": "SQLite database qd-demo.sqlite, table QdConfig", "persistent": True,
             },
             "billing": REDIS_LIKE,
             "custom": REDIS_LIKE,
@@ -531,24 +531,24 @@ class TestAServerWithProvidersInSeveralStores:
         ):
             res = server.c.patch(f"{V1}/config/{path}", headers=server.h, json=body)
             assert res.status_code == 200, (path, res.text)
-        rows = server.db.execute('SELECT "Provider", "Section", "Data" FROM "QcliConfig"').fetchall()
+        rows = server.db.execute('SELECT "Provider", "Section", "Data" FROM "QdConfig"').fetchall()
         assert [(p, s, json.loads(d)) for p, s, d in rows] == [("jobs", "history", {"maxRunsPerJob": 25})]
         assert server.jobs_own.writes == []
         assert server.logs_store.writes == ["logs.buffer"]
         assert server.redis_like.writes == ["custom.custom"]
         file = json.loads((server.dir / "app.json").read_text("utf-8"))
         assert file["app"] == {"name": "demo"}
-        assert list(file["qcli"]) == ["cors"]
+        assert list(file["qd"]) == ["cors"]
 
     def test_mcp_config_list_and_config_get_carry_each_provider_store(self, server: _Server):
         def rpc(name: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-            res = server.c.post("/api/qcli/mcp", json={
+            res = server.c.post("/api/qd/mcp", json={
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}},
             })
             return res.json()["result"]["structuredContent"]
 
         listed = rpc("config_list")
-        assert listed["defaultStore"]["detail"] == "app.json, section qcli"
+        assert listed["defaultStore"]["detail"] == "app.json, section qd"
         assert "store" not in listed
         providers = {p["id"]: p for p in listed["providers"]}
         assert providers["jobs"]["store"]["kind"] == "database"
@@ -561,7 +561,7 @@ class TestAServerWithProvidersInSeveralStores:
         })
         outputs = res.json().get("outputs") or []
         assert outputs[0]["entries"] == [
-            {"key": "Default store", "value": "JSON file (app.json, section qcli), kept across restarts"},
+            {"key": "Default store", "value": "JSON file (app.json, section qd), kept across restarts"},
         ]
         rows = outputs[1]["rows"]
         stores = list(dict.fromkeys((r[0], r[1], r[5], r[6], r[7]) for r in rows))
@@ -569,13 +569,13 @@ class TestAServerWithProvidersInSeveralStores:
             ("server", "Server", "no", "", ""),
             ("auth", "Authentication", "no", "", ""),
             ("host", "Host", "no", "", "Server options, Environment variables"),
-            ("cors", "CORS", "yes", "JSON file (app.json, section qcli)", ""),
-            ("secrets", "Secrets", "yes", "JSON file (app.json, section qcli)", ""),
-            ("mcp", "MCP", "yes", "JSON file (app.json, section qcli)", ""),
-            ("jobs", "Jobs", "yes", "Database (SQLite database qcli-demo.sqlite, table QcliConfig)", ""),
+            ("cors", "CORS", "yes", "JSON file (app.json, section qd)", ""),
+            ("secrets", "Secrets", "yes", "JSON file (app.json, section qd)", ""),
+            ("mcp", "MCP", "yes", "JSON file (app.json, section qd)", ""),
+            ("jobs", "Jobs", "yes", "Database (SQLite database qd-demo.sqlite, table QdConfig)", ""),
             ("logs", "Logs", "yes", "logs-store (logs-store-detail)", ""),
             ("console", "Qodalis Console", "yes", "logs-store (logs-store-detail)", ""),
-            ("console-plugins", "Console plugins", "yes", "JSON file (app.json, section qcli)", ""),
+            ("console-plugins", "Console plugins", "yes", "JSON file (app.json, section qd)", ""),
             ("billing", "Billing", "yes", "Redis (Redis-detail)", ""),
             ("custom", "Custom", "yes", "Redis (Redis-detail)", ""),
         ]
@@ -584,11 +584,11 @@ class TestAServerWithProvidersInSeveralStores:
 class TestOptionsAndBuilderAreTheSame:
     def test_both_set_the_store_of_one_provider_and_create_custom_config_provider_takes_a_store(self):
         a, b = NamedStore("a"), NamedStore("b")
-        via_options = create_cli_server(CliServerOptions(
-            config=CliServerConfigOptions(stores={"billing": a}),
+        via_options = create_qd_server(QdServerOptions(
+            config=QdServerConfigOptions(stores={"billing": a}),
             configure=lambda x: x.add_config_provider(provider("billing")),
         ))
-        via_builder = create_cli_server(CliServerOptions(
+        via_builder = create_qd_server(QdServerOptions(
             configure=lambda x: x.set_config_store(b, "billing").add_config_provider(provider("billing")),
         ))
         assert via_options.config.describe_provider_store("billing").title == "a"
@@ -604,20 +604,20 @@ class TestPluginBuildersGiveTheirProviderItsOwnStore:
         def own(providers: Any, provider_id: str) -> Any:
             return next(p for p in providers or [] if p.id == provider_id).own_store
 
-        jobs = CliJobsBuilder().set_config_store(store).build()
-        users = CliUsersBuilder().set_default_admin_password("rootpass1").set_config_store(store).build()
-        portal = CliPortalBuilder().set_config_store(store).build()
+        jobs = QdJobsBuilder().set_config_store(store).build()
+        users = QdUsersBuilder().set_default_admin_password("rootpass1").set_config_store(store).build()
+        portal = QdPortalBuilder().set_config_store(store).build()
         try:
             assert own(jobs.config_providers, "jobs") is store
             assert own(users.config_providers, "users") is store
             assert own(portal.config_providers, "portal") is store
         finally:
             users.dispose()
-        assert own(CliJobsBuilder().build().config_providers, "jobs") is None
+        assert own(QdJobsBuilder().build().config_providers, "jobs") is None
 
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         admin = (
-            CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).set_config_store(store)
+            QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret(JWT_SECRET).set_config_store(store)
             .build(AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder))
         )
         try:

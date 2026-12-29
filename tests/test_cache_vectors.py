@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     cache_key_problem,
     cache_namespace_of,
-    cli_etag,
-    cli_not_modified,
-    cli_response_cache_key,
-    cli_response_not_stored_reason,
-    cli_response_uncacheable,
+    qd_etag,
+    qd_not_modified,
+    qd_response_cache_key,
+    qd_response_not_stored_reason,
+    qd_response_uncacheable,
 )
 
 FILE = json.loads((Path(__file__).parent / "fixtures" / "2026-12-25-events-cache-vectors.json").read_text(encoding="utf-8"))
@@ -50,25 +50,25 @@ def test_invalid_cache_keys(key):
 
 @pytest.mark.parametrize("case", [expand(c) for c in FILE["etag"]], ids=lambda c: label(c["body"]))
 def test_etag(case):
-    assert cli_etag(case["body"]) == case["etag"]
+    assert qd_etag(case["body"]) == case["etag"]
 
 
 @pytest.mark.parametrize("case", FILE["notModified"], ids=lambda c: label(c))
 def test_not_modified(case):
-    assert cli_not_modified(case["headers"], case["validators"]) is case["result"]
+    assert qd_not_modified(case["headers"], case["validators"]) is case["result"]
 
 
 @pytest.mark.parametrize("case", FILE["responseCacheKeys"], ids=lambda c: label(c))
 def test_response_cache_keys(case):
-    assert cli_response_cache_key(host=case.get("host", ""), path=case["path"], query=case["query"], headers=case["headers"], vary=case.get("vary"), scope=case.get("scope")) == case["key"]
+    assert qd_response_cache_key(host=case.get("host", ""), path=case["path"], query=case["query"], headers=case["headers"], vary=case.get("vary"), scope=case.get("scope")) == case["key"]
 
 
 @pytest.mark.parametrize("case", FILE["responseCacheable"]["requests"], ids=lambda c: label(c))
 def test_response_cacheable_requests(case):
-    assert cli_response_uncacheable(case["method"], case["headers"], case.get("principal", False), case.get("afterGuard", False)) is case["uncacheable"]
+    assert qd_response_uncacheable(case["method"], case["headers"], case.get("principal", False), case.get("afterGuard", False)) is case["uncacheable"]
 
 
 @pytest.mark.parametrize("case", FILE["responseCacheable"]["responses"], ids=lambda c: label(c))
 def test_response_cacheable_responses(case):
-    reason = cli_response_not_stored_reason(status=case["status"], headers=case["headers"], bytes=case["bytes"], max_entry_bytes=case.get("maxEntryBytes", 1_048_576))
+    reason = qd_response_not_stored_reason(status=case["status"], headers=case["headers"], bytes=case["bytes"], max_entry_bytes=case.get("maxEntryBytes", 1_048_576))
     assert reason == case["reason"]

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     CliProcessCommand,
     CliPromptUnavailableError,
     CliStreamingOutput,

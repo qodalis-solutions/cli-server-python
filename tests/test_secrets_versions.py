@@ -9,13 +9,13 @@ import os
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_crypto import seal_secret
-from qodalis_cli.secrets.secret_key import CliSecretKeys, load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import (
-    CliSecretPut,
-    CliSecretRecord,
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_crypto import seal_secret
+from qodalis_server.secrets.secret_key import QdSecretKeys, load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import (
+    QdSecretPut,
+    QdSecretRecord,
     SecretFieldsError,
     SecretNotFoundError,
     SecretTooLargeError,
@@ -36,10 +36,10 @@ class Log:
     info = warning = error = debug
 
 
-def keys_of(byte: int, tmp: str, previous: int | None = None) -> CliSecretKeys:
-    env = {"QCLI_SECRETS_KEY": (bytes([byte]) * 32).hex()}
+def keys_of(byte: int, tmp: str, previous: int | None = None) -> QdSecretKeys:
+    env = {"QD_SECRETS_KEY": (bytes([byte]) * 32).hex()}
     if previous is not None:
-        env["QCLI_SECRETS_KEY_PREVIOUS"] = (bytes([previous]) * 32).hex()
+        env["QD_SECRETS_KEY_PREVIOUS"] = (bytes([previous]) * 32).hex()
     return load_secret_keys(env, tmp, allow_generated=False)
 
 
@@ -50,13 +50,13 @@ def file(tmp_path):
 
 @pytest.fixture
 def made(tmp_path, file):
-    services: list[CliSecrets] = []
+    services: list[QdSecrets] = []
 
-    def make(**options) -> CliSecrets:
+    def make(**options) -> QdSecrets:
         options.setdefault("store", JsonFileSecretStore(file))
         options.setdefault("keys", keys_of(1, str(tmp_path)))
         options.setdefault("logger", Log())
-        service = CliSecrets(**options)
+        service = QdSecrets(**options)
         services.append(service)
         return service
 
@@ -79,7 +79,7 @@ class TestTypedSecrets:
     async def test_a_login_keeps_its_field_names_in_the_record_its_password_is_the_default_value_and_a_field_is_read_with_hash(self, made, file):
         s = made()
         await s.start()
-        info = await s.put("prod/db", CliSecretPut(type="login", fields={"username": "ann", "password": "hunter2-hunter2", "url": "https://db.test"}))
+        info = await s.put("prod/db", QdSecretPut(type="login", fields={"username": "ann", "password": "hunter2-hunter2", "url": "https://db.test"}))
         assert (info.name, info.type, info.fields, info.version, info.readable) == ("prod/db", "login", ["username", "password", "url"], 1, True)
         assert s.get_sync("prod/db") == "hunter2-hunter2"
         assert s.get_sync("prod/db", "username") == "ann"
@@ -95,20 +95,20 @@ class TestTypedSecrets:
     async def test_a_json_secret_is_read_by_dot_path_a_keyvalue_by_key_a_file_and_a_certificate_carry_their_public_part(self, made, file):
         s = made()
         await s.start()
-        await s.put("cfg/app", CliSecretPut(type="json", fields={"$": {"smtp": {"user": "u", "port": 587}, "list": [1, "x"]}}))
+        await s.put("cfg/app", QdSecretPut(type="json", fields={"$": {"smtp": {"user": "u", "port": 587}, "list": [1, "x"]}}))
         assert s.resolve_sync("secret://cfg/app#smtp.user") == "u"
         assert s.resolve_sync("secret://cfg/app#smtp.port") == "587"
         assert s.resolve_sync("secret://cfg/app#list.1") == "x"
         assert s.get_sync("cfg/app") == '{"smtp":{"user":"u","port":587},"list":[1,"x"]}'
         assert (await s.describe("cfg/app")).fields == ["smtp", "list"]
-        await s.put("env/prod", CliSecretPut(type="keyvalue", fields={"A": "1", "b.c": "2"}))
+        await s.put("env/prod", QdSecretPut(type="keyvalue", fields={"A": "1", "b.c": "2"}))
         assert s.resolve_sync("secret://env/prod#b.c") == "2"
-        file1 = await s.put("files/hello", CliSecretPut(type="file", fields={"content": "aGVsbG8=", "fileName": "hello.txt", "contentType": "text/plain"}))
+        file1 = await s.put("files/hello", QdSecretPut(type="file", fields={"content": "aGVsbG8=", "fileName": "hello.txt", "contentType": "text/plain"}))
         assert file1.file == {"fileName": "hello.txt", "contentType": "text/plain", "size": 5}
         assert s.resolve_sync("secret://files/hello#content") == "aGVsbG8="
         with open(FIXTURE, encoding="utf-8") as f:
             certs = json.load(f)["secretFields"]["certificates"]
-        cert = await s.put("tls/site", CliSecretPut(type="certificate", fields={"certificate": certs["a"]["certificate"], "privateKey": certs["a"]["privateKey"]}))
+        cert = await s.put("tls/site", QdSecretPut(type="certificate", fields={"certificate": certs["a"]["certificate"], "privateKey": certs["a"]["privateKey"]}))
         assert cert.certificate["subject"] == "C=SE, O=Qodalis, CN=vault.example.test"
         import re
         assert re.fullmatch(r"[0-9A-F]{2}(:[0-9A-F]{2}){31}", cert.certificate["fingerprint256"])
@@ -119,35 +119,35 @@ class TestTypedSecrets:
     async def test_an_update_changes_the_fields_it_names_keeps_the_others_and_removes_a_field_set_to_null(self, made):
         s = made()
         await s.start()
-        await s.put("l", CliSecretPut(type="login", fields={"username": "ann", "password": "one-one-one"}))
-        v2 = await s.put("l", CliSecretPut(fields={"password": "two-two-two"}))
+        await s.put("l", QdSecretPut(type="login", fields={"username": "ann", "password": "one-one-one"}))
+        v2 = await s.put("l", QdSecretPut(fields={"password": "two-two-two"}))
         assert v2.version == 2
         assert s.get_sync("l", "username") == "ann"
         assert s.get_sync("l") == "two-two-two"
-        v3 = await s.put("l", CliSecretPut(fields={"username": None}))
+        v3 = await s.put("l", QdSecretPut(fields={"username": None}))
         assert (v3.version, v3.fields) == (3, ["password"])
         assert s.get_sync("l", "username") is None
         with pytest.raises(SecretFieldsError):
-            await s.put("l", CliSecretPut(fields={"password": None}))
+            await s.put("l", QdSecretPut(fields={"password": None}))
         assert s.get_sync("l") == "two-two-two"
 
     async def test_a_type_cannot_change_a_stale_expected_version_conflicts_a_value_over_the_limit_is_too_large_bad_fields_name_the_field(self, made):
         s = made()
         await s.start()
-        await s.put("l", CliSecretPut(type="login", fields={"password": "abc-abc-abc"}))
+        await s.put("l", QdSecretPut(type="login", fields={"password": "abc-abc-abc"}))
         with pytest.raises(SecretTypeChangeError):
-            await s.put("l", CliSecretPut(type="text", value="x"))
+            await s.put("l", QdSecretPut(type="text", value="x"))
         with pytest.raises(SecretTypeChangeError):
             await s.set("l", "x")
         with pytest.raises(SecretVersionConflictError):
-            await s.put("l", CliSecretPut(fields={"password": "new-new-new"}, expected_version=7))
+            await s.put("l", QdSecretPut(fields={"password": "new-new-new"}, expected_version=7))
         assert s.get_sync("l") == "abc-abc-abc"
         with pytest.raises(SecretTooLargeError):
-            await s.put("big", CliSecretPut(type="text", value="a" * 65537))
+            await s.put("big", QdSecretPut(type="text", value="a" * 65537))
         with pytest.raises(SecretFieldsError) as bad:
-            await s.put("bad", CliSecretPut(type="login", fields={"token": "x"}))
+            await s.put("bad", QdSecretPut(type="login", fields={"token": "x"}))
         assert "token" in bad.value.fields
-        for name, put in (("new/one", CliSecretPut(description="no content on a new secret")), ("status", CliSecretPut(value="x")), ("a/-/b", CliSecretPut(value="x"))):
+        for name, put in (("new/one", QdSecretPut(description="no content on a new secret")), ("status", QdSecretPut(value="x")), ("a/-/b", QdSecretPut(value="x"))):
             with pytest.raises(Exception) as err:
                 await s.put(name, put)
             assert err.value.code == "invalid", name
@@ -160,11 +160,11 @@ class TestVersions:
         await s.set("k", "value-one-one")
         before = stored(file)["items"][0]
         assert before.get("history", []) == []
-        meta = await s.put("k", CliSecretPut(description="about k"))
+        meta = await s.put("k", QdSecretPut(description="about k"))
         assert (meta.version, meta.description) == (1, "about k")
-        assert (await s.put("k", CliSecretPut(value="value-one-one"))).version == 1
+        assert (await s.put("k", QdSecretPut(value="value-one-one"))).version == 1
         assert (await s.set("k", "value-one-one")).version == 1
-        v2 = await s.put("k", CliSecretPut(value="value-two-two", comment="rotated by hand", by="ann"))
+        v2 = await s.put("k", QdSecretPut(value="value-two-two", comment="rotated by hand", by="ann"))
         assert v2.version == 2
         after = stored(file)["items"][0]
         assert len(after["history"]) == 1
@@ -205,9 +205,9 @@ class TestVersions:
     async def test_lists_who_and_when_which_version_is_current_the_fields_and_which_fields_changed_never_a_value(self, made):
         s = made()
         await s.start()
-        await s.put("l", CliSecretPut(type="login", fields={"username": "ann", "password": "pass-pass-pass"}, by="ann", comment="first"))
-        await s.put("l", CliSecretPut(fields={"password": "pass-pass-two"}, by="bob"))
-        await s.put("l", CliSecretPut(fields={"url": "https://x.test"}, by="bob", comment="added a url"))
+        await s.put("l", QdSecretPut(type="login", fields={"username": "ann", "password": "pass-pass-pass"}, by="ann", comment="first"))
+        await s.put("l", QdSecretPut(fields={"password": "pass-pass-two"}, by="bob"))
+        await s.put("l", QdSecretPut(fields={"url": "https://x.test"}, by="bob", comment="added a url"))
         result = await s.versions("l")
         items = [v.to_dict() for v in result["items"]]
         assert result["total"] == 3
@@ -222,13 +222,13 @@ class TestVersions:
     async def test_reveals_an_old_version_and_restores_it_as_a_new_version_with_a_comment(self, made):
         s = made()
         await s.start()
-        await s.put("l", CliSecretPut(type="login", fields={"username": "ann", "password": "old-old-old"}))
-        await s.put("l", CliSecretPut(fields={"password": "new-new-new"}))
+        await s.put("l", QdSecretPut(type="login", fields={"username": "ann", "password": "old-old-old"}))
+        await s.put("l", QdSecretPut(fields={"password": "new-new-new"}))
         assert await s.reveal_version("l", 1) == "old-old-old"
         assert await s.reveal_version("l", 1, "username") == "ann"
         assert await s.reveal_version("l", 2) == "new-new-new"
-        from qodalis_cli_server_abstractions import CliSecretSetOptions
-        restored = await s.restore("l", 1, CliSecretSetOptions(by="cid"))
+        from qodalis_server_abstractions import QdSecretSetOptions
+        restored = await s.restore("l", 1, QdSecretSetOptions(by="cid"))
         assert restored.version == 3
         assert s.get_sync("l") == "old-old-old"
         top = (await s.versions("l"))["items"][0]
@@ -300,12 +300,12 @@ class TestTheStoredRecord:
     async def test_a_new_record_has_the_keys_of_a_second_round_record_in_the_order_node_writes_them(self, made, file):
         s = made()
         await s.start()
-        await s.put("prod/db", CliSecretPut(type="login", fields={"username": "ann", "password": "hunter2-hunter2"}, description="the db", by="ann", comment="first"))
+        await s.put("prod/db", QdSecretPut(type="login", fields={"username": "ann", "password": "hunter2-hunter2"}, description="the db", by="ann", comment="first"))
         assert list(stored(file)["items"][0].keys()) == [
             "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "version", "rotatedAt", "kid", "wrappedKey", "value", "fields",
             "versionBy", "versionComment",
         ]
-        await s.put("prod/db", CliSecretPut(fields={"password": "hunter2-hunter3"}))
+        await s.put("prod/db", QdSecretPut(fields={"password": "hunter2-hunter3"}))
         # an update keeps the positions; the history is a new key at the end, the comment and the author of the replaced version are gone from the record
         assert list(stored(file)["items"][0].keys()) == [
             "name", "owner", "managed", "createdAt", "updatedAt", "format", "type", "description", "version", "rotatedAt", "kid", "wrappedKey", "value", "fields", "history",
@@ -331,7 +331,7 @@ class TestTheStoredRecord:
 class TestAStoreWrittenByTheFirstRound:
     async def test_loads_unchanged_reads_as_a_text_secret_and_is_rewritten_in_the_new_shape_only_on_its_first_change(self, made, file):
         sealed = seal_secret("db:password", 3, "old-first-round", bytes([1]) * 32)
-        record = CliSecretRecord(
+        record = QdSecretRecord(
             name="db:password", description="the db", owner=None, managed=False, version=3, created_at="2026-12-01T00:00:00.000Z",
             updated_at="2026-12-02T00:00:00.000Z", rotated_at="2026-12-02T00:00:00.000Z", kid=sealed.kid, wrapped_key=sealed.wrapped_key, value=sealed.value,
         )
@@ -344,9 +344,9 @@ class TestAStoreWrittenByTheFirstRound:
         info = await s.describe("db:password")
         assert (info.type, info.fields, info.version, info.readable) == ("text", [], 3, True)
         await s.list()
-        await s.put("db:password", CliSecretPut(description="the db"))
+        await s.put("db:password", QdSecretPut(description="the db"))
         assert raw(file) == before
-        await s.put("db:password", CliSecretPut(description="the production db"))
+        await s.put("db:password", QdSecretPut(description="the production db"))
         after_meta = stored(file)["items"][0]
         assert (after_meta["version"], after_meta["description"], after_meta["format"]) == (3, "the production db", 2)
         changed = await s.set("db:password", "a-new-value-now")
@@ -364,17 +364,17 @@ class TestNoValueLeavesTheService:
         await s.start()
         secret = "zx9-top-secret-value-zx9"
         out = [
-            (await s.put("a/b", CliSecretPut(type="login", fields={"username": "name-visible-user", "password": secret}))).to_dict(),
-            (await s.put("a/b", CliSecretPut(fields={"password": f"{secret}-2"}))).to_dict(),
+            (await s.put("a/b", QdSecretPut(type="login", fields={"username": "name-visible-user", "password": secret}))).to_dict(),
+            (await s.put("a/b", QdSecretPut(fields={"password": f"{secret}-2"}))).to_dict(),
             [i.to_dict() for i in (await s.list())["items"]],
             [v.to_dict() for v in (await s.versions("a/b"))["items"]],
             (await s.describe("a/b")).to_dict(),
         ]
         errors: list[str] = []
         attempts = [
-            lambda: s.put("a/b", CliSecretPut(type="text", value=secret)),
-            lambda: s.put("a/b", CliSecretPut(fields={"token": secret})),
-            lambda: s.put("x", CliSecretPut(type="login", fields={"password": 5})),
+            lambda: s.put("a/b", QdSecretPut(type="text", value=secret)),
+            lambda: s.put("a/b", QdSecretPut(fields={"token": secret})),
+            lambda: s.put("x", QdSecretPut(type="login", fields={"password": 5})),
             lambda: s.restore("a/b", 99),
         ]
         for attempt in attempts:

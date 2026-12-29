@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliPermission, CliServerOptions, create_cli_server
-from qodalis_cli_users import (
+from qodalis_server import QdPermission, QdServerOptions, create_qd_server
+from qodalis_server_users import (
     ApiTokenCreateOptions,
     ApiTokenManager,
-    CliUsersBuilder,
+    QdUsersBuilder,
     CreatedApiToken,
     ExternalAuthResult,
     User,
@@ -22,14 +22,14 @@ ROOT_PASS = "rootpass1"
 DAY_MS = 24 * 60 * 60 * 1000
 
 HOST_PERMISSIONS = [
-    CliPermission(name="rates:read", description="Official exchange rates", group="Rates"),
-    CliPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
+    QdPermission(name="rates:read", description="Official exchange rates", group="Rates"),
+    QdPermission(name="banks:read", description="Banks and their buy and sell rates", group="Rates"),
 ]
 
 
-async def _plugin(builder: CliUsersBuilder | None = None) -> Any:
-    result = create_cli_server(CliServerOptions(configure=lambda b: b.add_permissions(HOST_PERMISSIONS)))
-    users = (builder or CliUsersBuilder()).set_default_admin_password(ROOT_PASS).build()
+async def _plugin(builder: QdUsersBuilder | None = None) -> Any:
+    result = create_qd_server(QdServerOptions(configure=lambda b: b.add_permissions(HOST_PERMISSIONS)))
+    users = (builder or QdUsersBuilder()).set_default_admin_password(ROOT_PASS).build()
     result.mount_plugin(users)
     await users.ensure_seeded()
     users.events = []
@@ -59,7 +59,7 @@ async def alice(users):
 
 
 def test_the_plugin_exposes_the_manager():
-    users = CliUsersBuilder().build()
+    users = QdUsersBuilder().build()
     assert isinstance(users.api_tokens, ApiTokenManager)
 
 
@@ -71,7 +71,7 @@ class TestCreate:
     async def test_cli_token(self, users, alice):
         created = await users.api_tokens.create(alice.id, ApiTokenCreateOptions(name="ci"))
         assert isinstance(created, CreatedApiToken)
-        assert created.token.startswith("qcli_pat_")
+        assert created.token.startswith("qd_pat_")
         view = created.api_token
         assert list(view) == ["id", "name", "userId", "userName", "createdAt", "expiresAt", "lastUsedAt", "audience"]
         assert (view["name"], view["userId"], view["userName"], view["audience"]) == ("ci", alice.id, "alice", "cli")
@@ -104,7 +104,7 @@ class TestCreate:
         assert abs(view["expiresAt"] - (view["createdAt"] + 7 * DAY_MS)) < 1000
 
     async def test_never_expires(self):
-        users = await _plugin(CliUsersBuilder().set_allow_non_expiring_tokens())
+        users = await _plugin(QdUsersBuilder().set_allow_non_expiring_tokens())
         alice = await _user(users, "alice", ["rates:read"])
         view = (await users.api_tokens.create(alice.id, ApiTokenCreateOptions(name="a", never_expires=True))).api_token
         assert view["expiresAt"] is None
@@ -114,7 +114,7 @@ class TestCreate:
                      400, "non-expiring tokens are not allowed")
 
     async def test_expiry_conflict(self):
-        users = await _plugin(CliUsersBuilder().set_allow_non_expiring_tokens())
+        users = await _plugin(QdUsersBuilder().set_allow_non_expiring_tokens())
         alice = await _user(users, "alice", ["rates:read"])
         await _fails(
             users.api_tokens.create(alice.id, ApiTokenCreateOptions(name="a", never_expires=True, expires_in_days=7)),
@@ -235,7 +235,7 @@ class TestCreate:
                      400, "a user may have at most 20 tokens")
 
     async def test_external_auth_without_api_tokens(self):
-        users = await _plugin(CliUsersBuilder().set_auth_adapter(
+        users = await _plugin(QdUsersBuilder().set_auth_adapter(
             lambda req: ExternalAuthResult(user=User(id="ext", name="ext", groups=["users"]))))
         alice = await _user(users, "alice", ["rates:read"])
         # Checked first: even a missing user gets 501.
@@ -245,7 +245,7 @@ class TestCreate:
                      501, "Authentication is managed by the host application")
 
     async def test_external_auth_with_api_tokens(self):
-        users = await _plugin(CliUsersBuilder().set_auth_adapter(
+        users = await _plugin(QdUsersBuilder().set_auth_adapter(
             lambda req: None).set_allow_api_tokens())
         alice = await _user(users, "alice", ["rates:read"])
         created = await users.api_tokens.create(
@@ -319,7 +319,7 @@ class TestGrantable:
 
 async def test_http_route_still_creates_cli_tokens_only(users, alice):
     # The HTTP POST /tokens path shares the helpers: covered in test_api_tokens.py.
-    from qodalis_cli_users.controllers import tokens_controller
+    from qodalis_server_users.controllers import tokens_controller
 
     assert tokens_controller.HOST_TOKENS_NEED_PERMISSIONS == "host tokens need permissions"
     assert tokens_controller.NOT_A_HOST_PERMISSION == "not a host permission: "

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from qodalis_cli.processors.cli_http_command_processor import (
+from qodalis_server.processors.cli_http_command_processor import (
     _do_request,
     _do_stream_request,
 )

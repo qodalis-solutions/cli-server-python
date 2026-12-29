@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from qodalis_cli_flows.actions.model import canonicalize_action, validate_action
-from qodalis_cli_flows.actions.parse import parse_action_text
+from qodalis_server_flows.actions.model import canonicalize_action, validate_action
+from qodalis_server_flows.actions.parse import parse_action_text
 
 _DOC = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-25-flows-actions-vectors-3.json"), encoding="utf-8"))
 

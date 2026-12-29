@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli.create_cli_server import create_cli_server, CliServerOptions
-from qodalis_cli.version import server_version
+from qodalis_server.create_qd_server import create_qd_server, QdServerOptions
+from qodalis_server.version import server_version
 
 from .conftest import (
     EchoProcessor,
@@ -27,7 +27,7 @@ def _make_client() -> TestClient:
         builder.add_processor(SlowProcessor())
         builder.add_processor(SlowStreamProcessor())
 
-    result = create_cli_server(CliServerOptions(configure=configure))
+    result = create_qd_server(QdServerOptions(configure=configure))
     return TestClient(result.app)
 
 
@@ -43,14 +43,14 @@ def client() -> TestClient:
 
 class TestVersionEndpoints:
     def test_get_versions_returns_supported(self, client: TestClient) -> None:
-        resp = client.get("/api/qcli/versions")
+        resp = client.get("/api/qd/versions")
         assert resp.status_code == 200
         data = resp.json()
         assert data["supportedVersions"] == [1]
         assert data["preferredVersion"] == 1
 
     def test_v1_version(self, client: TestClient) -> None:
-        resp = client.get("/api/v1/qcli/version")
+        resp = client.get("/api/v1/qd/version")
         assert resp.status_code == 200
         data = resp.json()
         assert data["version"] == server_version()
@@ -63,7 +63,7 @@ class TestVersionEndpoints:
 
 class TestCommandsListing:
     def test_v1_commands_returns_all(self, client: TestClient) -> None:
-        resp = client.get("/api/v1/qcli/commands")
+        resp = client.get("/api/v1/qd/commands")
         assert resp.status_code == 200
         commands = resp.json()
         names = [c["command"] for c in commands]
@@ -79,7 +79,7 @@ class TestCommandsListing:
 class TestCommandExecution:
     def test_v1_execute_known_command(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "echo", "value": "hello world"},
         )
         assert resp.status_code == 200
@@ -89,7 +89,7 @@ class TestCommandExecution:
 
     def test_v1_execute_unknown_command(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "nonexistent"},
         )
         assert resp.status_code == 200
@@ -99,7 +99,7 @@ class TestCommandExecution:
 
     def test_v1_execute_failing_command(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "fail"},
         )
         assert resp.status_code == 200
@@ -108,9 +108,9 @@ class TestCommandExecution:
         assert any("boom" in o.get("value", "") for o in data["outputs"])
 
     def test_legacy_route_still_works(self, client: TestClient) -> None:
-        """The unversioned /api/qcli/execute route should still respond."""
+        """The unversioned /api/qd/execute route should still respond."""
         resp = client.post(
-            "/api/qcli/execute",
+            "/api/qd/execute",
             json={"command": "echo", "value": "legacy"},
         )
         assert resp.status_code == 200
@@ -151,7 +151,7 @@ def _parse_sse(text: str) -> list[dict]:
 class TestStreamExecution:
     def test_stream_known_command(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "echo", "value": "hello world"},
         )
         assert resp.status_code == 200
@@ -167,7 +167,7 @@ class TestStreamExecution:
 
     def test_stream_unknown_command(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "nonexistent"},
         )
         assert resp.status_code == 200
@@ -181,7 +181,7 @@ class TestStreamExecution:
 
     def test_stream_capable_processor(self, client: TestClient) -> None:
         resp = client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "stream-test"},
         )
         assert resp.status_code == 200
@@ -212,7 +212,7 @@ class TestCancellationEvent:
         SlowProcessor.cancellation_observed = False
 
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "echo", "value": "ping"},
         )
         assert resp.status_code == 200
@@ -229,7 +229,7 @@ class TestCancellationEvent:
         # iteration but the TestClient won't disconnect, so the event stays unset.
         # We instead exercise the processor by command-name, not by duration.
         resp = client.post(
-            "/api/v1/qcli/execute",
+            "/api/v1/qd/execute",
             json={"command": "echo", "value": "ok"},
         )
         assert resp.status_code == 200
@@ -243,7 +243,7 @@ class TestCancellationEvent:
         # Use the fast stream-test processor which is not slow and will complete
         # normally, demonstrating the event is wired through without being set.
         resp = client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "stream-test"},
         )
         assert resp.status_code == 200
@@ -260,7 +260,7 @@ class TestCancellationEvent:
         # This confirms the event_generator path that creates cancellation_event
         # executes without error.
         resp = client.post(
-            "/api/v1/qcli/execute/stream",
+            "/api/v1/qd/execute/stream",
             json={"command": "echo", "value": "cancellation-wired"},
         )
         assert resp.status_code == 200
@@ -309,7 +309,7 @@ class TestCancellationEvent:
         """When cancellation_event is set, the slow processor exits early."""
         import asyncio
 
-        from qodalis_cli.abstractions import CliProcessCommand
+        from qodalis_server.abstractions import CliProcessCommand
 
         SlowProcessor.cancellation_observed = False
         processor = SlowProcessor()

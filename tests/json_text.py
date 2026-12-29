@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from qodalis_cli_server_abstractions.expressions import whole_numbers
+from qodalis_server_abstractions.expressions import whole_numbers
 
 
 def text(value) -> str:

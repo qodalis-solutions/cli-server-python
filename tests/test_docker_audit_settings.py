@@ -11,10 +11,10 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_docker import DockerHostConfig, DockerService, DockerSettings, docker_settings, parse_endpoint, read_docker_settings
-from qodalis_cli_docker import plugin as docker_plugin_entry
-from qodalis_cli_server_abstractions.config import cli_config_context
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_docker import DockerHostConfig, DockerService, DockerSettings, docker_settings, parse_endpoint, read_docker_settings
+from qodalis_server_docker import plugin as docker_plugin_entry
+from qodalis_server_abstractions.config import qd_config_context
 
 from .docker_fake_engine import FakeEngine
 from .docker_helpers import DOCKER, start_docker, until
@@ -215,7 +215,7 @@ def test_settings_are_read_on_every_call_and_an_invalid_host_is_dropped_and_logg
         def emit(self, record: logging.LogRecord) -> None:
             logs.append(record.getMessage())
 
-    logger = logging.getLogger("qcli.test.docker.settings")
+    logger = logging.getLogger("qd.test.docker.settings")
     logger.addHandler(Capture())
     logger.propagate = False
     service = DockerService(lambda: a.h.settings, log=logger)
@@ -252,20 +252,20 @@ def _states(result: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_without_an_endpoint_it_needs_configuration_nothing_is_registered_its_settings_are_there(tmp_path: Any) -> None:
-    result = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=lambda b: b.add_plugin(docker_plugin_entry, {})))
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=lambda b: b.add_plugin(docker_plugin_entry, {})))
     with TestClient(result.app) as client:
         state = _states(result)["docker"]
         assert (state["status"], state["missing"], state["settings"]) == ("needs-configuration", ["settings.endpoint"], "docker")
         assert result.registry.find_processor("docker") is None
         assert client.get(f"{DOCKER}/containers").status_code == 404
-        view = client.portal.call(result.builder.config.get, "docker", cli_config_context(None))
+        view = client.portal.call(result.builder.config.get, "docker", qd_config_context(None))
         assert [e["key"] for e in view["sections"][0]["entries"]] == [s.key for s in docker_settings()]
 
 
 def test_with_an_endpoint_a_code_option_it_serves_routes_commands_permissions_and_settings_apply_live(tmp_path: Any) -> None:
     engine = FakeEngine().start()
     try:
-        result = create_cli_server(CliServerOptions(
+        result = create_qd_server(QdServerOptions(
             data_dir=str(tmp_path / "data"), configure=lambda b: b.add_plugin(docker_plugin_entry, {"endpoint": engine.endpoint, "allowUnprotected": True}),
         ))
         with TestClient(result.app) as client:
@@ -275,7 +275,7 @@ def test_with_an_endpoint_a_code_option_it_serves_routes_commands_permissions_an
             assert res.status_code == 200 and len(res.json()["containers"]) == 8
             assert result.registry.find_processor("docker") is not None
             assert result.builder.permissions.find("docker:exec") is not None
-            changed = client.portal.call(result.builder.config.update, "docker", "settings", {"changes": {"readOnly": True, "hide": ["internal-*"]}}, cli_config_context(None))
+            changed = client.portal.call(result.builder.config.update, "docker", "settings", {"changes": {"readOnly": True, "hide": ["internal-*"]}}, qd_config_context(None))
             assert changed is not None
             assert client.post(f"{DOCKER}/containers/web/stop").json() == {"error": "the Docker plugin is read-only"}
             assert len(client.get(f"{DOCKER}/containers").json()["containers"]) == 7
@@ -296,7 +296,7 @@ def test_the_entry_records_audit_entries_through_the_servers_audit_sink(tmp_path
         b.add_plugin(docker_plugin_entry, {"endpoint": engine.endpoint, "allowUnprotected": True})
 
     try:
-        result = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
+        result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure))
         with TestClient(result.app) as client:
             res = client.post(f"{DOCKER}/containers/web/restart")
             assert res.status_code == 200

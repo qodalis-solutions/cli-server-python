@@ -11,11 +11,11 @@ from typing import Any
 
 from .data_explorer_fakes import opts
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer.data_command import DataCommandProcessor
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE, CliCaller, mark_flow_caller
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer.data_command import DataCommandProcessor
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE, QdCaller, mark_flow_caller
 
 
 def _server(tmp_path: Path) -> tuple[Any, Any, SqlDataExplorerProvider]:
@@ -30,12 +30,12 @@ def _server(tmp_path: Path) -> tuple[Any, Any, SqlDataExplorerProvider]:
         b.add_plugin(data_explorer_entry, {"savedQueries": "memory"})
         b.add_data_explorer_provider(provider, opts(name="lite", description="SQLite", dialect="sqlite"))
 
-    cli = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
+    cli = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
     return cli, cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE), provider
 
 
-def _step(permissions: list[str]) -> CliCaller:
-    return mark_flow_caller(CliCaller(user_id="nightly", user_name="nightly", permissions=permissions,
+def _step(permissions: list[str]) -> QdCaller:
+    return mark_flow_caller(QdCaller(user_id="nightly", user_name="nightly", permissions=permissions,
                                       flow={"id": "f1", "name": "nightly", "runId": "r1", "hops": 1}))
 
 

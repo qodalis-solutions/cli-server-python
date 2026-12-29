@@ -1,7 +1,7 @@
 """The connections service: composed strings, validation and defaults from the shared vectors, secrets in the vault, versions, defaults, usage, testing, two
 copies over one shared settings store and an unreadable secret.
 
-Ported from cli-server-node ``src/__tests__/connections-core.test.ts``."""
+Ported from server-node ``src/__tests__/connections-core.test.ts``."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.connections import (
-    CliConnections,
+from qodalis_server.connections import (
+    QdConnections,
     ConfigStoreConnectionStore,
     JsonFileConnectionStore,
     builtin_connection_types,
     compose_connection_string,
     with_field_defaults,
 )
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
-from qodalis_cli_server_abstractions import CliSecretFilter, InMemoryConfigStore
-from qodalis_cli_server_abstractions.connections import CliConnectionError, CliConnectionInput, CliConnectionTesterResult
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import ConfigStoreSecretStore, JsonFileSecretStore
+from qodalis_server_abstractions import QdSecretFilter, InMemoryConfigStore
+from qodalis_server_abstractions.connections import QdConnectionError, QdConnectionInput, QdConnectionTesterResult
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-28-connections-and-secrets-vectors.json"), encoding="utf-8") as _f:
     VECTORS = json.load(_f)
@@ -40,7 +40,7 @@ class Log:
 
 
 def keys_of(byte: int, tmp: str):
-    return load_secret_keys({"QCLI_SECRETS_KEY": (bytes([byte]) * 32).hex()}, tmp, allow_generated=False)
+    return load_secret_keys({"QD_SECRETS_KEY": (bytes([byte]) * 32).hex()}, tmp, allow_generated=False)
 
 
 @pytest.fixture
@@ -54,9 +54,9 @@ def rig(dir_):
     made: list[Any] = []
 
     async def make(conn_store=None, secret_store=None, test_timeout_ms=None):
-        secrets = CliSecrets(store=secret_store or JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
+        secrets = QdSecrets(store=secret_store or JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
         await secrets.start()
-        connections = CliConnections(
+        connections = QdConnections(
             store=conn_store or JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Log(), data_dir=dir_,
             test_timeout_ms=test_timeout_ms,
         )
@@ -74,14 +74,14 @@ def descriptor(type_id: str):
     return next(t for t in builtin_connection_types() if t.id == type_id)
 
 
-async def error_of(coro) -> CliConnectionError:
-    with pytest.raises(CliConnectionError) as err:
+async def error_of(coro) -> QdConnectionError:
+    with pytest.raises(QdConnectionError) as err:
         await coro
     return err.value
 
 
-def make(name: str, type_: str, settings: dict, **extra: Any) -> CliConnectionInput:
-    return CliConnectionInput(name=name, type=type_, settings=settings, **extra)
+def make(name: str, type_: str, settings: dict, **extra: Any) -> QdConnectionInput:
+    return QdConnectionInput(name=name, type=type_, settings=settings, **extra)
 
 
 # --- vectors ---------------------------------------------------------------------------------------------------------------------------------------
@@ -218,7 +218,7 @@ async def test_a_file_written_by_node_is_read(rig, dir_):
 
 async def test_update_a_secret_key_left_out_keeps_it_null_clears_it_secret_ref_points_at_a_shared_secret(rig):
     connections, secrets = await rig()
-    from qodalis_cli_server_abstractions import CliSecretSetOptions  # noqa: F401
+    from qodalis_server_abstractions import QdSecretSetOptions  # noqa: F401
 
     await secrets.set("shared:pw", "shared-password-1")
     created = await connections.create(make("main", "postgres", {"host": "h", "database": "d", "password": "first-password-1"}))
@@ -246,23 +246,23 @@ async def test_a_secret_ref_to_a_missing_managed_or_unreadable_secret_is_refused
 async def test_delete_removes_the_managed_secrets(rig):
     connections, secrets = await rig()
     await connections.create(make("main", "postgres", {"host": "h", "database": "d", "password": "first-password-1", "connectionString": "postgres://x:y@h/d"}))
-    assert (await secrets.list(CliSecretFilter(managed=True)))["total"] == 2
+    assert (await secrets.list(QdSecretFilter(managed=True)))["total"] == 2
     assert await connections.delete("main") is True
-    assert (await secrets.list(CliSecretFilter(managed=True)))["total"] == 0
+    assert (await secrets.list(QdSecretFilter(managed=True)))["total"] == 0
     assert await connections.delete("main") is False
 
 
 async def test_a_connection_whose_secret_is_unreadable_resolves_with_that_field_empty(dir_):
-    first = CliSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
+    first = QdSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
     await first.start()
-    a = CliConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=first, logger=Log(), data_dir=dir_)
+    a = QdConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=first, logger=Log(), data_dir=dir_)
     await a.start()
     await a.create(make("main", "postgres", {"host": "h", "database": "d", "username": "u", "password": "first-password-1"}))
     a.stop()
     # the same files, another master key
-    second = CliSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(2, dir_), logger=Log())
+    second = QdSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(2, dir_), logger=Log())
     await second.start()
-    b = CliConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=second, logger=Log(), data_dir=dir_)
+    b = QdConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=second, logger=Log(), data_dir=dir_)
     await b.start()
     try:
         resolved = b.resolve("main")
@@ -297,23 +297,23 @@ async def test_duplicate_names_are_exists_unknown_ones_not_found_an_unknown_type
 
 
 async def test_delete_in_use_throws_in_use_with_the_users_force_deletes(rig):
-    from qodalis_cli_server_abstractions.connections import CliConnectionUse
+    from qodalis_server_abstractions.connections import QdConnectionUse
 
     connections, _ = await rig()
     await connections.create(make("main", "sqlite", {"file": "a.db"}))
-    connections.add_usage_provider(lambda name: [CliConnectionUse(kind="source", source="orders")] if name == "main" else [])
+    connections.add_usage_provider(lambda name: [QdConnectionUse(kind="source", source="orders")] if name == "main" else [])
     err = await error_of(connections.delete("main"))
     assert err.code == "in_use" and [u.to_json() for u in err.used_by] == [{"kind": "source", "source": "orders"}]
     assert await connections.delete("main", force=True) is True
 
 
 async def test_update_reports_the_users_that_need_a_restart(rig):
-    from qodalis_cli_server_abstractions.connections import CliConnectionUse
+    from qodalis_server_abstractions.connections import QdConnectionUse
 
     connections, _ = await rig()
     await connections.create(make("main", "sqlite", {"file": "a.db"}))
     connections.add_usage_provider(lambda name: [
-        CliConnectionUse(kind="setting", provider="a", section="s", key="k", requires_restart=True), CliConnectionUse(kind="source", source="x"),
+        QdConnectionUse(kind="setting", provider="a", section="s", key="k", requires_restart=True), QdConnectionUse(kind="source", source="x"),
     ])
     _, restart = await connections.update("main", {"file": "b.db"}, 1)
     assert [u.to_json() for u in restart] == [{"kind": "setting", "provider": "a", "section": "s", "key": "k", "requiresRestart": True}]
@@ -398,8 +398,8 @@ async def test_the_store_keeps_upgraded_ids(rig, dir_):
     await connections.mark_upgraded("databases")
     await connections.mark_upgraded("databases")
     assert connections.upgraded() == ["databases"]
-    secrets = CliSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
-    again = CliConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Log(), data_dir=dir_)
+    secrets = QdSecrets(store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")), keys=keys_of(1, dir_), logger=Log())
+    again = QdConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Log(), data_dir=dir_)
     await again.start()
     again.stop()
     assert again.upgraded() == ["databases"]
@@ -422,7 +422,7 @@ async def test_uses_the_registered_tester_adds_latency_ms_and_keeps_last_test(ri
 
     async def tester(c):
         seen.append(c)
-        return CliConnectionTesterResult(ok=True, server_version="16.1")
+        return QdConnectionTesterResult(ok=True, server_version="16.1")
 
     connections.add_tester("postgres", tester)
     result = await connections.test("main")
@@ -516,9 +516,9 @@ async def test_two_copies_over_one_shared_settings_store_a_connection_and_its_se
     made: list[Any] = []
 
     async def copy():
-        secrets = CliSecrets(store=ConfigStoreSecretStore(shared), keys=keys_of(1, dir_), logger=Log())
+        secrets = QdSecrets(store=ConfigStoreSecretStore(shared), keys=keys_of(1, dir_), logger=Log())
         await secrets.start()
-        connections = CliConnections(store=ConfigStoreConnectionStore(shared), secrets=secrets, logger=Log(), data_dir=dir_)
+        connections = QdConnections(store=ConfigStoreConnectionStore(shared), secrets=secrets, logger=Log(), data_dir=dir_)
         await connections.start()
         made.append((connections, secrets))
         return connections, secrets

@@ -13,13 +13,13 @@ from urllib.parse import quote, unquote, urlparse
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_identity import (
-    CliIdentityBuilder, InMemoryIdentityStore, pick_user_name, validate_return_to, with_query,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_identity import (
+    QdIdentityBuilder, InMemoryIdentityStore, pick_user_name, validate_return_to, with_query,
 )
-from qodalis_cli_identity.return_to import normalize_origins
-from qodalis_cli_server_abstractions import CliProcessCommand
-from qodalis_cli_users import CliUsersBuilder, UsersApiError
+from qodalis_server_identity.return_to import normalize_origins
+from qodalis_server_abstractions import CliProcessCommand
+from qodalis_server_users import QdUsersBuilder, UsersApiError
 
 from .command_helpers import run_command
 from .identity_helpers import BASE, IDENTITY, FakeProfile, Harness, StubProvider, email, error_of, link
@@ -50,7 +50,7 @@ class TestTheSharedVectors:
     @pytest.mark.parametrize("v", VECTORS["query"], ids=lambda v: v["returnTo"][:50])
     def test_query(self, v):
         # Through the real redirect path: the Location header is ASCII (A14)
-        from qodalis_cli_identity.controller import _redirect
+        from qodalis_server_identity.controller import _redirect
         location = _redirect(with_query(v["returnTo"], v["params"]), {}).headers["location"]
         assert location.isascii() and location == v["result"]
 
@@ -67,7 +67,7 @@ class TestTheSharedVectors:
 class TestReturnToUnderApi:
     def test_start_refuses_it(self, make):
         h = make()
-        for bad in ["/api", "/API/x", "/api/v1/qcli/sessions", "/x/../api/y"]:
+        for bad in ["/api", "/API/x", "/api/v1/qd/sessions", "/x/../api/y"]:
             res = h.begin(f"?returnTo={quote(bad, safe='')}").res
             assert res.status_code == 400 and res.json()["code"] == "invalid_return", bad
         assert h.begin(f"?returnTo={quote('/apix', safe='')}").res.status_code == 302
@@ -181,14 +181,14 @@ class TestTheSignUpRollback:
 
 class TestTheMissingSecretAndTheOperatorRule:
     def test_without_a_secret_one_warning_says_so_with_one_none(self, caplog):
-        users = CliUsersBuilder().build()
-        with caplog.at_level(logging.WARNING, logger="qcli.plugin.identity"):
-            no_secret = CliIdentityBuilder().add_provider(StubProvider("acme")).build(users)
+        users = QdUsersBuilder().build()
+        with caplog.at_level(logging.WARNING, logger="qd.plugin.identity"):
+            no_secret = QdIdentityBuilder().add_provider(StubProvider("acme")).build(users)
         lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[identity]")]
         assert lines == ["[identity] no secret is set: sign-in attempts only survive within this process; set the identity secret when the server runs as several processes"]
         caplog.clear()
-        with caplog.at_level(logging.WARNING, logger="qcli.plugin.identity"):
-            with_secret = CliIdentityBuilder().set_secret("s").build(users)
+        with caplog.at_level(logging.WARNING, logger="qd.plugin.identity"):
+            with_secret = QdIdentityBuilder().set_secret("s").build(users)
         assert [r for r in caplog.records if r.getMessage().startswith("[identity]")] == []
         no_secret.dispose()
         with_secret.dispose()
@@ -207,10 +207,10 @@ class TestTheMissingSecretAndTheOperatorRule:
 
         assert "sign in first" in h.run(run, h.cli, "links --user mona")
 
-        cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-        users = CliUsersBuilder().set_protect_server(False).set_default_admin_password("rootpass1").build()
+        cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+        users = QdUsersBuilder().set_protect_server(False).set_default_admin_password("rootpass1").build()
         cli.mount_plugin(users)
-        identity = CliIdentityBuilder().set_secret("s").add_provider(StubProvider("acme")).build(users)
+        identity = QdIdentityBuilder().set_secret("s").add_provider(StubProvider("acme")).build(users)
         cli.mount_plugin(identity)
         with TestClient(cli.app):
             mona = asyncio.run(users.user_store.create_user("mona", "m@example.com", ["users"]))
@@ -274,7 +274,7 @@ class TestSecondReview:
         h = make(trust_proxy=hops)
         res = h.get(f"{IDENTITY}/github/start", headers={"X-Forwarded-Proto": xfp, "X-Forwarded-Host": xfh})
         redirect_uri = dict(p.split("=", 1) for p in urlparse(res.headers["location"]).query.split("&"))["redirect_uri"]
-        assert unquote(redirect_uri) == f"{expected}/api/v1/qcli/identity/github/callback"
+        assert unquote(redirect_uri) == f"{expected}/api/v1/qd/identity/github/callback"
 
     def test_a17_an_oversize_body_is_413(self, make):
         h = make(sign_up=True)

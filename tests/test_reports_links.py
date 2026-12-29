@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from qodalis_cli_reports import service as service_module
+from qodalis_server_reports import service as service_module
 
 from .reports_helpers import ADMIN, EVERYTHING, FILES, build_plugin, client_of, sample_report
 
@@ -55,16 +55,16 @@ def b64u(text: str) -> str:
 
 
 async def test_the_link_is_built_from_the_request_origin_and_works(env):
-    link = await make_link(env, {"Host": "qcli.example.com:8443"})
-    assert re.fullmatch(r"http://qcli\.example\.com:8443/api/qcli/reports/files/[\w.-]+", link["url"])
+    link = await make_link(env, {"Host": "qd.example.com:8443"})
+    assert re.fullmatch(r"http://qd\.example\.com:8443/api/qd/reports/files/[\w.-]+", link["url"])
     local = await make_link(env)
-    assert re.fullmatch(r"http://test/api/qcli/reports/files/[\w.-]+", local["url"])
+    assert re.fullmatch(r"http://test/api/qd/reports/files/[\w.-]+", local["url"])
     assert (await env.c.get(path_of(local["url"]), headers={"X-User": "", "X-Perms": ""})).status_code == 200
 
 
 @pytest.fixture()
 def trusted_proxy():
-    from qodalis_cli.services.cli_command_executor_service import set_trust_proxy
+    from qodalis_server.services.cli_command_executor_service import set_trust_proxy
 
     set_trust_proxy(True)
     yield
@@ -73,12 +73,12 @@ def trusted_proxy():
 
 async def test_untrusted_forwarded_headers_are_ignored(env):
     link = await make_link(env, {"Host": "real.example.com", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example.com"})
-    assert link["url"].startswith("http://real.example.com/api/qcli/reports/files/")
+    assert link["url"].startswith("http://real.example.com/api/qd/reports/files/")
 
 
 async def test_forwarded_proto_and_host_win_over_the_host_header(env, trusted_proxy):
     link = await make_link(env, {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "cli.example.com"})
-    assert link["url"].startswith("https://cli.example.com/api/qcli/reports/files/")
+    assert link["url"].startswith("https://cli.example.com/api/qd/reports/files/")
     # the first of a comma-separated list, as a proxy chain sends it
     chained = await make_link(env, {"X-Forwarded-Proto": "https, http", "X-Forwarded-Host": "edge.example.com, inner:8000"})
     assert chained["url"].startswith("https://edge.example.com/api/")
@@ -92,14 +92,14 @@ async def test_forwarded_proto_and_host_win_over_the_host_header(env, trusted_pr
 ])
 async def test_the_default_port_of_the_scheme_is_dropped(env, proto, host, origin, trusted_proxy):
     link = await make_link(env, {"X-Forwarded-Proto": proto, "X-Forwarded-Host": host})
-    assert link["url"].startswith(f"{origin}/api/qcli/reports/files/")
+    assert link["url"].startswith(f"{origin}/api/qd/reports/files/")
 
 
 async def test_public_base_url_wins_over_the_request(tmp_path):
     env = await start(tmp_path, public_base_url="https://public.example.com/")
     try:
         link = await make_link(env, {"Host": "internal:8047", "X-Forwarded-Host": "other.example.com"})
-        assert re.fullmatch(r"https://public\.example\.com/api/qcli/reports/files/[\w.-]+", link["url"])
+        assert re.fullmatch(r"https://public\.example\.com/api/qd/reports/files/[\w.-]+", link["url"])
         assert (await env.c.get(path_of(link["url"]))).status_code == 200
     finally:
         await env.c.__aexit__(None, None, None)

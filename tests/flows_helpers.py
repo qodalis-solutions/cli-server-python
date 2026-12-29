@@ -6,20 +6,20 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-from qodalis_cli_flows.clock import FlowTimer
-from qodalis_cli_flows.service import FlowsCaller
-from qodalis_cli_server_abstractions.events import CliEventPublishOptions
+from qodalis_server_flows.clock import FlowTimer
+from qodalis_server_flows.service import FlowsCaller
+from qodalis_server_abstractions.events import QdEventPublishOptions
 
 PAGING_ALL = None
 
 
 class RecordingBus:
-    """An ``ICliEventBus`` that records what is published (with the envelope options)."""
+    """An ``IQdEventBus`` that records what is published (with the envelope options)."""
 
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
 
-    async def publish(self, type: str, data: Optional[dict[str, Any]] = None, audience: Any = None, *, options: Optional[CliEventPublishOptions] = None) -> None:  # noqa: A002
+    async def publish(self, type: str, data: Optional[dict[str, Any]] = None, audience: Any = None, *, options: Optional[QdEventPublishOptions] = None) -> None:  # noqa: A002
         self.events.append({"type": type, "data": data or {}, "audience": audience, "options": options})
 
     def subscribe(self, pattern: str, handler: Any) -> Callable[[], None]:
@@ -150,13 +150,13 @@ import copy
 import json
 import os
 
-from qodalis_cli_flows.compile import CompiledCache
-from qodalis_cli_flows.engine import FlowEngine
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.secrets import create_secret_resolver
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.store import FINISHED_RUN_STATUSES, PageRequest
-from qodalis_cli_flows.worker import FlowWorker
+from qodalis_server_flows.compile import CompiledCache
+from qodalis_server_flows.engine import FlowEngine
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.secrets import create_secret_resolver
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.store import FINISHED_RUN_STATUSES, PageRequest
+from qodalis_server_flows.worker import FlowWorker
 
 
 class Counting:
@@ -190,7 +190,7 @@ def hang():
 
 def cmd(output: Any = None):
     async def executor(ctx: Any) -> Any:
-        from qodalis_cli_server_abstractions import FlowStepPort
+        from qodalis_server_abstractions import FlowStepPort
 
         return FlowStepPort(port="out", output={"exitCode": 0, "outputs": [], "text": "ok"} if output is None else output)
 

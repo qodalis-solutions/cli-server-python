@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli.secrets.secret_access import (
+from qodalis_server.secrets.secret_access import (
     SECRET_ACTION_IMPLIES,
     SecretLevel,
     SecretMachine,
@@ -12,7 +12,7 @@ from qodalis_cli.secrets.secret_access import (
     evaluate_secret_access,
     subject_of_consumer,
 )
-from qodalis_cli_server_abstractions import CliSecretFilter, CliSecretPut
+from qodalis_server_abstractions import QdSecretFilter, QdSecretPut
 
 from .secrets_core_helpers import code_of, fixture, make_vault
 
@@ -67,16 +67,16 @@ class TestTheVaultWithRules:
     async def test_a_secret_the_caller_may_not_read_is_absent_from_lists_counts_and_folders_and_describe_answers_nothing_admin_sees_all(self, tmp_path):
         s = await seeded(str(tmp_path))
         for_bob = s.for_caller(BOB)
-        listed = await for_bob.list(CliSecretFilter())
+        listed = await for_bob.list(QdSecretFilter())
         assert [i.name for i in listed["items"]] == ["dev/db", "top"]
         assert listed["total"] == 2
         assert await for_bob.describe("prod/db") is None
         assert for_bob.overview()["total"] == 2
         assert [(f["path"], f["count"]) for f in for_bob.folders()] == [("dev", 1)]
         for_ann = s.for_caller(ANN)
-        assert [i.name for i in (await for_ann.list(CliSecretFilter()))["items"]] == ["dev/db", "prod/api", "prod/db", "top"]
+        assert [i.name for i in (await for_ann.list(QdSecretFilter()))["items"]] == ["dev/db", "prod/api", "prod/db", "top"]
         assert for_ann.overview()["total"] == 4
-        assert (await s.for_caller(ROOT).list(CliSecretFilter()))["total"] == 4
+        assert (await s.for_caller(ROOT).list(QdSecretFilter()))["total"] == 4
         assert s.for_caller(ROOT).overview()["total"] == 4
         s.stop()
 
@@ -85,7 +85,7 @@ class TestTheVaultWithRules:
         await s.start()
         await s.set("a/one", "one-value-1111")
         await s.set("b", "bee-value-11111")
-        assert [i.to_dict() for i in (await s.for_caller(BOB).list(CliSecretFilter()))["items"]] == [i.to_dict() for i in (await s.list(CliSecretFilter()))["items"]]
+        assert [i.to_dict() for i in (await s.for_caller(BOB).list(QdSecretFilter()))["items"]] == [i.to_dict() for i in (await s.list(QdSecretFilter()))["items"]]
         assert s.for_caller(BOB).folders() == s.folders()
         s.stop()
 
@@ -93,15 +93,15 @@ class TestTheVaultWithRules:
         s = await seeded(str(tmp_path))
         for_bob, for_ann = s.for_caller(BOB), s.for_caller(ANN)
         # a secret that bob may not read is judged like a name that is not there: the folders above it refuse him, as they refuse a new name (re-review finding 2)
-        assert await code_of(for_bob.put("prod/db", CliSecretPut(value="changed-by-bob-1"))) == "forbidden"
-        assert await code_of(for_ann.put("prod/db", CliSecretPut(value="changed-by-ann-1"))) == "forbidden"
+        assert await code_of(for_bob.put("prod/db", QdSecretPut(value="changed-by-bob-1"))) == "forbidden"
+        assert await code_of(for_ann.put("prod/db", QdSecretPut(value="changed-by-ann-1"))) == "forbidden"
         assert await code_of(for_ann.delete("prod/db")) == "forbidden"
         assert await code_of(for_ann.get("prod/db")) == "forbidden"
-        assert await code_of(for_ann.put("prod/new", CliSecretPut(value="created-by-ann-1"))) == "forbidden"
+        assert await code_of(for_ann.put("prod/new", QdSecretPut(value="created-by-ann-1"))) == "forbidden"
         assert await code_of(for_bob.delete("prod/db")) == "not_found"
         assert s.get_sync("prod/db") == "prod-db-value-1"
         # a place without rules above it is free
-        assert (await for_bob.put("free/new", CliSecretPut(value="free-new-value-1"))).name == "free/new"
+        assert (await for_bob.put("free/new", QdSecretPut(value="free-new-value-1"))).name == "free/new"
         s.stop()
 
     async def test_rules_on_a_secret_add_to_those_of_its_folders_inherit_false_cuts_the_chain_deleting_needs_the_admin_action(self, tmp_path):
@@ -122,8 +122,8 @@ class TestTheVaultWithRules:
         assert s.scoped("weather").get_sync("prod/db") == "prod-db-value-1"
         assert s.scoped("mailer").get_sync("prod/db") is None
         assert s.scoped("mailer").resolve_sync("secret://prod/db") is None
-        assert "prod/db" not in [i.name for i in (await s.scoped("mailer").list(CliSecretFilter()))["items"]]
-        assert "prod/db" in [i.name for i in (await s.scoped("weather").list(CliSecretFilter()))["items"]]
+        assert "prod/db" not in [i.name for i in (await s.scoped("mailer").list(QdSecretFilter()))["items"]]
+        assert "prod/db" in [i.name for i in (await s.scoped("weather").list(QdSecretFilter()))["items"]]
         assert s.scoped("mailer").get_sync("top") == "top-level-value1"
         s.stop()
 
@@ -151,9 +151,9 @@ class TestTheVaultWithRules:
     async def test_managed_secrets_take_no_rules_and_are_never_cut_off_from_their_setting(self, tmp_path):
         s = make_vault(str(tmp_path))
         await s.start()
-        from qodalis_cli_server_abstractions import CliSecretSetOptions
+        from qodalis_server_abstractions import QdSecretSetOptions
 
-        await s.set("config:p:s:k", "managed-value-11", CliSecretSetOptions(managed=True, owner=None))
+        await s.set("config:p:s:k", "managed-value-11", QdSecretSetOptions(managed=True, owner=None))
         assert await code_of(s.set_rules("config:p:s:k", [user_rule("ann", "read")])) == "managed"
         await s.put_folder("x", {"rules": [], "inherit": False})
         assert s.use("setting:p/s/k").get_sync("config:p:s:k") == "managed-value-11"

@@ -1,7 +1,7 @@
-"""``GET /api/v1/qcli/choices/{provider}`` and the providers of the core: any signed-in caller asks, a provider with a permission answers an empty list
+"""``GET /api/v1/qd/choices/{provider}`` and the providers of the core: any signed-in caller asks, a provider with a permission answers an empty list
 without it, ``connections`` / ``secrets`` / ``event-types`` / ``time-zones`` / ``permissions``.
 
-Ported from cli-server-node ``src/__tests__/choices-in-flows.test.ts`` (the route and the core providers)."""
+Ported from server-node ``src/__tests__/choices-in-flows.test.ts`` (the route and the core providers)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.config import CliConfigChoiceRequest, cli_config_context
-from qodalis_cli_server_abstractions.config.config_types import CliConfigCaller
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.config import QdConfigChoiceRequest, qd_config_context
+from qodalis_server_abstractions.config.config_types import QdConfigCaller
+from qodalis_server_abstractions.connections import QdConnectionInput
 
 from .command_helpers import V1, add_users, protect
 from .secrets_helpers import rig
@@ -27,19 +27,19 @@ def bearer(token: Optional[str]) -> dict[str, str]:
 
 @contextmanager
 def protected_server():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=False))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=False))
     protect(cli)
     with TestClient(cli.app) as client:
         yield cli, client, add_users(client, {"ann": ["commands:execute"], "bob": ["users:read"]})
 
 
 def as_(permissions: list[str]) -> Any:
-    return cli_config_context(CliConfigCaller(user_name="tester", permissions=tuple(permissions)), "api")
+    return qd_config_context(QdConfigCaller(user_name="tester", permissions=tuple(permissions)), "api")
 
 
 def ask(client: TestClient, cli: Any, id_: str, permissions: list[str], params: Optional[dict] = None, q: Optional[str] = None) -> tuple[list[dict], int]:
     async def run() -> Any:
-        return await cli.builder.choices.list(id_, CliConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions)))
+        return await cli.builder.choices.list(id_, QdConfigChoiceRequest(q=q, params=params or {}, caller=as_(permissions)))
 
     items, total = client.portal.call(run)
     return [i.to_dict() for i in items], total
@@ -71,14 +71,14 @@ class TestTheRoute:
             assert all(isinstance(i["value"], str) for i in zones["items"])
 
     def test_an_unprotected_server_answers_every_caller_the_config_alias_still_needs_config_read(self):
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         with TestClient(cli.app) as client:
             assert len(client.get(f"{V1}/choices/permissions").json()["items"]) > 5
         # the alias (the admin plugin, config:read) is covered by test_config_choices.py and answers through the same registry
-        from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+        from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
-        cli = create_cli_server(CliServerOptions())
-        admin = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("j" * 40).build(AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder))
+        cli = create_qd_server(QdServerOptions())
+        admin = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("j" * 40).build(AdminBuildDeps(registry=cli.registry, event_socket_manager=cli.event_socket_manager, builder=cli.builder))
         cli.mount_plugin(admin)
         try:
             with TestClient(cli.app) as client:
@@ -107,8 +107,8 @@ class TestCoreProviders:
     def test_connections_read_config_read_or_data_admin_see_them_all_databases_query_only_the_sql_ones_the_rest_nothing(self, tmp_path):
         with rig(str(tmp_path), {}, allow_anonymous_admin=True) as (cli, client, tokens, audit):
             connections = cli.builder.connections
-            client.portal.call(connections.create, CliConnectionInput(name="main", type="sqlite", settings={"file": "main.db"}))
-            client.portal.call(connections.create, CliConnectionInput(name="cache", type="redis", settings={"host": "localhost"}))
+            client.portal.call(connections.create, QdConnectionInput(name="main", type="sqlite", settings={"file": "main.db"}))
+            client.portal.call(connections.create, QdConnectionInput(name="cache", type="redis", settings={"host": "localhost"}))
 
             def names(perms: list[str], params: Optional[dict] = None) -> list[str]:
                 return sorted(i["value"] for i in ask(client, cli, "connections", perms, params)[0])
@@ -122,13 +122,13 @@ class TestCoreProviders:
             assert names(["connections:read"], {"types": "redis"}) == ["cache"]
 
     def test_secrets_the_shared_ones_for_secrets_read_only(self, tmp_path):
-        with rig(str(tmp_path), {}, CliServerOptions(data_dir=str(tmp_path), allow_anonymous_admin=True, secrets={"key": bytes([7]) * 32})) as (cli, client, tokens, audit):
+        with rig(str(tmp_path), {}, QdServerOptions(data_dir=str(tmp_path), allow_anonymous_admin=True, secrets={"key": bytes([7]) * 32})) as (cli, client, tokens, audit):
             client.portal.call(cli.builder.secrets.set, "api-key", "value-1")
             assert [i["value"] for i in ask(client, cli, "secrets", ["secrets:read"])[0]] == ["api-key"]
             assert ask(client, cli, "secrets", ["commands:execute"])[0] == []
 
     def test_time_zones_always_has_utc_and_europe_chisinau(self):
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         with TestClient(cli.app) as client:
             assert "UTC" in [i["value"] for i in ask(client, cli, "time-zones", [], q="UTC")[0]]
             assert [i["value"] for i in ask(client, cli, "time-zones", [], q="Chisinau")[0]] == ["Europe/Chisinau"]

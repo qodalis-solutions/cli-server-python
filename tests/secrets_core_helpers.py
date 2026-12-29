@@ -8,11 +8,11 @@ from typing import Any, Awaitable, Optional
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli_server_abstractions import CliSecretError
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server_abstractions import QdSecretError
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-28-connections-and-secrets-vectors.json")
 
@@ -31,10 +31,10 @@ class Log:
 KEY = (bytes([1]) * 32).hex()
 
 
-def make_vault(directory: str, store: Any = None, environment: Optional[str] = None, usage: Any = None, environments: Any = None, key: str = KEY, **more: Any) -> CliSecrets:
+def make_vault(directory: str, store: Any = None, environment: Optional[str] = None, usage: Any = None, environments: Any = None, key: str = KEY, **more: Any) -> QdSecrets:
     options: dict[str, Any] = {
         "store": store or JsonFileSecretStore(os.path.join(directory, "secrets.json")),
-        "keys": load_secret_keys({"QCLI_SECRETS_KEY": key}, directory, allow_generated=False),
+        "keys": load_secret_keys({"QD_SECRETS_KEY": key}, directory, allow_generated=False),
         "logger": Log(),
         "usage": usage if usage is not None else SecretUsageStore(file=False),
         **more,
@@ -43,13 +43,13 @@ def make_vault(directory: str, store: Any = None, environment: Optional[str] = N
         options["environment"] = environment
     if environments:
         options["environments"] = environments
-    return CliSecrets(**options)
+    return QdSecrets(**options)
 
 
 async def code_of(awaitable: Awaitable[Any]) -> str:
-    """The ``code`` of the CliSecretError the call raises (fails the test when it raises nothing)."""
+    """The ``code`` of the QdSecretError the call raises (fails the test when it raises nothing)."""
     try:
         await awaitable
-    except CliSecretError as err:
+    except QdSecretError as err:
         return err.code
     pytest.fail("nothing was raised")

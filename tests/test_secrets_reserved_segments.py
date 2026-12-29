@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from qodalis_cli_server_abstractions import CLI_SECRET_RESERVED_FIRST_SEGMENTS
+from qodalis_server_abstractions import QD_SECRET_RESERVED_FIRST_SEGMENTS
 
 from .command_helpers import V1, run_command
 from .secrets_helpers import rig
@@ -26,7 +26,7 @@ def served(tmp_path):
 
 class TestReservedFirstSegments:
     def test_are_the_ones_of_the_fixture(self):
-        assert list(CLI_SECRET_RESERVED_FIRST_SEGMENTS) == FIXTURE["reservedFirstSegments"]["words"]
+        assert list(QD_SECRET_RESERVED_FIRST_SEGMENTS) == FIXTURE["reservedFirstSegments"]["words"]
         assert FIXTURE["reservedFirstSegments"]["words"] == WORDS
         assert isinstance(FIXTURE["reservedFirstSegments"]["_comment"], str)
 

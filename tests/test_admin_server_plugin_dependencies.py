@@ -10,8 +10,8 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli.models.cli_installed_plugin import CliInstalledPlugin
-from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_server.models.qd_installed_plugin import QdInstalledPlugin
+from qodalis_server_abstractions import QdPluginEntryInfo
 
 from .command_helpers import V1
 from .server_plugin_helpers import FakeServerNet, deps_package, forget_fixture_modules, read_installed
@@ -115,7 +115,7 @@ def test_a_plugin_the_host_has_satisfies_a_requirement_out_of_range_it_is_a_conf
     net.publish_deps("portal", [{"version": "1.0.0", "requires": {"users": ">=1.0"}}])
     net.publish_deps("newer", [{"version": "1.0.0", "requires": {"users": ">=2"}}])
     h = start(net=net, configure=lambda b: b.add_installed_plugin(
-        CliInstalledPlugin(id="qodalis-cli-server-plugin-users", name="Users", version="1.0.0b35"),
+        QdInstalledPlugin(id="qodalis-server-plugin-users", name="Users", version="1.0.0b35"),
     ))
     portal = plan(h, action="install", name="portal").json()
     assert portal["ok"] is True
@@ -292,15 +292,15 @@ def code_plugin(plugin_id: str, **declared: Any) -> Any:
     def create_plugin(context: Any) -> None:
         return None
 
-    create_plugin.plugin = CliPluginEntryInfo(
-        id=plugin_id, package=f"acme-cli-server-plugin-{plugin_id}", version="1.0.0", **declared,
+    create_plugin.plugin = QdPluginEntryInfo(
+        id=plugin_id, package=f"acme-server-plugin-{plugin_id}", version="1.0.0", **declared,
     )
     return create_plugin
 
 
 def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_list_and_admin_plugins_deps(start):
     def configure(b: Any) -> None:
-        b.add_installed_plugin(CliInstalledPlugin(id="cli-server-plugin-contacts", name="Contacts", version="1.3.0"))
+        b.add_installed_plugin(QdInstalledPlugin(id="server-plugin-contacts", name="Contacts", version="1.3.0"))
         b.add_plugin(code_plugin("store", requires={"contacts": ">=1.2"}, optional={"search": "*"}))
         b.add_plugin(code_plugin("mailer", requires_capability=["messaging.email"]))
         b.add_plugin(code_plugin("accounts", provides=["auth"]))
@@ -313,12 +313,12 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
         return next((n for n in graph["nodes"] if n["id"] == pid), None)
 
     assert node("store") == {
-        "id": "store", "package": "acme-cli-server-plugin-store", "version": "1.0.0", "status": "loaded", "source": "code",
+        "id": "store", "package": "acme-server-plugin-store", "version": "1.0.0", "status": "loaded", "source": "code",
         "provides": ["store"],
     }
     assert node("accounts")["provides"] == ["accounts", "auth"]
     assert node("contacts") == {
-        "id": "contacts", "package": "cli-server-plugin-contacts", "version": "1.3.0", "status": "loaded",
+        "id": "contacts", "package": "server-plugin-contacts", "version": "1.3.0", "status": "loaded",
         "source": "host", "provides": ["contacts"],
     }
     assert node("mailer")["status"] == "needs-dependencies"
@@ -341,14 +341,14 @@ def test_the_dependency_graph_nodes_and_edges_with_their_status_the_installed_li
     def item(package: str) -> dict[str, Any]:
         return next(p for p in installed if p["id"] == package)
 
-    users = item("acme-cli-server-plugin-accounts")
+    users = item("acme-server-plugin-accounts")
     assert (users["pluginId"], users["provides"], users["dependents"]) == ("accounts", ["auth"], ["users-postgres"])
-    mailer = item("acme-cli-server-plugin-mailer")
+    mailer = item("acme-server-plugin-mailer")
     assert (mailer["status"], mailer["requiresCapability"]) == ("needs-dependencies", ["messaging.email"])
     # every item has its pluginId; a host package its dependents
-    contacts = item("cli-server-plugin-contacts")
+    contacts = item("server-plugin-contacts")
     assert (contacts["pluginId"], contacts["dependents"]) == ("contacts", ["store"])
-    assert item("qodalis-cli-server")["pluginId"] == "qodalis-cli-server"
+    assert item("qodalis-server")["pluginId"] == "qodalis-server"
     assert all(isinstance(p.get("pluginId"), str) for p in installed)
 
     # admin plugins deps

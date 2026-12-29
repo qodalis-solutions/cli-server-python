@@ -1,18 +1,18 @@
-# qodalis-cli-server-plugin-filesystem-s3
+# qodalis-server-plugin-filesystem-s3
 
-AWS S3-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in an S3 bucket.
+AWS S3-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, storing files and directories in an S3 bucket.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-filesystem-s3
+pip install qodalis-server-plugin-filesystem-s3
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_filesystem_s3 import S3FileStorageProvider, S3ProviderOptions
+from qodalis_server import create_qd_server
+from qodalis_server_filesystem_s3 import S3FileStorageProvider, S3ProviderOptions
 
 provider = S3FileStorageProvider(
     S3ProviderOptions(
@@ -24,7 +24,7 @@ provider = S3FileStorageProvider(
 def configure(builder):
     builder.set_file_storage_provider(provider)
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Configuration
@@ -42,7 +42,7 @@ Directories are virtual: `mkdir` creates a zero-byte object with a trailing `/` 
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-filesystem`
+- `qodalis-server-plugin-filesystem`
 - `boto3>=1.26.0`
 
 ## Terminal commands
@@ -57,12 +57,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_filesystem_s3 import plugin as filesystem_s3
+from qodalis_server_filesystem_s3 import plugin as filesystem_s3
 
 builder.add_plugin(filesystem_s3, {...})
 ```
 
-Entry point `filesystem-s3 = "qodalis_cli_filesystem_s3.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `filesystem-s3 = "qodalis_server_filesystem_s3.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `filesystem-s3`, section `settings`; `config set filesystem-s3.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

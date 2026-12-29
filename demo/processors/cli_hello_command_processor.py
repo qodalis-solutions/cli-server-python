@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
     get_positional_text,
 )
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server_abstractions import CliOutput
 
 
 class CliHelloCommandProcessor(CliCommandProcessor):

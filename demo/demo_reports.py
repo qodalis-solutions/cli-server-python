@@ -5,7 +5,7 @@
 * ``DEMO_REPORTS``: two code reports on that data, ``demo.sales`` and ``demo.orders``, plus ``demo.signups`` on a custom data
   provider.
 * ``RestJsonProvider``: a custom data provider (``rest``) that reads JSON from HTTP endpoints; the demo serves its own
-  ``/qcli/demo-api/signups`` list for it, so no external network is needed. Registered with ``add_data_provider``.
+  ``/qd/demo-api/signups`` list for it, so no external network is needed. Registered with ``add_data_provider``.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any, Dict, List
 
 import httpx
 
-from qodalis_cli_reports import IReportDataProvider, ReportError
+from qodalis_server_reports import IReportDataProvider, ReportError
 
 
 def seed_demo_sales_data(file: str) -> None:
@@ -63,7 +63,7 @@ def seed_demo_sales_data(file: str) -> None:
 
 
 def demo_signups(days: int = 120) -> List[Dict[str, Any]]:
-    """The list the demo serves at ``/qcli/demo-api/signups``: sign-ups per day (deterministic)."""
+    """The list the demo serves at ``/qd/demo-api/signups``: sign-ups per day (deterministic)."""
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     return [
         {"day": (today - timedelta(days=d)).strftime("%Y-%m-%d"), "signups": 3 + (d * 7) % 11 + (4 if d % 7 in (1, 2) else 0)}
@@ -136,7 +136,7 @@ def rest_sources(base_url: str) -> Dict[str, Dict[str, Any]]:
     """The provider's sources: the demo's own sign-ups list."""
     return {
         "signups": {
-            "title": "Sign-ups API", "url": f"{base_url}/qcli/demo-api/signups", "rows": "data.items",
+            "title": "Sign-ups API", "url": f"{base_url}/qd/demo-api/signups", "rows": "data.items",
             "fields": [{"name": "day", "type": "date"}, {"name": "signups", "type": "integer"}],
             "query": {"from": "range_from", "to": "range_to"},
             "params": [{"key": "range", "label": "Period", "type": "dateRange", "default": "last-30-days"}],

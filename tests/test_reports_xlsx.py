@@ -6,9 +6,9 @@ from datetime import datetime, timedelta
 import pytest
 from openpyxl import load_workbook
 
-from qodalis_cli_reports import export_file_name
-from qodalis_cli_reports_xlsx import XLSX_CONTENT_TYPE, number_format, sheet_name, xlsx_exporter
-from qodalis_cli_reports_xlsx import plugin as xlsx_plugin
+from qodalis_server_reports import export_file_name
+from qodalis_server_reports_xlsx import XLSX_CONTENT_TYPE, number_format, sheet_name, xlsx_exporter
+from qodalis_server_reports_xlsx import plugin as xlsx_plugin
 
 DEF = {
     "id": "sales",

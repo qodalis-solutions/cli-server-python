@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_content import ContentImportContext
+from qodalis_server_content import ContentImportContext
 
 from .content_helpers import ADMIN, EDITOR, PUBLIC, STORE_KINDS, Clock, Feeds, build_plugin, client_of
 
@@ -213,12 +213,12 @@ async def test_import_on_start_registers_import_jobs_with_run_on_start(import_on
 
 
 async def test_import_on_start_builder_and_background_false():
-    from qodalis_cli_content import CliContentBuilder
+    from qodalis_server_content import QdContentBuilder
 
-    assert CliContentBuilder().import_on_start().build().importer.import_on_start is True
-    assert CliContentBuilder().build().importer.import_on_start is False
+    assert QdContentBuilder().import_on_start().build().importer.import_on_start is True
+    assert QdContentBuilder().build().importer.import_on_start is False
     scheduler = FakeScheduler()
-    plugin = CliContentBuilder().set_scheduler(scheduler).import_on_start().background(False).add_source(id="c", feed_url=URL).build()
+    plugin = QdContentBuilder().set_scheduler(scheduler).import_on_start().background(False).add_source(id="c", feed_url=URL).build()
     await plugin.start()
     assert scheduler.registered == []
 

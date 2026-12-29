@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_tasks.model import plan_placement, plan_placement_async
+from qodalis_server_tasks.model import plan_placement, plan_placement_async
 
 from .tasks_helpers import KINDS, at, change, new_task, open_store, paging, seed
 

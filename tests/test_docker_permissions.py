@@ -129,4 +129,4 @@ def test_the_docker_routes_are_not_reachable_without_the_plugin_permissions_in_t
     assert rules[f"{DOCKER}"] == ("docker:read", "docker:manage")
     assert rules[f"{DOCKER}/exec"] == ("docker:exec", "docker:exec")
     assert rules[f"{DOCKER}/admin"] == ("docker:admin", "docker:admin")
-    assert re.match(r"^/api/v1/qcli/docker", DOCKER)
+    assert re.match(r"^/api/v1/qd/docker", DOCKER)

@@ -5,17 +5,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import (
     COMMANDS_EXECUTOR_SERVICE,
-    CliCaller,
+    QdCaller,
     CliCommandProcessor,
     CommandActionDeps,
     CommandActionInput,
     run_command_action,
 )
 
-CALLER = CliCaller(user_id="u1", user_name="ann", permissions=["commands:execute"])
+CALLER = QdCaller(user_id="u1", user_name="ann", permissions=["commands:execute"])
 
 
 class Fake:
@@ -30,7 +30,7 @@ class Fake:
     def text(self, response: dict[str, Any]) -> str:
         return "".join(o["value"] for o in response["outputs"])
 
-    async def execute(self, raw_command: str, caller: CliCaller, cancellation_event: asyncio.Event | None = None) -> dict[str, Any]:
+    async def execute(self, raw_command: str, caller: QdCaller, cancellation_event: asyncio.Event | None = None) -> dict[str, Any]:
         self.ran.append(raw_command)
         kind, a, *rest = raw_command.split(":")
         exit_code = int(a) if kind == "fail" else 0
@@ -82,7 +82,7 @@ async def test_a_permission_refusal_surfaces_as_exit_code_1_with_the_permission_
         async def handle_async(self, command, cancellation_event=None):
             return "x"
 
-    cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(Secret())))
+    cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(Secret())))
     executor = cli.builder.plugin_services.get(COMMANDS_EXECUTOR_SERVICE)
     res = await run_command_action(CommandActionDeps(executor), CommandActionInput(["secret", "secret"]), CALLER)
     assert res.exit_code == 1

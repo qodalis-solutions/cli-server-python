@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Copy the Console's pages of this plugin into the package: API tokens (@qodalis/console-module-tokens, into
 ``console``) and Users + Account (@qodalis/console-module-users, into ``console_users``); formerly
-@qodalis/cli-dashboard-module-tokens and -users."""
+@qodalis/console-module-tokens and -users."""
 import os
 import shutil
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-package = os.path.join(here, '..', 'qodalis_cli_users')
+package = os.path.join(here, '..', 'qodalis_server_users')
 
 MODULES = [
     ('tokens', 'API tokens page', 'console'),
@@ -23,13 +23,13 @@ def copy(src: str, dest: str, title: str, origin: str) -> None:
 
 
 def find(name: str):
-    # Source 1: sibling repo (development): qodalis-console, else its old name cli-server-dashboard
-    for repo in ('qodalis-console', 'cli-server-dashboard'):
+    # Source 1: sibling repo (development): qodalis-console
+    for repo in ('qodalis-console',):
         dev_src = os.path.join(here, '..', '..', '..', '..', repo, 'modules', name, 'dist')
         if os.path.isfile(os.path.join(dev_src, 'extension.js')):
             return dev_src, f'the {repo} repo'
-    # Source 2: npm package, the new name first (search upward for node_modules)
-    for npm_package in (f'console-module-{name}', f'cli-dashboard-module-{name}'):
+    # Source 2: npm package (search upward for node_modules)
+    for npm_package in (f'console-module-{name}',):
         current = here
         while current != os.path.dirname(current):
             candidate = os.path.join(current, 'node_modules', '@qodalis', npm_package, 'dist')

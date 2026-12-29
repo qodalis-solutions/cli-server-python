@@ -11,32 +11,32 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from qodalis_cli.mcp import McpCallContext
-from qodalis_cli_server_abstractions.jobs import (
-    CliJobHistoryOptions,
-    CliJobOptions,
-    ICliJob,
-    ICliJobExecutionContext,
-    ICliJobStorageProvider,
+from qodalis_server.mcp import McpCallContext
+from qodalis_server_abstractions.jobs import (
+    QdJobHistoryOptions,
+    QdJobOptions,
+    IQdJob,
+    IQdJobExecutionContext,
+    IQdJobStorageProvider,
     JobExecution,
     JobHistoryLimits,
     JobHistoryRetention,
 )
 
-from qodalis_cli_jobs import (
+from qodalis_server_jobs import (
     PRUNE_HISTORY_JOB_ID,
-    CliJobScheduler,
-    CliJobsBuilder,
+    QdJobScheduler,
+    QdJobsBuilder,
     InMemoryJobStorageProvider,
 )
-from qodalis_cli_jobs.mcp_tools import JobsMcpToolProvider
+from qodalis_server_jobs.mcp_tools import JobsMcpToolProvider
 
 NOW = datetime.datetime(2026, 11, 18, 12, 0, tzinfo=datetime.UTC)
 
 
-class NoopJob(ICliJob):
+class NoopJob(IQdJob):
     async def execute_async(
-        self, context: ICliJobExecutionContext, cancellation_event: asyncio.Event
+        self, context: IQdJobExecutionContext, cancellation_event: asyncio.Event
     ) -> None:
         pass
 
@@ -59,19 +59,19 @@ async def store_with(*executions: JobExecution) -> InMemoryJobStorageProvider:
     return storage
 
 
-async def ids(storage: ICliJobStorageProvider, job_id: str) -> set[str]:
+async def ids(storage: IQdJobStorageProvider, job_id: str) -> set[str]:
     items, _ = await storage.get_executions(job_id, limit=1000)
     return {e.id for e in items}
 
 
 def scheduler_with(
-    storage: ICliJobStorageProvider,
+    storage: IQdJobStorageProvider,
     retention: JobHistoryRetention | None,
-    **jobs: CliJobHistoryOptions | None,
-) -> CliJobScheduler:
-    scheduler = CliJobScheduler(storage, history_retention=retention)
+    **jobs: QdJobHistoryOptions | None,
+) -> QdJobScheduler:
+    scheduler = QdJobScheduler(storage, history_retention=retention)
     for job_id, history in jobs.items():
-        scheduler.register(NoopJob(), CliJobOptions(id=job_id, history=history))
+        scheduler.register(NoopJob(), QdJobOptions(id=job_id, history=history))
     return scheduler
 
 
@@ -167,7 +167,7 @@ class TestRetentionLimits:
             *(run("gone", d) for d in (1, 2, 40)), *(run("kept", d) for d in (1, 40)),
         )
         scheduler = scheduler_with(
-            storage, JobHistoryRetention(max_age="30d"), kept=CliJobHistoryOptions(keep_all=True),
+            storage, JobHistoryRetention(max_age="30d"), kept=QdJobHistoryOptions(keep_all=True),
         )
 
         assert await scheduler.prune_history(NOW) == 1
@@ -176,7 +176,7 @@ class TestRetentionLimits:
 
     async def test_orphan_runs_are_kept_without_global_limits(self) -> None:
         storage = await store_with(*(run("gone", d) for d in (1, 2, 3)), *(run("a", d) for d in (1, 2)))
-        scheduler = scheduler_with(storage, None, a=CliJobHistoryOptions(max_runs_per_job=1))
+        scheduler = scheduler_with(storage, None, a=QdJobHistoryOptions(max_runs_per_job=1))
 
         assert await scheduler.prune_history(NOW) == 1
         assert len(await ids(storage, "gone")) == 3
@@ -217,8 +217,8 @@ class TestPerJobOverride:
         retention = JobHistoryRetention(max_age="30d", max_runs_per_job=10)
         scheduler = scheduler_with(
             storage, retention,
-            noisy=CliJobHistoryOptions(max_runs_per_job=2),
-            report=CliJobHistoryOptions(max_age="45d"),
+            noisy=QdJobHistoryOptions(max_runs_per_job=2),
+            report=QdJobHistoryOptions(max_age="45d"),
         )
 
         assert await scheduler.prune_history(NOW) == 3 + 1
@@ -230,7 +230,7 @@ class TestPerJobOverride:
         storage = await store_with(run("monthly", 400), run("monthly", 800), run("a", 400), run("a", 800))
         scheduler = scheduler_with(
             storage, JobHistoryRetention(max_age="30d"),
-            monthly=CliJobHistoryOptions(keep_all=True), a=None,
+            monthly=QdJobHistoryOptions(keep_all=True), a=None,
         )
 
         assert await scheduler.prune_history(NOW) == 1
@@ -238,38 +238,38 @@ class TestPerJobOverride:
 
     async def test_per_job_limits_without_global_retention(self) -> None:
         storage = await store_with(*(run("a", d) for d in range(1, 4)), *(run("b", d) for d in range(1, 4)))
-        scheduler = scheduler_with(storage, None, a=CliJobHistoryOptions(max_runs_per_job=1), b=None)
+        scheduler = scheduler_with(storage, None, a=QdJobHistoryOptions(max_runs_per_job=1), b=None)
 
         assert await scheduler.prune_history(NOW) == 2
         assert len(await ids(storage, "b")) == 3
 
     def test_effective_limits(self) -> None:
         retention = JobHistoryRetention(max_age="30d", max_runs_per_job=500, failed_max_age="90d")
-        limits = JobHistoryLimits.resolve(retention, CliJobHistoryOptions(max_runs_per_job=50))
+        limits = JobHistoryLimits.resolve(retention, QdJobHistoryOptions(max_runs_per_job=50))
         assert limits == JobHistoryLimits(
             max_age=datetime.timedelta(days=30),
             max_runs_per_job=50,
             failed_max_age=datetime.timedelta(days=90),
             overridden=True,
         )
-        assert JobHistoryLimits.resolve(retention, CliJobHistoryOptions()).overridden is False
+        assert JobHistoryLimits.resolve(retention, QdJobHistoryOptions()).overridden is False
         assert JobHistoryLimits.resolve(None, None) is None
 
     def test_invalid_values_are_refused(self) -> None:
         with pytest.raises(ValueError):
-            CliJobScheduler(InMemoryJobStorageProvider(), history_retention=JobHistoryRetention(max_age="30 days"))
+            QdJobScheduler(InMemoryJobStorageProvider(), history_retention=JobHistoryRetention(max_age="30 days"))
         with pytest.raises(ValueError):
-            CliJobsBuilder().set_history_retention(JobHistoryRetention(max_runs_per_job=0))
+            QdJobsBuilder().set_history_retention(JobHistoryRetention(max_runs_per_job=0))
         with pytest.raises(ValueError):
-            scheduler_with(InMemoryJobStorageProvider(), None, a=CliJobHistoryOptions(failed_max_runs_per_job=-1))
+            scheduler_with(InMemoryJobStorageProvider(), None, a=QdJobHistoryOptions(failed_max_runs_per_job=-1))
         for zero in ("0d", datetime.timedelta(0)):
             with pytest.raises(ValueError):
-                CliJobsBuilder().set_history_retention(JobHistoryRetention(max_age=zero))
+                QdJobsBuilder().set_history_retention(JobHistoryRetention(max_age=zero))
             with pytest.raises(ValueError):
-                CliJobsBuilder().set_history_retention(JobHistoryRetention(max_age="1d", prune_interval=zero))
+                QdJobsBuilder().set_history_retention(JobHistoryRetention(max_age="1d", prune_interval=zero))
         with pytest.raises(ValueError):
-            CliJobsBuilder().add_job(
-                NoopJob(), CliJobOptions(id="a", history=CliJobHistoryOptions(failed_max_age="0s"))
+            QdJobsBuilder().add_job(
+                NoopJob(), QdJobOptions(id="a", history=QdJobHistoryOptions(failed_max_age="0s"))
             ).build()
 
 
@@ -280,7 +280,7 @@ class TestPerJobOverride:
 class AgeOnlyStorage(InMemoryJobStorageProvider):
     """A store that only implements prune(before)."""
 
-    prune_history = ICliJobStorageProvider.prune_history
+    prune_history = IQdJobStorageProvider.prune_history
 
     def __init__(self) -> None:
         super().__init__()
@@ -316,17 +316,17 @@ class TestAgeOnlyFallback:
 
 class TestPruneHistoryJob:
     def test_not_registered_without_retention(self) -> None:
-        assert PRUNE_HISTORY_JOB_ID not in CliJobsBuilder().build().scheduler.jobs
-        plugin = CliJobsBuilder().set_history_retention(JobHistoryRetention()).build()
+        assert PRUNE_HISTORY_JOB_ID not in QdJobsBuilder().build().scheduler.jobs
+        plugin = QdJobsBuilder().set_history_retention(JobHistoryRetention()).build()
         assert PRUNE_HISTORY_JOB_ID not in plugin.scheduler.jobs
-        keep_all_only = CliJobsBuilder().add_job(
-            NoopJob(), CliJobOptions(id="a", history=CliJobHistoryOptions(keep_all=True))
+        keep_all_only = QdJobsBuilder().add_job(
+            NoopJob(), QdJobOptions(id="a", history=QdJobHistoryOptions(keep_all=True))
         ).build()
         assert PRUNE_HISTORY_JOB_ID not in keep_all_only.scheduler.jobs
 
     def test_registered_for_a_per_job_limit_alone(self) -> None:
-        plugin = CliJobsBuilder().add_job(
-            NoopJob(), CliJobOptions(id="a", history=CliJobHistoryOptions(max_runs_per_job=10))
+        plugin = QdJobsBuilder().add_job(
+            NoopJob(), QdJobOptions(id="a", history=QdJobHistoryOptions(max_runs_per_job=10))
         ).build()
         reg = plugin.scheduler.jobs[PRUNE_HISTORY_JOB_ID]
         assert reg.options.interval == "1d"
@@ -334,7 +334,7 @@ class TestPruneHistoryJob:
 
     async def test_registered_by_start_for_a_scheduler_built_directly(self) -> None:
         storage = await store_with(run("a", 1), run("a", 2))
-        scheduler = scheduler_with(storage, None, a=CliJobHistoryOptions(max_runs_per_job=1))
+        scheduler = scheduler_with(storage, None, a=QdJobHistoryOptions(max_runs_per_job=1))
         assert PRUNE_HISTORY_JOB_ID not in scheduler.jobs
         await scheduler.start()
         try:
@@ -350,7 +350,7 @@ class TestPruneHistoryJob:
 
     def test_registered_as_a_system_job(self) -> None:
         plugin = (
-            CliJobsBuilder()
+            QdJobsBuilder()
             .set_history_retention(JobHistoryRetention(max_age="30d", prune_interval="6h"))
             .build()
         )
@@ -363,9 +363,9 @@ class TestPruneHistoryJob:
         assert reg.options.run_on_start is True
 
     def test_default_interval_and_timedelta_interval(self) -> None:
-        default = CliJobsBuilder().set_history_retention(JobHistoryRetention(max_runs_per_job=5)).build()
+        default = QdJobsBuilder().set_history_retention(JobHistoryRetention(max_runs_per_job=5)).build()
         assert default.scheduler.jobs[PRUNE_HISTORY_JOB_ID].options.interval == "1d"
-        custom = CliJobsBuilder().set_history_retention(
+        custom = QdJobsBuilder().set_history_retention(
             JobHistoryRetention(max_runs_per_job=5, prune_interval=datetime.timedelta(minutes=90))
         ).build()
         assert custom.scheduler.jobs[PRUNE_HISTORY_JOB_ID].options.interval == "90m"
@@ -373,10 +373,10 @@ class TestPruneHistoryJob:
     async def test_a_run_sets_deleted_and_logs_it(self) -> None:
         storage = await store_with(*(run("a", d) for d in range(1, 5)))
         plugin = (
-            CliJobsBuilder()
+            QdJobsBuilder()
             .set_storage_provider(storage)
             .set_history_retention(JobHistoryRetention(max_runs_per_job=1))
-            .add_job(NoopJob(), CliJobOptions(id="a", interval="999s"))
+            .add_job(NoopJob(), QdJobOptions(id="a", interval="999s"))
             .build()
         )
         scheduler = plugin.scheduler
@@ -407,11 +407,11 @@ class TestPruneHistoryJob:
 @pytest.fixture()
 async def retention_client():
     plugin = (
-        CliJobsBuilder()
+        QdJobsBuilder()
         .set_history_retention(JobHistoryRetention(max_age="30d", max_runs_per_job=500, failed_max_age="90d"))
-        .add_job(NoopJob(), CliJobOptions(id="plain"))
-        .add_job(NoopJob(), CliJobOptions(id="noisy", history=CliJobHistoryOptions(max_runs_per_job=50)))
-        .add_job(NoopJob(), CliJobOptions(id="monthly", history=CliJobHistoryOptions(keep_all=True)))
+        .add_job(NoopJob(), QdJobOptions(id="plain"))
+        .add_job(NoopJob(), QdJobOptions(id="noisy", history=QdJobHistoryOptions(max_runs_per_job=50)))
+        .add_job(NoopJob(), QdJobOptions(id="monthly", history=QdJobHistoryOptions(keep_all=True)))
         .build()
     )
     app = FastAPI()
@@ -423,7 +423,7 @@ async def retention_client():
 class TestHistoryRetentionJson:
     async def test_job_list_and_detail(self, retention_client) -> None:
         client, _ = retention_client
-        jobs = {j["id"]: j for j in (await client.get("/api/v1/qcli/jobs")).json()}
+        jobs = {j["id"]: j for j in (await client.get("/api/v1/qd/jobs")).json()}
 
         assert jobs["plain"]["historyRetention"] == {
             "maxAge": "30d", "maxRunsPerJob": 500, "failedMaxAge": "90d",
@@ -438,15 +438,15 @@ class TestHistoryRetentionJson:
         }
         assert jobs[PRUNE_HISTORY_JOB_ID]["historyRetention"]["overridden"] is False
 
-        detail = (await client.get("/api/v1/qcli/jobs/noisy")).json()
+        detail = (await client.get("/api/v1/qd/jobs/noisy")).json()
         assert detail["historyRetention"] == jobs["noisy"]["historyRetention"]
 
     async def test_null_without_retention(self) -> None:
-        plugin = CliJobsBuilder().add_job(NoopJob(), CliJobOptions(id="x")).build()
+        plugin = QdJobsBuilder().add_job(NoopJob(), QdJobOptions(id="x")).build()
         app = FastAPI()
         app.include_router(plugin.router, prefix=plugin.prefix)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            assert (await client.get("/api/v1/qcli/jobs/x")).json()["historyRetention"] is None
+            assert (await client.get("/api/v1/qd/jobs/x")).json()["historyRetention"] is None
 
     async def test_mcp_jobs_list_and_get(self, retention_client) -> None:
         _, plugin = retention_client

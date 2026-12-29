@@ -1,23 +1,23 @@
-# qodalis-cli-server-plugin-data-explorer-mongo
+# qodalis-server-plugin-data-explorer-mongo
 
-MongoDB Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes MongoDB queries and commands against a database and returns structured results compatible with the Data Explorer API.
+MongoDB Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Executes MongoDB queries and commands against a database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-data-explorer-mongo
+pip install qodalis-server-plugin-data-explorer-mongo
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions import (
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions import (
     DataExplorerProviderOptions,
     DataExplorerLanguage,
     DataExplorerOutputFormat,
 )
-from qodalis_cli_data_explorer_mongo import MongoDataExplorerProvider
+from qodalis_server_data_explorer_mongo import MongoDataExplorerProvider
 
 def configure(builder):
     builder.add_data_explorer_provider(
@@ -30,7 +30,7 @@ def configure(builder):
         ),
     )
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Query Syntax
@@ -93,7 +93,7 @@ Arguments used to be read with `json.loads`. They are now read by the same relax
 As a server plugin it registers the source type `mongodb` and a connection tester for `mongodb` connections, and has no settings of its own. A source is made in the
 Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
 holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
-and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+and `POST /api/qd/data-explorer/admin/sources` is the same API (permission `data:admin`).
 
 The one source the older settings of this plugin described (MongoDB) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
 code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
@@ -137,7 +137,7 @@ The source has no `relations` capability (a document store has no foreign keys),
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-data-explorer`
+- `qodalis-server-plugin-data-explorer`
 - `motor>=3.0.0`
 
 ## Terminal commands
@@ -151,12 +151,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 `admin plugins install data-explorer-mongo`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
-from qodalis_cli_data_explorer_mongo import plugin as data_explorer_mongo
+from qodalis_server_data_explorer_mongo import plugin as data_explorer_mongo
 
 builder.add_plugin(data_explorer_mongo, {...})
 ```
 
-Entry point `data-explorer-mongo = "qodalis_cli_data_explorer_mongo.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
+Entry point `data-explorer-mongo = "qodalis_server_data_explorer_mongo.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 ## License
 

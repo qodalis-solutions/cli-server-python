@@ -1,4 +1,4 @@
-"""``GET /api/v1/qcli/commands`` with the Docker plugin mounted, and a guard that every registered processor maps to a descriptor.
+"""``GET /api/v1/qd/commands`` with the Docker plugin mounted, and a guard that every registered processor maps to a descriptor.
 
 The byte-identical transcript tests run commands through ``/execute``; only ``/commands`` maps a processor's metadata
 (``examples``, ``parameters``, ...) into a descriptor, so a wrongly shaped attribute surfaced only there."""
@@ -9,8 +9,8 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli.controllers.cli_controller import _map_to_descriptor
-from qodalis_cli_server_abstractions import CliCommandExample, CliCommandParameterDescriptor
+from qodalis_server.controllers.qd_controller import _map_to_descriptor
+from qodalis_server_abstractions import CliCommandExample, CliCommandParameterDescriptor
 
 from .docker_helpers import start_docker
 
@@ -39,7 +39,7 @@ def docker() -> Iterator[Any]:
 
 
 def test_commands_lists_docker_with_the_node_sub_command_tree(docker: Any) -> None:
-    response = docker.client.get("/api/v1/qcli/commands")
+    response = docker.client.get("/api/v1/qd/commands")
     assert response.status_code == 200
     root = next(c for c in response.json() if c["command"] == "docker")
     assert _tree(root) == EXPECTED_TREE
@@ -54,9 +54,9 @@ def _walk(processor: Any) -> Iterator[Any]:
 
 
 def test_every_registered_processor_maps_to_a_descriptor(docker: Any) -> None:
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
-    plain = create_cli_server(CliServerOptions())
+    plain = create_qd_server(QdServerOptions())
     roots = [*plain.registry.processors, *docker.cli.registry.processors]
     assert any(p.command == "docker" for p in roots)
     for root in roots:
@@ -104,5 +104,5 @@ def _examples(descriptor: dict[str, Any], path: str = "") -> dict[str, Any]:
 
 
 def test_commands_carry_the_examples_of_the_node_plugin(docker: Any) -> None:
-    root = next(c for c in docker.client.get("/api/v1/qcli/commands").json() if c["command"] == "docker")
+    root = next(c for c in docker.client.get("/api/v1/qd/commands").json() if c["command"] == "docker")
     assert _examples(root) == NODE_EXAMPLES

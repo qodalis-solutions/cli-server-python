@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 
-from qodalis_cli_server_abstractions import CliSecretPut
+from qodalis_server_abstractions import QdSecretPut
 
 from .command_helpers import run_command, sub_permissions
 from .interactive_helpers import run_interactive
@@ -21,7 +21,7 @@ USERS = {
 
 
 def put(c, cli, name, **kwargs):
-    return c.portal.call(lambda: cli.builder.secrets.put(name, CliSecretPut(**kwargs)))
+    return c.portal.call(lambda: cli.builder.secrets.put(name, QdSecretPut(**kwargs)))
 
 
 def test_declares_the_permission_of_each_new_sub_command(tmp_path):

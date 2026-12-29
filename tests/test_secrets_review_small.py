@@ -1,5 +1,5 @@
 """Security review, smaller findings: the AWS date and credentials, the journal of a folder rename, the version delete event, the rows of a restore file
-(10a to 10e) and a folder body with ``rules: null`` (10h).  Ported from cli-server-node ``src/__tests__/secrets-review-small.test.ts``."""
+(10a to 10e) and a folder body with ``rules: null`` (10h).  Ported from server-node ``src/__tests__/secrets-review-small.test.ts``."""
 
 from __future__ import annotations
 
@@ -8,17 +8,17 @@ import os
 from typing import Any
 
 import pytest
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_access import SecretPerson
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secrets_transfer import build_restore
-from qodalis_cli_secrets_aws import aws_secrets_backend, aws_setting_definitions, sign_v4
-from qodalis_cli_server_abstractions import CliSecretBackendContext
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_access import SecretPerson
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secrets_transfer import build_restore
+from qodalis_server_secrets_aws import aws_secrets_backend, aws_setting_definitions, sign_v4
+from qodalis_server_abstractions import QdSecretBackendContext
 
 from .fake_http import FakeHttp
 from .test_connections_core import Log, keys_of
 
-CONTEXT = CliSecretBackendContext(mount="aws", read_only=False, timeout_ms=2000)
+CONTEXT = QdSecretBackendContext(mount="aws", read_only=False, timeout_ms=2000)
 
 
 class TestAws:
@@ -105,7 +105,7 @@ class TestAFolderRenameThatIsCutShort:
             file = str(d / "secrets.json")
             keys = lambda: keys_of(1, str(d))  # noqa: E731
             dying = DyingStore(JsonFileSecretStore(file))
-            first = CliSecrets(store=dying, keys=keys(), logger=Log())
+            first = QdSecrets(store=dying, keys=keys(), logger=Log())
             await first.start()
             await first.set("old/a", "value-of-a-123456")
             await first.set("old/b", "value-of-b-123456")
@@ -117,7 +117,7 @@ class TestAFolderRenameThatIsCutShort:
             except Exception:  # noqa: BLE001
                 result = "cut"
             first.stop()
-            again = CliSecrets(store=JsonFileSecretStore(file), keys=keys(), logger=Log())
+            again = QdSecrets(store=JsonFileSecretStore(file), keys=keys(), logger=Log())
             await again.start()
             names = sorted(i.name for i in (await again.list())["items"])
             folders = [f["path"] for f in again.folder_records() if not f["path"].startswith("$")]
@@ -134,7 +134,7 @@ class TestAFolderRenameThatIsCutShort:
 class TestDeletingAVersion:
     async def test_publishes_the_change_and_tells_the_listeners_like_its_siblings(self, tmp_path):
         published: list[str] = []
-        s = CliSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log(),
+        s = QdSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log(),
                        publish=lambda name, change, kind=None: published.append(f"{name}:{change}:{kind}"))
         await s.start()
         await s.set("a/b", "first-value-123456")
@@ -150,7 +150,7 @@ class TestDeletingAVersion:
 
 class TestARestoreFileWithOddRows:
     async def test_answers_an_invalid_row_for_a_description_or_owner_that_is_not_text(self, tmp_path):
-        s = CliSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
+        s = QdSecrets(store=JsonFileSecretStore(os.path.join(str(tmp_path), "s.json")), keys=keys_of(1, str(tmp_path)), logger=Log())
         await s.start()
         view = s.for_caller(SecretPerson(admin=True))
         plan = await build_restore(view, [

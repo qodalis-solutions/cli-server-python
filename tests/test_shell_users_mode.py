@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, CliShellOptions, create_cli_server
-from qodalis_cli_users import AuditQueryOptions, CliUsersBuilder
+from qodalis_server import QdServerOptions, QdShellOptions, create_qd_server
+from qodalis_server_users import AuditQueryOptions, QdUsersBuilder
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
-SHELL = "/ws/qcli/shell"
+SHELL = "/ws/qd/shell"
 
 
 def _h(token: str) -> dict[str, str]:
@@ -70,10 +70,10 @@ class Env:
 def make_env():
     stack = []
 
-    def factory(users_builder: CliUsersBuilder | None = None, **shell: Any) -> Env:
+    def factory(users_builder: QdUsersBuilder | None = None, **shell: Any) -> Env:
         shell.setdefault("shell", "/bin/sh")
-        result = create_cli_server(CliServerOptions(enable_shell=True, shell=CliShellOptions(**shell)))
-        users = (users_builder or CliUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+        result = create_qd_server(QdServerOptions(enable_shell=True, shell=QdShellOptions(**shell)))
+        users = (users_builder or QdUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
         result.mount_plugin(users)
         client = TestClient(result.app)
         client.__enter__()
@@ -107,7 +107,7 @@ def _rejected(client: TestClient, url: str, headers: dict | None = None) -> WebS
 class TestUsersMode:
     def test_capabilities_report_users(self, make_env):
         env = make_env()
-        caps = env.c.get("/api/qcli/capabilities").json()
+        caps = env.c.get("/api/qd/capabilities").json()
         assert caps["shell"] is True and caps["shellAuth"] == "users"
 
     def test_ticket_and_permission_required(self, make_env):
@@ -119,7 +119,7 @@ class TestUsersMode:
             _ready(ws)
 
     def test_without_server_protection_ticket_still_required(self, make_env):
-        env = make_env(CliUsersBuilder().set_protect_server(False))
+        env = make_env(QdUsersBuilder().set_protect_server(False))
         exc = _rejected(env.c, SHELL)
         assert (exc.code, exc.reason) == (4401, "login required")
         plain = env.user("alice", ["commands:execute"])
@@ -278,7 +278,7 @@ class TestUsersMode:
             assert last_activity() == before
 
     def test_stdin_touches_session_at_most_every_30s(self, make_env, monkeypatch):
-        import qodalis_cli.services.cli_shell_session_manager as mod
+        import qodalis_server.services.qd_shell_session_manager as mod
         monkeypatch.setattr(mod, "TOUCH_INTERVAL", 0.2)
         env = make_env(session_check_interval=0.1)
         alice = env.user("alice", ["shell:execute"])
@@ -314,7 +314,7 @@ class TestSessionEndsWhileOpening:
 
     @staticmethod
     def _resolve_then(monkeypatch, action):
-        from qodalis_cli_users import UsersShellAccess
+        from qodalis_server_users import UsersShellAccess
 
         original = UsersShellAccess.resolve
 
@@ -371,7 +371,7 @@ class TestAdapterMode:
 
     @pytest.fixture()
     def adapter_env(self):
-        from qodalis_cli_users import ExternalAuthResult, User
+        from qodalis_server_users import ExternalAuthResult, User
 
         state: dict[str, Any] = {"groups": ["shellers"], "mode": "ok"}
 
@@ -389,10 +389,10 @@ class TestAdapterMode:
 
         def factory(**shell: Any):
             shell.setdefault("shell", "/bin/sh")
-            result = create_cli_server(CliServerOptions(
-                enable_shell=True, shell=CliShellOptions(**shell), allowed_origins=[self.ORIGIN],
+            result = create_qd_server(QdServerOptions(
+                enable_shell=True, shell=QdShellOptions(**shell), allowed_origins=[self.ORIGIN],
             ))
-            users = CliUsersBuilder().set_auth_adapter(adapter).build()
+            users = QdUsersBuilder().set_auth_adapter(adapter).build()
             result.mount_plugin(users)
             client = TestClient(result.app)
             client.__enter__()

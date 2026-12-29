@@ -7,12 +7,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from .flows_helpers import ALL, RecordingBus, admin, command, simple, user
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import SYSTEM_CALLER, FlowsService
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_server_abstractions import FlowStepType
-from qodalis_cli_server_abstractions.events import CliEventAudience
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import SYSTEM_CALLER, FlowsService
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_abstractions import FlowStepType
+from qodalis_server_abstractions.events import QdEventAudience
 
 
 class Permissions:
@@ -547,7 +547,7 @@ async def test_every_change_publishes_its_flow_event_source_flows_audience_flows
     await s.remove(admin, "orders", force=True)
     assert t.bus.types == ["flow:created", "flow:updated", "flow:published", "flow:enabled", "flow:disabled", "flow:updated", "flow:created", "flow:deleted"]
     for event in t.events:
-        assert event["audience"] == CliEventAudience(permission="flows:read")
+        assert event["audience"] == QdEventAudience(permission="flows:read")
         assert event["options"].source == "flows"
     assert t.events[0]["data"] == {"flowId": created["id"], "name": "orders"}
     assert t.events[2]["data"] == {"flowId": created["id"], "name": "orders", "version": 1}
@@ -561,15 +561,15 @@ async def test_every_change_publishes_its_flow_event_source_flows_audience_flows
 
 
 async def test_the_source_of_the_events_is_flows_on_the_real_bus():
-    from qodalis_cli.services.cli_event_bus import CliEventBus
+    from qodalis_server.services.qd_event_bus import QdEventBus
 
-    from qodalis_cli.events import CliEventCatalog
-    from qodalis_cli_server_abstractions import CliEventDeclaration
+    from qodalis_server.events import QdEventCatalog
+    from qodalis_server_abstractions import QdEventDeclaration
 
     seen = []
-    catalog = CliEventCatalog()
-    catalog.add("flows", [CliEventDeclaration("flow:created", "A flow was created", "Flows", audience={"permission": "flows:read"})])
-    bus = CliEventBus(catalog=lambda: catalog)
+    catalog = QdEventCatalog()
+    catalog.add("flows", [QdEventDeclaration("flow:created", "A flow was created", "Flows", audience={"permission": "flows:read"})])
+    bus = QdEventBus(catalog=lambda: catalog)
     bus.subscribe("*", lambda e: seen.append(e))
     registry = FlowStepRegistry()
     register_built_in_steps(registry)

@@ -13,8 +13,8 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from qodalis_cli_messaging.model import OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError
-from qodalis_cli_messaging_fcm import PROVIDER_TYPE
+from qodalis_server_messaging.model import OutboundMessage, ProviderDeps, ProviderError, ProviderSettingsError
+from qodalis_server_messaging_fcm import PROVIDER_TYPE
 
 FIXTURES = Path(__file__).parent / "fixtures" / "messaging"
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)

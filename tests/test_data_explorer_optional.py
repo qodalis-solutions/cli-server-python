@@ -1,5 +1,5 @@
 """The data explorer is optional: the core server imports and starts, with its MCP endpoint and the Console routes, when none of the
-``qodalis_cli_data_explorer*`` packages can be imported."""
+``qodalis_server_data_explorer*`` packages can be imported."""
 
 from __future__ import annotations
 
@@ -13,20 +13,20 @@ SCRIPT = textwrap.dedent(
 
     class Blocker(importlib.abc.MetaPathFinder):
         def find_spec(self, name, path=None, target=None):
-            if name.startswith("qodalis_cli_data_explorer"):
+            if name.startswith("qodalis_server_data_explorer"):
                 raise ModuleNotFoundError(f"blocked: {name}", name=name)
             return None
 
     sys.meta_path.insert(0, Blocker())
 
     from fastapi.testclient import TestClient
-    from qodalis_cli import CliServerOptions, create_cli_server
+    from qodalis_server import QdServerOptions, create_qd_server
 
-    server = create_cli_server(CliServerOptions(mcp=True))
+    server = create_qd_server(QdServerOptions(mcp=True))
     client = TestClient(server.app)
-    assert client.get("/api/v1/qcli/version").status_code == 200
-    assert client.get("/api/v1/qcli/commands").status_code == 200
-    assert not any(name.startswith("qodalis_cli_data_explorer") for name in sys.modules)
+    assert client.get("/api/v1/qd/version").status_code == 200
+    assert client.get("/api/v1/qd/commands").status_code == 200
+    assert not any(name.startswith("qodalis_server_data_explorer") for name in sys.modules)
     print("ok")
     """
 )

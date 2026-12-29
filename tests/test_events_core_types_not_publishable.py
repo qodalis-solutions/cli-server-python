@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_flows.events import FLOWS_EVENTS
-from qodalis_cli_flows.steps.publish_event import create_publish_event_step
-from qodalis_cli_messaging.events import MESSAGING_EVENTS
-from qodalis_cli_server_abstractions import CliEvent, FlowStepError
+from qodalis_server import create_qd_server
+from qodalis_server_flows.events import FLOWS_EVENTS
+from qodalis_server_flows.steps.publish_event import create_publish_event_step
+from qodalis_server_messaging.events import MESSAGING_EVENTS
+from qodalis_server_abstractions import QdEvent, FlowStepError
 
 from .command_helpers import V1, add_users, protect, run_command
 from .test_flows_step_cache import ctx
@@ -23,17 +23,17 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def rig():
-    cli = create_cli_server()
+    cli = create_qd_server()
     # The flows and messaging plugins declare their types when mounted: the same declarations, without mounting them
     cli.event_catalog.add("flows", FLOWS_EVENTS)
     cli.event_catalog.add("messaging", MESSAGING_EVENTS)
     protect(cli)
-    seen: list[CliEvent] = []
+    seen: list[QdEvent] = []
     cli.event_bus.subscribe("*", lambda e: seen.append(e))
     return cli, seen
 
 
-def reserved_seen(seen: list[CliEvent]) -> list[str]:
+def reserved_seen(seen: list[QdEvent]) -> list[str]:
     return [e.type for e in seen if e.type in RESERVED]
 
 

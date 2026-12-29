@@ -8,9 +8,9 @@ import os
 
 import pytest
 
-from qodalis_cli_server_abstractions import FlowStepType
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.validate import FlowValidationContext, is_valid, validate_definition
+from qodalis_server_abstractions import FlowStepType
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.validate import FlowValidationContext, is_valid, validate_definition
 
 _DOC = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "flows", "2026-12-24-flows-validation-vectors.json"), encoding="utf-8"))
 

@@ -6,28 +6,28 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE, CliEventCatalog
-from qodalis_cli.events.custom_types import CustomEventTypes
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_server_abstractions import CliEvent, CliEventAudience, CliEventDeclaration, event_fields
-from qodalis_cli_server_abstractions.events import create_cli_event, resolve_event_audience
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE, QdEventCatalog
+from qodalis_server.events.custom_types import CustomEventTypes
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_abstractions import QdEvent, QdEventAudience, QdEventDeclaration, event_fields
+from qodalis_server_abstractions.events import create_qd_event, resolve_event_audience
 
 from .command_helpers import V1
 
 
 def copy(audience):
-    catalog = CliEventCatalog()
+    catalog = QdEventCatalog()
     if audience is not None:
-        catalog.add("test", [CliEventDeclaration("app:paid", "paid", "Test", audience=audience, schema=event_fields("n"))])
-    bus = CliEventBus(catalog=lambda: catalog)
-    seen: list[CliEvent] = []
+        catalog.add("test", [QdEventDeclaration("app:paid", "paid", "Test", audience=audience, schema=event_fields("n"))])
+    bus = QdEventBus(catalog=lambda: catalog)
+    seen: list[QdEvent] = []
     bus.subscribe("*", lambda e: seen.append(e))
     return bus, seen
 
 
-def published_elsewhere(declared, published: CliEventAudience | None = None) -> CliEvent:
-    event = create_cli_event("app:paid", {"n": 1})
+def published_elsewhere(declared, published: QdEventAudience | None = None) -> QdEvent:
+    event = create_qd_event("app:paid", {"n": 1})
     event.source = "custom"
     event.audience = resolve_event_audience(declared, published)
     return event
@@ -36,27 +36,27 @@ def published_elsewhere(declared, published: CliEventAudience | None = None) -> 
 async def test_an_event_from_another_copy_is_delivered_to_the_audience_this_copy_declares():
     bus, seen = copy({"permission": "orders:read"})
     await bus._deliver_from_other_copy(published_elsewhere("authenticated"))
-    assert seen[0].audience == CliEventAudience(permission="orders:read")
+    assert seen[0].audience == QdEventAudience(permission="orders:read")
 
 
 async def test_a_type_deleted_here_is_internal_here():
     bus, seen = copy(None)
     await bus._deliver_from_other_copy(published_elsewhere("authenticated"))
-    assert seen[0].audience == CliEventAudience(internal=True)
+    assert seen[0].audience == QdEventAudience(internal=True)
 
 
 async def test_the_publishers_narrowing_still_travels_users_permission_an_empty_list():
     bus, seen = copy("authenticated")
-    await bus._deliver_from_other_copy(published_elsewhere("authenticated", CliEventAudience(user_ids=["u1", "u2"])))
-    await bus._deliver_from_other_copy(published_elsewhere("authenticated", CliEventAudience(user_id="u3")))
-    await bus._deliver_from_other_copy(published_elsewhere("authenticated", CliEventAudience(user_ids=[])))
+    await bus._deliver_from_other_copy(published_elsewhere("authenticated", QdEventAudience(user_ids=["u1", "u2"])))
+    await bus._deliver_from_other_copy(published_elsewhere("authenticated", QdEventAudience(user_id="u3")))
+    await bus._deliver_from_other_copy(published_elsewhere("authenticated", QdEventAudience(user_ids=[])))
     assert [e.audience.narrow for e in seen] == [{"userIds": ["u1", "u2"]}, {"userId": "u3"}, {"userIds": []}]
 
 
 async def test_a_user_type_keeps_the_publishers_user():
     bus, seen = copy({"user": True})
-    await bus._deliver_from_other_copy(published_elsewhere({"user": True}, CliEventAudience(user_id="u9")))
-    assert seen[0].audience == CliEventAudience(user_id="u9")
+    await bus._deliver_from_other_copy(published_elsewhere({"user": True}, QdEventAudience(user_id="u9")))
+    assert seen[0].audience == QdEventAudience(user_id="u9")
 
 
 BODY = {"type": "app:order.paid", "description": "Paid", "audience": "authenticated", "schema": {"type": "object", "properties": {"id": {"type": "string"}}}}
@@ -83,7 +83,7 @@ class SharedStore:
 
 async def test_a_type_created_narrowed_and_deleted_on_one_copy_is_created_narrowed_and_deleted_on_the_other_when_it_reloads():
     store = SharedStore()
-    a, b = CliEventCatalog(), CliEventCatalog()
+    a, b = QdEventCatalog(), QdEventCatalog()
     types_a, types_b = CustomEventTypes(a, lambda: store), CustomEventTypes(b, lambda: store)
     await types_a.create(BODY, "ann")
     await types_b.load()
@@ -97,7 +97,7 @@ async def test_a_type_created_narrowed_and_deleted_on_one_copy_is_created_narrow
 
 
 def test_a_change_announces_types_changed_and_the_server_reads_the_types_again_when_it_arrives_and_not_the_plugins_own_types():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     catalog = cli.event_catalog
     seen: list[str] = []
     cli.event_bus.subscribe("events:types-changed", lambda e: seen.append("changed"))

@@ -22,28 +22,28 @@ from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.config import CliHostConfigProvider, is_secret_environment_variable
-from qodalis_cli.config.providers.host_config_provider import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.config import QdHostConfigProvider, is_secret_environment_variable
+from qodalis_server.config.providers.host_config_provider import (
     DEFAULT_ENVIRONMENT_ALLOW,
-    CliHostEnvironmentOptions,
-    CliHostOption,
+    QdHostEnvironmentOptions,
+    QdHostOption,
 )
-from qodalis_cli.create_cli_server import CliServerConfigOptions
-from qodalis_cli.filesystem.filesystem_options import FileSystemOptions
-from qodalis_cli.mcp import CliMcpOptions
-from qodalis_cli_admin.services.admin_config_providers import create_logs_config_provider
-from qodalis_cli_admin.services.log_ring_buffer import LogEntry, LogRingBuffer
-from qodalis_cli_databases import CliDatabaseConfigStore, sqlite_connection
-from qodalis_cli_filesystem.providers.in_memory_provider import InMemoryFileStorageProvider
-from qodalis_cli_jobs import PRUNE_HISTORY_JOB_ID, CliJobsBuilder
-from qodalis_cli_server_abstractions.config import CliConfigError, JsonFileConfigStore, cli_config_context
-from qodalis_cli_server_abstractions.jobs import JobHistoryRetention
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server.create_qd_server import QdServerConfigOptions
+from qodalis_server.filesystem.filesystem_options import FileSystemOptions
+from qodalis_server.mcp import QdMcpOptions
+from qodalis_server_admin.services.admin_config_providers import create_logs_config_provider
+from qodalis_server_admin.services.log_ring_buffer import LogEntry, LogRingBuffer
+from qodalis_server_databases import QdDatabaseConfigStore, sqlite_connection
+from qodalis_server_filesystem.providers.in_memory_provider import InMemoryFileStorageProvider
+from qodalis_server_jobs import PRUNE_HISTORY_JOB_ID, QdJobsBuilder
+from qodalis_server_abstractions.config import QdConfigError, JsonFileConfigStore, qd_config_context
+from qodalis_server_abstractions.jobs import JobHistoryRetention
+from qodalis_server_users import QdUsersBuilder
 
-ALL = cli_config_context(None, "api")
-MCP = "/api/qcli/mcp"
-VERSION = "/api/v1/qcli/version"
+ALL = qd_config_context(None, "api")
+MCP = "/api/qd/mcp"
+VERSION = "/api/v1/qd/version"
 
 
 def section(view: dict[str, Any], section_id: str) -> dict[str, Any]:
@@ -61,8 +61,8 @@ def entry_of(s: dict[str, Any], key: str) -> dict[str, Any]:
     return next(e for e in s["entries"] if e["key"] == key)
 
 
-async def refused(awaitable: Any) -> CliConfigError:
-    with pytest.raises(CliConfigError) as info:
+async def refused(awaitable: Any) -> QdConfigError:
+    with pytest.raises(QdConfigError) as info:
         await awaitable
     return info.value
 
@@ -94,9 +94,9 @@ async def tool_names(app: Any) -> list[str]:
 
 class TestBuiltIn:
     async def test_registered_on_every_server_in_order_filesystem_only_with_a_filesystem(self) -> None:
-        plain = create_cli_server(CliServerOptions())
+        plain = create_qd_server(QdServerOptions())
         assert [p.id for p in plain.builder.config_providers] == ["server", "host", "cors", "secrets", "mcp", "custom"]
-        with_fs = create_cli_server(CliServerOptions(
+        with_fs = create_qd_server(QdServerOptions(
             configure=lambda b: b.set_file_storage_provider(InMemoryFileStorageProvider()),
         ))
         assert "filesystem" in [p.id for p in with_fs.builder.config_providers]
@@ -110,11 +110,11 @@ class TestBuiltIn:
             def get_sections(self, context: Any = None) -> list:
                 return []
 
-        cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_config_provider(Mine())))
+        cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_config_provider(Mine())))
         assert (await cli.config.get("custom", ALL))["title"] == "Mine"
 
     async def test_server_the_process_read_only(self) -> None:
-        view = await create_cli_server(CliServerOptions()).config.get("server", ALL)
+        view = await create_qd_server(QdServerOptions()).config.get("server", ALL)
         assert view["writable"] is False
         runtime = section(view, "runtime")
         assert value_of(runtime, "platform") == "python"
@@ -147,12 +147,12 @@ class TestHost:
     def test_names_and_urls_that_hold_secrets(self) -> None:
         for name in [
             "DB_PASSWORD", "JWT_SECRET", "GITHUB_TOKEN", "API_KEY", "STRIPE_APIKEY", "KEY", "AWS_SECRET_ACCESS_KEY",
-            "PRIVATE_KEY_PATH", "SESSION_COOKIE", "SENTRY_DSN", "CONNECTION_STRING", "QCLI_ADMIN_PASSWORD", "BASIC_AUTH",
+            "PRIVATE_KEY_PATH", "SESSION_COOKIE", "SENTRY_DSN", "CONNECTION_STRING", "QD_ADMIN_PASSWORD", "BASIC_AUTH",
             "TERM_SESSION_ID", "SSH_PASSPHRASE", "DB_PASS", "MONGO_CONN", "REDIS_CONNSTR", "GPG_KEYRING",
             "ssh_auth_sock", "Oauth_Client", "X_CREDENTIALS",
         ]:
             assert is_secret_environment_variable(name, "x") is True, name
-        for name in ["PATH", "HOME", "PYTHON_ENV", "ENVIRONMENT", "PORT", "PWD", "HOST", "TZ", "LANG", "QCLI_PORT"]:
+        for name in ["PATH", "HOME", "PYTHON_ENV", "ENVIRONMENT", "PORT", "PWD", "HOST", "TZ", "LANG", "QD_PORT"]:
             assert is_secret_environment_variable(name, "x") is False, name
         assert is_secret_environment_variable("DATABASE_URL", "postgres://user:pw@db:5432/app") is True
         assert is_secret_environment_variable("DATABASE_URL", "postgres://db:5432/app") is False
@@ -160,29 +160,29 @@ class TestHost:
         assert is_secret_environment_variable("UPSTREAM", "https://user@example.com/x") is False
         assert is_secret_environment_variable("MY_THING", "x", ["MY_*"]) is True
 
-    def test_shows_only_qcli_and_a_few_harmless_variables_by_default_allow_adds_names(self) -> None:
-        assert list(DEFAULT_ENVIRONMENT_ALLOW) == ["QCLI_*", "PYTHON_ENV", "ENVIRONMENT", "PORT", "HOST", "TZ", "LANG"]
+    def test_shows_only_qd_and_a_few_harmless_variables_by_default_allow_adds_names(self) -> None:
+        assert list(DEFAULT_ENVIRONMENT_ALLOW) == ["QD_*", "PYTHON_ENV", "ENVIRONMENT", "PORT", "HOST", "TZ", "LANG"]
         env = {
             "PATH": "/usr/bin", "HOME": "/home/x", "TERM_SESSION_ID": "abc", "SSH_AUTH_SOCK": "/tmp/ssh",
             "AWS_ACCESS_KEY_ID": "AKIA", "PYTHON_ENV": "production", "PORT": "8048", "HOST": "0.0.0.0", "TZ": "UTC",
-            "LANG": "en_US.UTF-8", "QCLI_URL": "https://a:b@x.io", "QCLI_MODE": "demo", "APP_REGION": "eu",
+            "LANG": "en_US.UTF-8", "QD_URL": "https://a:b@x.io", "QD_MODE": "demo", "APP_REGION": "eu",
         }
 
-        def keys(options: CliHostEnvironmentOptions) -> list[str]:
-            return [e.key for e in CliHostConfigProvider(lambda: [], options, env).get_sections()[1].entries]
+        def keys(options: QdHostEnvironmentOptions) -> list[str]:
+            return [e.key for e in QdHostConfigProvider(lambda: [], options, env).get_sections()[1].entries]
 
-        assert keys(CliHostEnvironmentOptions()) == ["HOST", "LANG", "PORT", "PYTHON_ENV", "QCLI_MODE", "QCLI_URL", "TZ"]
-        assert keys(CliHostEnvironmentOptions(allow=["APP_*", "TERM_SESSION_ID"])) == [
-            "APP_REGION", "HOST", "LANG", "PORT", "PYTHON_ENV", "QCLI_MODE", "QCLI_URL", "TERM_SESSION_ID", "TZ",
+        assert keys(QdHostEnvironmentOptions()) == ["HOST", "LANG", "PORT", "PYTHON_ENV", "QD_MODE", "QD_URL", "TZ"]
+        assert keys(QdHostEnvironmentOptions(allow=["APP_*", "TERM_SESSION_ID"])) == [
+            "APP_REGION", "HOST", "LANG", "PORT", "PYTHON_ENV", "QD_MODE", "QD_URL", "TERM_SESSION_ID", "TZ",
         ]
-        entries = CliHostConfigProvider(
-            lambda: [], CliHostEnvironmentOptions(allow=["TERM_SESSION_ID"]), env,
+        entries = QdHostConfigProvider(
+            lambda: [], QdHostEnvironmentOptions(allow=["TERM_SESSION_ID"]), env,
         ).get_sections()[1].entries
         term = next(e for e in entries if e.key == "TERM_SESSION_ID")
         assert (term.type, term.value, term.is_set) == ("secret", None, True)
-        url = next(e for e in entries if e.key == "QCLI_URL")
+        url = next(e for e in entries if e.key == "QD_URL")
         assert (url.type, url.value) == ("secret", None)
-        assert next(e for e in entries if e.key == "QCLI_MODE").value == "demo"
+        assert next(e for e in entries if e.key == "QD_MODE").value == "demo"
         dumped = json.dumps([_env_entry(e) for e in entries])
         assert not re.search(r"/usr/bin|abc|AKIA|a:b@", dumped)
 
@@ -190,15 +190,15 @@ class TestHost:
         # Node's npm_config_x (left out there) has no Python counterpart
         env = {
             "ZED": "z", "ALPHA": "a", "DB_PASSWORD": "hunter2", "EMPTY_TOKEN": "",
-            "DATABASE_URL": "mysql://u:p@h/db", "QCLI_PORT": "8047",
+            "DATABASE_URL": "mysql://u:p@h/db", "QD_PORT": "8047",
         }
-        host = CliHostConfigProvider(
-            lambda: [CliHostOption("basePath", "/api/qcli")], CliHostEnvironmentOptions(include=["*"]), env,
+        host = QdHostConfigProvider(
+            lambda: [QdHostOption("basePath", "/api/qd")], QdHostEnvironmentOptions(include=["*"]), env,
         )
         options, environment = host.get_sections()
-        assert [(e.key, e.type, e.value) for e in options.entries] == [("basePath", "string", "/api/qcli")]
+        assert [(e.key, e.type, e.value) for e in options.entries] == [("basePath", "string", "/api/qd")]
         assert [e.key for e in environment.entries] == [
-            "ALPHA", "DATABASE_URL", "DB_PASSWORD", "EMPTY_TOKEN", "QCLI_PORT", "ZED",
+            "ALPHA", "DATABASE_URL", "DB_PASSWORD", "EMPTY_TOKEN", "QD_PORT", "ZED",
         ]
         by_key = {e.key: e for e in environment.entries}
         assert _env_entry(by_key["DB_PASSWORD"]) == {
@@ -211,21 +211,21 @@ class TestHost:
         dumped = json.dumps([_env_entry(e) for e in environment.entries])
         assert "hunter2" not in dumped and "u:p@h" not in dumped
 
-        only = CliHostConfigProvider(
+        only = QdHostConfigProvider(
             lambda: [],
-            CliHostEnvironmentOptions(include=["QCLI_*", "ZED"], exclude=["ZED"], secrets=["QCLI_PORT"]),
+            QdHostEnvironmentOptions(include=["QD_*", "ZED"], exclude=["ZED"], secrets=["QD_PORT"]),
             env,
         )
         assert [_env_entry(e) for e in only.get_sections()[1].entries] == [{
-            "key": "QCLI_PORT", "type": "secret", "value": None, "isSet": True, "sensitive": True,
+            "key": "QD_PORT", "type": "secret", "value": None, "isSet": True, "sensitive": True,
             "source": "environment",
         }]
 
     async def test_through_the_server_options_typed_secrets_never_in_the_response(self, monkeypatch) -> None:
-        monkeypatch.setenv("QCLI_CFGTEST_SECRET_TOKEN", "do-not-show-me")
-        cli = create_cli_server(CliServerOptions(
+        monkeypatch.setenv("QD_CFGTEST_SECRET_TOKEN", "do-not-show-me")
+        cli = create_qd_server(QdServerOptions(
             base_path="/api/custom", max_table_rows=50,
-            config=CliServerConfigOptions(environment=CliHostEnvironmentOptions(include=["QCLI_CFGTEST_*"])),
+            config=QdServerConfigOptions(environment=QdHostEnvironmentOptions(include=["QD_CFGTEST_*"])),
         ))
         view = await cli.config.get("host", ALL)
         options = section(view, "options")
@@ -237,16 +237,16 @@ class TestHost:
         environment = section(view, "environment")["entries"]
         assert len(environment) == 1
         assert {k: environment[0][k] for k in ("key", "value", "isSet", "sensitive")} == {
-            "key": "QCLI_CFGTEST_SECRET_TOKEN", "value": None, "isSet": True, "sensitive": True,
+            "key": "QD_CFGTEST_SECRET_TOKEN", "value": None, "isSet": True, "sensitive": True,
         }
         assert "do-not-show-me" not in json.dumps(view)
 
-    async def test_the_default_server_shows_qcli_variables_only(self, monkeypatch) -> None:
-        monkeypatch.setenv("QCLI_TEST_VISIBLE", "yes")
+    async def test_the_default_server_shows_qd_variables_only(self, monkeypatch) -> None:
+        monkeypatch.setenv("QD_TEST_VISIBLE", "yes")
         monkeypatch.setenv("SOME_APP_SETTING", "hidden")
-        view = await create_cli_server(CliServerOptions()).config.get("host", ALL)
+        view = await create_qd_server(QdServerOptions()).config.get("host", ALL)
         keys = [e["key"] for e in section(view, "environment")["entries"]]
-        assert "QCLI_TEST_VISIBLE" in keys
+        assert "QD_TEST_VISIBLE" in keys
         assert "SOME_APP_SETTING" not in keys
         assert "PATH" not in keys
 
@@ -260,7 +260,7 @@ ORIGIN = "https://new.example"
 
 class TestCors:
     async def test_a_new_origin_gets_cors_headers_right_away_reset_restores_the_start_list(self) -> None:
-        cli = create_cli_server(CliServerOptions(allowed_origins=["https://old.example"]))
+        cli = create_qd_server(QdServerOptions(allowed_origins=["https://old.example"]))
         cors = section(await cli.config.get("cors", ALL), "cors")
         assert value_of(cors, "mode") == "origins"
         assert value_of(cors, "allowedOrigins") == ["https://old.example"]
@@ -277,13 +277,13 @@ class TestCors:
         assert await acao(cli.app, "https://old.example") == "https://old.example"
 
     async def test_a_server_started_without_origins_can_add_some(self) -> None:
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         assert await acao(cli.app, ORIGIN) is None
         await cli.config.update("cors", "cors", {"changes": {"allowedOrigins": [ORIGIN]}}, ALL)
         assert await acao(cli.app, ORIGIN) == ORIGIN
 
     async def test_the_mcp_endpoint_follows_the_live_list(self) -> None:
-        cli = create_cli_server(CliServerOptions(mcp=True, allowed_origins=[]))
+        cli = create_qd_server(QdServerOptions(mcp=True, allowed_origins=[]))
         ping = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}
         async with client(cli.app) as c:
             assert (await c.post(MCP, json=ping, headers={"Origin": ORIGIN})).status_code == 403
@@ -292,19 +292,19 @@ class TestCors:
             assert res.status_code == 200, res.text
 
     def test_websocket_upgrades_follow_the_live_list(self) -> None:
-        cli = create_cli_server(CliServerOptions(allowed_origins=["https://old.example"]))
+        cli = create_qd_server(QdServerOptions(allowed_origins=["https://old.example"]))
         with TestClient(cli.app) as c:
             # an origin that is not listed is refused before the handshake (HTTP 403)
             with pytest.raises(WebSocketDenialResponse) as exc:
-                with c.websocket_connect("/ws/v1/qcli/events", headers={"origin": ORIGIN}):
+                with c.websocket_connect("/ws/v1/qd/events", headers={"origin": ORIGIN}):
                     pass
             assert exc.value.status_code == 403
             asyncio.run(cli.config.update("cors", "cors", {"changes": {"allowedOrigins": [ORIGIN]}}, ALL))
-            with c.websocket_connect("/ws/v1/qcli/events", headers={"origin": ORIGIN}) as ws:
+            with c.websocket_connect("/ws/v1/qd/events", headers={"origin": ORIGIN}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
 
     async def test_validates_each_origin(self) -> None:
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         for bad in ["example.com", "https://a.example/path", "ftp://a.example", "*", "https://a.example:99999"]:
             err = await refused(cli.config.update("cors", "cors", {"changes": {"allowedOrigins": [bad]}}, ALL))
             assert err.status == 400, bad
@@ -317,21 +317,21 @@ class TestCors:
     async def test_the_mode_reflects_the_cors_option_and_is_read_only(self) -> None:
         # Node's ``cors: {origin: true}`` (custom) is ``cors_origins`` here
         modes = [
-            (CliServerOptions(cors=True), "permissive"),
-            (CliServerOptions(cors=False), "disabled"),
-            (CliServerOptions(cors_origins=["https://x.example"]), "custom"),
-            (CliServerOptions(), "origins"),
+            (QdServerOptions(cors=True), "permissive"),
+            (QdServerOptions(cors=False), "disabled"),
+            (QdServerOptions(cors_origins=["https://x.example"]), "custom"),
+            (QdServerOptions(), "origins"),
         ]
         for options, mode in modes:
-            cli = create_cli_server(options)
+            cli = create_qd_server(options)
             assert value_of(section(await cli.config.get("cors", ALL), "cors"), "mode") == mode
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         err = await refused(cli.config.update("cors", "cors", {"changes": {"mode": "permissive"}}, ALL))
         assert err.errors == {"mode": "read-only"}
 
     async def test_never_changes_the_hosts_own_list(self) -> None:
         origins = ["https://a.example"]
-        cli = create_cli_server(CliServerOptions(allowed_origins=origins))
+        cli = create_qd_server(QdServerOptions(allowed_origins=origins))
         await cli.config.update("cors", "cors", {"changes": {"allowedOrigins": ["https://b.example"]}}, ALL)
         assert origins == ["https://a.example"]
 
@@ -343,7 +343,7 @@ class TestCors:
 
 class TestMcp:
     async def test_read_only_hides_config_set_and_a_call_is_refused(self) -> None:
-        cli = create_cli_server(CliServerOptions(mcp=True))
+        cli = create_qd_server(QdServerOptions(mcp=True))
         assert {"config_list", "config_get", "config_set"} <= set(await tool_names(cli.app))
         await cli.config.update("mcp", "mcp", {"changes": {"readOnly": True}}, ALL)
         listed = await tool_names(cli.app)
@@ -361,7 +361,7 @@ class TestMcp:
         assert "config_set" in await tool_names(cli.app)
 
     async def test_allow_list_and_deny_list_empty_allows_every_tool(self) -> None:
-        cli = create_cli_server(CliServerOptions(mcp=CliMcpOptions(exclude=["server_info"])))
+        cli = create_qd_server(QdServerOptions(mcp=QdMcpOptions(exclude=["server_info"])))
         assert "server_info" not in await tool_names(cli.app)
         await cli.config.update("mcp", "mcp", {"changes": {"tools": ["config_*"], "exclude": []}}, ALL)
         assert sorted(await tool_names(cli.app)) == ["config_get", "config_list", "config_set"]
@@ -371,7 +371,7 @@ class TestMcp:
         assert "server_info" not in await tool_names(cli.app)
 
     async def test_instructions_are_returned_by_initialize(self) -> None:
-        cli = create_cli_server(CliServerOptions(mcp=CliMcpOptions(instructions="first")))
+        cli = create_qd_server(QdServerOptions(mcp=QdMcpOptions(instructions="first")))
 
         async def init() -> Any:
             return (await mcp_call(cli.app, "initialize", {"protocolVersion": "2025-06-18"}))["result"].get("instructions")
@@ -383,22 +383,22 @@ class TestMcp:
         assert await init() is None
 
     async def test_validates_tool_patterns_read_only_when_mcp_is_off(self) -> None:
-        on = create_cli_server(CliServerOptions(mcp=True))
+        on = create_qd_server(QdServerOptions(mcp=True))
         assert (await refused(on.config.update("mcp", "mcp", {"changes": {"tools": ["Bad Name"]}}, ALL))).status == 400
-        off = create_cli_server(CliServerOptions())
+        off = create_qd_server(QdServerOptions())
         view = section(await off.config.get("mcp", ALL), "mcp")
         assert value_of(view, "enabled") is False
         assert view["mutable"] is False
         assert (await refused(off.config.update("mcp", "mcp", {"changes": {"readOnly": True}}, ALL))).status == 400
 
     async def test_never_changes_the_hosts_mcp_object(self) -> None:
-        options = CliMcpOptions(tools=["a_*"])
-        cli = create_cli_server(CliServerOptions(mcp=options))
+        options = QdMcpOptions(tools=["a_*"])
+        cli = create_qd_server(QdServerOptions(mcp=options))
         await cli.config.update("mcp", "mcp", {"changes": {"tools": ["b_*"], "readOnly": True}}, ALL)
         assert options.tools == ["a_*"]
         assert options.read_only is False
         as_dict = {"tools": ["a_*"]}
-        cli = create_cli_server(CliServerOptions(mcp=as_dict))
+        cli = create_qd_server(QdServerOptions(mcp=as_dict))
         await cli.config.update("mcp", "mcp", {"changes": {"tools": ["b_*"], "readOnly": True}}, ALL)
         assert as_dict == {"tools": ["a_*"]}
 
@@ -410,7 +410,7 @@ class TestMcp:
 
 class TestFilesystem:
     async def test_a_lower_limit_refuses_larger_uploads_with_413_storage_and_roots_read_only(self) -> None:
-        cli = create_cli_server(CliServerOptions(configure=lambda b: (
+        cli = create_qd_server(QdServerOptions(configure=lambda b: (
             b.set_file_storage_provider(InMemoryFileStorageProvider()),
             b.add_filesystem(FileSystemOptions(max_upload_bytes=1000)),
         )))
@@ -422,7 +422,7 @@ class TestFilesystem:
         async def upload() -> Any:
             async with client(cli.app) as c:
                 return await c.post(
-                    "/api/qcli/fs/upload", data={"path": "/a.txt"}, files={"file": ("a.txt", b"\0" * 500)},
+                    "/api/qd/fs/upload", data={"path": "/a.txt"}, files={"file": ("a.txt", b"\0" * 500)},
                 )
 
         assert (await upload()).status_code == 200
@@ -445,8 +445,8 @@ class TestFilesystem:
 
 class TestJobs:
     async def test_changes_the_scheduler_registers_the_prune_job_validates_durations(self) -> None:
-        jobs = CliJobsBuilder().build()
-        cli = create_cli_server(CliServerOptions())
+        jobs = QdJobsBuilder().build()
+        cli = create_qd_server(QdServerOptions())
         cli.mount_plugin(jobs)
         view = section(await cli.config.get("jobs", ALL), "history")
         assert value_of(view, "maxAge") is None
@@ -472,10 +472,10 @@ class TestJobs:
         assert (retention.max_age, retention.max_runs_per_job) == (None, 100)
 
     async def test_defaults_come_from_the_plugin_options(self) -> None:
-        jobs = CliJobsBuilder().set_history_retention(JobHistoryRetention(
+        jobs = QdJobsBuilder().set_history_retention(JobHistoryRetention(
             max_age=datetime.timedelta(days=7), failed_max_runs_per_job=5, prune_interval="6h",
         )).build()
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         cli.mount_plugin(jobs)
         view = section(await cli.config.get("jobs", ALL), "history")
         assert value_of(view, "maxAge") == "7d"
@@ -533,7 +533,7 @@ class TestLogs:
 
     async def test_through_the_service_the_server_validates_the_capacity_range(self) -> None:
         buffer = LogRingBuffer(150)
-        cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_config_provider(
+        cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_config_provider(
             create_logs_config_provider(buffer),
         )))
         err = await refused(cli.config.update("logs", "buffer", {"changes": {"capacity": 10}}, ALL))
@@ -551,8 +551,8 @@ class TestLogs:
 
 class TestUsers:
     async def test_session_timeout_and_password_rules_change_at_runtime(self) -> None:
-        users = CliUsersBuilder().set_default_admin_password("admin123").build()
-        cli = create_cli_server(CliServerOptions())
+        users = QdUsersBuilder().set_default_admin_password("admin123").build()
+        cli = create_qd_server(QdServerOptions())
         cli.mount_plugin(users)
         auth = users.auth_service
         sessions = section(await cli.config.get("users", ALL), "sessions")
@@ -579,15 +579,15 @@ class TestUsers:
         assert auth.validate_password_policy("pass12345") is None
 
     async def test_a_longer_minimum_refuses_short_passwords_over_http(self) -> None:
-        users = CliUsersBuilder().set_default_admin_password("admin123").build()
-        cli = create_cli_server(CliServerOptions())
+        users = QdUsersBuilder().set_default_admin_password("admin123").build()
+        cli = create_qd_server(QdServerOptions())
         cli.mount_plugin(users)
         await cli.config.update("users", "security", {"changes": {"minPasswordLength": 20}}, ALL)
         async with client(cli.app) as c:
-            login = await c.post("/api/v1/qcli/sessions", json={"username": "root", "password": "admin123"})
+            login = await c.post("/api/v1/qd/sessions", json={"username": "root", "password": "admin123"})
             assert login.status_code == 201, login.text
             headers = {"Authorization": f"Bearer {login.json()['token']}"}
-            res = await c.post("/api/v1/qcli/users", headers=headers, json={
+            res = await c.post("/api/v1/qd/users", headers=headers, json={
                 "name": "ann", "email": "ann@example.com", "password": "only-sixteen-chr",
             })
             assert res.status_code == 400, res.text
@@ -602,12 +602,12 @@ class TestUsers:
 class TestPersistence:
     async def test_json_file_store_a_change_survives_a_restart_and_is_applied_at_startup(self, tmp_path) -> None:
         file = tmp_path / "config.json"
-        first = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=JsonFileConfigStore(file))))
+        first = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=JsonFileConfigStore(file))))
         await first.config.ready()
         await first.config.update("cors", "cors", {"changes": {"allowedOrigins": ["https://kept.example"]}}, ALL)
         await first.config.update("custom", "custom", {"changes": {"motd": "hello"}}, ALL)
 
-        second = create_cli_server(CliServerOptions(configure=lambda b: b.set_config_store(JsonFileConfigStore(file))))
+        second = create_qd_server(QdServerOptions(configure=lambda b: b.set_config_store(JsonFileConfigStore(file))))
         await second.config.ready()
         assert await acao(second.app, "https://kept.example") == "https://kept.example"
         cors = section(await second.config.get("cors", ALL), "cors")
@@ -619,11 +619,11 @@ class TestPersistence:
     async def test_database_store_applied_once_ready_a_plugin_mounted_later_included(self) -> None:
         db = sqlite3.connect(":memory:")
         try:
-            store = CliDatabaseConfigStore(sqlite_connection(db))
+            store = QdDatabaseConfigStore(sqlite_connection(db))
             await store.write("jobs", "history", {"maxRunsPerJob": 7})
             await store.write("mcp", "mcp", {"readOnly": True})
-            cli = create_cli_server(CliServerOptions(mcp=True, config=CliServerConfigOptions(store=store)))
-            jobs = CliJobsBuilder().build()
+            cli = create_qd_server(QdServerOptions(mcp=True, config=QdServerConfigOptions(store=store)))
+            jobs = QdJobsBuilder().build()
             cli.mount_plugin(jobs)
             await cli.config.ready()
             retention = jobs.scheduler.history_retention
@@ -636,6 +636,6 @@ class TestPersistence:
             db.close()
 
     def test_the_store_cannot_change_once_the_server_is_created(self, tmp_path) -> None:
-        cli = create_cli_server(CliServerOptions())
+        cli = create_qd_server(QdServerOptions())
         with pytest.raises(RuntimeError, match="the config store must be set before the server is created"):
             cli.builder.set_config_store(JsonFileConfigStore(tmp_path / "x.json"))

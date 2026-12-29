@@ -1,5 +1,5 @@
 """Settings reach every copy (contract 35.2): a section saved on one copy is read again by the others on ``config:changed``.
-Ported from cli-server-node ``config-reload-copies.test.ts``."""
+Ported from server-node ``config-reload-copies.test.ts``."""
 
 from __future__ import annotations
 
@@ -12,24 +12,24 @@ from typing import Optional
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition, CliConfigSettingDefinition, CliStoredConfigProvider, InMemoryConfigStore,
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition, QdConfigSettingDefinition, QdStoredConfigProvider, InMemoryConfigStore,
 )
 
 from .cache_copies_helpers import ANYONE, SharedStore, open_copy, until
 from .events_copies_helpers import Hub
 
-V1 = "/api/v1/qcli"
+V1 = "/api/v1/qd"
 
 
-def billing(applied: list, boom_on: object = object()) -> CliStoredConfigProvider:
+def billing(applied: list, boom_on: object = object()) -> QdStoredConfigProvider:
     def apply(value: object) -> None:
         if value == boom_on:
             raise RuntimeError("refused")
         applied.append(value)
 
-    return CliStoredConfigProvider(id="billing", title="Billing", sections=[
-        CliConfigSectionDefinition(id="invoices", settings=[CliConfigSettingDefinition(key="dueDays", type="number", default=30, apply=apply)]),
+    return QdStoredConfigProvider(id="billing", title="Billing", sections=[
+        QdConfigSectionDefinition(id="invoices", settings=[QdConfigSettingDefinition(key="dueDays", type="number", default=30, apply=apply)]),
     ])
 
 

@@ -16,30 +16,30 @@ from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import (
-    CliServerOptions,
+from qodalis_server import (
+    QdServerOptions,
     InMemoryFileStorageProvider,
-    create_cli_server,
+    create_qd_server,
 )
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli.abstractions import CliCommandProcessor
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
-from qodalis_cli_admin.auth.auth_controller import client_ip as admin_client_ip
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_users import (
+from qodalis_server.abstractions import CliCommandProcessor
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
+from qodalis_server_admin.auth.auth_controller import client_ip as admin_client_ip
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_users import (
     AuditEntry,
-    CliUsersBuilder,
+    QdUsersBuilder,
     ExternalAuthResult,
     InMemoryAuditStore,
     User,
 )
-from qodalis_cli.security import is_same_origin as core_is_same_origin
-from qodalis_cli_users._http import is_same_origin as users_is_same_origin
-from qodalis_cli_users.server_protection import http_permission, ws_permission
-from qodalis_cli_users.services import password_hasher
-from qodalis_cli_users.services.auth_service import hash_token
+from qodalis_server.security import is_same_origin as core_is_same_origin
+from qodalis_server_users._http import is_same_origin as users_is_same_origin
+from qodalis_server_users.server_protection import http_permission, ws_permission
+from qodalis_server_users.services import password_hasher
+from qodalis_server_users.services.auth_service import hash_token
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 ALLOWED = "http://allowed.test"
 
@@ -165,14 +165,14 @@ class Server:
         return res.json()["ticket"]
 
 
-def _build(users_builder: CliUsersBuilder | None = None, **opts: Any):
+def _build(users_builder: QdUsersBuilder | None = None, **opts: Any):
     def configure(builder):
         builder.add_processor(CliEchoCommandProcessor())
         builder.add_processor(DeployProcessor())
         builder.set_file_storage_provider(InMemoryFileStorageProvider())
 
-    result = create_cli_server(CliServerOptions(configure=configure, **opts))
-    jobs = CliJobsBuilder().build()
+    result = create_qd_server(QdServerOptions(configure=configure, **opts))
+    jobs = QdJobsBuilder().build()
     result.mount_plugin(jobs)
     users = None
     if users_builder is not None:
@@ -184,7 +184,7 @@ def _build(users_builder: CliUsersBuilder | None = None, **opts: Any):
 @pytest.fixture()
 def srv():
     result, users = _build(
-        CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
+        QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
         allowed_origins=[ALLOWED],
     )
     with TestClient(result.app) as client:
@@ -198,71 +198,71 @@ def srv():
 
 class TestServerProtection:
     @pytest.mark.parametrize("method,path,body", [
-        ("GET", "/api/qcli/commands", None),
-        ("GET", "/api/v1/qcli/commands", None),
-        ("POST", "/api/qcli/execute", {"command": "echo", "value": "hi"}),
-        ("POST", "/api/v1/qcli/execute/stream", {"command": "echo", "value": "hi"}),
-        ("GET", "/api/qcli/fs/ls?path=/", None),
-        ("POST", "/api/qcli/fs/mkdir", {"path": "/x"}),
-        ("GET", "/api/v1/qcli/jobs", None),
+        ("GET", "/api/qd/commands", None),
+        ("GET", "/api/v1/qd/commands", None),
+        ("POST", "/api/qd/execute", {"command": "echo", "value": "hi"}),
+        ("POST", "/api/v1/qd/execute/stream", {"command": "echo", "value": "hi"}),
+        ("GET", "/api/qd/fs/ls?path=/", None),
+        ("POST", "/api/qd/fs/mkdir", {"path": "/x"}),
+        ("GET", "/api/v1/qd/jobs", None),
     ])
     def test_anonymous_denied(self, srv: Server, method, path, body):
         res = srv.c.request(method, path, json=body)
         assert_error(res, 401)
 
     @pytest.mark.parametrize("path", [
-        "/api/qcli/versions", "/api/v1/qcli/version", "/api/v1/qcli/capabilities", "/api/qcli/capabilities",
+        "/api/qd/versions", "/api/v1/qd/version", "/api/v1/qd/capabilities", "/api/qd/capabilities",
     ])
     def test_version_discovery_public(self, srv: Server, path):
         assert srv.c.get(path).status_code == 200
 
     def test_invalid_token_denied(self, srv: Server):
-        assert_error(srv.c.get("/api/qcli/commands", headers=_h("nope")), 401)
+        assert_error(srv.c.get("/api/qd/commands", headers=_h("nope")), 401)
 
     def test_regular_user_can_execute(self, srv: Server):
         token = srv.user("alice")
-        assert srv.c.get("/api/qcli/commands", headers=_h(token)).status_code == 200
-        res = srv.c.post("/api/qcli/execute", headers=_h(token), json={"command": "echo", "value": "hi"})
+        assert srv.c.get("/api/qd/commands", headers=_h(token)).status_code == 200
+        res = srv.c.post("/api/qd/execute", headers=_h(token), json={"command": "echo", "value": "hi"})
         assert res.status_code == 200, res.text
 
     def test_commands_execute_required(self, srv: Server):
         token = srv.user("bob", [], in_users=False)
-        assert srv.c.get("/api/qcli/commands", headers=_h(token)).status_code == 200
-        res = srv.c.post("/api/qcli/execute", headers=_h(token), json={"command": "echo"})
+        assert srv.c.get("/api/qd/commands", headers=_h(token)).status_code == 200
+        res = srv.c.post("/api/qd/execute", headers=_h(token), json={"command": "echo"})
         assert_error(res, 403, "commands:execute")
 
     def test_processor_required_permissions(self, srv: Server):
         plain = srv.user("alice")
-        for path in ("/api/qcli/execute", "/api/qcli/execute/stream"):
+        for path in ("/api/qd/execute", "/api/qd/execute/stream"):
             res = srv.c.post(path, headers=_h(plain), json={"command": "deploy"})
             assert_error(res, 403, "deploy:run")
         deployer = srv.user("dev", ["deploy:run"])
-        res = srv.c.post("/api/qcli/execute", headers=_h(deployer), json={"command": "deploy"})
+        res = srv.c.post("/api/qd/execute", headers=_h(deployer), json={"command": "deploy"})
         assert res.status_code == 200 and "deployed" in res.text
-        cmds = srv.c.get("/api/qcli/commands", headers=_h(deployer)).json()
+        cmds = srv.c.get("/api/qd/commands", headers=_h(deployer)).json()
         assert next(c for c in cmds if c["command"] == "deploy")["requiredPermissions"] == ["deploy:run"]
 
     def test_intermediate_sub_processor_permissions_enforced(self):
         def configure(builder):
             builder.add_processor(_Sub("release", None, [_Sub("prod", ["release:prod"], [_Sub("run")])]))
 
-        result = create_cli_server(CliServerOptions(configure=configure))
-        users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+        result = create_qd_server(QdServerOptions(configure=configure))
+        users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
         result.mount_plugin(users)
         with TestClient(result.app) as client:
             s = Server(client, users, result)
             plain = s.user("alice")
             body = {"command": "release", "chainCommands": ["prod", "run"]}
-            for path in ("/api/qcli/execute", "/api/qcli/execute/stream"):
+            for path in ("/api/qd/execute", "/api/qd/execute/stream"):
                 assert_error(s.c.post(path, headers=_h(plain), json=body), 403, "release:prod")
             releaser = s.user("rel", ["release:prod"])
-            res = s.c.post("/api/qcli/execute", headers=_h(releaser), json=body)
+            res = s.c.post("/api/qd/execute", headers=_h(releaser), json=body)
             assert res.status_code == 200 and "ran run" in res.text
 
     @pytest.mark.parametrize("base_path", ["/cli", "/api/custom"])
     def test_custom_base_path_is_protected(self, base_path):
         result, users = _build(
-            CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
+            QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
             base_path=base_path,
         )
         with TestClient(result.app) as client:
@@ -281,44 +281,44 @@ class TestServerProtection:
 
     def test_files_permissions(self, srv: Server):
         plain = srv.user("alice")
-        assert_error(srv.c.get("/api/qcli/fs/ls?path=/", headers=_h(plain)), 403, "files:read")
+        assert_error(srv.c.get("/api/qd/fs/ls?path=/", headers=_h(plain)), 403, "files:read")
         reader = srv.user("reader", ["files:read"])
-        assert srv.c.get("/api/qcli/fs/ls?path=/", headers=_h(reader)).status_code != 403
-        assert_error(srv.c.post("/api/qcli/fs/mkdir", headers=_h(reader), json={"path": "/x"}), 403, "files:write")
+        assert srv.c.get("/api/qd/fs/ls?path=/", headers=_h(reader)).status_code != 403
+        assert_error(srv.c.post("/api/qd/fs/mkdir", headers=_h(reader), json={"path": "/x"}), 403, "files:write")
         writer = srv.user("writer", ["files:write"])
-        assert srv.c.post("/api/qcli/fs/mkdir", headers=_h(writer), json={"path": "/x"}).status_code != 403
+        assert srv.c.post("/api/qd/fs/mkdir", headers=_h(writer), json={"path": "/x"}).status_code != 403
 
     def test_jobs_permissions(self, srv: Server):
         plain = srv.user("alice")
-        assert_error(srv.c.get("/api/v1/qcli/jobs", headers=_h(plain)), 403, "jobs:read")
+        assert_error(srv.c.get("/api/v1/qd/jobs", headers=_h(plain)), 403, "jobs:read")
         reader = srv.user("reader", ["jobs:read"])
-        assert srv.c.get("/api/v1/qcli/jobs", headers=_h(reader)).status_code == 200
-        assert_error(srv.c.post("/api/v1/qcli/jobs/x/trigger", headers=_h(reader)), 403, "jobs:manage")
+        assert srv.c.get("/api/v1/qd/jobs", headers=_h(reader)).status_code == 200
+        assert_error(srv.c.post("/api/v1/qd/jobs/x/trigger", headers=_h(reader)), 403, "jobs:manage")
 
     def test_permission_rules(self):
-        assert http_permission("/api/qcli/data-explorer/execute", "POST") == "data:query"
-        assert http_permission("/api/qcli/data-explorer/sources", "GET") == "data:query"
-        assert http_permission("/api/qcli/fs/download", "GET") == "files:read"
-        assert http_permission("/api/qcli/fs/rm", "DELETE") == "files:write"
-        assert http_permission("/api/qcli/fs/upload", "POST") == "files:write"
-        assert http_permission("/api/qcli/commands", "GET") is None
-        assert ws_permission("/ws/qcli/logs") == "logs:read"
-        assert ws_permission("/ws/v1/qcli/shell") == "shell:execute"
-        assert ws_permission("/ws/v1/qcli/events") is None
+        assert http_permission("/api/qd/data-explorer/execute", "POST") == "data:query"
+        assert http_permission("/api/qd/data-explorer/sources", "GET") == "data:query"
+        assert http_permission("/api/qd/fs/download", "GET") == "files:read"
+        assert http_permission("/api/qd/fs/rm", "DELETE") == "files:write"
+        assert http_permission("/api/qd/fs/upload", "POST") == "files:write"
+        assert http_permission("/api/qd/commands", "GET") is None
+        assert ws_permission("/ws/qd/logs") == "logs:read"
+        assert ws_permission("/ws/v1/qd/shell") == "shell:execute"
+        assert ws_permission("/ws/v1/qd/events") is None
 
     def test_admin_star_covers_everything(self, srv: Server):
         root = srv.root
-        assert srv.c.get("/api/v1/qcli/jobs", headers=_h(root)).status_code == 200
-        res = srv.c.post("/api/qcli/execute", headers=_h(root), json={"command": "deploy"})
+        assert srv.c.get("/api/v1/qd/jobs", headers=_h(root)).status_code == 200
+        res = srv.c.post("/api/qd/execute", headers=_h(root), json={"command": "deploy"})
         assert res.status_code == 200
 
     def test_protect_server_can_be_disabled(self):
-        result, _ = _build(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False))
+        result, _ = _build(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_protect_server(False))
         with TestClient(result.app) as c:
-            assert c.post("/api/qcli/execute", json={"command": "echo"}).status_code == 200
+            assert c.post("/api/qd/execute", json={"command": "echo"}).status_code == 200
 
     def test_host_guards(self):
-        users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+        users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
         app = FastAPI()
         app.include_router(users.router, prefix=users.prefix)
 
@@ -344,42 +344,42 @@ class TestWithoutUsersPlugin:
     def test_server_unchanged(self):
         result, _ = _build()
         with TestClient(result.app) as c:
-            assert c.post("/api/qcli/execute", json={"command": "echo", "value": "x"}).status_code == 200
-            assert c.get("/api/qcli/commands").status_code == 200
-            assert c.get("/api/qcli/fs/ls?path=/").status_code != 401
-            with c.websocket_connect("/ws/qcli/events") as ws:
+            assert c.post("/api/qd/execute", json={"command": "echo", "value": "x"}).status_code == 200
+            assert c.get("/api/qd/commands").status_code == 200
+            assert c.get("/api/qd/fs/ls?path=/").status_code != 401
+            with c.websocket_connect("/ws/qd/events") as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
 
     def test_cors_disabled_by_default(self):
         result, _ = _build()
         with TestClient(result.app) as c:
-            res = c.get("/api/qcli/versions", headers={"Origin": "http://evil.test"})
+            res = c.get("/api/qd/versions", headers={"Origin": "http://evil.test"})
             assert "access-control-allow-origin" not in res.headers
 
     def test_cors_allowed_origins(self):
         result, _ = _build(allowed_origins=[ALLOWED, "http://127.0.0.1:*"])
         with TestClient(result.app) as c:
-            ok = c.get("/api/qcli/versions", headers={"Origin": ALLOWED})
+            ok = c.get("/api/qd/versions", headers={"Origin": ALLOWED})
             assert ok.headers["access-control-allow-origin"] == ALLOWED
             assert ok.headers["access-control-allow-credentials"] == "true"
-            glob = c.get("/api/qcli/versions", headers={"Origin": "http://127.0.0.1:4300"})
+            glob = c.get("/api/qd/versions", headers={"Origin": "http://127.0.0.1:4300"})
             assert glob.headers["access-control-allow-origin"] == "http://127.0.0.1:4300"
-            bad = c.get("/api/qcli/versions", headers={"Origin": "http://evil.test"})
+            bad = c.get("/api/qd/versions", headers={"Origin": "http://evil.test"})
             assert "access-control-allow-origin" not in bad.headers
 
     def test_cors_explicit_wildcard_has_no_credentials(self):
         result, _ = _build(cors=True)
         with TestClient(result.app) as c:
-            res = c.get("/api/qcli/versions", headers={"Origin": "http://any.test"})
+            res = c.get("/api/qd/versions", headers={"Origin": "http://any.test"})
             assert res.headers["access-control-allow-origin"] == "*"
             assert "access-control-allow-credentials" not in res.headers
 
     def test_shell_disabled_by_default(self):
         result, _ = _build()
         with TestClient(result.app) as c:
-            assert c.get("/api/qcli/capabilities").json()["shell"] is False
+            assert c.get("/api/qd/capabilities").json()["shell"] is False
             with pytest.raises(WebSocketDisconnect) as exc:
-                with c.websocket_connect("/ws/qcli/shell") as ws:
+                with c.websocket_connect("/ws/qd/shell") as ws:
                     ws.receive_text()
             assert exc.value.code == 4404
 
@@ -387,13 +387,13 @@ class TestWithoutUsersPlugin:
         result, _ = _build(allowed_origins=[ALLOWED])
         with TestClient(result.app) as c:
             with pytest.raises(WebSocketDenialResponse) as exc:
-                with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://evil.test"}):
+                with c.websocket_connect("/ws/qd/events", headers={"origin": "http://evil.test"}):
                     pass
             assert exc.value.status_code == 403
-            with c.websocket_connect("/ws/qcli/events", headers={"origin": ALLOWED}) as ws:
+            with c.websocket_connect("/ws/qd/events", headers={"origin": ALLOWED}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
             # Non-browser clients send no Origin at all: accepted
-            with c.websocket_connect("/ws/qcli/events") as ws:
+            with c.websocket_connect("/ws/qd/events") as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
 
 
@@ -433,50 +433,50 @@ class TestWebSockets:
 
     def test_events_with_ticket_single_use(self, srv: Server):
         ticket = srv.ticket(srv.root)
-        with srv.c.websocket_connect(f"/ws/qcli/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
+        with srv.c.websocket_connect(f"/ws/qd/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
             assert json.loads(ws.receive_text())["type"] == "connected"
-        _ws_closed_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 4401)
+        _ws_closed_with(srv.c, f"/ws/qd/events?ticket={ticket}", 4401)
 
     def test_missing_or_bad_ticket(self, srv: Server):
-        _ws_closed_with(srv.c, "/ws/qcli/events", 4401)
-        _ws_closed_with(srv.c, "/ws/qcli/events?ticket=deadbeef", 4401)
+        _ws_closed_with(srv.c, "/ws/qd/events", 4401)
+        _ws_closed_with(srv.c, "/ws/qd/events?ticket=deadbeef", 4401)
 
     def test_bearer_in_query_not_accepted(self, srv: Server):
         token = srv.root
-        _ws_closed_with(srv.c, f"/ws/qcli/events?token={token}", 4401)
-        _ws_closed_with(srv.c, f"/ws/qcli/events?_header_Authorization=Bearer%20{token}", 4401)
+        _ws_closed_with(srv.c, f"/ws/qd/events?token={token}", 4401)
+        _ws_closed_with(srv.c, f"/ws/qd/events?_header_Authorization=Bearer%20{token}", 4401)
 
     def test_ticket_expires(self, srv: Server):
         srv.users.auth_service.options.ticket_ttl_ms = 1
         ticket = srv.ticket(srv.root)
         import time
         time.sleep(0.01)
-        _ws_closed_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 4401)
+        _ws_closed_with(srv.c, f"/ws/qd/events?ticket={ticket}", 4401)
 
     def test_ticket_dies_with_session(self, srv: Server):
         token = srv.root
         ticket = srv.ticket(token)
         srv.c.delete(BASE + "/sessions/current", headers=_h(token))
-        _ws_closed_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 4401)
+        _ws_closed_with(srv.c, f"/ws/qd/events?ticket={ticket}", 4401)
 
     def test_origin_checked(self, srv: Server):
         ticket = srv.ticket(srv.root)
-        _ws_refused_with(srv.c, f"/ws/qcli/events?ticket={ticket}", 403, origin="http://evil.test")
+        _ws_refused_with(srv.c, f"/ws/qd/events?ticket={ticket}", 403, origin="http://evil.test")
 
     def test_logs_requires_logs_read(self, srv: Server):
         plain = srv.user("alice")
-        _ws_closed_with(srv.c, f"/ws/qcli/logs?ticket={srv.ticket(plain)}", 4403)
+        _ws_closed_with(srv.c, f"/ws/qd/logs?ticket={srv.ticket(plain)}", 4403)
         reader = srv.user("ops", ["logs:read"])
-        with srv.c.websocket_connect(f"/ws/qcli/logs?ticket={srv.ticket(reader)}", headers={"origin": ALLOWED}) as ws:
+        with srv.c.websocket_connect(f"/ws/qd/logs?ticket={srv.ticket(reader)}", headers={"origin": ALLOWED}) as ws:
             assert json.loads(ws.receive_text())["type"] == "connected"
 
     def test_shell_one_shot_streams_output_and_exit(self):
         result, users = _build(
-            CliUsersBuilder().set_default_admin_password(ROOT_PASS), enable_shell=True,
+            QdUsersBuilder().set_default_admin_password(ROOT_PASS), enable_shell=True,
         )
         with TestClient(result.app) as c:
             s = Server(c, users, result)
-            url = f"/ws/qcli/shell?cols=80&rows=24&cmd=echo%20one-shot-ok&ticket={s.ticket(s.root)}"
+            url = f"/ws/qd/shell?cols=80&rows=24&cmd=echo%20one-shot-ok&ticket={s.ticket(s.root)}"
             stdout, exit_code = "", None
             with c.websocket_connect(url) as ws:
                 for _ in range(50):
@@ -491,17 +491,17 @@ class TestWebSockets:
 
     def test_shell_requires_shell_execute(self):
         result, users = _build(
-            CliUsersBuilder().set_default_admin_password(ROOT_PASS), enable_shell=True,
+            QdUsersBuilder().set_default_admin_password(ROOT_PASS), enable_shell=True,
         )
         with TestClient(result.app) as c:
             s = Server(c, users, result)
-            assert c.get("/api/qcli/capabilities").json()["shell"] is True
+            assert c.get("/api/qd/capabilities").json()["shell"] is True
             plain = s.user("alice")
-            with c.websocket_connect(f"/ws/qcli/shell?ticket={s.ticket(plain)}") as ws:
+            with c.websocket_connect(f"/ws/qd/shell?ticket={s.ticket(plain)}") as ws:
                 with pytest.raises(WebSocketDisconnect) as exc:
                     ws.receive_text()
                 assert exc.value.code == 4403
-            with c.websocket_connect("/ws/qcli/shell?cmd=id") as ws:
+            with c.websocket_connect("/ws/qd/shell?cmd=id") as ws:
                 with pytest.raises(WebSocketDisconnect) as exc:
                     ws.receive_text()
                 assert exc.value.code == 4401
@@ -512,8 +512,8 @@ class TestWebSockets:
         root = srv.root
         alice_sid = srv.c.get(BASE + "/sessions/current", headers=_h(alice)).json()["id"]
         bob_sid = srv.c.get(BASE + "/sessions/current", headers=_h(bob)).json()["id"]
-        with srv.c.websocket_connect(f"/ws/qcli/events?ticket={srv.ticket(alice)}", headers={"origin": ALLOWED}) as wa, \
-                srv.c.websocket_connect(f"/ws/qcli/events?ticket={srv.ticket(bob)}", headers={"origin": ALLOWED}) as wb:
+        with srv.c.websocket_connect(f"/ws/qd/events?ticket={srv.ticket(alice)}", headers={"origin": ALLOWED}) as wa, \
+                srv.c.websocket_connect(f"/ws/qd/events?ticket={srv.ticket(bob)}", headers={"origin": ALLOWED}) as wb:
             assert json.loads(wa.receive_text())["type"] == "connected"
             assert json.loads(wb.receive_text())["type"] == "connected"
             assert srv.c.delete(f"{BASE}/sessions/{alice_sid}", headers=_h(root)).status_code == 204
@@ -548,7 +548,7 @@ class TestSocketsCloseWhenSessionEnds:
     def _sid(self, srv: Server, token: str) -> str:
         return srv.c.get(BASE + "/sessions/current", headers=_h(token)).json()["id"]
 
-    @pytest.mark.parametrize("path", ["/ws/qcli/events", "/ws/qcli/logs"])
+    @pytest.mark.parametrize("path", ["/ws/qd/events", "/ws/qd/logs"])
     def test_logout_closes_socket(self, srv: Server, path: str):
         token = srv.root
         ctx, ws = self._open(srv, path, token)
@@ -564,9 +564,9 @@ class TestSocketsCloseWhenSessionEnds:
         alice2 = srv.login("alice", "pass1234")
         sid = self._sid(srv, alice)
         opened = [
-            self._open(srv, "/ws/qcli/events", alice),
-            self._open(srv, "/ws/qcli/logs", alice),
-            self._open(srv, "/ws/qcli/events", alice2),
+            self._open(srv, "/ws/qd/events", alice),
+            self._open(srv, "/ws/qd/logs", alice),
+            self._open(srv, "/ws/qd/events", alice2),
         ]
         try:
             assert srv.c.delete(f"{BASE}/sessions/{sid}", headers=_h(srv.root)).status_code == 204
@@ -587,8 +587,8 @@ class TestSocketsCloseWhenSessionEnds:
     @pytest.mark.parametrize("action", ["disable", "delete"])
     def test_disable_or_delete_user_closes_socket(self, srv: Server, action: str):
         alice = srv.user("alice", ["logs:read"])
-        ctx, ws = self._open(srv, "/ws/qcli/events", alice)
-        lctx, logs = self._open(srv, "/ws/qcli/logs", alice)
+        ctx, ws = self._open(srv, "/ws/qd/events", alice)
+        lctx, logs = self._open(srv, "/ws/qd/logs", alice)
         try:
             if action == "disable":
                 res = srv.c.put(BASE + "/users/alice", headers=_h(srv.root), json={"disabled": True})
@@ -608,7 +608,7 @@ class TestSocketsCloseWhenSessionEnds:
         import time
 
         alice = srv.user("alice")
-        ctx, ws = self._open(srv, "/ws/qcli/events", alice)
+        ctx, ws = self._open(srv, "/ws/qd/events", alice)
         try:
             srv.users.auth_service.options.session_timeout_ms = 1
             time.sleep(0.01)
@@ -677,14 +677,14 @@ class TestEscalation:
 
 class TestDefaultCredentials:
     def test_generated_root_password(self, caplog):
-        result, users = _build(CliUsersBuilder())
+        result, users = _build(QdUsersBuilder())
         with caplog.at_level(logging.WARNING):
             with TestClient(result.app) as c:
                 c.post(BASE + "/sessions", json={"username": "nobody", "password": "x"})  # seeds
                 c.post(BASE + "/sessions", json={"username": "nobody", "password": "x"})
                 records = [r for r in caplog.records if "Generated a one-time password" in r.getMessage()]
                 assert len(records) == 1
-                assert getattr(records[0], "qcli_sensitive", False) is True
+                assert getattr(records[0], "qd_sensitive", False) is True
                 password = re.search(r"'root': (\S+)", records[0].getMessage()).group(1)
                 assert len(password) == 16
                 res = c.post(BASE + "/sessions", json={"username": "root", "password": password})
@@ -693,7 +693,7 @@ class TestDefaultCredentials:
                 assert body["session"]["user"]["mustChangePassword"] is True
                 token = body["token"]
                 # Gated
-                assert_error(c.get("/api/qcli/commands", headers=_h(token)), 403, "password change required")
+                assert_error(c.get("/api/qd/commands", headers=_h(token)), 403, "password change required")
                 assert_error(c.get(BASE + "/users", headers=_h(token)), 403, "password change required")
                 assert_error(c.post(BASE + "/sessions/ws-ticket", headers=_h(token)), 403, "password change required")
                 # Allowed
@@ -704,25 +704,25 @@ class TestDefaultCredentials:
                 assert res.status_code == 204
                 current = c.get(BASE + "/sessions/current", headers=_h(token)).json()
                 assert current["user"]["mustChangePassword"] is False
-                assert c.get("/api/qcli/commands", headers=_h(token)).status_code == 200
+                assert c.get("/api/qd/commands", headers=_h(token)).status_code == 200
                 assert c.delete(BASE + "/sessions/current", headers=_h(token)).status_code == 204
 
     def test_generated_password_not_streamed_to_log_socket(self):
-        from qodalis_cli.services import CliLogSocketManager, WebSocketLogHandler
+        from qodalis_server.services import QdLogSocketManager, WebSocketLogHandler
 
         sent: list[tuple] = []
-        manager = CliLogSocketManager()
+        manager = QdLogSocketManager()
         manager.broadcast_log = lambda *a: sent.append(a)  # type: ignore[assignment]
         handler = WebSocketLogHandler(manager)
         record = logging.LogRecord("x", logging.WARNING, "", 0, "pw %s", ("secret",), None)
-        record.qcli_sensitive = True
+        record.qd_sensitive = True
         handler.emit(record)
         assert sent == []
         handler.emit(logging.LogRecord("x", logging.INFO, "", 0, "Authorization: Bearer abc123", (), None))
         assert "abc123" not in sent[0][1]
 
     def test_weak_explicit_password_warns(self, caplog):
-        result, users = _build(CliUsersBuilder().set_default_admin_password("admin"))
+        result, users = _build(QdUsersBuilder().set_default_admin_password("admin"))
         with caplog.at_level(logging.WARNING):
             with TestClient(result.app) as c:
                 body = c.post(BASE + "/sessions", json={"username": "root", "password": "admin"}).json()
@@ -735,7 +735,7 @@ class TestDefaultCredentials:
         srv.c.put(BASE + "/users/alice/password", headers=_h(root), json={"password": "temp12345"})
         assert srv.c.get(BASE + "/users/alice", headers=_h(root)).json()["mustChangePassword"] is True
         alice = srv.login("alice", "temp12345")
-        assert_error(srv.c.get("/api/qcli/commands", headers=_h(alice)), 403, "password change required")
+        assert_error(srv.c.get("/api/qd/commands", headers=_h(alice)), 403, "password change required")
         assert_error(srv.c.put(BASE + "/users/root/password", headers=_h(alice), json={"password": "x" * 9}), 403)
         srv.c.put(BASE + "/users/alice/password", headers=_h(root), json={"password": "final12345", "temporary": False})
         assert srv.c.get(BASE + "/users/alice", headers=_h(root)).json()["mustChangePassword"] is False
@@ -755,7 +755,7 @@ class TestDefaultCredentials:
 # =========================================================================
 
 
-def _users_app(builder: CliUsersBuilder) -> tuple[FastAPI, Any]:
+def _users_app(builder: QdUsersBuilder) -> tuple[FastAPI, Any]:
     plugin = builder.build()
     app = FastAPI()
     app.include_router(plugin.router, prefix=plugin.prefix)
@@ -768,7 +768,7 @@ def _users_app(builder: CliUsersBuilder) -> tuple[FastAPI, Any]:
 
 class TestBruteForce:
     async def test_lockout_is_atomic_under_concurrency(self):
-        app, plugin = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
+        app, plugin = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
             results = await asyncio.gather(*[
                 c.post(BASE + "/sessions", json={"username": "root", "password": f"wrong{i}"})
@@ -781,7 +781,7 @@ class TestBruteForce:
             assert res.status_code == 429
 
     def test_unknown_users_locked_like_known(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
         c = TestClient(app)
         for _ in range(5):
             assert_error(c.post(BASE + "/sessions", json={"username": "ghost", "password": "x"}), 401, "invalid credentials")
@@ -796,14 +796,14 @@ class TestBruteForce:
             return original(password, encoded, legacy_salt)
 
         monkeypatch.setattr(password_hasher, "verify_password", spy)
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS))
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS))
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
             await c.post(BASE + "/sessions", json={"username": "nobody", "password": "x"})
-        assert calls and all(name.startswith("qcli-pbkdf2") for name in calls)
+        assert calls and all(name.startswith("qd-pbkdf2") for name in calls)
         assert password_hasher._executor._max_workers == 4
 
     def test_per_ip_rate_limit(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(3))
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(3))
         c = TestClient(app)
         for i in range(3):
             c.post(BASE + "/sessions", json={"username": f"u{i}", "password": "x"},
@@ -813,7 +813,7 @@ class TestBruteForce:
                             headers={"X-Forwarded-For": "10.9.9.9"}), 429, "too many requests")
 
     def test_per_ip_rate_limit_trust_proxy(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS)
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS)
                             .set_rate_limit(2).set_trust_proxy())
         c = TestClient(app)
         for _ in range(2):
@@ -825,7 +825,7 @@ class TestBruteForce:
         assert res.status_code == 201
 
     def test_session_remote_address_uses_forwarded_for_with_trust_proxy(self):
-        app, plugin = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_trust_proxy())
+        app, plugin = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_trust_proxy())
         c = TestClient(app)
         res = c.post(BASE + "/sessions", json={"username": "root", "password": ROOT_PASS},
                      headers={"X-Forwarded-For": "203.0.113.7, 10.0.0.1"})
@@ -838,7 +838,7 @@ class TestBruteForce:
         assert logins[0]["metadata"]["remoteAddress"] == "10.0.0.1"
 
     def test_spoofed_leftmost_forwarded_for_does_not_bypass_rate_limit(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS)
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS)
                             .set_rate_limit(2).set_trust_proxy())
         c = TestClient(app)
         for i in range(2):
@@ -849,11 +849,11 @@ class TestBruteForce:
 
     @pytest.mark.parametrize("trust,values,expected", XFF_CASES)
     def test_client_ip_hop_semantics(self, trust, values, expected):
-        plugin = CliUsersBuilder().set_trust_proxy(trust).build()
+        plugin = QdUsersBuilder().set_trust_proxy(trust).build()
         assert plugin.auth_service.client_ip(_xff_request(values)) == expected
 
     def test_rate_limit_covers_verify_and_self_password_change(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(3))
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(3))
         c = TestClient(app)
         token = c.post(BASE + "/sessions", json={"username": "root", "password": ROOT_PASS}).json()["token"]
         c.post(BASE + "/users/root/verify-password", headers=_h(token), json={"password": ROOT_PASS})
@@ -881,7 +881,7 @@ class TestBruteForce:
 
     def test_absolute_session_lifetime(self):
         import time
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS)
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS)
                             .set_max_session_lifetime(300).set_session_timeout(60_000))
         c = TestClient(app)
         body = c.post(BASE + "/sessions", json={"username": "root", "password": ROOT_PASS}).json()
@@ -912,7 +912,7 @@ class TestTokens:
         with caplog.at_level(logging.DEBUG):
             token = srv.root
             ticket = srv.ticket(token)
-            with srv.c.websocket_connect(f"/ws/qcli/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
+            with srv.c.websocket_connect(f"/ws/qd/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
                 ws.receive_text()
             audit = json.dumps(srv.c.get(BASE + "/audit", headers=_h(token)).json())
         assert token not in audit and ticket not in audit and ROOT_PASS not in audit
@@ -996,7 +996,7 @@ class TestValidation:
         assert srv.c.get(BASE + "/audit", headers=_h(root)).status_code == 200
 
     async def test_chunked_body_limit_stops_reading(self):
-        app, _ = _users_app(CliUsersBuilder().set_default_admin_password(ROOT_PASS))
+        app, _ = _users_app(QdUsersBuilder().set_default_admin_password(ROOT_PASS))
         sent = 0
 
         async def body():
@@ -1078,16 +1078,16 @@ class TestAdapterErrors:
         def adapter(request):
             raise cls(status_code=418, detail="adapter refused")
 
-        result, _ = _build(CliUsersBuilder().set_auth_adapter(adapter))
+        result, _ = _build(QdUsersBuilder().set_auth_adapter(adapter))
         with TestClient(result.app) as c:
-            assert_error(c.get("/api/qcli/commands"), 418, "adapter refused")
+            assert_error(c.get("/api/qd/commands"), 418, "adapter refused")
 
 
 class TestCsrf:
     @pytest.fixture()
     def ext(self):
         result, users = _build(
-            CliUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED],
+            QdUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED],
         )
         with TestClient(result.app) as c:
             yield c
@@ -1097,20 +1097,20 @@ class TestCsrf:
         assert_error(res, 403, "origin not allowed")
         res = ext.post(BASE + "/groups", headers={"x-user": "boss", "origin": "http://evil.test"}, json={"name": "g1"})
         assert_error(res, 403, "origin not allowed")
-        res = ext.post("/api/qcli/execute", headers={"x-user": "boss"}, json={"command": "echo"})
+        res = ext.post("/api/qd/execute", headers={"x-user": "boss"}, json={"command": "echo"})
         assert_error(res, 403, "origin not allowed")
 
     def test_allowed_origin_or_reads_pass(self, ext: TestClient):
         res = ext.post(BASE + "/groups", headers={"x-user": "boss", "origin": ALLOWED}, json={"name": "g1"})
         assert res.status_code == 201
         assert ext.get(BASE + "/groups", headers={"x-user": "boss"}).status_code == 200
-        res = ext.post("/api/qcli/execute", headers={"x-user": "boss", "origin": ALLOWED}, json={"command": "echo"})
+        res = ext.post("/api/qd/execute", headers={"x-user": "boss", "origin": ALLOWED}, json={"command": "echo"})
         assert res.status_code == 200
 
     def test_adapter_ticket_flow(self, ext: TestClient):
         res = ext.post(BASE + "/sessions/ws-ticket", headers={"x-user": "boss", "origin": ALLOWED})
         ticket = res.json()["ticket"]
-        with ext.websocket_connect(f"/ws/qcli/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
+        with ext.websocket_connect(f"/ws/qd/events?ticket={ticket}", headers={"origin": ALLOWED}) as ws:
             assert json.loads(ws.receive_text())["type"] == "connected"
 
 
@@ -1138,9 +1138,9 @@ class _StubBuilder:
 class TestAdminViaUsers:
     @pytest.fixture()
     def admin(self):
-        result, users = _build(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
+        result, users = _build(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000))
         admin_plugin = (
-            CliAdminBuilder()
+            QdAdminBuilder()
             .set_credentials("dashadmin", "dashpass")
             .set_users_plugin(users)
             .build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager,
@@ -1178,7 +1178,7 @@ class TestAdminViaUsers:
 
 class TestAdminStandalone:
     def _client(self, trust_proxy: bool = False) -> TestClient:
-        builder = CliAdminBuilder().set_credentials("dashadmin", "dashpass")
+        builder = QdAdminBuilder().set_credentials("dashadmin", "dashpass")
         if trust_proxy:
             builder.set_trust_proxy()
         plugin = builder.build(AdminBuildDeps(registry=_StubRegistry(), event_socket_manager=_StubSockets(),
@@ -1265,10 +1265,10 @@ class TestSameOrigin:
 
     def test_dashboard_login_same_origin(self):
         result, users = _build(
-            CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
+            QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000),
             allowed_origins=[ALLOWED],
         )
-        admin_plugin = CliAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
+        admin_plugin = QdAdminBuilder().set_users_plugin(users).build(AdminBuildDeps(
             registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
         result.mount_plugin(admin_plugin)
         with TestClient(result.app) as c:
@@ -1282,14 +1282,14 @@ class TestSameOrigin:
 
     @pytest.fixture()
     def ext(self):
-        result, _ = _build(CliUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED])
+        result, _ = _build(QdUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED])
         with TestClient(result.app) as c:
             yield c
 
     def test_csrf_same_origin_passes(self, ext: TestClient):
         res = ext.post(BASE + "/groups", headers={"x-user": "boss", "origin": SELF}, json={"name": "g1"})
         assert res.status_code == 201, res.text
-        res = ext.post("/api/qcli/execute", headers={"x-user": "boss", "origin": SELF}, json={"command": "echo"})
+        res = ext.post("/api/qd/execute", headers={"x-user": "boss", "origin": SELF}, json={"command": "echo"})
         assert res.status_code == 200, res.text
         res = ext.post(BASE + "/sessions/ws-ticket", headers={"x-user": "boss", "origin": SELF})
         assert res.status_code == 201, res.text
@@ -1302,11 +1302,11 @@ class TestSameOrigin:
     def test_csrf_forwarded_headers_need_trust_proxy(self):
         fwd = {"x-user": "boss", "origin": "https://cli.example.com",
                "x-forwarded-proto": "https", "x-forwarded-host": "cli.example.com"}
-        result, _ = _build(CliUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED])
+        result, _ = _build(QdUsersBuilder().set_auth_adapter(_adapter), allowed_origins=[ALLOWED])
         with TestClient(result.app) as c:
             assert_error(c.post(BASE + "/groups", headers=fwd, json={"name": "g1"}), 403, "origin not allowed")
         result, _ = _build(
-            CliUsersBuilder().set_auth_adapter(_adapter).set_trust_proxy(), allowed_origins=[ALLOWED],
+            QdUsersBuilder().set_auth_adapter(_adapter).set_trust_proxy(), allowed_origins=[ALLOWED],
         )
         with TestClient(result.app) as c:
             assert c.post(BASE + "/groups", headers=fwd, json={"name": "g1"}).status_code == 201
@@ -1314,15 +1314,15 @@ class TestSameOrigin:
     def test_ws_same_origin_passes(self):
         result, _ = _build(allowed_origins=[ALLOWED])
         with TestClient(result.app) as c:
-            with c.websocket_connect("/ws/qcli/events", headers={"origin": SELF}) as ws:
+            with c.websocket_connect("/ws/qd/events", headers={"origin": SELF}) as ws:
                 assert json.loads(ws.receive_text())["type"] == "connected"
             # another origin is refused before the handshake (HTTP 403)
             with pytest.raises(WebSocketDenialResponse) as exc:
-                with c.websocket_connect("/ws/qcli/events", headers={"origin": "http://testserver:9"}):
+                with c.websocket_connect("/ws/qd/events", headers={"origin": "http://testserver:9"}):
                     pass
             assert exc.value.status_code == 403
 
     def test_ws_same_origin_with_ticket(self, srv: Server):
         ticket = srv.ticket(srv.root)
-        with srv.c.websocket_connect(f"/ws/qcli/events?ticket={ticket}", headers={"origin": SELF}) as ws:
+        with srv.c.websocket_connect(f"/ws/qd/events?ticket={ticket}", headers={"origin": SELF}) as ws:
             assert json.loads(ws.receive_text())["type"] == "connected"

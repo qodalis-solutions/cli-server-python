@@ -1,5 +1,5 @@
 """The AWS Secrets Manager backend (spec 1b.8) against a fake service that checks the SigV4 signature of every request: listing in pages, typed content,
-versions, writes, throttling and every way the service fails.  Ported from cli-server-node ``src/__tests__/secrets-aws.test.ts``."""
+versions, writes, throttling and every way the service fails.  Ported from server-node ``src/__tests__/secrets-aws.test.ts``."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import pytest
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_secrets_aws import AWS_BACKEND_ID, aws_secrets_backend, aws_setting_definitions, sign_v4
-from qodalis_cli_server_abstractions import CliSecretBackendContext
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_secrets_aws import AWS_BACKEND_ID, aws_secrets_backend, aws_setting_definitions, sign_v4
+from qodalis_server_abstractions import QdSecretBackendContext
 
 from .fake_http import FakeHttp
 
@@ -134,8 +134,8 @@ async def _sleep(seconds: float) -> None:
     sleeps.append(seconds)
 
 
-def context(**over) -> CliSecretBackendContext:
-    return CliSecretBackendContext(**{"mount": "aws", "read_only": False, "timeout_ms": 2000, **over})
+def context(**over) -> QdSecretBackendContext:
+    return QdSecretBackendContext(**{"mount": "aws", "read_only": False, "timeout_ms": 2000, **over})
 
 
 def connect(f: Fake, settings: dict | None = None, ctx: dict | None = None, env: dict | None = None):
@@ -256,9 +256,9 @@ class TestTheAwsSecretsManagerBackend:
 class TestThePluginEntry:
     async def test_registers_the_backend_on_the_server(self, tmp_path):
         from fastapi.testclient import TestClient
-        from qodalis_cli_secrets_aws import plugin as entry
+        from qodalis_server_secrets_aws import plugin as entry
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path)))
         cli.builder.add_plugin(entry)
         with TestClient(cli.app):
             assert cli.builder.secret_backends["aws-secrets-manager"].title

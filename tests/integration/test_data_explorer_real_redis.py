@@ -16,8 +16,8 @@ from urllib.parse import quote, urlparse
 import pytest
 import redis as sync_redis
 
-from qodalis_cli_data_explorer_redis import RedisDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_redis import RedisDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import execute_confirming, RealServer, first_set, includes, real_server, rid, text_of, start_server_with
 
@@ -396,7 +396,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": "LRANGE it_py_list 0 -1", "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()

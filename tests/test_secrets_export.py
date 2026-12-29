@@ -9,9 +9,9 @@ import re
 from contextlib import contextmanager
 from pathlib import Path
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_transfer import open_export_file
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_transfer import open_export_file
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -35,7 +35,7 @@ class Api:
         return self.c.request(method.upper(), f"{S}{url}", headers={"Authorization": f"Bearer {self.t[who]}"}, **({} if body is None else {"json": body}))
 
     @property
-    def vault(self) -> CliSecrets:
+    def vault(self) -> QdSecrets:
         return self.cli.builder.secrets
 
 
@@ -68,10 +68,10 @@ class TestExportAndRestoreThroughTheApi:
             assert a.call("post", "/export", "admin", {"passphrase": PASS, "paths": "prod"}).status_code == 400
             res = a.call("post", "/export", "admin", {"passphrase": PASS})
             assert res.status_code == 200
-            assert re.match(r"^application/vnd\.qcli\.secrets", res.headers["content-type"])
-            assert re.match(r'^attachment; filename="secrets-\d{4}-\d{2}-\d{2}\.qcli"$', res.headers["content-disposition"])
+            assert re.match(r"^application/vnd\.qd\.secrets", res.headers["content-type"])
+            assert re.match(r'^attachment; filename="secrets-\d{4}-\d{2}-\d{2}\.qd"$', res.headers["content-disposition"])
             assert res.headers["cache-control"] == "no-store"
-            assert res.headers["x-qcli-secrets-count"] == "4"
+            assert res.headers["x-qd-secrets-count"] == "4"
             text = res.text
             # The file is base64 of random bytes: a short bare value ("ann", the username) is found in it by chance about once in 400 files, so the values
             # are looked for in the quoted forms a plaintext JSON would hold (quotes are not in the base64 alphabet), and the file is only its four parts
@@ -202,7 +202,7 @@ class TestExportAndRestoreThroughTheApi:
     def test_a_file_that_opens_but_holds_no_secrets_is_a_400_naming_the_file(self, tmp_path):
         import asyncio
 
-        from qodalis_cli.secrets.secret_transfer import seal_export_file
+        from qodalis_server.secrets.secret_transfer import seal_export_file
 
         with server(tmp_path, "a") as a:
             for plain in ["not json", json.dumps({"format": 2, "items": []}), json.dumps({"format": 1})]:
@@ -268,7 +268,7 @@ class TestExportAndRestoreThroughTheApi:
                 assert vault.describe_sync("api-key").version == 1
                 assert vault.describe_sync("prod/db") is None
                 assert vault.describe_sync("docs/notes") is None
-                again = CliSecrets(store=JsonFileSecretStore(os.path.join(b.data_dir, "secrets.json")), keys=vault._keys, logger=vault._logger)
+                again = QdSecrets(store=JsonFileSecretStore(os.path.join(b.data_dir, "secrets.json")), keys=vault._keys, logger=vault._logger)
                 await again.start()
                 try:
                     assert again.describe_sync("prod/db") is None

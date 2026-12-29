@@ -8,8 +8,8 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli_jobs.definitions.job_yaml import read_job_yaml, write_job_yaml
-from qodalis_cli_jobs.definitions.model import canonicalize_job, validate_job
+from qodalis_server_jobs.definitions.job_yaml import read_job_yaml, write_job_yaml
+from qodalis_server_jobs.definitions.model import canonicalize_job, validate_job
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "flows")
 with open(os.path.join(FIXTURES, "2026-12-24-jobs-definition-vectors.json"), encoding="utf-8") as f:

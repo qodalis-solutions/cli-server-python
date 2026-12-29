@@ -11,10 +11,10 @@ from typing import Any, Awaitable, Callable, Optional
 
 import pytest
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.sql_store import SqlFlowsStore
-from qodalis_cli_flows.store import FlowNameTakenError, PageRequest
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.sql_store import SqlFlowsStore
+from qodalis_server_flows.store import FlowNameTakenError, PageRequest
 
 T0 = datetime(2026, 12, 24, 10, 0, 0, tzinfo=timezone.utc)
 
@@ -106,7 +106,7 @@ async def store(request):
         yield sql
         await close_db(db)
         return
-    from qodalis_cli_databases.plugin import open_connection  # pragma: no cover - needs a PostgreSQL
+    from qodalis_server_databases.plugin import open_connection  # pragma: no cover - needs a PostgreSQL
 
     prefix = f"T{os.urandom(3).hex()}"  # pragma: no cover
     connection, close = await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "")  # pragma: no cover
@@ -696,7 +696,7 @@ async def close_db(db) -> None:
 
 
 class Recording:
-    """A ``CliSqlConnection`` that records every statement a store sends; ``after(sql, rows)`` runs once a statement answered and may
+    """A ``QdSqlConnection`` that records every statement a store sends; ``after(sql, rows)`` runs once a statement answered and may
     replace its rows (to let another store act, or to hide a row)."""
 
     def __init__(self, inner: Any, after: Optional[Callable[[str, list], Awaitable[Optional[list]]]] = None) -> None:
@@ -839,12 +839,12 @@ async def test_the_runs_table_has_the_indexes_of_the_contract_including_created_
     db = sqlite3.connect(":memory:", check_same_thread=False)
     sql = SqlFlowsStore(sqlite_adapter(db))
     await sql.ready()
-    names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QcliFlowRuns' AND name LIKE 'IX_%'"))
-    assert names == ["IX_QcliFlowRuns_CompletedAt", "IX_QcliFlowRuns_CreatedAt", "IX_QcliFlowRuns_FlowId_CreatedAt", "IX_QcliFlowRuns_Status_CreatedAt", "IX_QcliFlowRuns_Status_FlowId", "IX_QcliFlowRuns_Status_WakeAt"]
+    names = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'QdFlowRuns' AND name LIKE 'IX_%'"))
+    assert names == ["IX_QdFlowRuns_CompletedAt", "IX_QdFlowRuns_CreatedAt", "IX_QdFlowRuns_FlowId_CreatedAt", "IX_QdFlowRuns_Status_CreatedAt", "IX_QdFlowRuns_Status_FlowId", "IX_QdFlowRuns_Status_WakeAt"]
     uniques = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'UX_%'"))
-    assert uniques == ["UX_QcliFlowActions_Name", "UX_QcliFlowHooks_FlowId", "UX_QcliFlowRuns_DedupKey", "UX_QcliFlowTasks_Visit", "UX_QcliFlows_Name"]
-    plan = " ".join(r[3] for r in db.execute('EXPLAIN QUERY PLAN SELECT "Id" FROM "QcliFlowRuns" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 20'))
-    assert "IX_QcliFlowRuns_CreatedAt" in plan
+    assert uniques == ["UX_QdFlowActions_Name", "UX_QdFlowHooks_FlowId", "UX_QdFlowRuns_DedupKey", "UX_QdFlowTasks_Visit", "UX_QdFlows_Name"]
+    plan = " ".join(r[3] for r in db.execute('EXPLAIN QUERY PLAN SELECT "Id" FROM "QdFlowRuns" ORDER BY "CreatedAt" DESC, "Id" DESC LIMIT 20'))
+    assert "IX_QdFlowRuns_CreatedAt" in plan
     await close_db(db)
 
 
@@ -898,8 +898,8 @@ async def test_a_runs_list_filtered_by_statuses_is_a_union_of_one_indexed_query_
     for statement in [*lists, *counts]:
         # One branch per status; the plan never walks the whole runs table: every branch searches it by an index
         plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + statement, ["queued"] * statement.count("?"))]
-        assert not any(d.startswith("SCAN QcliFlowRuns") and "USING" not in d for d in plan), plan
-        assert len([d for d in plan if d.startswith("SEARCH QcliFlowRuns USING")]) >= statement.count("UNION ALL"), plan
+        assert not any(d.startswith("SCAN QdFlowRuns") and "USING" not in d for d in plan), plan
+        assert len([d for d in plan if d.startswith("SEARCH QdFlowRuns USING")]) >= statement.count("UNION ALL"), plan
     await close_db(db)
 
 
@@ -915,11 +915,11 @@ async def test_cancelling_a_waiting_run_sets_its_wake_at_to_the_epoch(store):
     assert ids(await claim(store, at(1))) == [waiting["id"]]
 
 
-async def test_the_migration_source_is_qcli_flows_and_the_tables_follow_the_prefix_options():
+async def test_the_migration_source_is_qd_flows_and_the_tables_follow_the_prefix_options():
     db = sqlite3.connect(":memory:", check_same_thread=False)
     sql = SqlFlowsStore(sqlite_adapter(db), table_prefix="Acme")
     await sql.ready()
-    assert sql.migration_source.name == "qcli-flows"
+    assert sql.migration_source.name == "qd-flows"
     assert sql.names == {"Flows": "AcmeFlows", "FlowVersions": "AcmeFlowVersions", "FlowRuns": "AcmeFlowRuns", "FlowRunSteps": "AcmeFlowRunSteps", "FlowActions": "AcmeFlowActions", "FlowTasks": "AcmeFlowTasks", "FlowTaskActors": "AcmeFlowTaskActors", "FlowHooks": "AcmeFlowHooks", "FlowEventWaits": "AcmeFlowEventWaits"}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Acme%'")}
     assert set(sql.names.values()) <= tables  # and the databases plugin's history tables (the same prefix)
@@ -1318,7 +1318,7 @@ async def test_max_concurrent_runs_holds_across_instances_claims_at_once_on_thre
     claims exactly three runs (never more: the limit; never fewer: a claim that waited for the lock must see what the first one took)."""
     import asyncio
 
-    from qodalis_cli_databases.plugin import open_connection
+    from qodalis_server_databases.plugin import open_connection
 
     prefix = f"T{os.urandom(3).hex()}"
     opened = [await open_connection("postgres", os.environ["FLOWS_TEST_PG"], "") for _ in range(3)]

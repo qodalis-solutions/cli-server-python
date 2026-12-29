@@ -1,6 +1,6 @@
 """One call per cached step (contract 40): concurrent first runs of one key make one upstream call and the others read the stored result, through
 ``get_or_create`` with the store's lock; a failed call is not stored and the next waiter calls; the wait is bounded by the step's timeout; with the
-store unavailable the step calls without the lock.  Memory store here; two caches over one real Redis (``QCLI_TEST_REDIS``) at the end."""
+store unavailable the step calls without the lock.  Memory store here; two caches over one real Redis (``QD_TEST_REDIS``) at the end."""
 
 from __future__ import annotations
 
@@ -19,11 +19,11 @@ from typing import Any, Iterator, Optional
 
 import pytest
 
-from qodalis_cli.cache import CliCache, CliCachePluginService
-from qodalis_cli_flows.steps.step_cache import with_step_cache
-from qodalis_cli_flows.steps.step_cache_key import StepCacheKey
-from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort, guarded_fetch
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server.cache import QdCache, QdCachePluginService
+from qodalis_server_flows.steps.step_cache import with_step_cache
+from qodalis_server_flows.steps.step_cache_key import StepCacheKey
+from qodalis_server_abstractions import QdCaller, FlowContext, FlowStepContext, FlowStepError, FlowStepPort, guarded_fetch
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 from .flows_api_helpers import Rig, rig
 
@@ -211,13 +211,13 @@ def step_ctx(timeout_ms: int = 5000, key: str = "k") -> FlowStepContext:
 
     return FlowStepContext(
         config={"cache": {"key": key, "ttlSeconds": 60}}, context=FlowContext(trigger={"kind": "manual", "input": {}, "data": {}}, steps={}, vars={}, run={"id": "r"}, flow={"id": "f1", "name": "x", "version": 1}),
-        idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=CliCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
+        idempotency_key="r:n:1", cancellation_event=asyncio.Event(), caller=QdCaller(user_id="flow:x", user_name="flow:x", permissions=[]), logger=Logger(),
         now=lambda: datetime.now(timezone.utc), flow={"id": "f1", "name": "x", "version": 1}, run_id="r", node_id="n", timeout_ms=timeout_ms)
 
 
 def wrapper_rig(store: Any):
-    cache = CliCache(store)
-    service = CliCachePluginService(cache)
+    cache = QdCache(store)
+    service = QdCachePluginService(cache)
     steps = service.namespace("flows.steps")
     holder = StepCacheKey(lambda: service.namespace("flows.steps-key", private=True))
     return cache, steps, holder.get
@@ -270,16 +270,16 @@ async def test_a_cache_that_fails_after_the_call_succeeded_returns_the_result_an
 
 # ------------------------------------------------------------------ two caches on one Redis
 
-REDIS = os.environ.get("QCLI_TEST_REDIS")
+REDIS = os.environ.get("QD_TEST_REDIS")
 
 
-@pytest.mark.skipif(not REDIS, reason="QCLI_TEST_REDIS is not set")
+@pytest.mark.skipif(not REDIS, reason="QD_TEST_REDIS is not set")
 async def test_15_concurrent_first_runs_on_each_of_two_caches_over_one_redis_call_upstream_once_a_failed_call_is_not_stored_and_the_next_waiter_calls():
     import redis.asyncio as aioredis
 
-    from qodalis_cli_cache_redis import RedisCacheStore
+    from qodalis_server_cache_redis import RedisCacheStore
 
-    prefix = "qcli:test:onecall:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
+    prefix = "qd:test:onecall:" + "".join(random.choices(string.ascii_lowercase + string.digits, k=8)) + ":"
     stores = []
 
     def copy():

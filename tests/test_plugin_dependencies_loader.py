@@ -14,13 +14,13 @@ from typing import Any, Callable, Optional
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.models.cli_installed_plugin import CliInstalledPlugin
-from qodalis_cli_server_abstractions import CliPluginEntryInfo
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.models.qd_installed_plugin import QdInstalledPlugin
+from qodalis_server_abstractions import QdPluginEntryInfo
 
 from .server_plugin_helpers import forget_fixture_modules, read_installed, write_installed
 
-MODULE_PREFIX = "qcli_deps_"
+MODULE_PREFIX = "qd_deps_"
 
 
 def _forget() -> None:
@@ -38,7 +38,7 @@ def _clean_modules():
 
 def start(tmp_path: Any, configure: Any = None, data_dir: Optional[str] = None) -> Any:
     """A server whose plugins are loaded (the app's startup ran)."""
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         data_dir=data_dir or str(tmp_path / "data"), configure=configure, allow_anonymous_admin=True,
     ))
     with TestClient(result.app):
@@ -54,8 +54,8 @@ def entry(log: list[str], plugin_id: str, *, order: Optional[int] = None, run: O
         log.append(plugin_id)
         return run(context) if run else None
 
-    create_plugin.plugin = CliPluginEntryInfo(
-        id=plugin_id, package=f"acme-cli-server-plugin-{plugin_id}", version=version, **declared,
+    create_plugin.plugin = QdPluginEntryInfo(
+        id=plugin_id, package=f"acme-server-plugin-{plugin_id}", version=version, **declared,
     )
     if order is not None:
         create_plugin.order = order
@@ -87,7 +87,7 @@ def test_loads_a_dependency_first_and_lists_the_declarations_the_statuses_and_th
     ]
     contacts = state_of(result, "contacts")
     assert (contacts["status"], contacts["provides"], contacts["dependents"]) == ("loaded", ["contacts.directory"], ["store"])
-    listed = installed_of(result, "acme-cli-server-plugin-contacts")
+    listed = installed_of(result, "acme-server-plugin-contacts")
     assert (listed["pluginId"], listed["provides"], listed["dependents"]) == ("contacts", ["contacts.directory"], ["store"])
     assert "status" not in listed
 
@@ -99,7 +99,7 @@ def test_a_missing_or_incompatible_dependency_needs_dependencies_nothing_registe
         name = "store"
         processors: list[Any] = []
 
-    with caplog.at_level(logging.WARNING, logger="qodalis_cli.server_plugins"):
+    with caplog.at_level(logging.WARNING, logger="qodalis_server.server_plugins"):
         result = start(tmp_path, lambda b: (
             b.add_plugin(entry(
                 log, "store", requires={"contacts": "*", "media": ">=2"}, optional={"search": "*"}, run=lambda c: StoreModule(),
@@ -116,12 +116,12 @@ def test_a_missing_or_incompatible_dependency_needs_dependencies_nothing_registe
         # kept in the state, never listed as a problem
         ("search", "missing", None, "needs search: not installed"),
     ]
-    listed = installed_of(result, "acme-cli-server-plugin-store")
+    listed = installed_of(result, "acme-server-plugin-store")
     assert (listed["status"], listed["pluginId"]) == ("needs-dependencies", "store")
     note = result.notifications.get("plugin.needs-dependencies:store")
     assert (note["kind"], note["severity"], note["title"], note["message"], note["link"]) == (
         "plugin", "warning", "Plugin store needs other plugins",
-        "needs contacts: not installed\nneeds media >=2: 1.1.0 is installed", "/plugins/acme-cli-server-plugin-store",
+        "needs contacts: not installed\nneeds media >=2: 1.1.0 is installed", "/plugins/acme-server-plugin-store",
     )
     assert [d["id"] for d in note["data"]["dependencies"]] == ["contacts", "media"]
     # the log line lists what blocks it only (search is optional)
@@ -170,7 +170,7 @@ def test_the_effective_order_a_dependency_of_an_early_plugin_loads_before_it(tmp
 def test_a_host_package_satisfies_a_requirement_its_python_version_is_checked(tmp_path):
     log: list[str] = []
     result = start(tmp_path, lambda b: (
-        b.add_installed_plugin(CliInstalledPlugin(id="qodalis-cli-server-plugin-contacts", name="Contacts", version="1.0.0b35")),
+        b.add_installed_plugin(QdInstalledPlugin(id="qodalis-server-plugin-contacts", name="Contacts", version="1.0.0b35")),
         b.add_plugin(entry(log, "portal", requires={"contacts": ">=1.0"})),
         b.add_plugin(entry(log, "newer", requires={"contacts": ">=1.0.0-beta.40"})),
     ))
@@ -208,7 +208,7 @@ def test_context_provide_shares_a_service_and_context_plugin_describes_plugins_a
     def store(c: Any) -> None:
         seen["search"] = c.plugin("search")
         seen["broken"] = c.plugin("broken")
-        seen["core"] = c.plugin("qodalis-cli-server")
+        seen["core"] = c.plugin("qodalis-server")
         seen["unknown"] = c.plugin("nope")
         seen["later"] = c.plugin("late")
         seen["service"] = c.services.get("search.index").query()
@@ -218,7 +218,7 @@ def test_context_provide_shares_a_service_and_context_plugin_describes_plugins_a
     def boom(c: Any) -> None:
         raise RuntimeError("boom")
 
-    with caplog.at_level(logging.WARNING, logger="qcli.plugin.store"):
+    with caplog.at_level(logging.WARNING, logger="qd.plugin.store"):
         start(tmp_path, lambda b: (
             b.add_plugin(entry(log, "search", provides=["search.index"], run=lambda c: c.provide("search.index", Index()))),
             b.add_plugin(entry(log, "broken", run=boom)),
@@ -227,7 +227,7 @@ def test_context_provide_shares_a_service_and_context_plugin_describes_plugins_a
         ))
     assert (seen["search"].id, seen["search"].version, seen["search"].status) == ("search", "1.0.0", "loaded")
     assert (seen["broken"].id, seen["broken"].version, seen["broken"].status) == ("broken", "1.0.0", "failed")
-    assert (seen["core"].id, seen["core"].status) == ("qodalis-cli-server", "loaded")
+    assert (seen["core"].id, seen["core"].status) == ("qodalis-server", "loaded")
     assert seen["unknown"] is None
     assert seen["later"] is None
     assert seen["service"] == 42
@@ -241,7 +241,7 @@ def test_without_declarations_nothing_new_is_listed(tmp_path):
     state = state_of(result, "plain")
     for key in ("requires", "optional", "requiresCapability", "provides", "dependencies", "dependents"):
         assert key not in state
-    assert installed_of(result, "acme-cli-server-plugin-plain")["pluginId"] == "plain"
+    assert installed_of(result, "acme-server-plugin-plain")["pluginId"] == "plain"
 
 
 # --------------------------------------------------------------------------- installed.json
@@ -253,7 +253,7 @@ def plugins_dir(data_dir: str) -> str:
 
 def record(name: str, version: str = "1.0.0", **extra: Any) -> dict[str, Any]:
     return {
-        "name": name, "package": f"qcli-deps-{name}", "version": version, "integrity": "sha256-test",
+        "name": name, "package": f"qd-deps-{name}", "version": version, "integrity": "sha256-test",
         "installedAt": "2026-12-02T10:00:00.000Z", "installedBy": "admin", **extra,
     }
 
@@ -274,13 +274,13 @@ def write_package(data_dir: str, name: str, version: str, plugin_info: Optional[
         code.append(f"plugin = {plugin_info!r}")
     with open(os.path.join(directory, module, "__init__.py"), "w") as f:
         f.write("\n".join(code) + "\n")
-    dist = f"qcli-deps-{name}"
+    dist = f"qd-deps-{name}"
     info = os.path.join(directory, f"{dist.replace('-', '_')}-{version}.dist-info")
     os.makedirs(info, exist_ok=True)
     with open(os.path.join(info, "METADATA"), "w") as f:
         f.write(f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n")
     with open(os.path.join(info, "entry_points.txt"), "w") as f:
-        f.write(f"[qodalis_cli.plugins]\n{name} = {module}:create_plugin\n")
+        f.write(f"[qodalis_server.plugins]\n{name} = {module}:create_plugin\n")
     with open(os.path.join(info, "RECORD"), "w") as f:
         f.write(f"{module}/__init__.py,,\n")
 
@@ -334,7 +334,7 @@ def test_a_plugin_requiring_an_installed_package_that_cannot_be_prepared_is_not_
 
 def test_a_field_of_the_entry_wins_over_the_record(tmp_path):
     data_dir = str(tmp_path / "data")
-    write_package(data_dir, "store", "1.0.0", {"id": "store", "package": "qcli-deps-store", "requires": {}})
+    write_package(data_dir, "store", "1.0.0", {"id": "store", "package": "qd-deps-store", "requires": {}})
     write_installed(plugins_dir(data_dir), [record("store", requires={"contacts": "*"}, provides=["shop"])])
     result = start(tmp_path, data_dir=data_dir)
     store = state_of(result, "store")

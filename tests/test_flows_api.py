@@ -1,4 +1,4 @@
-"""The flows API (``/api/v1/qcli/flows``) through ``create_cli_server``: every route once for success and once for its permission, errors,
+"""The flows API (``/api/v1/qd/flows``) through ``create_qd_server``: every route once for success and once for its permission, errors,
 ETag, events, shutdown (ported from the Node reference ``flows-api.test.ts``)."""
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ def test_errors_reach_http_with_their_status_and_body() -> None:
 
 
 def test_get_steps_has_an_etag_answers_304_to_if_none_match_and_changes_after_a_step_is_registered() -> None:
-    from qodalis_cli_server_abstractions import FlowStepType
+    from qodalis_server_abstractions import FlowStepType
 
     with rig() as r:
         first = r.api("get", "/steps")

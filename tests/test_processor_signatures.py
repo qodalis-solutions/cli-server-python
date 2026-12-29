@@ -19,10 +19,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qodalis_cli import processors as builtin_processors
-from qodalis_cli.abstractions import CliProcessCommand, ICliCommandProcessor
-from qodalis_cli.services import CliCommandExecutorService, CliCommandRegistry
-from qodalis_cli_server_abstractions import is_stream_capable
+from qodalis_server import processors as builtin_processors
+from qodalis_server.abstractions import CliProcessCommand, ICliCommandProcessor
+from qodalis_server.services import CliCommandExecutorService, CliCommandRegistry
+from qodalis_server_abstractions import is_stream_capable
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -41,7 +41,7 @@ def _root_processors() -> list[ICliCommandProcessor]:
     except ImportError:
         pass
     else:
-        from plugins.aws.qodalis_cli_aws import AwsModule
+        from plugins.aws.qodalis_server_aws import AwsModule
 
         roots.extend(AwsModule().processors)
 
@@ -102,7 +102,7 @@ class TestAwsStructuredExecution:
     @pytest.fixture
     def aws(self) -> Any:
         pytest.importorskip("boto3")
-        from plugins.aws.qodalis_cli_aws import AwsModule
+        from plugins.aws.qodalis_server_aws import AwsModule
 
         (processor,) = AwsModule().processors
         return processor

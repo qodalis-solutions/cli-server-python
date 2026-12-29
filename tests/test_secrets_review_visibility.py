@@ -1,5 +1,5 @@
 """Security review, second round: no path tells a hidden secret from a missing one (access check, import preview, activity), the mount summaries follow the
-rules of the vault, ``owner`` is a rules change, and ``name@env`` is no reference (findings 3, 5, 6, 7, 8).  Ported from cli-server-node
+rules of the vault, ``owner`` is a rules change, and ``name@env`` is no reference (findings 3, 5, 6, 7, 8).  Ported from server-node
 ``src/__tests__/secrets-review-visibility.test.ts``."""
 
 from __future__ import annotations
@@ -10,18 +10,18 @@ import urllib.parse
 from typing import Any
 
 import pytest
-from qodalis_cli.secrets.secret_access import SecretPerson
-from qodalis_cli.secrets.secrets_transfer import build_restore
-from qodalis_cli_server_abstractions import (
-    CliSecretBackendCapabilities,
-    CliSecretBackendHealth,
-    CliSecretBackendItem,
-    CliSecretPut,
-    CliSecretSetOptions,
-    ICliSecretBackend,
+from qodalis_server.secrets.secret_access import SecretPerson
+from qodalis_server.secrets.secrets_transfer import build_restore
+from qodalis_server_abstractions import (
+    QdSecretBackendCapabilities,
+    QdSecretBackendHealth,
+    QdSecretBackendItem,
+    QdSecretPut,
+    QdSecretSetOptions,
+    IQdSecretBackend,
     SecretForbiddenError,
 )
-from qodalis_cli_server_abstractions.config import CliConfigSettingDefinition
+from qodalis_server_abstractions.config import QdConfigSettingDefinition
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -36,13 +36,13 @@ USERS = {
 }
 
 
-class FakeBackend(ICliSecretBackend):
+class FakeBackend(IQdSecretBackend):
     id = "fake"
     title = "Fake vault"
-    capabilities = CliSecretBackendCapabilities(write=False, versions=False, list=True)
+    capabilities = QdSecretBackendCapabilities(write=False, versions=False, list=True)
 
     def __init__(self) -> None:
-        D = CliConfigSettingDefinition
+        D = QdConfigSettingDefinition
         self.settings = [
             D(key="address", label="Address", type="string", default="", endpoint=True, validation={"required": True}),
             D(key="token", label="Token", type="secret", default=None, validation={"required": True}),
@@ -51,13 +51,13 @@ class FakeBackend(ICliSecretBackend):
     def connect(self, settings: dict[str, Any], context: Any) -> Any:
         class Client:
             async def health(self):
-                return CliSecretBackendHealth(ok=True)
+                return QdSecretBackendHealth(ok=True)
 
             async def list(self, prefix):
-                return [CliSecretBackendItem(name="one", type="text", value="mounted-value-1")]
+                return [QdSecretBackendItem(name="one", type="text", value="mounted-value-1")]
 
             async def get(self, name):
-                return CliSecretBackendItem(name=name, type="text", value="mounted-value-1") if name == "one" else None
+                return QdSecretBackendItem(name=name, type="text", value="mounted-value-1") if name == "one" else None
 
         return Client()
 
@@ -160,9 +160,9 @@ class TestTheOwnerOfASecretIsPartOfItsRules:
             return "ok"
 
         call = r.client.portal.call
-        assert call(lambda: code(as_writer.preview_put("prod/db2", CliSecretPut(value="preview-value-123", owner="weather")))) == "SecretForbiddenError"
-        assert call(lambda: code(as_writer.put_many([("prod/db2", CliSecretPut(value="batch-value-1234", owner="weather"))]))) == "SecretForbiddenError"
-        assert call(lambda: code(as_writer.set("prod/db2", "set-value-123456", CliSecretSetOptions(owner="weather")))) == "SecretForbiddenError"
+        assert call(lambda: code(as_writer.preview_put("prod/db2", QdSecretPut(value="preview-value-123", owner="weather")))) == "SecretForbiddenError"
+        assert call(lambda: code(as_writer.put_many([("prod/db2", QdSecretPut(value="batch-value-1234", owner="weather"))]))) == "SecretForbiddenError"
+        assert call(lambda: code(as_writer.set("prod/db2", "set-value-123456", QdSecretSetOptions(owner="weather")))) == "SecretForbiddenError"
         restored = call(lambda: build_restore(as_writer, [{"name": "prod/zz", "type": "text", "fields": {"value": "restored-value-12"}, "owner": "weather"}], "writer"))
         assert [row["action"] if isinstance(row, dict) else row.action for row in restored.rows] == ["invalid"]
         assert (vault.describe_sync("prod/db2").owner or None) is None
@@ -177,7 +177,7 @@ class TestTheActivityOfASecretHoldsOnlyItsOwnEntries:
         entries = r.call("get", "/db/-/activity?kind=audit", "admin").json()["items"]
         assert sorted(e["event"] for e in entries) == ["secrets.create", "secrets.reveal"]
         assert not any(e["details"].startswith("db:prod") for e in entries)
-        from qodalis_cli.secrets.secrets_controller import secret_of_audit
+        from qodalis_server.secrets.secrets_controller import secret_of_audit
 
         old = {"timestamp": int(time.time() * 1000), "event": "secrets.reveal", "username": "x", "actor": "x", "details": "db:prod: checking prod"}
         assert secret_of_audit(old) == "db:prod"
@@ -195,7 +195,7 @@ class TestANameWithAtIsNoReference:
         call = r.client.portal.call
         await_ = lambda coro: call(lambda: coro)  # noqa: E731
         await_(vault.set("app/key", "base-key-value-12"))
-        await_(vault.put("app/key@prod", CliSecretPut(value="prod-key-value-12")))
+        await_(vault.put("app/key@prod", QdSecretPut(value="prod-key-value-12")))
         assert vault.get_sync("app/key@prod") is None
         assert vault.get_sync("app/key@prod", None, True) == "prod-key-value-12"
         assert vault.use("flow:f").get_sync("app/key@prod") is None

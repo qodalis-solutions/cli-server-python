@@ -1,15 +1,15 @@
-# qodalis-cli-server-plugin-messaging
+# qodalis-server-plugin-messaging
 
-Messaging for Qodalis servers: `ICliMessaging.send` for email, push and chat through provider plugins, with queued and
+Messaging for Qodalis servers: `IQdMessaging.send` for email, push and chat through provider plugins, with queued and
 retried delivery, provider failover, idempotency keys, templates per key and language, a delivery log, a suppression list, provider
 webhooks and unsubscribe links — the Python port of the contract in
 `web-cli/docs/superpowers/specs/2026-12-14-messaging-plugin-design.md` (the Node and .NET servers have the same API).
 
 ```python
-from qodalis_cli_messaging import CliMessagingBuilder, TemplateDefault
+from qodalis_server_messaging import QdMessagingBuilder, TemplateDefault
 
 plugin = (
-    CliMessagingBuilder()
+    QdMessagingBuilder()
     .use_database(databases, "main")                       # or no database: in memory
     .secret("keep-me-across-restarts").public_url("https://api.example.com")
     .add_template(TemplateDefault("welcome", "email", "Hi {{ name }}", subject="Welcome {{ name | upper }}"))
@@ -41,7 +41,7 @@ decides what to do instead (the reports plugin sends links). Check first with `s
 `GET /providers` reports `attachments` per provider.
 
 A message record and the log keep `attachments: [{name, contentType, size}]` only. The content is stored apart (the
-`QcliMessageAttachments` table, or memory), with the message's retention, so every retry, also after a restart, sends the files
+`QdMessageAttachments` table, or memory), with the message's retention, so every retry, also after a restart, sends the files
 again; for push and chat, which split a send into one message per recipient, each message keeps its own copy. `POST /send` reads its
 request body up to 16 MB, inside the messaging route and so only after the server's authentication let the request through (an
 anonymous request is a 401 before any body is read); the other messaging routes stop at 1 MB (413). Base64 adds a third, so a
@@ -63,7 +63,7 @@ provider by id. Statuses: `queued`, `sending`, `sent`, `delivered`, `bounced`, `
 types and sizes in the list, the bytes at `GET /capture/{id}/attachments/{index}`, `messaging:manage`) and `webhook` (chat,
 HMAC-signed JSON: `{id, channel, to, subject, text, html, data, attachments?}`, each attachment `{name, contentType, size, content}`
 in base64, inside the signed body) are built in; `smtp`, `resend`, `fcm` and
-`telegram` are separate packages that register their types by themselves (entry point group `qodalis_cli.messaging.providers`).
+`telegram` are separate packages that register their types by themselves (entry point group `qodalis_server.messaging.providers`).
 Providers are made in code (`add_provider`, read-only in the Console) or in the Console (stored; secrets sealed with AES-256-GCM
 (`enc1:`) when a `secret` is set, masked as `••••` + the last 4 characters of secrets of 12+ characters; changing an endpoint setting
 needs the secrets again; stored providers never read files). A provider package implements `ProviderType(type, title, channels, settings,
@@ -81,13 +81,13 @@ counts saves.
 
 ## API
 
-`/api/v1/qcli/messaging`: `POST /send` (202), `GET /messages`, `GET /messages/{id}`, `POST /messages/{id}/retry|cancel`, `GET /stats`,
+`/api/v1/qd/messaging`: `POST /send` (202), `GET /messages`, `GET /messages/{id}`, `POST /messages/{id}/retry|cancel`, `GET /stats`,
 `GET /templates`, `GET|PUT|DELETE /templates/{key}/{channel}/{language}`, `POST /templates/preview|test`, `GET|POST /providers`,
 `PUT|DELETE /providers/{id}`, `POST /providers/{id}/test`, `GET|POST /suppressions`, `DELETE /suppressions/{channel}/{address}`,
 `GET|DELETE /capture`, `GET /capture/{id}/attachments/{index}` (`messaging:manage`: the attachment's bytes). Errors are `{error, code?, field?,
 position?}`. Permissions `messaging:send`, `messaging:read` (log, stats, capture; addresses masked, no bodies, no error
 text), `messaging:manage` (everything visible, templates, retry, cancel), `messaging:admin` (providers, suppressions). Anonymous, under
-`/api/qcli/messaging`: `POST /webhooks/{providerId}` (the provider verifies the signature on the raw body) and `GET|POST /unsubscribe?t=`.
+`/api/qd/messaging`: `POST /webhooks/{providerId}` (the provider verifies the signature on the raw body) and `GET|POST /unsubscribe?t=`.
 Event `messaging:status` `{id, channel, status}` (audience `messaging:read`). Audit: `messaging.send`, `messaging.template.*`,
 `messaging.provider.*`, `messaging.suppression.*`, `messaging.retry`, `messaging.cancel`.
 

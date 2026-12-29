@@ -7,9 +7,9 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli_jobs.definitions.job_yaml import read_job_yaml, write_job_yaml
-from qodalis_cli_jobs.definitions.model import validate_job
-from qodalis_cli_server_abstractions.definitions import needs_quotes, resolve_plain
+from qodalis_server_jobs.definitions.job_yaml import read_job_yaml, write_job_yaml
+from qodalis_server_jobs.definitions.model import validate_job
+from qodalis_server_abstractions.definitions import needs_quotes, resolve_plain
 
 EXAMPLES = os.path.join(os.path.dirname(__file__), "fixtures", "flows", "flows-examples")
 FILES = sorted(f for f in os.listdir(EXAMPLES) if f.endswith(".job.yaml"))

@@ -1,2 +1,2 @@
-qodalis-cli-server @ file:../
+qodalis-server @ file:../
 httpx>=0.24

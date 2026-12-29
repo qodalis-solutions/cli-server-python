@@ -1,7 +1,7 @@
 """Clearer settings forms (spec 3b): the hints and choices each plugin declares on its settings, checked through the config service.  Nothing here
 changes a key, a stored value or its meaning: a settings file written by beta.59 loads with the same values.
 
-Ported from cli-server-node ``src/__tests__/settings-forms.test.ts``.  ``fixtures/settings-beta59.json`` is the settings of this branch as they were
+Ported from server-node ``src/__tests__/settings-forms.test.ts``.  ``fixtures/settings-beta59.json`` is the settings of this branch as they were
 before the forms were reworked (built from the definitions, not copied from Node: this server's definitions differ in places)."""
 
 from __future__ import annotations
@@ -12,28 +12,28 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.config import CliConfigChoices, CliConfigRegistry, CliConfigService
-from qodalis_cli_content.plugin import settings as content_settings
-from qodalis_cli_data_explorer.plugin import settings as explorer_settings
-from qodalis_cli_docker.settings import docker_settings
-from qodalis_cli_events_database.plugin import settings as events_db_settings
-from qodalis_cli_flows.plugin import settings as flows_settings
-from qodalis_cli_identity.settings import identity_setting_definitions
-from qodalis_cli_jobs.plugin import settings as jobs_settings
-from qodalis_cli_messaging.plugin import settings as messaging_settings
-from qodalis_cli_reports.plugin import settings as reports_settings
-from qodalis_cli_server_abstractions.config import (
-    CliConfigChoice,
-    CliConfigError,
-    CliConfigSectionDefinition,
-    CliStoredConfigProvider,
+from qodalis_server.config import QdConfigChoices, QdConfigRegistry, QdConfigService
+from qodalis_server_content.plugin import settings as content_settings
+from qodalis_server_data_explorer.plugin import settings as explorer_settings
+from qodalis_server_docker.settings import docker_settings
+from qodalis_server_events_database.plugin import settings as events_db_settings
+from qodalis_server_flows.plugin import settings as flows_settings
+from qodalis_server_identity.settings import identity_setting_definitions
+from qodalis_server_jobs.plugin import settings as jobs_settings
+from qodalis_server_messaging.plugin import settings as messaging_settings
+from qodalis_server_reports.plugin import settings as reports_settings
+from qodalis_server_abstractions.config import (
+    QdConfigChoice,
+    QdConfigError,
+    QdConfigSectionDefinition,
+    QdStoredConfigProvider,
     InMemoryConfigStore,
-    cli_config_condition_holds,
-    cli_config_context,
+    qd_config_condition_holds,
+    qd_config_context,
 )
-from qodalis_cli_tasks.plugin import settings as tasks_settings
+from qodalis_server_tasks.plugin import settings as tasks_settings
 
-CTX = cli_config_context(None, "api")
+CTX = qd_config_context(None, "api")
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "settings-beta59.json"), encoding="utf-8") as _f:
     BETA59 = json.load(_f)
@@ -51,7 +51,7 @@ class Rig:
         return await self.service.update("forms", "main", {"changes": changes}, CTX)
 
     async def errors(self, changes) -> dict[str, str]:
-        with pytest.raises(CliConfigError) as err:
+        with pytest.raises(QdConfigError) as err:
             await self.update(changes)
         return err.value.errors
 
@@ -60,19 +60,19 @@ class Rig:
 
 
 async def rig(settings, lists: dict[str, list[str]] | None = None, stored: dict[str, Any] | None = None) -> Rig:
-    registry = CliConfigRegistry()
+    registry = QdConfigRegistry()
     store = InMemoryConfigStore()
     if stored:
         await store.write("forms", "main", stored)
     registry.set_store(store)
-    provider = CliStoredConfigProvider(id="forms", title="Forms", sections=[CliConfigSectionDefinition(id="main", settings=settings)])
+    provider = QdStoredConfigProvider(id="forms", title="Forms", sections=[QdConfigSectionDefinition(id="main", settings=settings)])
     registry.add(provider)
     registry.start()
     await registry.ready()
-    choices = CliConfigChoices()
+    choices = QdConfigChoices()
     for id_, items in (lists or {}).items():
-        choices.add(id_, lambda request, items=items: [CliConfigChoice(value=v) for v in items])
-    return Rig(provider, CliConfigService(registry, choices=lambda: choices))
+        choices.add(id_, lambda request, items=items: [QdConfigChoice(value=v) for v in items])
+    return Rig(provider, QdConfigService(registry, choices=lambda: choices))
 
 
 class TestDocker:
@@ -91,7 +91,7 @@ class TestDocker:
         for key in ["tlsCa", "tlsCert", "tlsKey", "tlsVerify"]:
             when = d[key].visible_when
             assert when.key == "endpoint"
-            at = lambda endpoint: cli_config_condition_holds(when, lambda _k: endpoint)  # noqa: E731, B023
+            at = lambda endpoint: qd_config_condition_holds(when, lambda _k: endpoint)  # noqa: E731, B023
             assert at("unix:///var/run/docker.sock") is False
             assert at("") is False
             assert at("tcp://host:2376") is True
@@ -197,7 +197,7 @@ class TestTheRest:
         assert [d["database"].group, d["definitionFiles"].group, d["definitionMode"].group, d["maxRunSeconds"].group, d["workerIntervalMs"].group] == ["Storage", "Definitions", "Definitions", "Limits", "Limits"]
         assert [d["maxRunSeconds"].unit, d["maxRunDays"].unit, d["runRetentionDays"].unit, d["workerIntervalMs"].unit] == ["seconds", "days", "days", "ms"]
         mode = d["definitionMode"].visible_when
-        holds = lambda files, dir_: cli_config_condition_holds(mode, lambda k: files if k == "definitionFiles" else dir_)  # noqa: E731
+        holds = lambda files, dir_: qd_config_condition_holds(mode, lambda k: files if k == "definitionFiles" else dir_)  # noqa: E731
         assert holds([], "") is False
         assert holds(["a.flow.yaml"], "") is True
         assert holds([], "flows") is True
@@ -213,7 +213,7 @@ class TestTheRest:
         d = by(reports_settings())
         assert [d[k].group for k in ["database", "maxRows", "filesDir", "definitionFiles", "definitionUrls", "definitionUrlToken", "linkSecret"]] == ["Storage", "Storage", "Storage", "Definitions", "Definitions", "Definitions", "Links"]
         assert d["definitionUrlToken"].visible_when.to_dict() == {"key": "definitionUrls", "notEmpty": True}
-        holds = lambda files, dir_, urls: cli_config_condition_holds(d["definitionMode"].visible_when, lambda k: {"definitionFiles": files, "definitionDirectory": dir_, "definitionUrls": urls}.get(k))  # noqa: E731
+        holds = lambda files, dir_, urls: qd_config_condition_holds(d["definitionMode"].visible_when, lambda k: {"definitionFiles": files, "definitionDirectory": dir_, "definitionUrls": urls}.get(k))  # noqa: E731
         assert [holds([], "", []), holds(["a.json"], "", []), holds([], "reports", []), holds([], "", ["https://x.example/r.json"])] == [False, True, True, True]
         assert d["filesDir"].placeholder == "/var/data/reports"
         assert [d["timeoutSeconds"].unit, d["maxRows"].unit, d["runRetentionDays"].unit] == ["seconds", "rows", "days"]

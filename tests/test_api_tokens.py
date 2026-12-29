@@ -1,4 +1,4 @@
-"""API tokens (users plugin): ``/api/v1/qcli/tokens`` and ``qcli_pat_``
+"""API tokens (users plugin): ``/api/v1/qd/tokens`` and ``qd_pat_``
 bearer authentication."""
 
 from __future__ import annotations
@@ -11,17 +11,17 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli.abstractions import CliCommandProcessor
-from qodalis_cli_users import CliUsersBuilder, InMemoryApiTokenStore
-from qodalis_cli_users.models import ApiToken, now_ms
-from qodalis_cli_users.services.auth_service import hash_token
+from qodalis_server.abstractions import CliCommandProcessor
+from qodalis_server_users import QdUsersBuilder, InMemoryApiTokenStore
+from qodalis_server_users.models import ApiToken, now_ms
+from qodalis_server_users.services.auth_service import hash_token
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 DAY_MS = 24 * 60 * 60 * 1000
-TOKEN_RE = re.compile(r"^qcli_pat_[A-Za-z0-9_-]{43}$")
+TOKEN_RE = re.compile(r"^qd_pat_[A-Za-z0-9_-]{43}$")
 
 
 class DeployProcessor(CliCommandProcessor):
@@ -87,16 +87,16 @@ class Srv:
         return res.json()
 
     def execute(self, token: str, command: str = "echo", value: str = "hi"):
-        return self.c.post("/api/qcli/execute", headers=_h(token), json={"command": command, "value": value})
+        return self.c.post("/api/qd/execute", headers=_h(token), json={"command": command, "value": value})
 
 
-def _make(builder: CliUsersBuilder | None = None) -> tuple[Any, Any]:
+def _make(builder: QdUsersBuilder | None = None) -> tuple[Any, Any]:
     def configure(b):
         b.add_processor(CliEchoCommandProcessor())
         b.add_processor(DeployProcessor())
 
-    result = create_cli_server(CliServerOptions(configure=configure, allowed_origins=["http://allowed.test"]))
-    users = (builder or CliUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    result = create_qd_server(QdServerOptions(configure=configure, allowed_origins=["http://allowed.test"]))
+    users = (builder or QdUsersBuilder()).set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     return result, users
 
@@ -147,7 +147,7 @@ class TestCreate:
         assert_error(res, 400)
 
     def test_never_expiring_when_allowed(self):
-        result, users = _make(CliUsersBuilder().set_allow_non_expiring_tokens())
+        result, users = _make(QdUsersBuilder().set_allow_non_expiring_tokens())
         with TestClient(result.app) as client:
             s = Srv(client, users, result)
             view = s.create(s.root, "forever", expiresInDays=None)["apiToken"]
@@ -310,11 +310,11 @@ class TestTokenAuthentication:
     def test_token_authenticates_everywhere(self, srv: Srv):
         token = srv.create(srv.root)["token"]
         assert srv.execute(token).json()["outputs"][0]["value"] == "hi"
-        assert srv.c.get("/api/qcli/commands", headers=_h(token)).status_code == 200
+        assert srv.c.get("/api/qd/commands", headers=_h(token)).status_code == 200
         assert srv.c.get(BASE + "/users", headers=_h(token)).status_code == 200
 
     def test_unknown_token_401(self, srv: Srv):
-        assert_error(srv.execute("qcli_pat_" + "A" * 43), 401)
+        assert_error(srv.execute("qd_pat_" + "A" * 43), 401)
 
     def test_expired_token_401(self, srv: Srv):
         body = srv.create(srv.root, expiresInDays=1)
@@ -364,9 +364,9 @@ class TestTokenAuthentication:
         assert_error(srv.execute(token), 403, "password change required")
 
     def test_external_adapter_cannot_create(self):
-        from qodalis_cli_users import ExternalAuthResult, User
+        from qodalis_server_users import ExternalAuthResult, User
 
-        result, users = _make(CliUsersBuilder().set_auth_adapter(
+        result, users = _make(QdUsersBuilder().set_auth_adapter(
             lambda req: ExternalAuthResult(user=User(id="ext", name="ext", groups=["users"]))))
         with TestClient(result.app) as client:
             res = client.post(BASE + "/tokens", json={"name": "a"}, headers={"Authorization": "Bearer x"})
@@ -374,7 +374,7 @@ class TestTokenAuthentication:
 
     def test_custom_store(self):
         store = InMemoryApiTokenStore()
-        result, users = _make(CliUsersBuilder().set_api_token_store(store))
+        result, users = _make(QdUsersBuilder().set_api_token_store(store))
         with TestClient(result.app) as client:
             s = Srv(client, users, result)
             s.create(s.root)
@@ -399,7 +399,7 @@ class TestTokenSockets:
     def _open(self, srv: Srv, token: str):
         res = srv.c.post(BASE + "/sessions/ws-ticket", headers=_h(token))
         assert res.status_code == 201, res.text
-        cm = srv.c.websocket_connect(f"/ws/qcli/events?ticket={res.json()['ticket']}")
+        cm = srv.c.websocket_connect(f"/ws/qd/events?ticket={res.json()['ticket']}")
         ws = cm.__enter__()
         assert json.loads(ws.receive_text())["type"] == "connected"
         return cm, ws
@@ -431,7 +431,7 @@ class TestTokenSockets:
         body = srv.create(root)
         ticket = srv.c.post(BASE + "/sessions/ws-ticket", headers=_h(body["token"])).json()["ticket"]
         srv.c.delete(f"{BASE}/tokens/{body['apiToken']['id']}", headers=_h(root))
-        with srv.c.websocket_connect(f"/ws/qcli/events?ticket={ticket}") as ws:
+        with srv.c.websocket_connect(f"/ws/qd/events?ticket={ticket}") as ws:
             assert _closed(ws).code == 4401
 
 
@@ -540,7 +540,7 @@ class _DictTokenStore(InMemoryApiTokenStore):
     _BareTokenStore, _DictTokenStore, lambda: _DictTokenStore(null_audience=True),
 ])
 def test_store_without_audience_behaves_as_cli(store_factory):
-    result, users = _make(CliUsersBuilder().set_api_token_store(store_factory()))
+    result, users = _make(QdUsersBuilder().set_api_token_store(store_factory()))
     with TestClient(result.app) as client:
         s = Srv(client, users, result)
         root = s.root

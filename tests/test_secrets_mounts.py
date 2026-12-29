@@ -1,6 +1,6 @@
 """External backends through mounts (spec 1b.8): names, states, the cache, writes, the 409s, access rules, and what never reaches a file.
 
-Ported from cli-server-node ``src/__tests__/secrets-mounts.test.ts``."""
+Ported from server-node ``src/__tests__/secrets-mounts.test.ts``."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import os
 
 import pytest
 
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_access import SecretPerson
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_mount_stores import JsonFileSecretMountStore, MemorySecretMountStore
-from qodalis_cli.secrets.secret_mounts import SecretMounts, map_mounted_names
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli_server_abstractions import CliSecretBackendCapabilities, CliSecretFilter, CliSecretPut, CliSecretSetOptions
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_access import SecretPerson
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_mount_stores import JsonFileSecretMountStore, MemorySecretMountStore
+from qodalis_server.secrets.secret_mounts import SecretMounts, map_mounted_names
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server_abstractions import QdSecretBackendCapabilities, QdSecretFilter, QdSecretPut, QdSecretSetOptions
 
 from .secrets_mount_helpers import TOKEN, FakeBackend, Log
 
@@ -42,14 +42,14 @@ class Env:
         self.backend.set("db/password", type="text", value=DB_PASSWORD)
         self.backend.set("app/config", type="keyvalue", fields={"host": "db.internal", "port": "5432", "note": NOTE})
         self.backend.set("web/été", type="text", value="accents")
-        self.secrets: CliSecrets = None  # type: ignore[assignment]
+        self.secrets: QdSecrets = None  # type: ignore[assignment]
         self.mounts: SecretMounts = None  # type: ignore[assignment]
         self.usage: SecretUsageStore = None  # type: ignore[assignment]
         self.sleeps: list[float] = []
 
-    def vault(self, usage: bool = True) -> CliSecrets:
-        keys = load_secret_keys({"QCLI_SECRETS_KEY": KEY}, self.dir, allow_generated=False)
-        return CliSecrets(store=JsonFileSecretStore(os.path.join(self.dir, "secrets.json")), keys=keys, logger=Log(), usage=self.usage if usage else None, now=lambda: self.clock)
+    def vault(self, usage: bool = True) -> QdSecrets:
+        keys = load_secret_keys({"QD_SECRETS_KEY": KEY}, self.dir, allow_generated=False)
+        return QdSecrets(store=JsonFileSecretStore(os.path.join(self.dir, "secrets.json")), keys=keys, logger=Log(), usage=self.usage if usage else None, now=lambda: self.clock)
 
     def new_mounts(self, file: bool = False, backends=None, timeout_ms: int = 500) -> SecretMounts:
         store = JsonFileSecretMountStore(os.path.join(self.dir, "secret-mounts.json")) if file else MemorySecretMountStore()
@@ -107,17 +107,17 @@ class TestAMountInTheVault:
     async def test_shows_the_backend_secrets_in_lists_folders_describe_and_resolution_with_typed_fields_and_field_references(self, env):
         await env.boot()
         await env.create()
-        listed = await env.secrets.list(CliSecretFilter(managed=False))
+        listed = await env.secrets.list(QdSecretFilter(managed=False))
         assert [i.name for i in listed["items"]] == ["vault/prod/app/config", "vault/prod/db/password", "vault/prod/web/_t_"]
         first = listed["items"][0].to_dict()
         assert (first["type"], first["fields"], first["readable"], first["managed"], first["owner"], first["mount"]) == ("keyvalue", ["host", "port", "note"], True, False, None, "prod")
         assert env.secrets.get_sync("vault/prod/db/password") == DB_PASSWORD
         assert env.secrets.resolve_sync("secret://vault/prod/app/config#host") == "db.internal"
         assert env.secrets.get_sync("vault/prod/app/config", "port") == "5432"
-        assert (await env.secrets.list(CliSecretFilter(folder="vault/prod/app")))["total"] == 1
+        assert (await env.secrets.list(QdSecretFilter(folder="vault/prod/app")))["total"] == 1
         folder = next(f for f in env.secrets.folders() if f["path"] == "vault/prod")
         assert (folder["count"], folder["mount"]) == (3, "prod")
-        assert (await env.secrets.list(CliSecretFilter(type="keyvalue")))["total"] == 1
+        assert (await env.secrets.list(QdSecretFilter(type="keyvalue")))["total"] == 1
         assert env.secrets.overview()["total"] == 3
 
     async def test_lists_the_mount_with_its_state_and_an_empty_mount_still_has_its_folder(self, env):
@@ -132,7 +132,7 @@ class TestAMountInTheVault:
     async def test_never_writes_a_backend_value_nor_the_token_to_any_file_of_the_data_folder(self, env):
         await env.boot(file=True)
         await env.create()
-        await env.secrets.put("vault/prod/new/one", CliSecretPut(value="written-through-value-1234", by="ann"))
+        await env.secrets.put("vault/prod/new/one", QdSecretPut(value="written-through-value-1234", by="ann"))
         env.secrets.use("plugin:weather").get_sync("vault/prod/db/password")
         env.usage.flush()
         await env.secrets.rekey()
@@ -269,10 +269,10 @@ class TestTheRulesOfTheVaultApplyToMountedSecrets:
         assert env.secrets.permit("vault/prod/db/password", ANN, "reveal").allowed is False
         assert env.secrets.permit("vault/prod/db/password", NOBODY, "read").allowed is False
         assert env.secrets.permit("vault/prod/db/password", ADMIN, "reveal").allowed is True
-        assert (await env.secrets.for_caller(ANN).list(CliSecretFilter(managed=False)))["total"] == 3
-        assert (await env.secrets.for_caller(NOBODY).list(CliSecretFilter(managed=False)))["total"] == 0
+        assert (await env.secrets.for_caller(ANN).list(QdSecretFilter(managed=False)))["total"] == 3
+        assert (await env.secrets.for_caller(NOBODY).list(QdSecretFilter(managed=False)))["total"] == 0
         with pytest.raises(Exception, match="may not change"):
-            await env.secrets.for_caller(ANN).put("vault/prod/db/password", CliSecretPut(value="x"))
+            await env.secrets.for_caller(ANN).put("vault/prod/db/password", QdSecretPut(value="x"))
         # plugins and flows are subject to the rules too
         assert env.secrets.use("plugin:weather").get_sync("vault/prod/db/password") is None
         await env.secrets.put_folder("vault/prod", {"inherit": False, "rules": [{"subject": {"kind": "group", "id": "dev"}, "actions": ["read"]}, {"subject": {"kind": "plugin", "id": "weather"}, "actions": ["use"]}]})
@@ -288,9 +288,9 @@ class TestTheRulesOfTheVaultApplyToMountedSecrets:
         d = env.secrets.describe_sync("vault/prod/db/password")
         assert (d.status, d.expires_at) == ("expired", "2026-12-01T00:00:00.000Z")
         assert env.secrets.get_sync("vault/prod/db/password") == DB_PASSWORD
-        await env.secrets.put("vault/prod/db/password", CliSecretPut(on_expiry="block"))
+        await env.secrets.put("vault/prod/db/password", QdSecretPut(on_expiry="block"))
         assert env.secrets.get_sync("vault/prod/db/password") is None
-        await env.secrets.put("vault/prod/app/config", CliSecretPut(expires_at="2027-01-02T00:00:00.000Z", rotate_every_days=30, description="kept here"))
+        await env.secrets.put("vault/prod/app/config", QdSecretPut(expires_at="2027-01-02T00:00:00.000Z", rotate_every_days=30, description="kept here"))
         d = env.secrets.describe_sync("vault/prod/app/config")
         assert (d.status, d.description, d.rotate_every_days) == ("due_soon", "kept here", 30)
         # the local dates survive a refresh and are not in the backend
@@ -302,7 +302,7 @@ class TestTheRulesOfTheVaultApplyToMountedSecrets:
     async def test_a_secret_that_disappears_from_the_backend_is_listed_as_missing_until_its_metadata_is_removed(self, env):
         await env.boot()
         await env.create()
-        await env.secrets.put("vault/prod/db/password", CliSecretPut(description="the db password", expires_at="2027-06-01T00:00:00.000Z"))
+        await env.secrets.put("vault/prod/db/password", QdSecretPut(description="the db password", expires_at="2027-06-01T00:00:00.000Z"))
         del env.backend.items["db/password"]
         await env.mounts.refresh("prod")
         d = env.secrets.describe_sync("vault/prod/db/password")
@@ -316,10 +316,10 @@ class TestWritesReadOnlyMountsAndThe409s:
     async def test_writes_through_to_a_writable_backend_creates_there_deletes_there_and_the_cache_follows(self, env):
         await env.boot()
         await env.create()
-        created = await env.secrets.put("vault/prod/new/thing", CliSecretPut(type="keyvalue", fields={"a": "1", "b": "2"}, by="ann"))
+        created = await env.secrets.put("vault/prod/new/thing", QdSecretPut(type="keyvalue", fields={"a": "1", "b": "2"}, by="ann"))
         assert (created.name, created.mount, created.type) == ("vault/prod/new/thing", "prod", "keyvalue")
         assert env.backend.items["new/thing"].type == "keyvalue" and env.backend.items["new/thing"].fields == {"a": "1", "b": "2"}
-        await env.secrets.put("vault/prod/new/thing", CliSecretPut(fields={"b": "3"}))
+        await env.secrets.put("vault/prod/new/thing", QdSecretPut(fields={"b": "3"}))
         assert env.backend.items["new/thing"].fields == {"a": "1", "b": "3"}
         assert env.secrets.get_sync("vault/prod/new/thing", "b") == "3"
         assert (await env.secrets.rotate("vault/prod/db/password", {"value": "rotated-by-the-server-1"})).name == "vault/prod/db/password"
@@ -332,32 +332,32 @@ class TestWritesReadOnlyMountsAndThe409s:
         await env.boot()
         await env.create(readOnly=True)
         with pytest.raises(Exception) as e:
-            await env.secrets.put("vault/prod/db/password", CliSecretPut(value="nope"))
+            await env.secrets.put("vault/prod/db/password", QdSecretPut(value="nope"))
         assert e.value.code == "mounted" and "read-only" in str(e.value)
         assert await code_of(env.secrets.delete("vault/prod/db/password")) == "mounted"
         assert await code_of(env.secrets.rotate("vault/prod/db/password", {"value": "nope-nope"})) == "mounted"
         assert [c for c in env.backend.calls if c.startswith("put") or c.startswith("delete")] == []
-        described = await env.secrets.put("vault/prod/db/password", CliSecretPut(description="ok to describe"))
+        described = await env.secrets.put("vault/prod/db/password", QdSecretPut(description="ok to describe"))
         assert described.description == "ok to describe" and described.mount_read_only is True
-        env.backend.capabilities = CliSecretBackendCapabilities(write=False, versions=True, list=True)
+        env.backend.capabilities = QdSecretBackendCapabilities(write=False, versions=True, list=True)
         await env.mounts.update("prod", {"readOnly": False}, env.mounts.get("prod")["version"])
-        assert await code_of(env.secrets.put("vault/prod/db/password", CliSecretPut(value="nope"))) == "mounted"
+        assert await code_of(env.secrets.put("vault/prod/db/password", QdSecretPut(value="nope"))) == "mounted"
 
     async def test_versions_restore_rename_import_and_rules_answer_409_for_a_mounted_path_unless_the_backend_supports_the_operation(self, env):
         await env.boot()
         await env.create()
-        await env.secrets.put("vault/prod/db/password", CliSecretPut(value="second-version-123"))
+        await env.secrets.put("vault/prod/db/password", QdSecretPut(value="second-version-123"))
         versions = await env.secrets.versions("vault/prod/db/password")
         assert [(v.version, v.current) for v in versions["items"]] == [(2, True), (1, False)]
         assert versions["items"][0].fields == [] and versions["items"][0].readable is False
         assert await env.secrets.reveal_version("vault/prod/db/password", 1) == "second-version-123"
-        assert (await env.secrets.restore("vault/prod/db/password", 1, CliSecretSetOptions(by="ann"))).version >= 2
+        assert (await env.secrets.restore("vault/prod/db/password", 1, QdSecretSetOptions(by="ann"))).version >= 2
         assert await code_of(env.secrets.delete_version("vault/prod/db/password", 1)) == "mounted"
         assert await code_of(env.secrets.set_rules("vault/prod/db/password", [], True)) == "mounted"
         assert await code_of(env.secrets.rename_folder("vault/prod/db", "vault/prod/data")) == "mounted"
         assert await code_of(env.secrets.rename_folder("vault", "safe")) == "mounted"
-        assert await code_of(env.secrets.put_many([("vault/prod/imported", CliSecretPut(value="abc12345"))])) == "mounted"
-        assert await code_of(env.secrets.put("vault/prod/db/password@dev", CliSecretPut(value="abc12345"))) == "mounted"
+        assert await code_of(env.secrets.put_many([("vault/prod/imported", QdSecretPut(value="abc12345"))])) == "mounted"
+        assert await code_of(env.secrets.put("vault/prod/db/password@dev", QdSecretPut(value="abc12345"))) == "mounted"
         env.mounts.stop()
         plain = FakeBackend("plain", versions=False)
         plain.set("a", type="text", value="plain-value-1")
@@ -375,7 +375,7 @@ class TestMountConfiguration:
         other = {"address": "a", "token": "tttttttt"}
         for p in ("vault/prod/inner", "vault/prod", "vault"):
             assert await code_of(env.mounts.create({"id": "x", "path": p, "backend": "fake", "settings": other})) == "overlaps", p
-        await env.secrets.put("team/db", CliSecretPut(value="abc12345"))
+        await env.secrets.put("team/db", QdSecretPut(value="abc12345"))
         assert await code_of(env.mounts.create({"id": "y", "path": "team", "backend": "fake", "settings": other})) == "not_empty"
         for p in ("", "a b", "../x", "a/-/b", "/lead"):
             assert await code_of(env.mounts.create({"id": "z", "path": p, "backend": "fake", "settings": other})) == "invalid", p

@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerConfigOptions, CliServerOptions, create_cli_server
-from qodalis_cli.events.memory_transport import MemoryEventTransport
-from qodalis_cli.health_descriptions import describe_cache_store, describe_event_transport
-from qodalis_cli_server_abstractions import HEALTH_SERVICE, CliServiceHealth, register_plugin_health
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
-from qodalis_cli_server_abstractions.config import InMemoryConfigStore
+from qodalis_server import QdServerConfigOptions, QdServerOptions, create_qd_server
+from qodalis_server.events.memory_transport import MemoryEventTransport
+from qodalis_server.health_descriptions import describe_cache_store, describe_event_transport
+from qodalis_server_abstractions import HEALTH_SERVICE, QdServiceHealth, register_plugin_health
+from qodalis_server_abstractions.cache import MemoryCacheStore
+from qodalis_server_abstractions.config import InMemoryConfigStore
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-health-at-start-vectors.json").read_text(encoding="utf-8"))
 CORE = {c["id"]: c for c in V["core"]}
@@ -62,7 +62,7 @@ def test_a_cache_store_that_does_not_word_itself_shows_its_own_name():
 
 
 def test_events_and_cache_are_ok_with_descriptions_and_there_is_no_settings_store_while_settings_stay_in_memory():
-    result = create_cli_server()
+    result = create_qd_server()
     # before the server started: listed, unknown
     assert (_entry(result, "events")["name"], _entry(result, "events")["state"]) == ("Events", "unknown")
     assert (_entry(result, "cache")["name"], _entry(result, "cache")["state"]) == ("Cache", "unknown")
@@ -75,13 +75,13 @@ def test_events_and_cache_are_ok_with_descriptions_and_there_is_no_settings_stor
 
 
 def test_the_attention_list_of_a_healthy_server_is_empty():
-    result = create_cli_server()
+    result = create_qd_server()
     with TestClient(result.app):
         assert _attention(result) == V["attentionOnHealthyServer"]
 
 
 def test_the_health_registry_is_a_plugin_service():
-    result = create_cli_server()
+    result = create_qd_server()
     assert result.builder.plugin_services.get(HEALTH_SERVICE) is result.service_health
 
 
@@ -89,7 +89,7 @@ def test_the_health_registry_is_a_plugin_service():
 
 
 def test_a_settings_store_is_listed_as_config_and_ok_once_read():
-    result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=InMemoryConfigStore())))
+    result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=InMemoryConfigStore())))
     with TestClient(result.app):
         config = _entry(result, "config")
         assert (config["name"], config["state"]) == ("Settings store", "ok")
@@ -101,7 +101,7 @@ def test_a_settings_store_that_cannot_be_read_is_failing_and_fails_the_start():
         async def ready(self) -> None:
             raise RuntimeError("store unreadable")
 
-    result = create_cli_server(CliServerOptions(config=CliServerConfigOptions(store=Broken())))
+    result = create_qd_server(QdServerOptions(config=QdServerConfigOptions(store=Broken())))
     with pytest.raises(Exception):
         with TestClient(result.app):
             pass
@@ -120,7 +120,7 @@ def test_a_failing_transport_turns_events_failing_and_back_to_ok():
             hosts.append(host)
             await super().start(host)
 
-    result = create_cli_server()
+    result = create_qd_server()
     result.event_bus.use_transport(Spy())
     with TestClient(result.app):
         assert _entry(result, "events")["state"] == "ok"
@@ -139,7 +139,7 @@ def test_a_transport_that_cannot_start_fails_events_and_the_start():
         async def start(self, host):
             raise RuntimeError("refused")
 
-    result = create_cli_server()
+    result = create_qd_server()
     result.event_bus.use_transport(Refusing())
     with pytest.raises(Exception):
         with TestClient(result.app):
@@ -149,7 +149,7 @@ def test_a_transport_that_cannot_start_fails_events_and_the_start():
 
 
 def test_a_cache_store_is_described_by_the_store_in_use():
-    result = create_cli_server()
+    result = create_qd_server()
     result.cache.store.name = "redis"
     with TestClient(result.app):
         assert (_entry(result, "cache")["description"], _entry(result, "cache")["state"]) == ("Redis", "ok")
@@ -159,7 +159,7 @@ def test_a_cache_store_is_described_by_the_store_in_use():
 
 
 def test_register_plugin_health_lists_the_entry_unknown_then_ok_failing_and_gone():
-    health = CliServiceHealth()
+    health = QdServiceHealth()
 
     class Services:
         def get(self, name):
@@ -185,7 +185,7 @@ def test_register_plugin_health_without_a_registry_does_nothing():
 
 def test_a_report_after_unregister_is_ignored_until_the_id_is_registered_again():
     """Review 8, finding 7: a request still running on a removed Docker host reported ok and put ``docker:<host>`` back, nameless, for good."""
-    health = CliServiceHealth()
+    health = QdServiceHealth()
 
     class Services:
         def get(self, name):
@@ -233,7 +233,7 @@ class _RedisLike(MemoryCacheStore):
 
 def test_a_cache_on_a_store_that_connects_lazily_is_ok_only_after_the_ping_at_start_answered():
     store = _RedisLike()
-    result = create_cli_server()
+    result = create_qd_server()
     result.cache.use_store(store)
     assert _entry(result, "cache")["state"] == "unknown"
     with TestClient(result.app):
@@ -243,7 +243,7 @@ def test_a_cache_on_a_store_that_connects_lazily_is_ok_only_after_the_ping_at_st
 
 def test_a_cache_whose_ping_fails_at_start_is_failing_and_the_server_still_starts_and_it_is_ok_again_after_a_store_call_works():
     store = _RedisLike(down=True)
-    result = create_cli_server()
+    result = create_qd_server()
     result.cache.use_store(store)
     with TestClient(result.app):
         cache = _entry(result, "cache")
@@ -259,7 +259,7 @@ def test_a_cache_whose_ping_fails_at_start_is_failing_and_the_server_still_start
 
 
 async def test_the_redis_and_hybrid_stores_ping_redis():
-    from qodalis_cli_cache_redis import HybridCacheStore, RedisCacheStore
+    from qodalis_server_cache_redis import HybridCacheStore, RedisCacheStore
 
     class Client:
         def __init__(self) -> None:

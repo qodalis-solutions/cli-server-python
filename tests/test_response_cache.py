@@ -8,14 +8,14 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from qodalis_cli.cache import CliCache
-from qodalis_cli_server_abstractions import CliResponseCacheMiddleware
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server.cache import QdCache
+from qodalis_server_abstractions import QdResponseCacheMiddleware
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 
 def build(**options):
     calls = {"n": 0}
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
 
     async def items(request):
         calls["n"] += 1
@@ -50,7 +50,7 @@ def build(**options):
 
     app = Starlette(routes=[Route("/items", items, methods=["GET", "HEAD", "POST"]), Route("/cookie", cookie), Route("/private", private), Route("/big", big),
                             Route("/stream", stream), Route("/etag", own_etag)])
-    app.add_middleware(CliResponseCacheMiddleware, cache=cache, ttl=30, tags=["http:test"], **options)
+    app.add_middleware(QdResponseCacheMiddleware, cache=cache, ttl=30, tags=["http:test"], **options)
     return TestClient(app), calls, cache
 
 

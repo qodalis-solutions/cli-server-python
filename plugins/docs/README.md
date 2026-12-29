@@ -1,24 +1,24 @@
-# qodalis-cli-server-plugin-docs
+# qodalis-server-plugin-docs
 
-Markdown guides for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python),
+Markdown guides for the host application of a [Qodalis server for Python](https://github.com/qodalis-solutions/server-python),
 from folders or code, served as JSON. The [portal plugin](../portal/README.md) shows them next to the API reference of
 the [public-api plugin](../public-api/README.md); the plugin also works alone.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-docs
+pip install qodalis-server-plugin-docs
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_docs import CliDocsBuilder
+from qodalis_server import create_qd_server
+from qodalis_server_docs import QdDocsBuilder
 
-result = create_cli_server()
+result = create_qd_server()
 docs = (
-    CliDocsBuilder()
+    QdDocsBuilder()
     .set_name("RateBell API")
     .set_variable("support", "help@ratebell.app")
     .add_folder("docs")                                   # relative to the working directory
@@ -40,7 +40,7 @@ result.mount_plugin(docs)
 plugin (`<base>/pages` and everything under it are the plugin's `public_paths`, answered by the plugin itself; a base
 under a CLI route fails `mount_plugin`). Under an ASGI `root_path` `{{baseUrl}}` includes it; a `root_path` starting
 with `//` or `/\` answers 400 `{"error": "invalid path base"}`. Page order: `order` ascending, then `title` (case-insensitive), then
-`slug`. The plugin's routes are host routes (`cli_routes = False`).
+`slug`. The plugin's routes are host routes (`qd_routes = False`).
 
 ## Pages
 
@@ -77,7 +77,7 @@ Send `Authorization: Bearer <token>` to {{ baseUrl }}/v1/rates. Questions: {{sup
 
 | Builder method | Default | |
 |---|---|---|
-| `set_base_path(path)` | `/qcli/docs` | starts with `/`, no trailing `/`, not `/` |
+| `set_base_path(path)` | `/qd/docs` | starts with `/`, no trailing `/`, not `/` |
 | `set_title(title)` | `Guides` | the portal's label of the guides |
 | `set_name(name)` | `Documentation` | `{{name}}` |
 | `set_base_url(url)` | the request's URL | `{{baseUrl}}` |
@@ -127,18 +127,18 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_docs import plugin as docs
+from qodalis_server_docs import plugin as docs
 
 builder.add_plugin(docs, {...})
 ```
 
-Entry point `docs = "qodalis_cli_docs.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `docs = "qodalis_server_docs.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `docs`, section `settings`; `config set docs.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |
 |---|---|---|---|
 | `folder` | string | `"pages"` | The Markdown files (relative paths from the plugin's data directory) |
-| `basePath` | string | `"/qcli/docs"` | Where the guides are served |
+| `basePath` | string | `"/qd/docs"` | Where the guides are served |
 | `title` | string | `"Guides"` | Title |
 | `name` | string | `"Documentation"` | Name |
 

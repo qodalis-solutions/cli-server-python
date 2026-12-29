@@ -8,10 +8,10 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import FlowsCaller
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import FlowsCaller
 
 
 class HoldStore(MemoryFlowsStore):
@@ -45,8 +45,8 @@ class HoldStore(MemoryFlowsStore):
 
 async def start(store: Optional[HoldStore] = None) -> tuple[HoldStore, Any, Any]:
     store = store or HoldStore()
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
-    flows = CliFlowsBuilder().use_store(store).set_console_dir(False).set_task_sweep(0).set_settings(lambda: {"maxParallelRuns": 10, "workerIntervalMs": 50}).build()
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    flows = QdFlowsBuilder().use_store(store).set_console_dir(False).set_task_sweep(0).set_settings(lambda: {"maxParallelRuns": 10, "workerIntervalMs": 50}).build()
     cli.mount_plugin(flows)
     await flows.start()
     return store, cli, flows

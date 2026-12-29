@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_users import UsersApiError
+from qodalis_server_users import UsersApiError
 
 from .test_users_api import ROOT_PASS, Api, _make_api, assert_error
 
@@ -18,7 +18,7 @@ def api() -> Api:
 def test_create_session_for_opens_the_session_a_password_login_opens(api: Api):
     root = api.login("root", ROOT_PASS)
     uid = api.create_user(root, "mona", None)["id"]
-    from qodalis_cli_users import SessionMetadata
+    from qodalis_server_users import SessionMetadata
 
     import asyncio
 

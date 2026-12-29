@@ -1,7 +1,7 @@
-# qodalis-cli-server-plugin-portal
+# qodalis-server-plugin-portal
 
-The portal of a [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python) host: the
-prebuilt site `@qodalis/cli-server-portal` (guides and API reference, light and dark, code samples and a "try it" box)
+The portal of a [Qodalis server for Python](https://github.com/qodalis-solutions/server-python) host: the
+prebuilt site `@qodalis/server-portal` (guides and API reference, light and dark, code samples and a "try it" box)
 at one mount, with `portal.json`, which tells the site what to show. It shows the guides of the
 [docs plugin](../docs/README.md) and the API reference of the [public-api plugin](../public-api/README.md); each is
 optional ("Nothing published yet" without either).
@@ -9,20 +9,20 @@ optional ("Nothing published yet" without either).
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-portal
+pip install qodalis-server-plugin-portal
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli_docs import CliDocsBuilder
-from qodalis_cli_portal import CliPortalBuilder
-from qodalis_cli_public_api import CliPublicApiBuilder
+from qodalis_server_docs import QdDocsBuilder
+from qodalis_server_portal import QdPortalBuilder
+from qodalis_server_public_api import QdPublicApiBuilder
 
-docs = CliDocsBuilder().set_name("RateBell API").add_folder("docs").build()
-public_api = CliPublicApiBuilder().set_users(users_plugin).set_openapi(public_router).build()
+docs = QdDocsBuilder().set_name("RateBell API").add_folder("docs").build()
+public_api = QdPublicApiBuilder().set_users(users_plugin).set_openapi(public_router).build()
 portal = (
-    CliPortalBuilder()
+    QdPortalBuilder()
     .set_path("/")                                   # RateBell serves its docs at the root
     .set_name("RateBell API")
     .set_logo_url("/static/logo.svg")
@@ -59,7 +59,7 @@ portal's `public_paths`: the mount, `portal.json`, `favicon.svg`, and everything
 `reference/`; CLI routes always keep their sign-in). As described above, away from `/` the portal answers every path
 under those prefixes itself, so a path served without sign-in never reaches a host route; a portal at `/` declares no
 public paths (it is never under `/api/`). A mount that holds CLI routes (`/api`, `/ws`,
-`/api/v1`, anything under `/api/qcli`, ..., in any letter case) is refused. Under an ASGI `root_path`
+`/api/v1`, anything under `/api/qd`, ..., in any letter case) is refused. Under an ASGI `root_path`
 (an app mounted under a prefix) the `<base href>` and the URLs in `portal.json` start with it; a `root_path` starting
 with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 
@@ -69,8 +69,8 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
   "logo": null,
   "theme": { "mode": "system", "dark": {}, "light": { "primary": "#0a7" } },
   "footerLinks": [ { "label": "Terms", "url": "https://ratebell.app/terms" } ],
-  "docs": { "title": "Guides", "pages": "/qcli/docs/pages" },
-  "api": { "title": "API reference", "openapi": "/qcli/api/openapi.json", "swagger": "/qcli/api/swagger" }
+  "docs": { "title": "Guides", "pages": "/qd/docs/pages" },
+  "api": { "title": "API reference", "openapi": "/qd/api/openapi.json", "swagger": "/qd/api/swagger" }
 }
 ```
 
@@ -80,7 +80,7 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 
 | Builder method | Default | Rules (`build()` raises `ValueError`) |
 |---|---|---|
-| `set_path(path)` | `/qcli/portal` | starts with `/`, no trailing `/` (except `/` itself), no `//`, `\`, whitespace, `?`, `#`, quotes, `<` or `>` (`invalid portal path: <path>`) |
+| `set_path(path)` | `/qd/portal` | starts with `/`, no trailing `/` (except `/` itself), no `//`, `\`, whitespace, `?`, `#`, quotes, `<` or `>` (`invalid portal path: <path>`) |
 | `set_name(name)` | `Documentation` | 1-80 characters without control characters (`portal name must be 1-80 characters without control characters`) |
 | `set_logo_url(url)` | none | an http(s) URL, a root-relative path or a base64 `data:image/…` URL up to 200 000 characters (`portal logo must be an http(s) URL, a root-relative path or a data:image URL`) |
 | `set_theme(theme)` | `{"mode": "system"}` | `mode` `dark`/`light`/`system` (`invalid portal theme mode: <mode>`); `dark` / `light` map the Qodalis Console's 23 colour tokens (camelCase or snake_case) to colours the admin theme accepts (`invalid portal colour <scheme>.<token>: <value>`) |
@@ -88,19 +88,19 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 | `add_section(plugin)` | — | the docs or public-api plugin (or its `portal_section`); one per kind (`portal section already registered: <kind>`) |
 | `set_site_dir(path)` | found | serve the site from this directory only |
 
-`build()` returns a `CliPortalPlugin`: `prefix`, `router`, `document`, `site_dir`, `site_source`, `public_paths`,
+`build()` returns a `QdPortalPlugin`: `prefix`, `router`, `document`, `site_dir`, `site_source`, `public_paths`,
 `config_providers` (the `portal` config provider), `module` (the `portal` command) and `status()` (what
 `portal --json` prints). `resolve_site(path)` returns the site's directory and where it was found.
 
 ## The site
 
 Without `set_site_dir`, the site is looked up in this order: the npm package
-(`node_modules/@qodalis/cli-server-portal/dist`, searched upwards from the working directory), the sibling repository's
+(`node_modules/@qodalis/server-portal/dist`, searched upwards from the working directory), the sibling repository's
 build in a development checkout (`qodalis-console/portal/dist`, else `cli-server-dashboard/portal/dist`), then the copy embedded in the package
-(`qodalis_cli_portal/site`). When none is found the plugin logs `[qcli] portal site not found; the portal is not served`
+(`qodalis_server_portal/site`). When none is found the plugin logs `[qd] portal site not found; the portal is not served`
 once and serves nothing, `portal.json` included.
 
-Publishing the package embeds the site: `npm install` (pins `@qodalis/cli-server-portal` in `package.json`), then
+Publishing the package embeds the site: `npm install` (pins `@qodalis/server-portal` in `package.json`), then
 `python scripts/copy_portal.py`, then build. Building a wheel or sdist without the site fails.
 
 ## Terminal commands
@@ -120,14 +120,14 @@ portal.branding`). As plain text (MCP, older clients):
 
 ```text
 $ portal
-Portal: /qcli/portal
+Portal: /qd/portal
 Site: found
-Source: @qodalis/cli-server-portal
-Directory: /app/.venv/lib/python3.12/site-packages/qodalis_cli_server_portal/dist
+Source: @qodalis/server-portal
+Directory: /app/.venv/lib/python3.12/site-packages/qodalis_server_portal/dist
 Sections
 Section | Title | Pages | URL
-docs | Guides | 12 | /qcli/docs/pages
-api | API reference |  | /qcli/api/openapi.json
+docs | Guides | 12 | /qd/docs/pages
+api | API reference |  | /qd/api/openapi.json
 Branding
 name: RateBell API
 logoUrl: /logo.svg
@@ -137,10 +137,10 @@ Change the branding with config set portal.branding.<key> <value> (name, logoUrl
 Branding: config get portal.branding
 ```
 
-Where the site came from (Source): `set_site_dir`, `@qodalis/cli-server-portal`,
+Where the site came from (Source): `set_site_dir`, `@qodalis/server-portal`,
 `qodalis-console/portal/dist (or cli-server-dashboard/portal/dist)` or
 `bundled with the plugin`; without one, `Site: not found` and the warning
-`The portal is not served: install @qodalis/cli-server-portal or call set_site_dir.` Without sections:
+`The portal is not served: install @qodalis/server-portal or call set_site_dir.` Without sections:
 `No sections: the site shows "Nothing published yet".`
 
 `--json` prints `portal.json` (with the current branding; `docs` adds `pageCount`) and the site:
@@ -151,9 +151,9 @@ Where the site came from (Source): `set_site_dir`, `@qodalis/cli-server-portal`,
   "logo": "/logo.svg",
   "theme": {"mode": "system", "dark": {}, "light": {}},
   "footerLinks": [{"label": "Terms", "url": "https://example.com/terms"}],
-  "docs": {"title": "Guides", "pages": "/qcli/docs/pages", "pageCount": 12},
-  "api": {"title": "API reference", "openapi": "/qcli/api/openapi.json", "swagger": "/qcli/api/swagger"},
-  "site": {"path": "/qcli/portal", "found": true, "source": "package", "dir": "/app/node_modules/@qodalis/cli-server-portal/dist"}
+  "docs": {"title": "Guides", "pages": "/qd/docs/pages", "pageCount": 12},
+  "api": {"title": "API reference", "openapi": "/qd/api/openapi.json", "swagger": "/qd/api/swagger"},
+  "site": {"path": "/qd/portal", "found": true, "source": "package", "dir": "/app/node_modules/@qodalis/server-portal/dist"}
 }
 ```
 
@@ -162,7 +162,7 @@ Where the site came from (Source): `set_site_dir`, `@qodalis/cli-server-portal`,
 ## Configuration
 
 The plugin brings the `portal` config provider (the server's [config providers](../../README.md)): the branding
-changes at runtime, through `config set`, the Console's Settings page or `PATCH /api/v1/qcli/config/portal/branding`
+changes at runtime, through `config set`, the Console's Settings page or `PATCH /api/v1/qd/config/portal/branding`
 (`config:write`). The builder's values are the defaults, stored values override them, and every change is in the next
 `/portal.json`, no restart. `null` (`config reset`) brings the builder's value back. Changes are kept in the server's
 default config store, or in the provider's own with `set_config_store(store)` on the builder.
@@ -192,17 +192,17 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_portal import plugin as portal
+from qodalis_server_portal import plugin as portal
 
 builder.add_plugin(portal, {...})
 ```
 
-Entry point `portal = "qodalis_cli_portal.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 60. Its settings
+Entry point `portal = "qodalis_server_portal.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 60. Its settings
 (provider `portal-plugin`, section `settings`; `config set portal-plugin.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |
 |---|---|---|---|
-| `path` | string | `"/qcli/portal"` | Where the portal is served (/ for the root) |
+| `path` | string | `"/qd/portal"` | Where the portal is served (/ for the root) |
 | `name` | string | `"Documentation"` | Name |
 | `logoUrl` | string |  | An http(s) URL or a root-relative path; empty: none |
 

@@ -1,5 +1,5 @@
 """Database stats (size, connections, counters, largest tables) on SQLite always, and on PostgreSQL, MySQL and SQL
-Server when the ``QCLI_TEST_*`` variables are set (see ``migrations_targets``)."""
+Server when the ``QD_TEST_*`` variables are set (see ``migrations_targets``)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_databases import (
-    CliDatabases,
-    CliMigrationDatabaseOptions,
-    CliMigrationRunner,
+from qodalis_server_databases import (
+    QdDatabases,
+    QdMigrationDatabaseOptions,
+    QdMigrationRunner,
     collect_size,
     collect_stats,
     sqlite_connection,
@@ -85,8 +85,8 @@ async def test_a_database_that_is_down_answers_unavailable_not_an_error():
     assert stats["unavailable"] == [{"metric": "connection", "error": "connection refused"}]
     assert await collect_size(_Broken()) is None  # type: ignore[arg-type]
 
-    databases = CliDatabases()
-    databases.add(CliMigrationRunner("down", CliMigrationDatabaseOptions(_Broken())))  # type: ignore[arg-type]
+    databases = QdDatabases()
+    databases.add(QdMigrationRunner("down", QdMigrationDatabaseOptions(_Broken())))  # type: ignore[arg-type]
     summary = (await databases.overview())[0]
     assert "sizeBytes" not in summary and summary["error"]
 

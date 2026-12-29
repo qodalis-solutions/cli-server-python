@@ -2,11 +2,11 @@
 
 import pytest
 
-from qodalis_cli_reports import CliReportsBuilder
-from qodalis_cli_reports.formatting import format_stat
-from qodalis_cli_reports.model import ReportError
-from qodalis_cli_reports.service import upgrade_definition
-from qodalis_cli_reports.records import SYSTEM_CALLER
+from qodalis_server_reports import QdReportsBuilder
+from qodalis_server_reports.formatting import format_stat
+from qodalis_server_reports.model import ReportError
+from qodalis_server_reports.service import upgrade_definition
+from qodalis_server_reports.records import SYSTEM_CALLER
 
 
 def test_old_kind_shape_is_upgraded():
@@ -23,7 +23,7 @@ def test_old_kind_shape_is_upgraded():
 
 
 async def test_source_without_schema_is_schema_unsupported():
-    plugin = CliReportsBuilder().add_data_source("app.x", lambda p, c: [[1]]).build()
+    plugin = QdReportsBuilder().add_data_source("app.x", lambda p, c: [[1]]).build()
     with pytest.raises(ReportError) as e:
         await plugin.service.source_schema("code", "app.x", SYSTEM_CALLER)
     assert e.value.code == "schema_unsupported" and e.value.status == 400

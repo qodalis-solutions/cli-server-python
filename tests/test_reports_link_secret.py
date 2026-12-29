@@ -7,10 +7,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_reports import CliReportsBuilder, MemoryReportsStore
-from qodalis_cli_reports.link_secret import LINK_SECRET_KEY
-from qodalis_cli_reports.sql_store import SqlReportsStore
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_reports import QdReportsBuilder, MemoryReportsStore
+from qodalis_server_reports.link_secret import LINK_SECRET_KEY
+from qodalis_server_reports.sql_store import SqlReportsStore
 
 EXPIRY = 4_000_000_000
 
@@ -20,7 +20,7 @@ def connection(path: Path) -> Any:
 
 
 def plugin(tmp_path: Path, name: str, store: Any, secret: str | None = None, state: str | None = None) -> Any:
-    builder = CliReportsBuilder().files_dir(str(tmp_path / "files")).set_console_dir(False).background(False).use_store(store)
+    builder = QdReportsBuilder().files_dir(str(tmp_path / "files")).set_console_dir(False).background(False).use_store(store)
     if secret:
         builder.link_secret(secret)
     else:

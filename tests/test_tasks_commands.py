@@ -326,7 +326,7 @@ class TestTodoCommands:
             t = make_task(w, "ann", "RB", title="T")
             service = w.tasks.service
             calls: list[str] = []
-            controller = (Path(__file__).parent.parent / "plugins" / "tasks" / "qodalis_cli_tasks" / "controller.py").read_text(encoding="utf-8")
+            controller = (Path(__file__).parent.parent / "plugins" / "tasks" / "qodalis_server_tasks" / "controller.py").read_text(encoding="utf-8")
             names = set(re.findall(r"service\.(\w+)\(", controller)) | {"update_task_latest", "delete_task_latest"}
             for name in names:
                 original = getattr(service, name)
@@ -358,7 +358,7 @@ class TestTodoCommands:
 
     def test_a_caller_that_sends_only_structured_args_and_positionals_is_understood(self, store):
         with start(store) as w:
-            res = w.client.post("/api/v1/qcli/execute", headers=w.headers("ann"), json={
+            res = w.client.post("/api/v1/qd/execute", headers=w.headers("ann"), json={
                 "command": "todo", "chainCommands": ["add"], "rawCommand": "", "positionals": ["From a script"], "args": {"project": "RB", "label": [], "priority": "low"}, "outputVersion": 2})
             assert res.json()["exitCode"] == 0, res.text
             task = w.api("get", "/tasks/RB-1", "ann").json()

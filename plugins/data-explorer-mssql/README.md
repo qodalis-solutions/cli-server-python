@@ -1,19 +1,19 @@
-# qodalis-cli-server-plugin-data-explorer-mssql
+# qodalis-server-plugin-data-explorer-mssql
 
-MS SQL Server Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Executes SQL queries against a Microsoft SQL Server database and returns structured results compatible with the Data Explorer API.
+MS SQL Server Data Explorer provider plugin for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Executes SQL queries against a Microsoft SQL Server database and returns structured results compatible with the Data Explorer API.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-data-explorer-mssql
+pip install qodalis-server-plugin-data-explorer-mssql
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
+from qodalis_server import create_qd_server
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider
 
 def configure(builder):
     builder.add_data_explorer_provider(
@@ -26,7 +26,7 @@ def configure(builder):
         ),
     )
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Connection String
@@ -49,7 +49,7 @@ Server=host,1433;Database=mydb;User Id=sa;Password=secret;TrustServerCertificate
 As a server plugin it registers the source type `mssql` and a connection tester for `mssql` connections, and has no settings of its own. A source is made in the
 Console (Data explorer, Sources) or with `data sources add <name> --connection <connection>` and names a **connection** (Connections page, `connections add`), which
 holds the address and the credential; the source holds neither (read-only unless `--read-write`, `--max-rows`, `--timeout`). `data sources types|list|set|rm` manage them
-and `POST /api/qcli/data-explorer/admin/sources` is the same API (permission `data:admin`).
+and `POST /api/qd/data-explorer/admin/sources` is the same API (permission `data:admin`).
 
 The one source the older settings of this plugin described (SQL Server) is converted once, at the first start, into a connection and a stored source of the same name. Options given in
 code (`builder.add_plugin(entry, {...})`) still work: they become a connection of origin `code` and a read-only source of origin `code`, with a deprecation warning; declare a
@@ -91,7 +91,7 @@ SQL Server has no read-only transaction, so a read-only source runs in a transac
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-data-explorer`
+- `qodalis-server-plugin-data-explorer`
 - `pymssql>=2.3.0`
 
 ## Terminal commands
@@ -105,12 +105,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 `admin plugins install data-explorer-mssql`; it loads at the next start), or in code through the same entry (options under the old keys still work, with a deprecation warning):
 
 ```python
-from qodalis_cli_data_explorer_mssql import plugin as data_explorer_mssql
+from qodalis_server_data_explorer_mssql import plugin as data_explorer_mssql
 
 builder.add_plugin(data_explorer_mssql, {...})
 ```
 
-Entry point `data-explorer-mssql = "qodalis_cli_data_explorer_mssql.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
+Entry point `data-explorer-mssql = "qodalis_server_data_explorer_mssql.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 70. It has no settings: see [Source type and connections](#source-type-and-connections).
 
 - Reports its `dialect` (`mssql`) in the data explorer's source list.
 - Named parameters: `@name` in a query is bound from the request's `parameters` (sent by name as `%(name)s` to pymssql; an array becomes `ids_0, ids_1, ...`; a literal `%` of the query is doubled for the driver). An array expands to a list for `IN (@ids)`, an empty one to `NULL`; a missing name fails with `error_code == "missing_parameter"` (`errorCode` over HTTP); `@@` stays. Without parameters the query runs as written.

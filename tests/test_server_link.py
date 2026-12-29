@@ -10,11 +10,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
+from qodalis_server import QdServerOptions, create_qd_server
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_users.errors import UsersApiError
-from qodalis_cli_users.services.link_service import (
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_users.errors import UsersApiError
+from qodalis_server_users.services.link_service import (
     LINK_EXPIRES_IN_SECONDS,
     LinkService,
     link_token_name,
@@ -22,7 +22,7 @@ from qodalis_cli_users.services.link_service import (
     normalize_user_code,
 )
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 ORIGIN = "https://cli.qodalis.com"
 CLIENT = "Qodalis CLI on Pixel 7"
@@ -45,7 +45,7 @@ class TestHelpers:
         assert link_token_name("Pixel", 1) == "link Pixel 2"
 
     def test_verification_url(self):
-        assert link_verification_url("/qcli/admin/link", "ABCD-2345") == "/qcli/admin/link?code=ABCD-2345"
+        assert link_verification_url("/qd/admin/link", "ABCD-2345") == "/qd/admin/link?code=ABCD-2345"
         assert link_verification_url("https://app.example.com/link/{code}", "ABCD-2345") == \
             "https://app.example.com/link/ABCD-2345"
         assert link_verification_url("/approve?x=1", "ABCD-2345") == "/approve?x=1&code=ABCD-2345"
@@ -55,7 +55,7 @@ class TestHelpers:
 
     def test_expires_after_10_minutes(self):
         now = [1_000_000]
-        links = LinkService(None, "/qcli/admin/link", now=lambda: now[0])  # type: ignore[arg-type]
+        links = LinkService(None, "/qd/admin/link", now=lambda: now[0])  # type: ignore[arg-type]
         created = links.create({"client": "term"})
         assert links.poll(created["linkId"]) == {"status": "pending"}
         now[0] += LINK_EXPIRES_IN_SECONDS * 1000
@@ -71,20 +71,20 @@ class TestParallelApprovals:
         import asyncio
         from types import SimpleNamespace
 
-        from qodalis_cli_users.controllers import tokens_controller
+        from qodalis_server_users.controllers import tokens_controller
 
         calls: list[str] = []
 
         async def slow_create(_auth, _owner, _actor, name, _perms, expires_at):
             calls.append(name)
             await asyncio.sleep(0.01)
-            return "qcli_pat_x", SimpleNamespace(id=f"t{len(calls)}", name=name, expires_at=expires_at)
+            return "qd_pat_x", SimpleNamespace(id=f"t{len(calls)}", name=name, expires_at=expires_at)
 
         async def audit(*_args, **_kwargs):
             return None
 
         monkeypatch.setattr(tokens_controller, "create_api_token", slow_create)
-        links = LinkService(SimpleNamespace(audit=audit), "/qcli/admin/link")  # type: ignore[arg-type]
+        links = LinkService(SimpleNamespace(audit=audit), "/qd/admin/link")  # type: ignore[arg-type]
         created = links.create({"client": "term"})
         ctx = SimpleNamespace(api_token=None, session=object(), external=False, permissions=["*"],
                               user=SimpleNamespace(name="root", id="u1"))
@@ -100,13 +100,13 @@ class TestParallelApprovals:
     async def test_failed_approval_leaves_the_request_pending(self, monkeypatch):
         from types import SimpleNamespace
 
-        from qodalis_cli_users.controllers import tokens_controller
+        from qodalis_server_users.controllers import tokens_controller
 
         async def failing_create(*_args):
             raise UsersApiError(400, "token limit reached")
 
         monkeypatch.setattr(tokens_controller, "create_api_token", failing_create)
-        links = LinkService(None, "/qcli/admin/link")  # type: ignore[arg-type]
+        links = LinkService(None, "/qd/admin/link")  # type: ignore[arg-type]
         created = links.create({"client": "term"})
         ctx = SimpleNamespace(api_token=None, session=object(), external=False, permissions=["*"],
                               user=SimpleNamespace(name="root", id="u1"))
@@ -118,7 +118,7 @@ class TestParallelApprovals:
     async def test_a_request_that_expires_during_the_approval_revokes_the_new_token(self, monkeypatch, swept):
         from types import SimpleNamespace
 
-        from qodalis_cli_users.controllers import tokens_controller
+        from qodalis_server_users.controllers import tokens_controller
 
         now = [1_000_000]
         audited: list[str] = []
@@ -126,7 +126,7 @@ class TestParallelApprovals:
         async def audit(event, *_args, **_kwargs):
             audited.append(event)
 
-        links = LinkService(SimpleNamespace(audit=audit), "/qcli/admin/link", now=lambda: now[0])  # type: ignore[arg-type]
+        links = LinkService(SimpleNamespace(audit=audit), "/qd/admin/link", now=lambda: now[0])  # type: ignore[arg-type]
         revoked: list[str] = []
 
         async def expiring_create(_auth, _owner, _actor, name, _perms, expires_at):
@@ -134,7 +134,7 @@ class TestParallelApprovals:
             now[0] += LINK_EXPIRES_IN_SECONDS * 1000
             if swept:
                 links.sweep()
-            return "qcli_pat_x", SimpleNamespace(id="t1", name=name, expires_at=expires_at)
+            return "qd_pat_x", SimpleNamespace(id="t1", name=name, expires_at=expires_at)
 
         async def revoke(_auth, _actor, record):
             revoked.append(record.id)
@@ -181,12 +181,12 @@ class Srv:
 
 @pytest.fixture(scope="module")
 def srv():
-    result = create_cli_server(CliServerOptions(
+    result = create_qd_server(QdServerOptions(
         configure=lambda b: b.add_processor(CliEchoCommandProcessor()),
         allowed_origins=[ORIGIN],
     ))
     users = (
-        CliUsersBuilder()
+        QdUsersBuilder()
         .set_default_admin_password(ROOT_PASS)
         .set_rate_limit(10_000)
         .set_trust_proxy()
@@ -213,7 +213,7 @@ class TestLinkRoutes:
         assert body["expiresIn"] == 600 and body["interval"] == 2
         assert re.fullmatch(r"[A-Za-z0-9_-]{43}", body["linkId"])
         assert re.fullmatch(r"[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}", body["userCode"])
-        assert body["verificationUrl"] == f"/qcli/admin/link?code={body['userCode']}"
+        assert body["verificationUrl"] == f"/qd/admin/link?code={body['userCode']}"
         assert srv.c.get(f"{BASE}/link/{body['linkId']}").json() == {"status": "pending"}
 
     @pytest.mark.parametrize("body", [
@@ -245,7 +245,7 @@ class TestLinkRoutes:
         assert "too many link requests" in res.json()["error"]
 
     def test_a_request_that_expires_during_the_approval_revokes_the_new_token(self, srv: Srv, monkeypatch):
-        from qodalis_cli_users.controllers import tokens_controller
+        from qodalis_server_users.controllers import tokens_controller
 
         created = srv.create(body={"client": "expiring"}).json()
         links = srv.users.link_service
@@ -286,7 +286,7 @@ class TestLinkRoutes:
         poll = srv.c.get(f"{BASE}/link/{link_id}")
         data = poll.json()
         assert data["status"] == "approved" and data["userName"] == "ann"
-        assert data["token"].startswith("qcli_pat_")
+        assert data["token"].startswith("qd_pat_")
         assert isinstance(data["expiresAt"], int)
         assert poll.headers["cache-control"] == "no-store"
         gone = srv.c.get(f"{BASE}/link/{link_id}")
@@ -365,14 +365,14 @@ class TestLinkRoutes:
 
 class TestExternalAuth:
     def test_approve_answers_501_without_sessions(self):
-        from qodalis_cli_users.models import ExternalAuthResult, User
+        from qodalis_server_users.models import ExternalAuthResult, User
 
         def adapter(request):
             return ExternalAuthResult(user=User(id="ext-ann", name="ann", email="ann@x.test", groups=[]),
                                       is_admin=True)
 
-        result = create_cli_server(CliServerOptions(allowed_origins=[ORIGIN]))
-        users = CliUsersBuilder().set_auth_adapter(adapter).build()
+        result = create_qd_server(QdServerOptions(allowed_origins=[ORIGIN]))
+        users = QdUsersBuilder().set_auth_adapter(adapter).build()
         result.mount_plugin(users)
         with TestClient(result.app) as client:
             created = client.post(BASE + "/link", json={"client": "x"}).json()
@@ -391,9 +391,9 @@ class TestExternalAuth:
 
 class TestApprovalUrl:
     def test_uses_the_host_page(self):
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         users = (
-            CliUsersBuilder()
+            QdUsersBuilder()
             .set_default_admin_password(ROOT_PASS)
             .set_link_approval_url("https://app.example.com/cli/link/{code}")
             .build()
@@ -406,4 +406,4 @@ class TestApprovalUrl:
     @pytest.mark.parametrize("url", ["javascript:alert(1)", "//evil.example.com", "/\\evil", "", "relative/path"])
     def test_rejects_invalid_urls(self, url):
         with pytest.raises(ValueError):
-            CliUsersBuilder().set_link_approval_url(url)
+            QdUsersBuilder().set_link_approval_url(url)

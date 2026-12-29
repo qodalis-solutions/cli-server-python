@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 from fastapi import APIRouter
 
-from qodalis_cli_server_abstractions import has_cli_permission
-from qodalis_cli_tasks.errors import TasksError
-from qodalis_cli_tasks.service import TasksCaller
+from qodalis_server_abstractions import has_qd_permission
+from qodalis_server_tasks.errors import TasksError
+from qodalis_server_tasks.service import TasksCaller
 
 from .tasks_api_helpers import expect, make_project, make_task, match, status_of, world
 
@@ -26,7 +26,7 @@ class FakeFlows:
 
 
 class FlowsPlugin:
-    prefix = "/api/v1/qcli/flows-fake"
+    prefix = "/api/v1/qd/flows-fake"
 
     def __init__(self) -> None:
         self.router = APIRouter()
@@ -36,7 +36,7 @@ class FlowsPlugin:
 def flow_caller(id_: str, permissions: list[str], **extra: Any) -> TasksCaller:
     """The caller a step of a run builds: the permissions the flow was granted, the flow, its run and how deep the run is."""
     name = FLOWS.get(id_, id_)
-    return TasksCaller(user_name=f"flow:{name}", permissions=permissions, can=lambda p: has_cli_permission(permissions, p),
+    return TasksCaller(user_name=f"flow:{name}", permissions=permissions, can=lambda p: has_qd_permission(permissions, p),
                        flow={"id": id_, "name": name, "runId": f"run-{id_}", "hops": 0, "correlationId": "corr-1", **extra})
 
 

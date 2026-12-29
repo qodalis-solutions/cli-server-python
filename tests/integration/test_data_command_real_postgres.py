@@ -1,4 +1,4 @@
-"""The ``data`` server command against a real PostgreSQL, through ``POST /api/v1/qcli/execute``: ``data query`` (typed exact
+"""The ``data`` server command against a real PostgreSQL, through ``POST /api/v1/qd/execute``: ``data query`` (typed exact
 parameters, the confirmation of a write), ``data browse``, ``data relations`` and ``data access``.  Runs only when
 ``DX_IT_POSTGRES`` holds a connection string (for example ``postgres://postgres:<password>@127.0.0.1:15433/postgres``).  Creates
 ``it_cmdp_*`` objects and drops them at the end.  A port of the Node reference's ``data-explorer-real-command.test.ts``,
@@ -15,10 +15,10 @@ import asyncpg
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerOutputFormat, DataExplorerProviderOptions
 
 from ..command_helpers import CommandResult, run_command
 
@@ -91,7 +91,7 @@ def cli(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Cli]:
             default_output_format=DataExplorerOutputFormat.JSON, timeout=20000, max_rows=1000, read_only=False,
         ))
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("qcli-dx-command-pg"))))
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path_factory.mktemp("qd-dx-command-pg"))))
     try:
         with TestClient(result.app) as client:
             yield Cli(client, result)
@@ -136,7 +136,7 @@ def test_data_browse_a_page_sorted_by_a_field_equal_to_the_rest_answer(cli: Cli)
     as_json = cli.json("data browse pg it_cmdp_items --sort id --size 2 --json")
     assert [row[0] for row in as_json["rows"]] == [1, 2]
     assert as_json["size"] == 2
-    rest = cli.client.post("/api/qcli/data-explorer/objects/browse", json={"source": "pg", "object": "it_cmdp_items", "size": 2, "sort": {"field": "id"}}).json()
+    rest = cli.client.post("/api/qd/data-explorer/objects/browse", json={"source": "pg", "object": "it_cmdp_items", "size": 2, "sort": {"field": "id"}}).json()
     assert {k: v for k, v in rest.items() if k != "executionTime"} == {k: v for k, v in as_json.items() if k != "executionTime"}
 
 

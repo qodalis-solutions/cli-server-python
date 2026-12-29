@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from qodalis_cli import CliMcpOptions
+from qodalis_server import QdMcpOptions
 
 from .tasks_api_helpers import World, make_project, make_task, status_of, world
 
@@ -19,7 +19,7 @@ USERS = {"ann": [EXEC, "tasks:use"], "vic": [EXEC, "tasks:use"], "mem": [EXEC, "
 TOOLS = ["tasks_my_work", "tasks_list", "tasks_get", "tasks_create", "tasks_update", "tasks_move", "tasks_comment", "tasks_projects"]
 READS = ["tasks_my_work", "tasks_list", "tasks_get", "tasks_projects"]
 WRITES = ["tasks_create", "tasks_update", "tasks_move", "tasks_comment"]
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 NOW = "2026-12-27T10:00:00.000Z"
 
 
@@ -89,7 +89,7 @@ def test_the_server_lists_all_eight_to_a_signed_in_account_with_read_only_on_onl
 
     with start() as rig:
         assert sorted(names(rig, "ann")) == sorted(TOOLS)
-    with start("memory", CliMcpOptions(read_only=True)) as ro:
+    with start("memory", QdMcpOptions(read_only=True)) as ro:
         assert sorted(names(ro, "ann")) == sorted(READS)
         for name in WRITES:
             res = ro.rpc("tools/call", {"name": name, "arguments": {"ref": "RB-1", "project": "RB", "title": "x", "status": "Done", "body": "x"}}, "ann")

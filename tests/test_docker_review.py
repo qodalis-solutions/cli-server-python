@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 import pytest
 
-from qodalis_cli_docker import UNPROTECTED_TEXT, container_name
+from qodalis_server_docker import UNPROTECTED_TEXT, container_name
 
 from .command_helpers import add_users, protect, run_command
 from .docker_helpers import DOCKER, start_docker, until
@@ -94,7 +94,7 @@ def test_mcp_tools_answer_the_same_error(docker: Any) -> None:
     a = docker(mcp=True, settings={"allow_unprotected": False})
     for name, args in (("docker_list_containers", {}), ("docker_stop", {"container": "web"}), ("docker_exec", {"container": "web", "command": ["ls"]})):
         res = a.h.client.post(
-            "/api/qcli/mcp", headers={"Accept": "application/json, text/event-stream"},
+            "/api/qd/mcp", headers={"Accept": "application/json, text/event-stream"},
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}},
         )
         body = res.json()

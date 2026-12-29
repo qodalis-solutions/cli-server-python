@@ -3,7 +3,7 @@ split into what to add and what to remove.  Ports of the line-reading cases of N
 
 from __future__ import annotations
 
-from qodalis_cli_tasks.line import parse_line, signed, split_list, words_after
+from qodalis_server_tasks.line import parse_line, signed, split_list, words_after
 
 SPEC = {"values": ["due", "priority", "status", "description"], "lists": ["assignee", "label"], "bools": ["json"], "short": {"p": "project", "a": "assignee", "l": "label", "d": "due"}}
 

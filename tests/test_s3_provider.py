@@ -6,14 +6,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qodalis_cli_filesystem import (
+from qodalis_server_filesystem import (
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
 )
 
-import qodalis_cli_filesystem_s3.s3_provider as _s3_mod
-from qodalis_cli_filesystem_s3 import S3ProviderOptions, S3FileStorageProvider
+import qodalis_server_filesystem_s3.s3_provider as _s3_mod
+from qodalis_server_filesystem_s3 import S3ProviderOptions, S3FileStorageProvider
 
 
 BUCKET = "test-bucket"

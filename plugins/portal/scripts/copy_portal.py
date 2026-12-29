@@ -4,10 +4,10 @@ import os
 import shutil
 import sys
 
-dest = os.path.join(os.path.dirname(__file__), '..', 'qodalis_cli_portal', 'site')
+dest = os.path.join(os.path.dirname(__file__), '..', 'qodalis_server_portal', 'site')
 
-# Source 1: sibling repo (development): qodalis-console, else its old name cli-server-dashboard
-for repo in ('qodalis-console', 'cli-server-dashboard'):
+# Source 1: sibling repo (development): qodalis-console
+for repo in ('qodalis-console',):
     dev_src = os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', repo, 'portal', 'dist')
     if os.path.isdir(dev_src):
         if os.path.exists(dest):
@@ -19,7 +19,7 @@ for repo in ('qodalis-console', 'cli-server-dashboard'):
 # Source 2: npm package (search upward for node_modules)
 current = os.path.dirname(os.path.abspath(__file__))
 while current != os.path.dirname(current):
-    candidate = os.path.join(current, 'node_modules', '@qodalis', 'cli-server-portal', 'dist')
+    candidate = os.path.join(current, 'node_modules', '@qodalis', 'server-portal', 'dist')
     if os.path.isdir(candidate):
         if os.path.exists(dest):
             shutil.rmtree(dest)

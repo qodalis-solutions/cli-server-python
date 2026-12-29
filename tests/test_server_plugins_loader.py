@@ -12,16 +12,16 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-import qodalis_cli_server_abstractions as abstractions
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import (
-    CLI_PLUGIN_LOAD_ORDER,
-    CliPluginEntryInfo,
-    CliPluginNeedsConfiguration,
+import qodalis_server_abstractions as abstractions
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import (
+    QD_PLUGIN_LOAD_ORDER,
+    QdPluginEntryInfo,
+    QdPluginNeedsConfiguration,
 )
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSettingDefinition,
-    CliConfigValidation,
+from qodalis_server_abstractions.config import (
+    QdConfigSettingDefinition,
+    QdConfigValidation,
     InMemoryConfigStore,
 )
 
@@ -44,7 +44,7 @@ def _clean_modules():
 
 
 def server(tmp_path: Any, configure: Any = None, **options: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), configure=configure, **options))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), configure=configure, **options))
 
 
 def plugins_dir(tmp_path: Any) -> str:
@@ -57,19 +57,19 @@ def states(result: Any) -> dict[str, dict[str, Any]]:
 
 def config_get(client: Any, result: Any, provider_id: str) -> dict[str, Any]:
     """The config view of a provider, as ``GET /config/{id}`` answers it (the config service, no sign-in)."""
-    from qodalis_cli_server_abstractions.config import cli_config_context
+    from qodalis_server_abstractions.config import qd_config_context
 
-    return client.portal.call(result.builder.config.get, provider_id, cli_config_context(None))
+    return client.portal.call(result.builder.config.get, provider_id, qd_config_context(None))
 
 
 def config_set(client: Any, result: Any, provider_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-    from qodalis_cli_server_abstractions.config import cli_config_context
+    from qodalis_server_abstractions.config import qd_config_context
 
-    return client.portal.call(result.builder.config.update, provider_id, "settings", {"changes": changes}, cli_config_context(None))
+    return client.portal.call(result.builder.config.update, provider_id, "settings", {"changes": changes}, qd_config_context(None))
 
 
 def code_entry(name: str, fn: Any, order: int | None = None, package: str | None = None) -> Any:
-    fn.plugin = CliPluginEntryInfo(id=name, package=package or f"acme-{name}")
+    fn.plugin = QdPluginEntryInfo(id=name, package=package or f"acme-{name}")
     if order is not None:
         fn.order = order
     return fn
@@ -95,7 +95,7 @@ def test_an_installed_plugin_loads_with_its_settings_command_route_and_data_dir(
         listed = next(p for p in result.builder.installed_plugins if p.id == HELLO_PACKAGE)
         assert (listed.name, listed.source, listed.icon, listed.settings) == ("Hello", "marketplace", "👋", "hello")
         # The plugin imports the server's abstractions, never a copy of its own
-        import qcli_hello_plugin.plugin as hello
+        import qd_hello_plugin.plugin as hello
 
         assert hello.ABSTRACTIONS_FILE == abstractions.__file__
         assert hello.last_context.source == "marketplace" and hello.last_context.options == {}
@@ -121,12 +121,12 @@ def test_saved_settings_survive_a_restart_in_the_plugins_settings_file(tmp_path)
 
 
 def test_a_failing_plugin_is_kept_apart_and_its_error_in_installed_json_then_cleared(tmp_path):
-    install_fixture(plugins_dir(tmp_path), entry_points="[qodalis_cli.plugins]\nhello = qcli_hello_plugin.missing:create_plugin\n")
+    install_fixture(plugins_dir(tmp_path), entry_points="[qodalis_server.plugins]\nhello = qd_hello_plugin.missing:create_plugin\n")
     write_installed(plugins_dir(tmp_path), [hello_record()])
     result = server(tmp_path)
     with TestClient(result.app) as client:
         assert states(result)["hello"]["status"] == "failed"
-        assert "qcli_hello_plugin.missing" in states(result)["hello"]["error"]
+        assert "qd_hello_plugin.missing" in states(result)["hello"]["error"]
         assert client.get(f"{V1}/version").status_code == 200
         assert all(p.id != HELLO_PACKAGE for p in result.builder.installed_plugins)
     assert "error" in read_installed(plugins_dir(tmp_path))[0]
@@ -140,7 +140,7 @@ def test_a_failing_plugin_is_kept_apart_and_its_error_in_installed_json_then_cle
 
 @pytest.mark.parametrize("record,message", [
     (hello_record(version="9.9.9"), "the installed version is 1.2.0, not 9.9.9"),
-    (hello_record(package="qcli-missing"), "not installed in"),
+    (hello_record(package="qd-missing"), "not installed in"),
 ])
 def test_records_that_do_not_match_the_directory_fail(tmp_path, record, message):
     install_fixture(plugins_dir(tmp_path))
@@ -155,19 +155,19 @@ def test_a_package_without_the_entry_point_fails(tmp_path):
     write_installed(plugins_dir(tmp_path), [hello_record()])
     result = server(tmp_path)
     with TestClient(result.app):
-        assert states(result)["hello"]["error"] == "not a server plugin (no qodalis_cli.plugins entry point)"
+        assert states(result)["hello"]["error"] == "not a server plugin (no qodalis_server.plugins entry point)"
 
 
 def test_a_package_of_the_servers_environment_is_skipped_unless_enabled_as_bundled(tmp_path):
     write_installed(plugins_dir(tmp_path), [{
-        "name": "weather", "package": "qodalis-cli-server-plugin-weather", "version": "1.0.0b31", "integrity": "",
+        "name": "weather", "package": "qodalis-server-plugin-weather", "version": "1.0.0b31", "integrity": "",
     }])
     result = server(tmp_path)
     with TestClient(result.app):
         assert states(result)["weather"]["status"] == "skipped"
         assert states(result)["weather"]["error"].startswith("installed in the server's environment")
     write_installed(plugins_dir(tmp_path), [{
-        "name": "weather", "package": "qodalis-cli-server-plugin-weather", "version": "1.0.0b31", "integrity": "", "bundled": True,
+        "name": "weather", "package": "qodalis-server-plugin-weather", "version": "1.0.0b31", "integrity": "", "bundled": True,
     }])
     bundled = server(tmp_path)
     with TestClient(bundled.app) as client:
@@ -221,11 +221,11 @@ def test_plugins_load_in_their_declared_order_code_first_on_a_tie(tmp_path):
     seen: list[str] = []
 
     def configure(b: Any) -> None:
-        b.add_plugin(code_entry("source", lambda c: seen.append("source"), CLI_PLUGIN_LOAD_ORDER.SOURCE))
+        b.add_plugin(code_entry("source", lambda c: seen.append("source"), QD_PLUGIN_LOAD_ORDER.SOURCE))
         b.add_plugin(code_entry("plain", lambda c: seen.append("plain")))
-        b.add_plugin(code_entry("auth", lambda c: seen.append("auth"), CLI_PLUGIN_LOAD_ORDER.AUTH))
-        b.add_plugin(code_entry("store", lambda c: seen.append("store"), CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE))
-        b.add_plugin(code_entry("core", lambda c: seen.append("core"), CLI_PLUGIN_LOAD_ORDER.CORE))
+        b.add_plugin(code_entry("auth", lambda c: seen.append("auth"), QD_PLUGIN_LOAD_ORDER.AUTH))
+        b.add_plugin(code_entry("store", lambda c: seen.append("store"), QD_PLUGIN_LOAD_ORDER.CONFIG_STORE))
+        b.add_plugin(code_entry("core", lambda c: seen.append("core"), QD_PLUGIN_LOAD_ORDER.CORE))
 
     result = server(tmp_path, configure)
     with TestClient(result.app):
@@ -240,9 +240,9 @@ async def test_code_options_are_the_defaults_saved_settings_override_them_and_ea
 
     async def entry(context: Any) -> None:
         provider = await context.settings(settings=[
-            CliConfigSettingDefinition(key="greeting", type="string", default="Hello"),
-            CliConfigSettingDefinition(key="times", type="number", default=1),
-            CliConfigSettingDefinition(key="loud", type="boolean", default=False),
+            QdConfigSettingDefinition(key="greeting", type="string", default="Hello"),
+            QdConfigSettingDefinition(key="times", type="number", default=1),
+            QdConfigSettingDefinition(key="loud", type="boolean", default=False),
         ])
         got["values"] = {k: provider.value("settings", k) for k in ("greeting", "times", "loud")}
         got["pool"] = context.options.get("pool")
@@ -277,8 +277,8 @@ def test_required_settings_without_a_value_make_the_plugin_need_configuration(tm
 
     async def entry(context: Any) -> Any:
         provider = await context.settings(settings=[
-            CliConfigSettingDefinition(key="url", type="secret", required=True),
-            CliConfigSettingDefinition(key="name", type="string", default="", validation=CliConfigValidation(required=True)),
+            QdConfigSettingDefinition(key="url", type="secret", required=True),
+            QdConfigSettingDefinition(key="name", type="string", default="", validation=QdConfigValidation(required=True)),
         ])
         if provider.missing_required():
             return context.needs_configuration(provider.missing_required())
@@ -286,7 +286,7 @@ def test_required_settings_without_a_value_make_the_plugin_need_configuration(tm
         return None
 
     async def raising(context: Any) -> Any:
-        raise CliPluginNeedsConfiguration("an API key")
+        raise QdPluginNeedsConfiguration("an API key")
 
     def configure(b: Any) -> None:
         b.add_plugin(code_entry("remote", entry))
@@ -347,15 +347,15 @@ def test_a_config_store_plugin_moves_the_settings_of_plugins_loaded_before_it(tm
     seen: dict[str, Any] = {}
 
     async def auth(context: Any) -> None:
-        provider = await context.settings(settings=[CliConfigSettingDefinition(key="mode", type="string", default="open")])
+        provider = await context.settings(settings=[QdConfigSettingDefinition(key="mode", type="string", default="open")])
         seen["auth"] = provider
 
     def config_store(context: Any) -> None:
         context.builder.replace_config_store(store)
 
     def configure(b: Any) -> None:
-        b.add_plugin(code_entry("auth", auth, CLI_PLUGIN_LOAD_ORDER.AUTH))
-        b.add_plugin(code_entry("store", config_store, CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE))
+        b.add_plugin(code_entry("auth", auth, QD_PLUGIN_LOAD_ORDER.AUTH))
+        b.add_plugin(code_entry("store", config_store, QD_PLUGIN_LOAD_ORDER.CONFIG_STORE))
 
     result = server(tmp_path, configure)
     with TestClient(result.app) as client:
@@ -366,14 +366,14 @@ def test_a_config_store_plugin_moves_the_settings_of_plugins_loaded_before_it(tm
 
 def test_without_a_config_store_the_parked_settings_go_to_the_settings_file(tmp_path):
     async def auth(context: Any) -> None:
-        await context.settings(settings=[CliConfigSettingDefinition(key="mode", type="string", default="open")])
+        await context.settings(settings=[QdConfigSettingDefinition(key="mode", type="string", default="open")])
 
     def unconfigured_store(context: Any) -> Any:
         return context.needs_configuration("settings.url")
 
     def configure(b: Any) -> None:
-        b.add_plugin(code_entry("auth", auth, CLI_PLUGIN_LOAD_ORDER.AUTH))
-        b.add_plugin(code_entry("store", unconfigured_store, CLI_PLUGIN_LOAD_ORDER.CONFIG_STORE))
+        b.add_plugin(code_entry("auth", auth, QD_PLUGIN_LOAD_ORDER.AUTH))
+        b.add_plugin(code_entry("store", unconfigured_store, QD_PLUGIN_LOAD_ORDER.CONFIG_STORE))
 
     result = server(tmp_path, configure)
     with TestClient(result.app):
@@ -385,7 +385,7 @@ def test_without_a_config_store_the_parked_settings_go_to_the_settings_file(tmp_
 
 
 def test_weather_from_code_takes_its_default_place_as_a_code_setting(tmp_path):
-    from qodalis_cli_weather import plugin as weather
+    from qodalis_server_weather import plugin as weather
 
     result = server(tmp_path, lambda b: b.add_plugin(weather, {"defaultLocation": "Paris"}))
     with TestClient(result.app) as client:
@@ -398,7 +398,7 @@ def test_weather_from_code_takes_its_default_place_as_a_code_setting(tmp_path):
 
 
 def test_filesystem_needs_its_folders_then_serves_them_read_only(tmp_path):
-    from qodalis_cli_filesystem import plugin as filesystem
+    from qodalis_server_filesystem import plugin as filesystem
 
     first = server(tmp_path, lambda b: b.add_plugin(filesystem))
     with TestClient(first.app):
@@ -408,21 +408,21 @@ def test_filesystem_needs_its_folders_then_serves_them_read_only(tmp_path):
     root = tmp_path / "files"
     root.mkdir()
     (root / "a.txt").write_text("hi")
-    second = create_cli_server(CliServerOptions(
+    second = create_qd_server(QdServerOptions(
         data_dir=str(tmp_path / "data2"), configure=lambda b: b.add_plugin(filesystem, {"roots": [str(root)]}),
     ))
     with TestClient(second.app) as client:
         assert states(second)["filesystem"]["status"] == "loaded"
-        listing = client.get("/api/qcli/fs/ls", params={"path": str(root)})
+        listing = client.get("/api/qd/fs/ls", params={"path": str(root)})
         assert listing.status_code == 200, listing.text
-        upload = client.post("/api/qcli/fs/upload", data={"path": str(root / "b.txt")}, files={"file": ("b.txt", b"x", "text/plain")})
+        upload = client.post("/api/qd/fs/upload", data={"path": str(root / "b.txt")}, files={"file": ("b.txt", b"x", "text/plain")})
         assert upload.status_code == 403
         assert not (root / "b.txt").exists()
 
 
 def test_a_data_explorer_source_added_at_runtime_follows_the_data_explorer_rules(tmp_path):
-    from qodalis_cli_data_explorer import plugin as data_explorer
-    from qodalis_cli_data_explorer_sql import plugin as sql
+    from qodalis_server_data_explorer import plugin as data_explorer
+    from qodalis_server_data_explorer_sql import plugin as sql
 
     def configure(b: Any) -> None:
         b.add_plugin(sql, {"filename": ":memory:", "readOnly": False, "maxRows": 500})
@@ -433,14 +433,14 @@ def test_a_data_explorer_source_added_at_runtime_follows_the_data_explorer_rules
         assert [s.name for s in result.server_plugins.states()] == ["data-explorer", "data-explorer-sql"]
         options = result.builder.data_explorer_registrations[0].options
         assert (options.name, options.read_only, options.max_rows) == ("sql", True, 100)
-        sources = client.get("/api/qcli/data-explorer/sources")
+        sources = client.get("/api/qd/data-explorer/sources")
         assert sources.status_code == 200 and [s["name"] for s in sources.json()] == ["sql"]
 
 
 def test_the_data_explorer_alone_serves_its_api_and_page_without_sources(tmp_path):
     """Installed without a source (the marketplace's ``data-explorer``), its API answers an empty list instead of the
     framework's 404, which the Console's page reads as "server plugin not installed"."""
-    from qodalis_cli_data_explorer import plugin as data_explorer
+    from qodalis_server_data_explorer import plugin as data_explorer
 
     page = tmp_path / "page"
     page.mkdir()
@@ -449,7 +449,7 @@ def test_the_data_explorer_alone_serves_its_api_and_page_without_sources(tmp_pat
     result = server(tmp_path, lambda b: b.add_plugin(data_explorer), console_pages={"data-explorer": str(page)})
     with TestClient(result.app) as client:
         assert states(result)["data-explorer"]["status"] == "loaded"
-        sources = client.get("/api/qcli/data-explorer/sources")
+        sources = client.get("/api/qd/data-explorer/sources")
         assert sources.status_code == 200 and sources.json() == []
         assert "data-explorer" in [e.id for e in result.builder.console_extensions]
 
@@ -457,12 +457,12 @@ def test_the_data_explorer_alone_serves_its_api_and_page_without_sources(tmp_pat
 def test_without_the_data_explorer_its_api_is_missing(tmp_path):
     result = server(tmp_path)
     with TestClient(result.app) as client:
-        assert client.get("/api/qcli/data-explorer/sources").status_code == 404
+        assert client.get("/api/qd/data-explorer/sources").status_code == 404
 
 
 def test_a_provider_plugin_has_no_settings_to_miss_it_registers_a_source_type_and_adds_no_source(tmp_path):
     """Until the sources named a connection the plugin needed its connection string; it has no settings now (a source names a connection)."""
-    from qodalis_cli_data_explorer_postgres import plugin as postgres
+    from qodalis_server_data_explorer_postgres import plugin as postgres
 
     result = server(tmp_path, lambda b: b.add_plugin(postgres))
     with TestClient(result.app):
@@ -473,10 +473,10 @@ def test_a_provider_plugin_has_no_settings_to_miss_it_registers_a_source_type_an
 
 
 def test_users_then_public_api_then_portal_build_on_each_other(tmp_path):
-    from qodalis_cli_docs import plugin as docs
-    from qodalis_cli_portal import plugin as portal
-    from qodalis_cli_public_api import plugin as public_api
-    from qodalis_cli_users import plugin as users
+    from qodalis_server_docs import plugin as docs
+    from qodalis_server_portal import plugin as portal
+    from qodalis_server_public_api import plugin as public_api
+    from qodalis_server_users import plugin as users
 
     def configure(b: Any) -> None:
         b.add_plugin(portal)
@@ -497,11 +497,11 @@ def test_users_then_public_api_then_portal_build_on_each_other(tmp_path):
 def test_public_api_loads_on_a_host_that_mounts_the_users_plugin_in_code(tmp_path):
     """As production hosts do (users mounted in code, public-api installed from the marketplace): the app has started
     when the plugin loads, so its rate-limit headers middleware cannot go through ``add_middleware``."""
-    from qodalis_cli_public_api import plugin as public_api
-    from qodalis_cli_users import CliUsersBuilder
+    from qodalis_server_public_api import plugin as public_api
+    from qodalis_server_users import QdUsersBuilder
 
     result = server(tmp_path, lambda b: b.add_plugin(public_api))
-    users = CliUsersBuilder().set_default_admin_password("rootpass1").build()
+    users = QdUsersBuilder().set_default_admin_password("rootpass1").build()
     result.mount_plugin(users)
     with TestClient(result.app) as client:
         assert states(result)["public-api"]["status"] == "loaded", states(result)["public-api"]
@@ -509,8 +509,8 @@ def test_public_api_loads_on_a_host_that_mounts_the_users_plugin_in_code(tmp_pat
 
 
 def test_public_api_and_portal_need_configuration_alone(tmp_path):
-    from qodalis_cli_portal import plugin as portal
-    from qodalis_cli_public_api import plugin as public_api
+    from qodalis_server_portal import plugin as portal
+    from qodalis_server_public_api import plugin as public_api
 
     result = server(tmp_path, lambda b: (b.add_plugin(public_api), b.add_plugin(portal)))
     with TestClient(result.app):
@@ -519,11 +519,11 @@ def test_public_api_and_portal_need_configuration_alone(tmp_path):
 
 
 def test_jobs_audit_docs_aws_and_the_file_storages_load_from_their_entries(tmp_path):
-    from qodalis_cli_audit import plugin as audit
-    from qodalis_cli_aws import plugin as aws
-    from qodalis_cli_docs import plugin as docs
-    from qodalis_cli_filesystem_json import plugin as fs_json
-    from qodalis_cli_jobs import plugin as jobs
+    from qodalis_server_audit import plugin as audit
+    from qodalis_server_aws import plugin as aws
+    from qodalis_server_docs import plugin as docs
+    from qodalis_server_filesystem_json import plugin as fs_json
+    from qodalis_server_jobs import plugin as jobs
 
     def configure(b: Any) -> None:
         for entry in (jobs, audit, docs, fs_json):
@@ -545,8 +545,8 @@ def test_jobs_audit_docs_aws_and_the_file_storages_load_from_their_entries(tmp_p
 
 
 def test_storage_entries_refuse_a_storage_already_set(tmp_path):
-    from qodalis_cli_filesystem_sqlite import plugin as fs_sqlite
-    from qodalis_cli_filesystem_json import plugin as fs_json
+    from qodalis_server_filesystem_sqlite import plugin as fs_sqlite
+    from qodalis_server_filesystem_json import plugin as fs_json
 
     result = server(tmp_path, lambda b: (b.add_plugin(fs_json), b.add_plugin(fs_sqlite)))
     with TestClient(result.app):
@@ -555,8 +555,8 @@ def test_storage_entries_refuse_a_storage_already_set(tmp_path):
 
 
 def test_databases_on_sqlite_and_config_redis_without_a_url(tmp_path):
-    from qodalis_cli_config_redis import plugin as config_redis
-    from qodalis_cli_databases import plugin as databases
+    from qodalis_server_config_redis import plugin as config_redis
+    from qodalis_server_databases import plugin as databases
 
     def configure(b: Any) -> None:
         b.add_plugin(databases, {"dialect": "sqlite", "connectionString": "main.db"})
@@ -569,5 +569,5 @@ def test_databases_on_sqlite_and_config_redis_without_a_url(tmp_path):
         assert result.builder.plugin_services.get("databases") is not None
         # The old option is a code connection now, opened on its first use (as in the Node server): the first look creates the file
         assert not os.path.exists(tmp_path / "data" / "plugin-data" / "databases" / "main.db")
-        assert TestClient(result.app).get("/api/v1/qcli/databases/main").status_code == 200
+        assert TestClient(result.app).get("/api/v1/qd/databases/main").status_code == 200
         assert os.path.isfile(tmp_path / "data" / "plugin-data" / "databases" / "main.db")

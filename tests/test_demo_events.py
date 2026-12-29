@@ -10,14 +10,14 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "demo"))
 
 from demo_events import DEMO_EVENTS, register_demo_events  # noqa: E402
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
 from processors.cli_demo_command_processor import CliDemoCommandProcessor  # noqa: E402
 
 from .command_helpers import run_command  # noqa: E402
 
 
 def test_the_demo_declares_three_types_and_fail_event_ends_as_a_dead_letter_of_the_always_failing_group():
-    cli = create_cli_server(CliServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
+    cli = create_qd_server(QdServerOptions(configure=lambda b: b.add_processor(CliDemoCommandProcessor())))
     register_demo_events(cli.event_catalog, cli.event_bus)
     catalog = cli.event_catalog
     assert sorted(e.type for e in DEMO_EVENTS) == ["demo:fail", "demo:order-placed", "demo:ping"]

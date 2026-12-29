@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_tasks.actions import first_of_category, list_query_of, pick_status, toggle_target
-from qodalis_cli_tasks.errors import TasksError
-from qodalis_cli_tasks.line import parse_line, signed
-from qodalis_cli_tasks.notifications import NOTIFY_KINDS, plan_notifications
+from qodalis_server_tasks.actions import first_of_category, list_query_of, pick_status, toggle_target
+from qodalis_server_tasks.errors import TasksError
+from qodalis_server_tasks.line import parse_line, signed
+from qodalis_server_tasks.notifications import NOTIFY_KINDS, plan_notifications
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "2026-12-26-tasks-vectors.json").read_text(encoding="utf-8"))
 

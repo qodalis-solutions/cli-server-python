@@ -10,15 +10,15 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE, CliEventCatalog
-from qodalis_cli_server_abstractions import CliEvent, CliEventDeclaration
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import EVENTS_CATALOG_SERVICE, QdEventCatalog
+from qodalis_server_abstractions import QdEvent, QdEventDeclaration
 
 from .command_helpers import V1, add_users, protect, run_command
 
 
-def decl(type: str, **extra: Any) -> CliEventDeclaration:  # noqa: A002
-    return CliEventDeclaration(type=type, description=extra.pop("description", f"{type} happened"), group="Test", **extra)
+def decl(type: str, **extra: Any) -> QdEventDeclaration:  # noqa: A002
+    return QdEventDeclaration(type=type, description=extra.pop("description", f"{type} happened"), group="Test", **extra)
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -30,13 +30,13 @@ class FakePlugin:
     """A plugin result that serves no CLI routes and declares events."""
 
     id: str
-    events: list[CliEventDeclaration]
-    cli_routes: bool = False
+    events: list[QdEventDeclaration]
+    qd_routes: bool = False
     router: APIRouter = field(default_factory=APIRouter)
 
     @property
     def prefix(self) -> str:
-        return f"/api/v1/qcli/{self.id}"
+        return f"/api/v1/qd/{self.id}"
 
     @property
     def installed_plugin(self) -> Any:
@@ -44,7 +44,7 @@ class FakePlugin:
 
 
 def test_sorts_by_type_and_q_matches_type_and_description_ignoring_case():
-    catalog = CliEventCatalog()
+    catalog = QdEventCatalog()
     catalog.add("core", [decl("zeta:one"), decl("alpha:two", description="Disk is FULL"), decl("mid:three")])
     assert [e.type for e in catalog.all()] == ["alpha:two", "mid:three", "zeta:one"]
     assert [e.type for e in catalog.search("ZETA")] == ["zeta:one"]
@@ -53,7 +53,7 @@ def test_sorts_by_type_and_q_matches_type_and_description_ignoring_case():
 
 
 def test_a_duplicate_declaration_of_one_type_from_two_sources_raises_naming_both():
-    catalog = CliEventCatalog()
+    catalog = QdEventCatalog()
     catalog.add("plugin-a", [decl("x:done")])
     with pytest.raises(ValueError, match=r"x:done.*plugin-a.*plugin-b"):
         catalog.add("plugin-b", [decl("y:other"), decl("x:done")])
@@ -62,21 +62,21 @@ def test_a_duplicate_declaration_of_one_type_from_two_sources_raises_naming_both
 
 
 def test_a_duplicate_declaration_of_one_type_from_two_sources_raises_at_mount():
-    cli = create_cli_server(CliServerOptions(cli_routes=False))
+    cli = create_qd_server(QdServerOptions(qd_routes=False))
     cli.mount_plugin(FakePlugin("first", [decl("dup:type")]))
     with pytest.raises(ValueError, match=r"dup:type.*first.*second"):
         cli.mount_plugin(FakePlugin("second", [decl("dup:type")]))
 
 
 def test_a_plugin_mounted_with_events_is_in_the_catalog_service_under_its_id():
-    cli = create_cli_server(CliServerOptions(cli_routes=False))
+    cli = create_qd_server(QdServerOptions(qd_routes=False))
     cli.mount_plugin(FakePlugin("mine", [decl("mine:done")]))
     catalog = cli.event_catalog
     assert catalog.find("mine:done").source == "mine"
 
 
 def test_catalog_pages_and_filters_by_q():
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(FakePlugin("mine", [
         decl("mine:a"), decl("mine:b", description="Needle here", permission="mine:read", sample={"n": 1}), decl("mine:c"), decl("mine:d"), decl("mine:e"),
     ]))
@@ -99,7 +99,7 @@ def test_catalog_pages_and_filters_by_q():
 
 
 def test_catalog_needs_events_read_on_a_protected_server():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as client:
         tokens = add_users(client, {"reader": ["events:read"], "other": ["jobs:read"]})
@@ -110,7 +110,7 @@ def test_catalog_needs_events_read_on_a_protected_server():
 
 
 def test_the_three_permissions_are_in_the_permission_catalog_group_events():
-    cli = create_cli_server()
+    cli = create_qd_server()
     names = [p.name for p in cli.builder.permissions.all() if p.group == "Events"]
     assert names == ["events:read", "events:publish", "events:admin", "events:operate"]
 
@@ -121,7 +121,7 @@ def test_the_three_permissions_are_in_the_permission_catalog_group_events():
 
 
 def test_events_command_filters_with_q_and_prints_json():
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(FakePlugin("mine", [decl("mine:alpha"), decl("mine:beta")]))
     with TestClient(cli.app) as client:
         table = run_command(client, cli, "events catalog --q mine:al")
@@ -135,9 +135,9 @@ def test_events_command_filters_with_q_and_prints_json():
 
 
 def test_events_publish_publishes_with_source_manual_and_the_catalog_entrys_audience():
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(FakePlugin("mine", [decl("mine:secret", permission="mine:read", publishable=True), decl("mine:reserved")]))
-    events: list[CliEvent] = []
+    events: list[QdEvent] = []
     cli.event_bus.subscribe("*", lambda e: e.type != "command:executed" and events.append(e))
     with TestClient(cli.app) as client:
         assert run_command(client, cli, """events publish mine:secret --data '{"a":1}'""").exit_code == 0
@@ -156,9 +156,9 @@ def test_events_publish_publishes_with_source_manual_and_the_catalog_entrys_audi
 
 
 def test_events_publish_needs_events_publish():
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
-    events: list[CliEvent] = []
+    events: list[QdEvent] = []
     cli.event_bus.subscribe("x:*", lambda e: events.append(e))
     with TestClient(cli.app) as client:
         tokens = add_users(client, {
@@ -173,9 +173,9 @@ def test_events_publish_needs_events_publish():
 
 
 def test_events_publish_cannot_forge_user_deleted_or_any_event_another_plugin_declares():
-    cli = create_cli_server()
+    cli = create_qd_server()
     cli.mount_plugin(FakePlugin("users", [decl("user:deleted", permission="users:read")]))
-    events: list[CliEvent] = []
+    events: list[QdEvent] = []
     cli.event_bus.subscribe("user:*", lambda e: events.append(e))
     with TestClient(cli.app) as client:
         forged = run_command(client, cli, """events publish user:deleted --data '{"userId":"u1","username":"ann"}'""")
@@ -186,7 +186,7 @@ def test_events_publish_cannot_forge_user_deleted_or_any_event_another_plugin_de
 def test_the_catalog_command_json_lists_a_type_the_caller_is_not_in_without_its_fields_and_tail_takes_at_most_20_patterns():
     import json as _json
 
-    cli = create_cli_server()
+    cli = create_qd_server()
     protect(cli)
     with TestClient(cli.app) as client:
         tokens = add_users(client, {"reader": ["events:read", "commands:execute"]})
@@ -201,11 +201,11 @@ def test_the_catalog_command_json_lists_a_type_the_caller_is_not_in_without_its_
 def test_tail_refuses_more_than_20_patterns():
     import asyncio
 
-    from qodalis_cli.processors.events_processor import EventsTailProcessor
-    from qodalis_cli_server_abstractions import CliProcessCommand
+    from qodalis_server.processors.events_processor import EventsTailProcessor
+    from qodalis_server_abstractions import CliProcessCommand
 
     emitted: list = []
-    tail = EventsTailProcessor(CliEventCatalog(), lambda: object())
+    tail = EventsTailProcessor(QdEventCatalog(), lambda: object())
     command = CliProcessCommand(command="tail", value=" ".join(f"a{i}:*" for i in range(21)), chain_commands=[], args={"_": [f"a{i}:*" for i in range(21)]}, data=None)
     assert asyncio.run(tail.handle_stream_async(command, emitted.append, asyncio.Event())) == 1
     assert "at most 20" in emitted[0]["value"]
@@ -214,9 +214,9 @@ def test_tail_refuses_more_than_20_patterns():
 def test_events_tail_resolves_its_caller_again_on_a_user_event_without_waiting_for_the_timer():
     import asyncio
 
-    from qodalis_cli.processors.events_processor import EventsTailProcessor
-    from qodalis_cli.services.cli_command_executor_service import command_auth
-    from qodalis_cli_server_abstractions import CliProcessCommand
+    from qodalis_server.processors.events_processor import EventsTailProcessor
+    from qodalis_server.services.cli_command_executor_service import command_auth
+    from qodalis_server_abstractions import CliProcessCommand
 
     async def scenario():
         emitted: list = []
@@ -237,14 +237,14 @@ def test_events_tail_resolves_its_caller_again_on_a_user_event_without_waiting_f
             permissions = ["events:read"]
             session = None
 
-        tail = EventsTailProcessor(CliEventCatalog(), lambda: Bus(), lambda: revalidate)
+        tail = EventsTailProcessor(QdEventCatalog(), lambda: Bus(), lambda: revalidate)
         tail.refresh_seconds = 3600
         command_auth.set(Auth())
         stop = asyncio.Event()
         command = CliProcessCommand(command="tail", value="", chain_commands=[], args={}, data=None)
         task = asyncio.ensure_future(tail.handle_stream_async(command, emitted.append, stop))
         await asyncio.sleep(0.05)
-        handlers["user:*"](CliEvent(id="e", type="user:updated", timestamp="2026-12-25T10:00:00.000Z", data={}, source="users"))
+        handlers["user:*"](QdEvent(id="e", type="user:updated", timestamp="2026-12-25T10:00:00.000Z", data={}, source="users"))
         return await asyncio.wait_for(task, 2), emitted
 
     code, emitted = asyncio.run(scenario())

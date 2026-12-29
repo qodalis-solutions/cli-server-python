@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from .data_explorer_vector_helpers import load_vectors, same
-from qodalis_cli_data_explorer.data_explorer_policy import (
+from qodalis_server_data_explorer.data_explorer_policy import (
     SQL_DBLINK_FUNCTIONS,
     SQL_OUTSIDE_FUNCTIONS_MYSQL,
     SQL_OUTSIDE_FUNCTIONS_POSTGRES,
@@ -33,7 +33,7 @@ from qodalis_cli_data_explorer.data_explorer_policy import (
     statement_kind,
     write_estimate_query,
 )
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     DataExplorerLanguage,
     DataExplorerProviderOptions,
     DataExplorerResult,
@@ -333,7 +333,7 @@ def test_the_readme_and_the_policy_facade_state_what_the_checks_cannot_stop_in_t
     import re
     from pathlib import Path
 
-    from qodalis_cli_data_explorer import data_explorer_policy
+    from qodalis_server_data_explorer import data_explorer_policy
 
     def words(text: str) -> str:
         return re.sub(r"\s+", " ", text.replace("`", "")).strip()

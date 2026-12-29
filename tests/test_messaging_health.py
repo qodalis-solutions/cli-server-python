@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_messaging import SYSTEM_CALLER
+from qodalis_server import create_qd_server
+from qodalis_server_messaging import SYSTEM_CALLER
 
 from .messaging_helpers import Clock, FakeProvider, build, permanent, temporary
 
@@ -15,7 +15,7 @@ def _entry(cli, provider_id: str):
 
 
 def _mount(*providers, clock=None):
-    cli = create_cli_server()
+    cli = create_qd_server()
     plugin = build("memory", clock or Clock(), *providers)
     cli.mount_plugin(plugin)
     return cli, plugin

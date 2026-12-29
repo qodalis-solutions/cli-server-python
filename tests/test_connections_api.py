@@ -1,6 +1,6 @@
-"""The connections API (``/api/v1/qcli/connections``): permissions, status codes, shapes, the picker route, tests with their rate limit, audit, no secret in any body.
+"""The connections API (``/api/v1/qd/connections``): permissions, status codes, shapes, the picker route, tests with their rate limit, audit, no secret in any body.
 
-Ported from cli-server-node ``src/__tests__/connections-api.test.ts``."""
+Ported from server-node ``src/__tests__/connections-api.test.ts``."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import json
 import time
 from urllib.parse import quote
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions.connections import CliConnectionTesterResult, CliConnectionUse
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions.connections import QdConnectionTesterResult, QdConnectionUse
 
 from .command_helpers import V1
 from .secrets_helpers import rig
@@ -78,7 +78,7 @@ def test_types_is_a_plain_array_id_title_kind_dialect_fields_as_data_testable(tm
         api = Api(c)
 
         async def ok(connection):
-            return CliConnectionTesterResult(ok=True)
+            return QdConnectionTesterResult(ok=True)
 
         cli.builder.add_connection_tester("redis", ok)
         res = api.get("/types", t["reader"])
@@ -97,7 +97,7 @@ def test_implicit_uses_are_listed_in_get_name_implicit_true_left_out_of_the_list
         api = Api(c)
         api.post("", t["writer"], {"name": "main", "type": "sqlite", "settings": {"file": "a.db"}})
         api.post("", t["writer"], {"name": "next", "type": "sqlite", "settings": {"file": "b.db"}})
-        use = CliConnectionUse(kind="setting", provider="data-explorer", section="settings", key="database", implicit=True)
+        use = QdConnectionUse(kind="setting", provider="data-explorer", section="settings", key="database", implicit=True)
         cli.builder.connections.add_usage_provider(lambda n: [use] if n == "main" else [])
         listed = api.get("?q=main", t["reader"]).json()
         assert listed["items"][0]["usedBy"] == {"total": 0, "settings": 0, "sources": 0}
@@ -117,7 +117,7 @@ def test_post_creates_201_get_list_is_paged_with_used_by_counts_get_name_has_use
         assert body["secrets"] == {"password": {"isSet": True}, "connectionString": {"isSet": False}}
         assert "password" not in body["settings"]
         cli.builder.connections.add_usage_provider(lambda n: [
-            CliConnectionUse(kind="setting", provider="p", section="s", key="k", requires_restart=True), CliConnectionUse(kind="source", source="orders"),
+            QdConnectionUse(kind="setting", provider="p", section="s", key="k", requires_restart=True), QdConnectionUse(kind="source", source="orders"),
         ] if n == "main" else [])
         api.post("", t["writer"], {"name": "other", "type": "sqlite", "settings": {"file": "o.db"}})
         listed = api.get("?size=1&page=1", t["reader"]).json()
@@ -154,7 +154,7 @@ def test_put_returns_the_record_and_restart_needed_a_key_left_out_is_kept_null_c
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         api = Api(c)
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings()})
-        use = CliConnectionUse(kind="setting", provider="p", section="s", key="k", requires_restart=True)
+        use = QdConnectionUse(kind="setting", provider="p", section="s", key="k", requires_restart=True)
         cli.builder.connections.add_usage_provider(lambda n: [use])
         put = api.put("/main", t["writer"], {"settings": {"host": "other.example.com", "password": PASSWORD}, "expectedVersion": 1})
         assert put.status_code == 200
@@ -177,7 +177,7 @@ def test_delete_409_in_use_with_the_users_unless_force_true_404_when_missing(tmp
     with rig(str(tmp_path), USERS) as (cli, c, t, audit):
         api = Api(c)
         api.post("", t["writer"], {"name": "main", "type": "sqlite", "settings": {"file": "a.db"}})
-        cli.builder.connections.add_usage_provider(lambda n: [CliConnectionUse(kind="source", source="orders")])
+        cli.builder.connections.add_usage_provider(lambda n: [QdConnectionUse(kind="source", source="orders")])
         blocked = api.delete("/main", t["writer"])
         assert blocked.status_code == 409
         assert blocked.json()["code"] == "in_use" and blocked.json()["usedBy"] == [{"kind": "source", "source": "orders"}]
@@ -230,8 +230,8 @@ def test_tests_answer_200_with_ok_true_or_false_a_name_takes_the_stored_secrets_
         async def tester(conn):
             seen.append(conn.connection_string or "")
             if conn.settings.get("host") == "down.example.com":
-                return CliConnectionTesterResult(ok=False, message=f"no route to {conn.connection_string}")
-            return CliConnectionTesterResult(ok=True, server_version="16.1")
+                return QdConnectionTesterResult(ok=False, message=f"no route to {conn.connection_string}")
+            return QdConnectionTesterResult(ok=True, server_version="16.1")
 
         cli.builder.add_connection_tester("postgres", tester)
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings()})
@@ -262,7 +262,7 @@ def test_the_limit_is_exactly_10_per_minute_the_11th_is_refused(tmp_path):
         api = Api(c)
 
         async def ok(connection):
-            return CliConnectionTesterResult(ok=True)
+            return QdConnectionTesterResult(ok=True)
 
         cli.builder.add_connection_tester("sqlite", ok)
         api.post("", t["writer"], {"name": "a", "type": "sqlite", "settings": {"file": "a.db"}})
@@ -274,7 +274,7 @@ def test_audit_create_update_delete_default_and_test_are_recorded_with_the_name_
         api = Api(c)
 
         async def ok(connection):
-            return CliConnectionTesterResult(ok=True)
+            return QdConnectionTesterResult(ok=True)
 
         cli.builder.add_connection_tester("postgres", ok)
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings()})
@@ -296,7 +296,7 @@ def test_no_response_body_of_any_route_contains_the_password(tmp_path):
         api = Api(c)
 
         async def failing(conn):
-            return CliConnectionTesterResult(ok=False, message=f"failed {conn.connection_string} password={PASSWORD}")
+            return QdConnectionTesterResult(ok=False, message=f"failed {conn.connection_string} password={PASSWORD}")
 
         cli.builder.add_connection_tester("postgres", failing)
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings(connectionString=f"postgres://x:{PASSWORD}@h/d")})
@@ -314,10 +314,10 @@ def test_no_response_body_of_any_route_contains_the_password(tmp_path):
 def test_an_unprotected_server_reads_are_open_writes_are_refused_unless_allow_anonymous_admin(tmp_path):
     from fastapi.testclient import TestClient
 
-    closed = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "closed")))
+    closed = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "closed")))
     with TestClient(closed.app) as c:
         assert c.get(f"{C}/types").status_code == 200
         assert c.post(C, json={"name": "a", "type": "sqlite", "settings": {"file": "a.db"}}).status_code == 403
-    opened = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "open"), allow_anonymous_admin=True))
+    opened = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "open"), allow_anonymous_admin=True))
     with TestClient(opened.app) as c:
         assert c.post(C, json={"name": "a", "type": "sqlite", "settings": {"file": "a.db"}}).status_code == 201

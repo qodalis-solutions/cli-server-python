@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from qodalis_cli_server_abstractions import CliModule, ICliCommandProcessor
+from qodalis_server_abstractions import CliModule, ICliCommandProcessor
 
 from processors import (
     CliBase64CommandProcessor,

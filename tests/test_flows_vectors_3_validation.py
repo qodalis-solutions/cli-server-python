@@ -8,10 +8,10 @@ import os
 
 import pytest
 
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_flows.tasks.step import create_task_step
-from qodalis_cli_flows.validate import FlowValidationContext, is_valid, validate_definition
-from qodalis_cli_server_abstractions import FlowStepType
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.tasks.step import create_task_step
+from qodalis_server_flows.validate import FlowValidationContext, is_valid, validate_definition
+from qodalis_server_abstractions import FlowStepType
 
 _DIR = os.path.join(os.path.dirname(__file__), "fixtures", "flows")
 _FIRST = json.load(open(os.path.join(_DIR, "2026-12-24-flows-validation-vectors.json"), encoding="utf-8"))

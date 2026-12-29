@@ -24,22 +24,22 @@ for _plugin in ("data-explorer", "data-explorer-sql", "data-explorer-postgres", 
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from qodalis_cli import CliServerOptions, create_cli_server  # noqa: E402
-from qodalis_cli_data_explorer import (  # noqa: E402
+from qodalis_server import QdServerOptions, create_qd_server  # noqa: E402
+from qodalis_server_data_explorer import (  # noqa: E402
     DataExplorerExecutor,
     DataExplorerRegistry,
     DataExplorerService,
     plugin as data_explorer_entry,
 )
-from qodalis_cli_data_explorer_mssql import plugin as mssql_entry  # noqa: E402
-from qodalis_cli_data_explorer_mysql import plugin as mysql_entry  # noqa: E402
-from qodalis_cli_data_explorer_postgres import plugin as postgres_entry  # noqa: E402
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider, plugin as sql_entry  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer_mssql import plugin as mssql_entry  # noqa: E402
+from qodalis_server_data_explorer_mysql import plugin as mysql_entry  # noqa: E402
+from qodalis_server_data_explorer_postgres import plugin as postgres_entry  # noqa: E402
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider, plugin as sql_entry  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DATA_EXPLORER_SERVICE,
-    CLI_PLUGIN_LOAD_ORDER,
-    CliDataExplorerRequest,
-    CliPluginEntryInfo,
+    QD_PLUGIN_LOAD_ORDER,
+    QdDataExplorerRequest,
+    QdPluginEntryInfo,
     DataExplorerAuditEntry,
     DataExplorerCaller,
     DataExplorerExecutionContext,
@@ -50,7 +50,7 @@ from qodalis_cli_server_abstractions import (  # noqa: E402
     IDataExplorerProvider,
 )
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 
 
 def seed(tmp_path: Any) -> str:
@@ -76,19 +76,19 @@ def count_sales(file: str) -> int:
 
 
 def code_entry(name: str, fn: Any, order: int | None = None) -> Any:
-    fn.plugin = CliPluginEntryInfo(id=name, package=f"acme-{name}")
+    fn.plugin = QdPluginEntryInfo(id=name, package=f"acme-{name}")
     if order is not None:
         fn.order = order
     return fn
 
 
 def server(tmp_path: Any, configure: Any) -> Any:
-    return create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
 
 
-def req(**kw: Any) -> CliDataExplorerRequest:
+def req(**kw: Any) -> QdDataExplorerRequest:
     kw.setdefault("source", "shop")
-    return CliDataExplorerRequest(**kw)
+    return QdDataExplorerRequest(**kw)
 
 
 class TestServiceInTheServer:
@@ -227,7 +227,7 @@ class TestServiceOnItsOwn:
         assert (await service.execute(req(source="slow", query="SELECT 1", signal=done))).error == "Query cancelled"
 
     async def test_a_call_without_a_caller_is_not_rate_limited_a_caller_keeps_its_bucket(self, tmp_path) -> None:
-        from qodalis_cli_server_abstractions import DataExplorerRateLimit
+        from qodalis_server_abstractions import DataExplorerRateLimit
 
         service, executor, *_ = make_service(tmp_path, rate_limit=DataExplorerRateLimit(max_queries=2, window_seconds=60))
         for _ in range(6):

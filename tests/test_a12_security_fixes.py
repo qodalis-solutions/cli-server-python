@@ -2,7 +2,7 @@
 for connections declared in code), a PUT on a secret that changes nothing does not re-seal it, and a test with invalid settings does not use up a slot of
 the rate limit (the per-actor map drops an empty entry).
 
-Ported from cli-server-node ``src/__tests__/a12-security-fixes.test.ts``."""
+Ported from server-node ``src/__tests__/a12-security-fixes.test.ts``."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ import re
 
 import pytest
 
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore, builtin_connection_types
-from qodalis_cli.connections.rate_limit import ActorRateLimit
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore, builtin_connection_types
+from qodalis_server.connections.rate_limit import ActorRateLimit
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
 
 from .command_helpers import V1
 from .secrets_helpers import rig as server_rig
@@ -39,12 +39,12 @@ def bearer(token: str) -> dict[str, str]:
 @pytest.fixture
 async def service(tmp_path):
     d = str(tmp_path)
-    secrets = CliSecrets(
+    secrets = QdSecrets(
         store=JsonFileSecretStore(os.path.join(d, "secrets.json")),
-        keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([3]) * 32).hex()}, d, allow_generated=False), logger=Log(),
+        keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([3]) * 32).hex()}, d, allow_generated=False), logger=Log(),
     )
     await secrets.start()
-    connections = CliConnections(store=JsonFileConnectionStore(os.path.join(d, "connections.json")), secrets=secrets, logger=Log(), data_dir=d)
+    connections = QdConnections(store=JsonFileConnectionStore(os.path.join(d, "connections.json")), secrets=secrets, logger=Log(), data_dir=d)
     await connections.start()
     yield connections, secrets
     connections.stop()
@@ -54,9 +54,9 @@ async def service(tmp_path):
 class TestElasticsearchCredentialsInTheNodeUrl:
     async def test_create_moves_user_and_password_to_the_fields_strips_the_node_and_keeps_the_password_as_a_managed_secret(self, service):
         connections, secrets = service
-        from qodalis_cli_server_abstractions.connections import CliConnectionInput
+        from qodalis_server_abstractions.connections import QdConnectionInput
 
-        record = await connections.create(CliConnectionInput(name="es", type="elasticsearch", settings={"node": URL_WITH}))
+        record = await connections.create(QdConnectionInput(name="es", type="elasticsearch", settings={"node": URL_WITH}))
         assert record.settings["node"] == "https://es.example.com:9200"
         assert record.settings["username"] == "elastic"
         assert record.secrets["password"]["isSet"] is True
@@ -69,9 +69,9 @@ class TestElasticsearchCredentialsInTheNodeUrl:
 
     async def test_update_with_a_url_that_holds_credentials_replaces_the_stored_ones_a_username_in_the_same_call_wins(self, service):
         connections, _ = service
-        from qodalis_cli_server_abstractions.connections import CliConnectionInput
+        from qodalis_server_abstractions.connections import QdConnectionInput
 
-        await connections.create(CliConnectionInput(name="es", type="elasticsearch", settings={"node": "https://es.example.com:9200", "username": "old", "password": "old-pw"}))
+        await connections.create(QdConnectionInput(name="es", type="elasticsearch", settings={"node": "https://es.example.com:9200", "username": "old", "password": "old-pw"}))
         record, _uses = await connections.update("es", {"node": "https://new:new-pw@es2.example.com:9200/prefix"}, 1)
         assert record.settings["node"] == "https://es2.example.com:9200/prefix" and record.settings["username"] == "new"
         assert connections.resolve("es").settings["password"] == "new-pw"
@@ -81,11 +81,11 @@ class TestElasticsearchCredentialsInTheNodeUrl:
 
     async def test_a_user_without_a_password_an_ipv6_host_and_a_node_without_credentials_are_handled(self, service):
         connections, _ = service
-        from qodalis_cli_server_abstractions.connections import CliConnectionInput
+        from qodalis_server_abstractions.connections import QdConnectionInput
 
-        a = await connections.create(CliConnectionInput(name="a", type="elasticsearch", settings={"node": "http://only@[::1]:9200/x?y=1"}))
+        a = await connections.create(QdConnectionInput(name="a", type="elasticsearch", settings={"node": "http://only@[::1]:9200/x?y=1"}))
         assert a.settings["node"] == "http://[::1]:9200/x?y=1" and a.settings["username"] == "only"
-        b = await connections.create(CliConnectionInput(name="b", type="elasticsearch", settings={"node": "https://es.example.com:9200"}))
+        b = await connections.create(QdConnectionInput(name="b", type="elasticsearch", settings={"node": "https://es.example.com:9200"}))
         assert b.settings["node"] == "https://es.example.com:9200"
         assert (connections.get("a").secrets.get("password") or {}).get("isSet", False) is False
 

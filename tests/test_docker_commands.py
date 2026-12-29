@@ -13,7 +13,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from qodalis_cli_server_abstractions import CliProcessCommand, CliStreamingOutput, command_matches, split_shell_words
+from qodalis_server_abstractions import CliProcessCommand, CliStreamingOutput, command_matches, split_shell_words
 
 from .command_helpers import add_users, protect, run_command
 from .docker_helpers import DOCKER, start_docker
@@ -255,16 +255,16 @@ def test_a_command_that_changes_something_writes_the_same_audit_entry_as_the_rou
 
 def test_exec_an_interactive_session_is_a_session_block_and_an_error_otherwise(docker: Any) -> None:
     h = docker()
-    assert h.client.get("/api/v1/qcli/capabilities").json()["sessions"] is True
+    assert h.client.get("/api/v1/qd/capabilities").json()["sessions"] is True
 
     def send(**body: Any) -> Any:
-        return h.client.post("/api/v1/qcli/execute", json={"command": "docker", "chainCommands": ["exec"], "outputVersion": 2, **body}).json()
+        return h.client.post("/api/v1/qd/execute", json={"command": "docker", "chainCommands": ["exec"], "outputVersion": 2, **body}).json()
 
     without = send(rawCommand="docker exec web", positionals=["web"], args={})
     assert without["exitCode"] == 1
     assert "interactive session" in without["outputs"][0]["value"]
     with_sessions = send(rawCommand="docker exec web", positionals=["web"], args={}, sessions=True)
-    assert with_sessions["outputs"] == [{"type": "session", "path": "/ws/v1/qcli/docker/exec", "params": {"host": "local", "container": "web"}, "title": "web"}]
+    assert with_sessions["outputs"] == [{"type": "session", "path": "/ws/v1/qd/docker/exec", "params": {"host": "local", "container": "web"}, "title": "web"}]
     # -it swallowed the container: the words are read again from the raw command line
     it = send(rawCommand="docker exec -it web sh", positionals=["sh"], args={"it": "web"}, sessions=True)
     assert it["outputs"][0]["type"] == "session"
@@ -311,7 +311,7 @@ def test_exec_options_after_the_container_belong_to_the_command_before_it_they_a
 
 def test_the_session_block_carries_the_command_verbatim(docker: Any) -> None:
     h = docker()
-    res = h.client.post("/api/v1/qcli/execute", json={
+    res = h.client.post("/api/v1/qd/execute", json={
         "command": "docker", "chainCommands": ["exec"], "rawCommand": 'docker exec -it web sh -c "echo a; exit 3"', "positionals": [],
         "args": {"it": "web", "c": "echo a; exit 3"}, "outputVersion": 2, "sessions": True,
     }).json()

@@ -27,7 +27,7 @@ def make_worlds(prefix: str) -> dict[str, DbWorld]:
     if pg:
         import asyncpg
 
-        from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
+        from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
 
         def pg_run(statements: list[str]) -> None:
             async def go() -> None:
@@ -46,7 +46,7 @@ def make_worlds(prefix: str) -> dict[str, DbWorld]:
     if my:
         import aiomysql
 
-        from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
+        from qodalis_server_data_explorer_mysql import MysqlDataExplorerProvider
 
         def my_run(statements: list[str]) -> None:
             parsed = urlparse(my)
@@ -71,7 +71,7 @@ def make_worlds(prefix: str) -> dict[str, DbWorld]:
     if ms:
         import pymssql
 
-        from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
+        from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider
 
         url = urlparse(ms)
         ado = (
@@ -111,7 +111,7 @@ def make_worlds(prefix: str) -> dict[str, DbWorld]:
         if "dir" in holder:
             shutil.rmtree(holder.pop("dir"), ignore_errors=True)
 
-    from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
+    from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
 
     worlds["sqlite"] = DbWorld("sqlite", lambda: SqlDataExplorerProvider(sqlite_file()), sqlite_run, sqlite_cleanup)
     return worlds

@@ -11,24 +11,24 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
-      # PostgreSQL for the events-database, outbox and flows tests (QCLI_TEST_POSTGRES)
+      # PostgreSQL for the events-database, outbox and flows tests (QD_TEST_POSTGRES)
       postgres:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: qcli_test
+          POSTGRES_DB: qd_test
         ports:
           - 5432
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-      # RabbitMQ for the events-rabbitmq tests (QCLI_TEST_RABBITMQ)
+      # RabbitMQ for the events-rabbitmq tests (QD_TEST_RABBITMQ)
       rabbitmq:
         image: rabbitmq:4
         ports:
           - 5672
         options: >-
           --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 10s --health-retries 20
-      # Redis for the cache-redis and config-redis tests (QCLI_TEST_REDIS)
+      # Redis for the cache-redis and config-redis tests (QD_TEST_REDIS)
       redis:
         image: redis:7
         ports:
@@ -94,7 +94,7 @@ jobs:
 
       - name: Test
         env:
-          QCLI_TEST_POSTGRES: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/qcli_test
-          QCLI_TEST_RABBITMQ: amqp://guest:guest@localhost:${{ job.services.rabbitmq.ports['5672'] }}
-          QCLI_TEST_REDIS: redis://localhost:${{ job.services.redis.ports['6379'] }}
+          QD_TEST_POSTGRES: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/qd_test
+          QD_TEST_RABBITMQ: amqp://guest:guest@localhost:${{ job.services.rabbitmq.ports['5672'] }}
+          QD_TEST_REDIS: redis://localhost:${{ job.services.redis.ports['6379'] }}
         run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -q -n auto --maxprocesses 4 --dist loadfile

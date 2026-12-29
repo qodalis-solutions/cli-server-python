@@ -18,11 +18,11 @@ import re
 from typing import Any, Callable
 
 import pytest
-from qodalis_cli_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions, DataExplorerResult
+from qodalis_server_abstractions import DataExplorerLanguage, DataExplorerProviderOptions, DataExplorerResult
 
 from . import data_explorer_timing as timing
 from .data_explorer_vector_helpers import load_vectors  # noqa: F401  (puts the plugin sources on the path)
-from qodalis_cli_data_explorer.data_explorer_policy import (
+from qodalis_server_data_explorer.data_explorer_policy import (
     MAX_QUERY_LENGTH,
     apply_column_policy,
     filter_schema,
@@ -41,8 +41,8 @@ from qodalis_cli_data_explorer.data_explorer_policy import (
     tokenize_sql,
     write_estimate_query,
 )
-from qodalis_cli_data_explorer.policy.patterns import PatternSet, wildcard_match
-from qodalis_cli_data_explorer.policy.sql_lexer import SQL_READINGS
+from qodalis_server_data_explorer.policy.patterns import PatternSet, wildcard_match
+from qodalis_server_data_explorer.policy.sql_lexer import SQL_READINGS
 
 pytestmark = pytest.mark.slow
 
@@ -395,7 +395,7 @@ class TestTheDialectDecidesWhichWordsAreStatements:
 
 
 def test_the_schema_filter_keeps_working_on_a_namespace() -> None:
-    from qodalis_cli_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
+    from qodalis_server_abstractions import DataExplorerSchemaResult, DataExplorerSchemaTable
 
     schema = DataExplorerSchemaResult("s", [DataExplorerSchemaTable("public.users", "table", [], "public"), DataExplorerSchemaTable("secret.users", "table", [], "secret")])
     assert [t.name for t in filter_schema(schema, opts(allowed_objects=["public.*"])).tables] == ["public.users"]

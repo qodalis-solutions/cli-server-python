@@ -1,6 +1,6 @@
 """Groups are the queues on the RabbitMQ transport (contract 28 and 30): rate, pause (consumer cancel, a config store with one entry per group, the
 ``events:group-changed`` announcement), purge of the queue and its retry queues, replay all with a limit, and delayed events in a database.  They need a broker:
-``QCLI_TEST_RABBITMQ`` (see test_events_rabbitmq.py)."""
+``QD_TEST_RABBITMQ`` (see test_events_rabbitmq.py)."""
 
 from __future__ import annotations
 
@@ -14,16 +14,16 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.services.cli_event_bus import CliEventBus, CliEventScheduleError
-from qodalis_cli_databases import DatabaseScheduledEventStore, create_scheduled_events_table
-from qodalis_cli_events_rabbitmq import RabbitEventTransport
-from qodalis_cli_server_abstractions import CliEventPublishOptions, CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import CliEvent
+from qodalis_server.services.qd_event_bus import QdEventBus, QdEventScheduleError
+from qodalis_server_databases import DatabaseScheduledEventStore, create_scheduled_events_table
+from qodalis_server_events_rabbitmq import RabbitEventTransport
+from qodalis_server_abstractions import QdEventPublishOptions, QdEventSubscribeOptions
+from qodalis_server_abstractions.events import QdEvent
 
 from .test_events_database import sqlite_connection
 from .test_events_rabbitmq import FAST, SECRET, URL, Broker, event, until
 
-pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QCLI_TEST_RABBITMQ is not set")]
+pytestmark = [pytest.mark.xdist_group("events-rabbitmq"), pytest.mark.skipif(not URL, reason="QD_TEST_RABBITMQ is not set")]
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ async def test_pause_with_deliveries_the_broker_already_pushed_they_go_back_to_t
     release = asyncio.Event()
     started: list = []
 
-    async def hold(e: CliEvent) -> None:
+    async def hold(e: QdEvent) -> None:
         started.append(e.data["n"])
         await release.wait()
 
@@ -96,7 +96,7 @@ async def test_purge_drops_the_group_queue_and_its_retry_queues_never_the_dead_l
     a = await broker.make("copy-a")
     release = asyncio.Event()
 
-    async def fail(e: CliEvent) -> None:
+    async def fail(e: QdEvent) -> None:
         if e.type == "d:x":
             raise RuntimeError("no")
         await release.wait()
@@ -125,7 +125,7 @@ async def _is(awaitable: Any, field: str, value: Any) -> bool:
 async def test_replay_all_and_discard_all_take_at_most_the_limit_per_call(broker):
     a = await broker.make("copy-a")
 
-    def fail(e: CliEvent) -> None:
+    def fail(e: QdEvent) -> None:
         raise RuntimeError("no")
 
     await a.transport.add_group(broker.group("q.bad", "t:*", fail, 1))
@@ -141,7 +141,7 @@ class Delayed:
     """Two buses over one broker exchange and one SQLite table of delayed events."""
 
     def __init__(self) -> None:
-        self.directory = tempfile.mkdtemp(prefix="qcli-rmq-")
+        self.directory = tempfile.mkdtemp(prefix="qd-rmq-")
         self.raw = [sqlite3.connect(os.path.join(self.directory, "s.db"), check_same_thread=False, timeout=10) for _ in range(2)]
         self.buses: list = []
 
@@ -153,7 +153,7 @@ class Delayed:
                 await create_scheduled_events_table(db)
             store = DatabaseScheduledEventStore(connection)
         transport = RabbitEventTransport(URL, SECRET, exchange=broker.exchange, scheduled_events=store, **FAST)
-        bus = CliEventBus(transport=transport, instance_id=id_, scheduled_sweep_ms=3_600_000)
+        bus = QdEventBus(transport=transport, instance_id=id_, scheduled_sweep_ms=3_600_000)
         got: list = []
         bus.subscribe("t:*", lambda e: got.append(e))
         await bus.start()
@@ -178,7 +178,7 @@ async def test_a_delayed_event_reaches_the_publishing_copy_and_the_other_copy_an
         a, got_a = await d.bus(broker, 0, "copy-a")
         b, got_b = await d.bus(broker, 1, "copy-b")
         await asyncio.sleep(0.3)
-        await a.schedule_event("t:later", {"n": 1}, None, CliEventPublishOptions(id="late-1", not_before=iso(1)))
+        await a.schedule_event("t:later", {"n": 1}, None, QdEventPublishOptions(id="late-1", not_before=iso(1)))
         assert got_a == [] and got_b == []
         await asyncio.sleep(1.3)
         assert await b.sweep_scheduled() == 1
@@ -192,8 +192,8 @@ async def test_without_a_database_for_it_a_delayed_publish_is_refused_409_delay_
     d = Delayed()
     try:
         bus, _ = await d.bus(broker, 0, "copy-a", with_store=False)
-        with pytest.raises(CliEventScheduleError) as err:
-            await bus.schedule_event("t:later", {}, None, CliEventPublishOptions(not_before=iso(60)))
+        with pytest.raises(QdEventScheduleError) as err:
+            await bus.schedule_event("t:later", {}, None, QdEventPublishOptions(not_before=iso(60)))
         assert (err.value.status, err.value.code) == (409, "delay_needs_database")
     finally:
         await d.close()

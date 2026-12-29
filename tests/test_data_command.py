@@ -1,4 +1,4 @@
-"""The ``data`` server command: every sub-command through the real ``POST /api/v1/qcli/execute`` route, on a protected
+"""The ``data`` server command: every sub-command through the real ``POST /api/v1/qd/execute`` route, on a protected
 server (the users plugin) with the real SQLite provider and a fake provider.  Held to the REST routes (``--json`` equals
 the REST answer; the same refusals), to the confirmation flow, to exact numeric parameters and to the MCP tool list
 (``fixtures/mcp-data-tools.json``: every tool has a sub-command and every sub-command a tool).  A port of the Node
@@ -19,11 +19,11 @@ from .command_helpers import ROOT_PASS, V1, CommandResult, run_command
 from .data_explorer_fakes import opts as base_opts
 from .test_data_explorer_routes import RawCall, Server, until
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_data_explorer import plugin as data_explorer_entry
-from qodalis_cli_data_explorer.data_command import DATA_COMMAND_TOOLS, json_text, parse_parameters, safe_text
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_server_abstractions import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_data_explorer import plugin as data_explorer_entry
+from qodalis_server_data_explorer.data_command import DATA_COMMAND_TOOLS, json_text, parse_parameters, safe_text
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_abstractions import (
     CliCollectingOutput,
     CliProcessCommand,
     DataExplorerAccessAccount,
@@ -38,10 +38,10 @@ from qodalis_cli_server_abstractions import (
     command_matches,
     split_shell_words,
 )
-from qodalis_cli_server_abstractions import DataExplorerLanguage as L
-from qodalis_cli_users import CliUsersBuilder
+from qodalis_server_abstractions import DataExplorerLanguage as L
+from qodalis_server_users import QdUsersBuilder
 
-DE = "/api/qcli/data-explorer"
+DE = "/api/qd/data-explorer"
 BIG = "9007199254740993"
 DECIMAL = "12345678901234567890.25"
 ESC = chr(27)
@@ -136,7 +136,7 @@ class Harness:
 
 @pytest.fixture(scope="module")
 def h(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
-    directory = tmp_path_factory.mktemp("qcli-data-command")
+    directory = tmp_path_factory.mktemp("qd-data-command")
     file = str(directory / "data.db")
     db = sqlite3.connect(file)
     db.executescript(
@@ -160,8 +160,8 @@ def h(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
         b.add_data_explorer_provider(providers[3], opts(name="restricted", dialect="sqlite", allowed_objects=["notes"]))
         b.add_data_explorer_provider(FakeProvider(), opts(name="fake"))
 
-    result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(directory / "data")))
-    result.mount_plugin(CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
+    result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(directory / "data")))
+    result.mount_plugin(QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(10_000).set_protect_server(True).build())
     with TestClient(result.app) as client:
         def login(name: str, password: str) -> str:
             res = client.post(f"{V1}/sessions", json={"username": name, "password": password})
@@ -422,7 +422,7 @@ class TestPermissions:
             b.add_plugin(data_explorer_entry)
             b.add_data_explorer_provider(FakeProvider(), opts(name="fake"))
 
-        result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
+        result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
         with TestClient(result.app) as client:
             r = run_command(client, result, "data sources")
             assert r.exit_code == 0
@@ -631,7 +631,7 @@ class TestOutputSafety:
             b.add_plugin(data_explorer_entry)
             b.add_data_explorer_provider(BrokenProvider(), opts(name="broken"))
 
-        result = create_cli_server(CliServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
+        result = create_qd_server(QdServerOptions(configure=configure, data_dir=str(tmp_path / "data")))
         with TestClient(result.app) as client:
             for line in ['data query broken "select 1"', 'data query broken "select 1" --json']:
                 r = run_command(client, result, line, None, 2)
@@ -762,7 +762,7 @@ class TestUnknownOptions:
         assert "unknown option" not in inline.text
 
     def test_a_structured_caller_without_a_raw_line_is_held_to_the_same_rule(self, h: Harness) -> None:
-        from qodalis_cli_data_explorer.data_command import unknown_options
+        from qodalis_server_data_explorer.data_command import unknown_options
 
         assert unknown_options(CliProcessCommand(command="query", raw_command="", args={"max-rows": "2", "bogus": True}), {"max-rows"}) == ["--bogus"]
 

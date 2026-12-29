@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import pytest
 
-from qodalis_cli_reports import RESERVED_IDS
+from qodalis_server_reports import RESERVED_IDS
 
 from .reports_helpers import ADMIN, EVERYTHING, STORE_KINDS, Clock, FakeExplorer, build_plugin, client_of, sample_report
 
@@ -300,8 +300,8 @@ async def test_export_names_use_the_time_zone_of_the_run(env):
 
 
 def test_a_non_ascii_file_name_gets_an_ascii_fallback_and_filename_star():
-    from qodalis_cli_reports.controller import send_file
-    from qodalis_cli_reports.service import ExportedFile
+    from qodalis_server_reports.controller import send_file
+    from qodalis_server_reports.service import ExportedFile
 
     header = send_file(ExportedFile('r\u00e9sum\u00e9 "x".csv', "text/csv", b"a", {})).headers["content-disposition"]
     assert header.startswith('attachment; filename="r_sum_ _x_.csv"; ')
@@ -335,7 +335,7 @@ async def test_signed_links_work_through_the_api(env):
     body = made.json()
     assert set(body) == {"url", "token", "expiresAt", "name"} and body["expiresAt"] == "2026-12-19T12:30:00.000Z"
     assert body["name"] == "sales-2026-12-19-1030.html"
-    assert body["url"] == f"http://test/api/qcli/reports/files/{body['token']}"
+    assert body["url"] == f"http://test/api/qd/reports/files/{body['token']}"
     ok = await env.c.get(body["url"].replace("http://test", ""), headers={"X-User": "", "X-Perms": ""})
     assert ok.status_code == 200 and "attachment" in ok.headers["content-disposition"] and "<title>Sales</title>" in ok.text
     assert any(a["event"] == "reports.link.create" for a in env.audit)

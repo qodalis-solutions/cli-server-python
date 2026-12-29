@@ -7,12 +7,12 @@ import struct
 
 import pytest
 
-from qodalis_cli_reports import run_report
-from qodalis_cli_reports_pdf import (
+from qodalis_server_reports import run_report
+from qodalis_server_reports_pdf import (
     DEFAULT_SETTINGS, INSTALL_HELP, PNG_HEIGHT, PNG_SCALE, PNG_WIDTH, BrowserPool, PdfSettings, create_pdf_exporter, create_png_exporter,
     page_options,
 )
-from qodalis_cli_reports_pdf import plugin as pdf_plugin
+from qodalis_server_reports_pdf import plugin as pdf_plugin
 
 DEF = {
     "id": "sales",
@@ -37,12 +37,12 @@ async def make_run():
 
 
 def _launches() -> bool:
-    """True when a Chromium launches (Playwright's own or the one of ``QCLI_TEST_CHROMIUM``)."""
+    """True when a Chromium launches (Playwright's own or the one of ``QD_TEST_CHROMIUM``)."""
     try:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
-            path = os.environ.get("QCLI_TEST_CHROMIUM") or None
+            path = os.environ.get("QD_TEST_CHROMIUM") or None
             browser = p.chromium.launch(headless=True, **({"executable_path": path} if path else {}))
             browser.close()
         return True
@@ -52,7 +52,7 @@ def _launches() -> bool:
 
 HAS_BROWSER = _launches()
 needs_browser = pytest.mark.skipif(not HAS_BROWSER, reason="no Chromium launches (playwright install chromium)")
-CHROMIUM_PATH = os.environ.get("QCLI_TEST_CHROMIUM", "")
+CHROMIUM_PATH = os.environ.get("QD_TEST_CHROMIUM", "")
 
 
 @pytest.fixture

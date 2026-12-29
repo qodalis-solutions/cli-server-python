@@ -4,8 +4,8 @@ Memory line."""
 
 from __future__ import annotations
 
-from qodalis_cli_admin import SystemMemoryReaders, format_memory_line, format_memory_size, read_system_memory
-from qodalis_cli_admin.services.status_history import StatusHistory
+from qodalis_server_admin import SystemMemoryReaders, format_memory_line, format_memory_size, read_system_memory
+from qodalis_server_admin.services.status_history import StatusHistory
 
 MB = 1024 * 1024
 GB = 1024 * MB

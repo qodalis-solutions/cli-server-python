@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli.notifications import CliNotificationViewer
-from qodalis_cli_tasks.service import SYSTEM_CALLER
+from qodalis_server.notifications import QdNotificationViewer
+from qodalis_server_tasks.service import SYSTEM_CALLER
 
 from .tasks_api_helpers import expect, make_project, make_task, match, world
 
@@ -21,7 +21,7 @@ def setup_world(w: Any) -> tuple[dict, dict, dict]:
 
 
 def bell(w: Any) -> list[Any]:
-    return [n for n in w.cli.notifications.list(CliNotificationViewer(w.ids["bob"], lambda p: True))["items"] if str(n["kind"]).startswith("tasks.")]
+    return [n for n in w.cli.notifications.list(QdNotificationViewer(w.ids["bob"], lambda p: True))["items"] if str(n["kind"]).startswith("tasks.")]
 
 
 _RACERS = itertools.count(1)

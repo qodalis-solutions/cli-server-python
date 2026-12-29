@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from qodalis_cli_server_abstractions.notifications import normalize_cli_notification_input
-from qodalis_cli_tasks.notifications import (
+from qodalis_server_abstractions.notifications import normalize_qd_notification_input
+from qodalis_server_tasks.notifications import (
     DEFAULT_NOTIFY_SETTINGS,
     NOTIFY_KINDS,
     REMINDERS_KEY_PREFIX,
@@ -50,9 +50,9 @@ def test_due_and_overdue_texts_and_severity():
 def test_long_texts_are_clipped_and_the_result_is_a_valid_server_notification():
     n = notification_input("comment", "u1", {**CONTENT, "excerpt": "x" * 400, "taskTitle": "t" * 500}, "c")
     assert len(n["message"]) == 300 and n["message"].endswith("…")
-    normalize_cli_notification_input(n)
+    normalize_qd_notification_input(n)
     for kind in NOTIFY_KINDS:
-        normalize_cli_notification_input(notification_input(kind, "u1", CONTENT, "v1"))
+        normalize_qd_notification_input(notification_input(kind, "u1", CONTENT, "v1"))
 
 
 def test_a_bulk_notification_is_one_per_person_with_the_first_refs():
@@ -85,7 +85,7 @@ def test_the_daily_digest_of_a_person():
     assert only_late["title"] == "1 task is overdue"
     mixed = reminder_digest_input("u1", "d", {"due": [ref(1, "a")], "overdue": [ref(2, "b")]})
     assert mixed["title"] == "1 task is due tomorrow, 1 is overdue"
-    normalize_cli_notification_input(both)
+    normalize_qd_notification_input(both)
 
 
 class _Notes:

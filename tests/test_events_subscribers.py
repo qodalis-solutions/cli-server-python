@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events import CliEventSubscribersRegistry
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions, query_event_subscribers
-from qodalis_cli_server_abstractions.events import (
-    EVENTS_SUBSCRIBERS_SERVICE, CliEventSubscriberDraft, event_subscriber_key, is_official_source,
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events import QdEventSubscribersRegistry
+from qodalis_server_abstractions import QdEventSubscribeOptions, query_event_subscribers
+from qodalis_server_abstractions.events import (
+    EVENTS_SUBSCRIBERS_SERVICE, QdEventSubscriberDraft, event_subscriber_key, is_official_source,
 )
 
 from .command_helpers import V1, add_users, protect, run_command
@@ -30,7 +30,7 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def server():
-    return create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    return create_qd_server(QdServerOptions(allow_anonymous_admin=True))
 
 
 def registrar(cli: Any, source: str) -> Any:
@@ -95,16 +95,16 @@ class TestTheQuery:
 class TestTheSystemRule:
     def test_system_is_for_the_core_and_the_official_plugins(self):
         assert [is_official_source(s) for s in (
-            "core", "cache", "cache-redis", "qodalis-cli-server-plugin-flows", "qodalis_cli_server_plugin_users", "Qodalis.CLI.Server.Plugin-Admin", "third-party", "flows",
-            "evil-qodalis-cli-x",
-            # a name that only starts with qodalis-cli- is not official: the list decides (contract 32)
-            "qodalis-cli-server-plugin-metrics", "qodalis-cli-flows", "qodalis-cli-evil", "qodalis-cli-server-plugin-",
+            "core", "cache", "cache-redis", "qodalis-server-plugin-flows", "qodalis_server_plugin_users", "Qodalis.Server.Plugin-Admin", "third-party", "flows",
+            "evil-qodalis-server-x",
+            # a name that only starts with qodalis-server- is not official: the list decides (contract 32)
+            "qodalis-server-plugin-metrics", "qodalis-server-flows", "qodalis-server-evil", "qodalis-server-plugin-",
         )] == [True, False, False, True, True, True, False, False, False, False, False, False, False]
 
     def test_every_plugin_of_this_repo_is_in_the_official_list(self):
         import pathlib
 
-        from qodalis_cli_server_abstractions.events import OFFICIAL_PLUGIN_IDS
+        from qodalis_server_abstractions.events import OFFICIAL_PLUGIN_IDS
 
         folders = {p.name for p in (pathlib.Path(__file__).resolve().parent.parent / "plugins").iterdir() if p.is_dir()}
         assert folders == set(OFFICIAL_PLUGIN_IDS)  # the list names the plugins this server has (Node has users-postgres, Python does not: contract 34)
@@ -112,9 +112,9 @@ class TestTheSystemRule:
     def test_a_subscription_says_system_only_when_its_source_may_and_a_title_is_kept_for_anyone(self):
         cli = server()
         bus = cli.event_bus
-        bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(source="qodalis-cli-server-plugin-users", system=True, title="Official bookkeeping"))
-        bus.subscribe("b:*", lambda e: None, CliEventSubscribeOptions(source="third-party", system=True, title="Claims to be system"))
-        bus.subscribe("c:*", lambda e: None, CliEventSubscribeOptions(group="third.group", source="third-party", system=True, title="A group"))
+        bus.subscribe("a:*", lambda e: None, QdEventSubscribeOptions(source="qodalis-server-plugin-users", system=True, title="Official bookkeeping"))
+        bus.subscribe("b:*", lambda e: None, QdEventSubscribeOptions(source="third-party", system=True, title="Claims to be system"))
+        bus.subscribe("c:*", lambda e: None, QdEventSubscribeOptions(group="third.group", source="third-party", system=True, title="A group"))
         with TestClient(cli.app) as c:
             items = listing(c, "?size=500")["items"]
         find = {i["pattern"]: i for i in items}
@@ -124,7 +124,7 @@ class TestTheSystemRule:
 
     def test_a_provider_draft_follows_the_same_rule(self):
         cli = server()
-        registrar(cli, "qodalis-cli-server-plugin-users").register(None, lambda: [{"kind": "handler", "pattern": "o:*", "system": True}])
+        registrar(cli, "qodalis-server-plugin-users").register(None, lambda: [{"kind": "handler", "pattern": "o:*", "system": True}])
         registrar(cli, "stranger").register(None, lambda: [{"kind": "handler", "pattern": "s:*", "system": True}])
         with TestClient(cli.app) as c:
             find = {i["pattern"]: i for i in listing(c, "?size=500")["items"]}
@@ -136,8 +136,8 @@ class TestTheRoute:
         cli = server()
         bus = cli.event_bus
         bus.subscribe("demo:*", lambda e: None)
-        bus.subscribe("demo:one", lambda e: None, CliEventSubscribeOptions(group="demo.worker"))
-        bus.subscribe("*", lambda e: None, CliEventSubscribeOptions(group="plug.catchall", source="plug"))
+        bus.subscribe("demo:one", lambda e: None, QdEventSubscribeOptions(group="demo.worker"))
+        bus.subscribe("*", lambda e: None, QdEventSubscribeOptions(group="plug.catchall", source="plug"))
         with TestClient(cli.app) as c:
             before = listing(c, "?size=500")
             assert {i["kind"] for i in before["items"]} == {"handler"}
@@ -195,7 +195,7 @@ class TestTheRoute:
                 assert res.status_code == 400 and res.json()["field"] == bad.split("=")[0], bad
 
     def test_needs_events_admin(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["events:read"], "admin": ["events:read", "events:admin"]})
@@ -205,7 +205,7 @@ class TestTheRoute:
 
     def test_a_throwing_provider_is_left_out_and_the_answer_is_incomplete_the_rest_is_answered_and_the_group_is_still_replaced(self, caplog):
         cli = server()
-        cli.event_bus.subscribe("*", lambda e: None, CliEventSubscribeOptions(group="bad.group", source="bad"))
+        cli.event_bus.subscribe("*", lambda e: None, QdEventSubscribeOptions(group="bad.group", source="bad"))
 
         def boom() -> list:
             raise RuntimeError("boom")
@@ -223,7 +223,7 @@ class TestTheRoute:
 
         async def provider() -> list:
             await asyncio.sleep(0)
-            return [CliEventSubscriberDraft("job", "x:*", id="j", title="Async", link="/jobs/j", read_permission="jobs:read")]
+            return [QdEventSubscriberDraft("job", "x:*", id="j", title="Async", link="/jobs/j", read_permission="jobs:read")]
 
         registrar(cli, "p").register(None, provider)
         with TestClient(cli.app) as c:
@@ -249,7 +249,7 @@ class TestTheRoute:
         assert own(res.json()["items"]) == [{"kind": "handler", "pattern": "f:*", "source": "fast", "key": "fast~f%3A%2A"}]
 
     async def test_a_slow_provider_is_left_out_by_the_registry_after_its_timeout_and_the_fast_one_answers(self):
-        registry = CliEventSubscribersRegistry(lambda: type("B", (), {"subscriptions": lambda self: []})(), lambda: [], lambda: 0.05)
+        registry = QdEventSubscribersRegistry(lambda: type("B", (), {"subscriptions": lambda self: []})(), lambda: [], lambda: 0.05)
 
         async def never() -> list:
             await asyncio.Event().wait()
@@ -261,7 +261,7 @@ class TestTheRoute:
         assert incomplete is True and [e["source"] for e in entries] == ["fast"]
 
     async def test_a_registration_can_be_removed(self):
-        registry = CliEventSubscribersRegistry(lambda: type("B", (), {"subscriptions": lambda self: []})(), lambda: [])
+        registry = QdEventSubscribersRegistry(lambda: type("B", (), {"subscriptions": lambda self: []})(), lambda: [])
         off = registry.for_source("p").register(None, lambda: [{"kind": "handler", "pattern": "a:b"}])
         assert len((await registry.collect())[0]) == 1
         off()
@@ -271,8 +271,8 @@ class TestTheRoute:
     def test_sockets_connections_per_pattern_version_1_as_a_star_never_who(self):
         cli = server()
         with TestClient(cli.app) as c:
-            with c.websocket_connect("/ws/v2/qcli/events") as w1, c.websocket_connect("/ws/v2/qcli/events") as w2, \
-                    c.websocket_connect("/ws/v2/qcli/events") as w3, c.websocket_connect("/ws/qcli/events") as _v1:
+            with c.websocket_connect("/ws/v2/qd/events") as w1, c.websocket_connect("/ws/v2/qd/events") as w2, \
+                    c.websocket_connect("/ws/v2/qd/events") as w3, c.websocket_connect("/ws/qd/events") as _v1:
                 for ws in (w1, w2, w3, _v1):
                     ws.receive_text()
                 for ws, frames in ((w1, [("a", ["demo:*", "user:created"])]), (w2, [("a", ["demo:*", "user:created"])]), (w3, [("a", ["demo:*"]), ("b", ["demo:*"])])):
@@ -307,15 +307,15 @@ class TestTheRoute:
         assert item["source"] == "demo-sub-source" and "system" not in item
 
     def test_a_plugin_view_of_the_bus_stamps_the_source_of_plain_handlers_too(self):
-        from qodalis_cli_server_abstractions import cli_event_bus_with_source
+        from qodalis_server_abstractions import qd_event_bus_with_source
 
         cli = server()
-        view = cli_event_bus_with_source(cli.event_bus, "qodalis-cli-server-plugin-weather")
-        view.subscribe("v:*", lambda e: None, CliEventSubscribeOptions(title="Plain", system=True, source="forged"))
+        view = qd_event_bus_with_source(cli.event_bus, "qodalis-server-plugin-weather")
+        view.subscribe("v:*", lambda e: None, QdEventSubscribeOptions(title="Plain", system=True, source="forged"))
         view.subscribe("w:*", lambda e: None)
         with TestClient(cli.app) as c:
             find = {i["pattern"]: i for i in listing(c, "?size=500")["items"]}
-        assert find["v:*"]["source"] == "qodalis-cli-server-plugin-weather" and find["v:*"]["system"] is True and find["w:*"]["source"] == "qodalis-cli-server-plugin-weather"
+        assert find["v:*"]["source"] == "qodalis-server-plugin-weather" and find["v:*"]["system"] is True and find["w:*"]["source"] == "qodalis-server-plugin-weather"
 
 
 class TestFlowsAndJobs:
@@ -329,7 +329,7 @@ class TestFlowsAndJobs:
 
     @staticmethod
     def create(rig, name: str, definition: dict, enable: bool = True) -> dict:
-        from qodalis_cli_flows import SYSTEM_CALLER
+        from qodalis_server_flows import SYSTEM_CALLER
 
         async def go() -> dict:
             flow = await rig.h.flows.service.create(SYSTEM_CALLER, {"name": name, "definition": definition})
@@ -341,7 +341,7 @@ class TestFlowsAndJobs:
         return rig.client.portal.call(go)
 
     def test_a_flow_with_an_event_trigger_a_waiting_run_and_a_job_with_on_event_appear_with_their_fields_and_the_groups_they_hold_are_replaced(self):
-        from qodalis_cli_flows import SYSTEM_CALLER
+        from qodalis_server_flows import SYSTEM_CALLER
 
         with jobs_rig(flows=True) as rig:
             welcome = self.create(rig, "welcome", self.DEFINITION)
@@ -432,7 +432,7 @@ class TestTheCommand:
             assert "Incomplete" in run_command(c, cli, "events subscribers").plain
 
     def test_needs_events_admin(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["commands:execute", "events:read"], "admin": ["commands:execute", "events:read", "events:admin"]})
@@ -443,7 +443,7 @@ class TestTheCommand:
 
 class TestTheServersOwnSubscriptions:
     def test_the_sign_in_cache_and_the_cache_listeners_are_listed_with_their_titles_and_a_tail_is_not_listed(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"admin": ["events:read", "events:admin"]})
@@ -454,7 +454,7 @@ class TestTheServersOwnSubscriptions:
 
     def test_events_tail_is_not_listed_while_it_runs(self):
         async def run() -> None:
-            from qodalis_cli_server_abstractions import CliProcessCommand
+            from qodalis_server_abstractions import CliProcessCommand
 
             cli = server()
             tail = next(p for p in cli.registry.find_processor("events").processors if p.command == "tail")

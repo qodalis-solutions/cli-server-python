@@ -1,4 +1,4 @@
-"""``GET /api/v1/qcli/permissions`` (users plugin): the permission catalog,
+"""``GET /api/v1/qd/permissions`` (users plugin): the permission catalog,
 filtered to the caller's permissions or whole with ``all=true``."""
 
 from __future__ import annotations
@@ -9,12 +9,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliPermission, CliServerOptions, create_cli_server
+from qodalis_server import QdPermission, QdServerOptions, create_qd_server
 from .demo_processors import CliEchoCommandProcessor
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_users.permissions import USERS_PERMISSION_ENTRIES
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_users.permissions import USERS_PERMISSION_ENTRIES
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 ROOT_PASS = "rootpass1"
 
 CORE_NAMES = [
@@ -72,10 +72,10 @@ class Srv:
 def srv():
     def configure(b):
         b.add_processor(CliEchoCommandProcessor())
-        b.add_permissions([CliPermission(name="rates:read", description="Official exchange rates", group="Rates")])
+        b.add_permissions([QdPermission(name="rates:read", description="Official exchange rates", group="Rates")])
 
-    result = create_cli_server(CliServerOptions(configure=configure))
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    result = create_qd_server(QdServerOptions(configure=configure))
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     result.mount_plugin(users)
     with TestClient(result.app) as client:
         yield Srv(client, users)
@@ -164,15 +164,15 @@ def test_password_change_pending(srv: Srv):
 
 
 def test_mounting_twice_does_not_duplicate():
-    result = create_cli_server()
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).build()
+    result = create_qd_server()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).build()
     result.mount_plugin(users)
     users.on_mount(result)
     assert [p.name for p in result.builder.permissions.all()] == [*CORE_NAMES, *USERS_NAMES]
 
 
 def test_standalone_router_serves_the_users_entries():
-    users = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
+    users = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000).build()
     app = FastAPI()
     app.include_router(users.router, prefix=users.prefix)
     with TestClient(app) as client:

@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from qodalis_cli import (
+from qodalis_server import (
     CliCommandParameterDescriptor,
     CliCommandProcessor,
     CliProcessCommand,
     ICliCommandParameterDescriptor,
 )
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server_abstractions import CliOutput
 
 
 class CliTimeCommandProcessor(CliCommandProcessor):

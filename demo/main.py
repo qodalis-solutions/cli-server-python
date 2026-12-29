@@ -27,14 +27,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from fastapi import APIRouter, Depends, Query
 
-from qodalis_cli import (
-    CliMcpOptions,
-    CliPermission,
-    CliServerConfigOptions,
-    CliServerOptions,
-    CliServerRestartOptions,
-    CliShellOptions,
-    create_cli_server,
+from qodalis_server import (
+    QdMcpOptions,
+    QdPermission,
+    QdServerConfigOptions,
+    QdServerOptions,
+    QdServerRestartOptions,
+    QdShellOptions,
+    create_qd_server,
     CliHttpCommandProcessor,
     FileSystemOptions,
     InMemoryFileStorageProvider,
@@ -42,44 +42,44 @@ from qodalis_cli import (
     OsProviderOptions,
     install_log_redaction,
 )
-from qodalis_cli_server_abstractions import DataExplorerProviderOptions
-from qodalis_cli_server_abstractions.config import (
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigValidation,
-    CliStoredConfigProvider,
+from qodalis_server_abstractions import DataExplorerProviderOptions
+from qodalis_server_abstractions.config import (
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigValidation,
+    QdStoredConfigProvider,
     JsonFileConfigStore,
 )
-from qodalis_cli_server_abstractions.jobs import CliJobOptions
+from qodalis_server_abstractions.jobs import QdJobOptions
 
-from qodalis_cli_jobs import CliJobsBuilder
-from qodalis_cli_admin import CliAdminBuilder, AdminBuildDeps
-from qodalis_cli_users import CliUsersBuilder, InMemoryUserStore, QcliCaller
-from qodalis_cli_public_api import CliPublicApiBuilder, PublicApiQuota
-from qodalis_cli_docs import CliDocsBuilder
-from qodalis_cli_portal import CliPortalBuilder
+from qodalis_server_jobs import QdJobsBuilder
+from qodalis_server_admin import QdAdminBuilder, AdminBuildDeps
+from qodalis_server_users import QdUsersBuilder, InMemoryUserStore, QdCaller
+from qodalis_server_public_api import QdPublicApiBuilder, PublicApiQuota
+from qodalis_server_docs import QdDocsBuilder
+from qodalis_server_portal import QdPortalBuilder
 
 from demo_events import register_demo_events
 from demo_module import DemoModule
 from demo_reports import DEMO_REPORTS, RestJsonProvider, demo_signups, rest_sources, seed_demo_sales_data
 
-from qodalis_cli_weather import plugin as weather_plugin
-from plugins.aws.qodalis_cli_aws import AwsModule
-from qodalis_cli_data_explorer import plugin as data_explorer_plugin
-from qodalis_cli_data_explorer_sql import SqlDataExplorerProvider
-from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
-from qodalis_cli_data_explorer_mysql import MysqlDataExplorerProvider
-from qodalis_cli_data_explorer_mssql import MssqlDataExplorerProvider
-from qodalis_cli_data_explorer_redis import RedisDataExplorerProvider
-from qodalis_cli_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
-from qodalis_cli_data_explorer_sql import plugin as data_explorer_sql_plugin
-from qodalis_cli_data_explorer_postgres import plugin as data_explorer_postgres_plugin
-from qodalis_cli_data_explorer_mysql import plugin as data_explorer_mysql_plugin
-from qodalis_cli_data_explorer_mssql import plugin as data_explorer_mssql_plugin
-from qodalis_cli_data_explorer_mongo import plugin as data_explorer_mongo_plugin
-from qodalis_cli_data_explorer_redis import plugin as data_explorer_redis_plugin
-from qodalis_cli_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch_plugin
-from qodalis_cli_server_abstractions import (
+from qodalis_server_weather import plugin as weather_plugin
+from plugins.aws.qodalis_server_aws import AwsModule
+from qodalis_server_data_explorer import plugin as data_explorer_plugin
+from qodalis_server_data_explorer_sql import SqlDataExplorerProvider
+from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
+from qodalis_server_data_explorer_mysql import MysqlDataExplorerProvider
+from qodalis_server_data_explorer_mssql import MssqlDataExplorerProvider
+from qodalis_server_data_explorer_redis import RedisDataExplorerProvider
+from qodalis_server_data_explorer_elasticsearch import ElasticsearchDataExplorerProvider
+from qodalis_server_data_explorer_sql import plugin as data_explorer_sql_plugin
+from qodalis_server_data_explorer_postgres import plugin as data_explorer_postgres_plugin
+from qodalis_server_data_explorer_mysql import plugin as data_explorer_mysql_plugin
+from qodalis_server_data_explorer_mssql import plugin as data_explorer_mssql_plugin
+from qodalis_server_data_explorer_mongo import plugin as data_explorer_mongo_plugin
+from qodalis_server_data_explorer_redis import plugin as data_explorer_redis_plugin
+from qodalis_server_data_explorer_elasticsearch import plugin as data_explorer_elasticsearch_plugin
+from qodalis_server_abstractions import (
     DataExplorerLanguage,
     DataExplorerOutputFormat,
     DataExplorerTemplate,
@@ -150,11 +150,11 @@ file_storage_provider = InMemoryFileStorageProvider()
 DEMO_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # The demo's SQLite database (the data explorer source ``demo-sqlite``): sample customers and orders for the reports plugin
-DEMO_SQLITE = os.environ.get("QCLI_DEMO_SQLITE") or "demo.db"
+DEMO_SQLITE = os.environ.get("QD_DEMO_SQLITE") or "demo.db"
 
 
 def create_demo_server():  # noqa: ANN201
-    """The demo server (``CliServerResult``), without running it."""
+    """The demo server (``QdServerResult``), without running it."""
 
     # -----------------------------------------------------------------------
     # Config stores: settings changed from the Console's Config page,
@@ -162,16 +162,16 @@ def create_demo_server():  # noqa: ANN201
     # start.  Each provider may keep its settings in a store of its own:
     #
     #   - the default store, for every provider without one: a JSON file
-    #     (QCLI_DEMO_CONFIG).  To keep them in a section of the app's own
-    #     settings file instead: JsonFileConfigStore("config/app.json", section="qcli")
+    #     (QD_DEMO_CONFIG).  To keep them in a section of the app's own
+    #     settings file instead: JsonFileConfigStore("config/app.json", section="qd")
     #   - `jobs` (history retention): the demo's SQLite database when it has one
-    #     (QCLI_DEMO_DB, a file path), table QcliConfig, set by id with
+    #     (QD_DEMO_DB, a file path), table QdConfig, set by id with
     #     `stores` (the host's choice wins over the plugin's); else the default store
-    #   - `demo` (the app's own settings below): Redis when QCLI_DEMO_REDIS_URL
+    #   - `demo` (the app's own settings below): Redis when QD_DEMO_REDIS_URL
     #     is set (redis://localhost:6379/0), through the provider's own `store`;
     #     else the default store
     #
-    # `config list` and GET /api/v1/qcli/config show the store of every provider.
+    # `config list` and GET /api/v1/qd/config show the store of every provider.
     # -----------------------------------------------------------------------
     import tempfile
 
@@ -179,40 +179,40 @@ def create_demo_server():  # noqa: ANN201
     seed_demo_sales_data(DEMO_SQLITE)
 
     config_store = JsonFileConfigStore(
-        os.environ.get("QCLI_DEMO_CONFIG") or os.path.join(tempfile.gettempdir(), "qcli-demo-config.json"),
+        os.environ.get("QD_DEMO_CONFIG") or os.path.join(tempfile.gettempdir(), "qd-demo-config.json"),
     )
     config_stores: dict = {}
-    demo_db_path = os.environ.get("QCLI_DEMO_DB")
+    demo_db_path = os.environ.get("QD_DEMO_DB")
     if demo_db_path:
         import sqlite3
 
-        from qodalis_cli_databases import CliDatabaseConfigStore, sqlite_connection
+        from qodalis_server_databases import QdDatabaseConfigStore, sqlite_connection
 
         # The table is created by the store itself at startup (config.ready())
-        config_stores["jobs"] = CliDatabaseConfigStore(
+        config_stores["jobs"] = QdDatabaseConfigStore(
             sqlite_connection(sqlite3.connect(demo_db_path, check_same_thread=False)),
             database=os.path.basename(demo_db_path),
         )
     redis_config_store = None
-    if os.environ.get("QCLI_DEMO_REDIS_URL"):
-        from qodalis_cli_config_redis import CliRedisConfigStore
+    if os.environ.get("QD_DEMO_REDIS_URL"):
+        from qodalis_server_config_redis import QdRedisConfigStore
 
-        redis_config_store = CliRedisConfigStore(url=os.environ["QCLI_DEMO_REDIS_URL"])
+        redis_config_store = QdRedisConfigStore(url=os.environ["QD_DEMO_REDIS_URL"])
     # A host app's own settings: what the demo's greeting says, and a secret it never shows
     greeting: dict = {"text": "Hello from the Qodalis CLI demo", "api_key": None}
-    demo_config = CliStoredConfigProvider(
+    demo_config = QdStoredConfigProvider(
         id="demo",
         title="Demo app",
         description="The demo host application's own settings",
-        # Its own store: Redis with QCLI_DEMO_REDIS_URL, else (None) the default store
+        # Its own store: Redis with QD_DEMO_REDIS_URL, else (None) the default store
         store=redis_config_store,
-        sections=[CliConfigSectionDefinition(id="greeting", title="Greeting", settings=[
-            CliConfigSettingDefinition(
+        sections=[QdConfigSectionDefinition(id="greeting", title="Greeting", settings=[
+            QdConfigSettingDefinition(
                 key="text", label="Greeting", type="string", default=greeting["text"],
-                validation=CliConfigValidation(required=True, max=120),
+                validation=QdConfigValidation(required=True, max=120),
                 apply=lambda v: greeting.__setitem__("text", str(v)),
             ),
-            CliConfigSettingDefinition(
+            QdConfigSettingDefinition(
                 key="apiKey", label="Partner API key", description="Never shown, only whether it is set",
                 type="secret", apply=lambda v: greeting.__setitem__("api_key", v),
             ),
@@ -222,7 +222,7 @@ def create_demo_server():  # noqa: ANN201
     def configure(builder):  # noqa: ANN001
         # Host permission of the public API (a host token is created with it).
         builder.add_permissions([
-            CliPermission(name="demo:read", description="Read the demo's public API", group="Demo"),
+            QdPermission(name="demo:read", description="Read the demo's public API", group="Demo"),
         ])
         builder.add_config_provider(demo_config)
         # The data explorer provider plugins through their entry points: each brings its source type and tests the connections of its types, so the Console
@@ -248,24 +248,24 @@ def create_demo_server():  # noqa: ANN201
             .set_file_storage_provider(file_storage_provider) \
             .add_filesystem(FileSystemOptions(allowed_paths=["/tmp", "/app", "/home"]))
 
-        # Docker: opt-in, only when an endpoint is given (QCLI_DOCKER_ENDPOINT=unix:///var/run/docker.sock)
-        if os.environ.get("QCLI_DOCKER_ENDPOINT"):
-            from qodalis_cli_docker import plugin as docker_plugin
+        # Docker: opt-in, only when an endpoint is given (QD_DOCKER_ENDPOINT=unix:///var/run/docker.sock)
+        if os.environ.get("QD_DOCKER_ENDPOINT"):
+            from qodalis_server_docker import plugin as docker_plugin
 
             builder.add_plugin(docker_plugin, {
-                "endpoint": os.environ["QCLI_DOCKER_ENDPOINT"],
-                "allowUnprotected": os.environ.get("QCLI_DOCKER_ALLOW_UNPROTECTED") == "true",
-                "composeRoots": [r for r in os.environ.get("QCLI_DOCKER_COMPOSE_ROOTS", "").split(",") if r],
+                "endpoint": os.environ["QD_DOCKER_ENDPOINT"],
+                "allowUnprotected": os.environ.get("QD_DOCKER_ALLOW_UNPROTECTED") == "true",
+                "composeRoots": [r for r in os.environ.get("QD_DOCKER_COMPOSE_ROOTS", "").split(",") if r],
             })
 
         # -----------------------------------------------------------
         # Data Explorer — MongoDB Provider
         # -----------------------------------------------------------
-        # QCLI_DEMO_DATA_WRITABLE=true lets the external demo sources below change data (writes and their confirmation step).
-        demo_writable = os.environ.get("QCLI_DEMO_DATA_WRITABLE") == "true"
+        # QD_DEMO_DATA_WRITABLE=true lets the external demo sources below change data (writes and their confirmation step).
+        demo_writable = os.environ.get("QD_DEMO_DATA_WRITABLE") == "true"
         mongo_conn = os.environ.get("MONGO_CONNECTION_STRING")
         if mongo_conn:
-            from qodalis_cli_data_explorer_mongo import MongoDataExplorerProvider
+            from qodalis_server_data_explorer_mongo import MongoDataExplorerProvider
             builder.add_data_explorer_provider(
                 MongoDataExplorerProvider(mongo_conn, "demo"),
                 DataExplorerProviderOptions(
@@ -298,9 +298,9 @@ def create_demo_server():  # noqa: ANN201
                 ),
             )
 
-            # The same database with masked columns, to show a restricted source.  QCLI_DEMO_MASKING picks the mode
+            # The same database with masked columns, to show a restricted source.  QD_DEMO_MASKING picks the mode
             # (strict, results, off).
-            demo_masking = os.environ.get("QCLI_DEMO_MASKING")
+            demo_masking = os.environ.get("QD_DEMO_MASKING")
             if demo_masking in ("strict", "results", "off"):
                 builder.add_data_explorer_provider(
                     PostgresDataExplorerProvider(pg_conn),
@@ -390,29 +390,29 @@ def create_demo_server():  # noqa: ANN201
         f"http://{h}:{p}" for p in dev_ports for h in ("localhost", "127.0.0.1")
     ]
 
-    result = create_cli_server(
-        CliServerOptions(
+    result = create_qd_server(
+        QdServerOptions(
             configure=configure,
             allowed_origins=allowed_origins,
-            config=CliServerConfigOptions(store=config_store, stores=config_stores),
+            config=QdServerConfigOptions(store=config_store, stores=config_stores),
             # Restart from the Console or `admin restart --yes`: the demo runs bare (python demo/main.py, nohup),
             # with no supervisor, so it runs itself again ("self": the same command, environment, working directory
             # and output).  Under Docker, systemd or PM2 leave the mode out ("auto" exits with 75 for the supervisor
             # to start it again).
-            restart=CliServerRestartOptions(mode="self"),
+            restart=QdServerRestartOptions(mode="self"),
             # Opt-in remote shell.  The users plugin is mounted below, so the
             # shell runs in "users" mode: a WebSocket ticket of a session with
             # the shell:execute permission (root has '*').  Without the users
-            # plugin, set shell=CliShellOptions(token=os.environ["QCLI_SHELL_TOKEN"])
+            # plugin, set shell=QdShellOptions(token=os.environ["QD_SHELL_TOKEN"])
             # instead; with neither, the shell would stay locked (4401).
             enable_shell=True,
-            shell=CliShellOptions(idle_timeout=15 * 60, max_sessions_per_user=3),
-            # MCP endpoint (POST /api/qcli/mcp): commands, files, data explorer
+            shell=QdShellOptions(idle_timeout=15 * 60, max_sessions_per_user=3),
+            # MCP endpoint (POST /api/qd/mcp): commands, files, data explorer
             # and jobs as MCP tools.  The users plugin authenticates it — use an
-            # API token (`token create mcp` in the CLI, or POST /api/v1/qcli/tokens):
-            #   claude mcp add --transport http qcli http://localhost:8048/api/qcli/mcp \
+            # API token (`token create mcp` in the CLI, or POST /api/v1/qd/tokens):
+            #   claude mcp add --transport http qd http://localhost:8048/api/qd/mcp \
             #     --header "Authorization: Bearer <token>"
-            mcp=CliMcpOptions(
+            mcp=QdMcpOptions(
                 instructions="Qodalis CLI demo server: run CLI commands, browse files, "
                              "query data sources and manage background jobs.",
             ),
@@ -422,29 +422,29 @@ def create_demo_server():  # noqa: ANN201
     # Users plugin: protects every route and socket of this server (login,
     # version discovery and health stay public).  Seeded and started in the
     # app lifespan below.  The demo signs in as root / root (a well-known password, for the demo only).
-    # It mounts the audit plugin too (the audit log, /api/v1/qcli/audit).
-    users_plugin = CliUsersBuilder().set_user_store(InMemoryUserStore(demo_user_id)).set_default_admin_password("root").build()
+    # It mounts the audit plugin too (the audit log, /api/v1/qd/audit).
+    users_plugin = QdUsersBuilder().set_user_store(InMemoryUserStore(demo_user_id)).set_default_admin_password("root").build()
     result.mount_plugin(users_plugin)
 
-    # Identity: "Continue with GitHub" when QCLI_GITHUB_CLIENT_ID and QCLI_GITHUB_CLIENT_SECRET are set (a GitHub OAuth app whose
-    # callback is <server>/api/v1/qcli/identity/github/callback).  QCLI_PUBLIC_URL is the address GitHub redirects to (default: the
-    # request's own); QCLI_IDENTITY_SIGN_UP=true creates an account for a person who has none.
-    if os.environ.get("QCLI_GITHUB_CLIENT_ID") and os.environ.get("QCLI_GITHUB_CLIENT_SECRET"):
-        from qodalis_cli_identity import CliIdentityBuilder
-        from qodalis_cli_identity_github import github_identity_provider
+    # Identity: "Continue with GitHub" when QD_GITHUB_CLIENT_ID and QD_GITHUB_CLIENT_SECRET are set (a GitHub OAuth app whose
+    # callback is <server>/api/v1/qd/identity/github/callback).  QD_PUBLIC_URL is the address GitHub redirects to (default: the
+    # request's own); QD_IDENTITY_SIGN_UP=true creates an account for a person who has none.
+    if os.environ.get("QD_GITHUB_CLIENT_ID") and os.environ.get("QD_GITHUB_CLIENT_SECRET"):
+        from qodalis_server_identity import QdIdentityBuilder
+        from qodalis_server_identity_github import github_identity_provider
 
-        identity_builder = CliIdentityBuilder().add_provider(
-            github_identity_provider(os.environ["QCLI_GITHUB_CLIENT_ID"], os.environ["QCLI_GITHUB_CLIENT_SECRET"]))
-        if os.environ.get("QCLI_PUBLIC_URL"):
-            identity_builder.set_public_url(os.environ["QCLI_PUBLIC_URL"])
-        if os.environ.get("QCLI_IDENTITY_SIGN_UP") == "true":
+        identity_builder = QdIdentityBuilder().add_provider(
+            github_identity_provider(os.environ["QD_GITHUB_CLIENT_ID"], os.environ["QD_GITHUB_CLIENT_SECRET"]))
+        if os.environ.get("QD_PUBLIC_URL"):
+            identity_builder.set_public_url(os.environ["QD_PUBLIC_URL"])
+        if os.environ.get("QD_IDENTITY_SIGN_UP") == "true":
             identity_builder.allow_sign_up()
         result.mount_plugin(identity_builder.build(users_plugin))
 
     # Build the jobs plugin
     jobs_plugin = (
-        _from_env(CliJobsBuilder(), "set_console_dir", "QCLI_DEMO_JOBS_CONSOLE")
-        .add_job(SampleHealthCheckJob(), CliJobOptions(
+        _from_env(QdJobsBuilder(), "set_console_dir", "QD_DEMO_JOBS_CONSOLE")
+        .add_job(SampleHealthCheckJob(), QdJobOptions(
             name="health-check",
             description="Periodic health check",
             group="monitoring",
@@ -461,14 +461,14 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(jobs_plugin)
 
     # Content plugin: articles and news links, a feed source (off until enabled in the Console), moderated comments
-    # and the public API (/api/qcli/content/public: anonymous, with RSS/Atom feeds and a sitemap).  In memory here: with
+    # and the public API (/api/qd/content/public: anonymous, with RSS/Atom feeds and a sitemap).  In memory here: with
     # a database use `.use_database(databases_plugin, "main")`.  Mounted after the jobs plugin: the import and the
     # scheduled publishing are jobs.
-    from qodalis_cli_content import CliContentBuilder
+    from qodalis_server_content import QdContentBuilder
 
     content_plugin = (
-        CliContentBuilder()
-        .public_base_url(os.environ.get("QCLI_DEMO_BLOG_URL", "http://localhost:8048/blog"))
+        QdContentBuilder()
+        .public_base_url(os.environ.get("QD_DEMO_BLOG_URL", "http://localhost:8048/blog"))
         .add_source(id="demo-news", name="Hacker News front page", feed_url="https://hnrss.org/frontpage", enabled=False,
                     require_approval=True, interval_minutes=60, terms={"topics": ["tech"]})
         .build()
@@ -478,27 +478,27 @@ def create_demo_server():  # noqa: ANN201
     # Messaging plugin: email, push and chat through providers (smtp, resend, fcm, telegram are separate packages, found by
     # themselves); here the development provider keeps every message in the capture inbox (Console: Messaging).  In memory:
     # with a database use `.use_database(databases_plugin, "main")`.
-    from qodalis_cli_messaging import CliMessagingBuilder
+    from qodalis_server_messaging import QdMessagingBuilder
 
-    messaging_plugin = CliMessagingBuilder().dev_provider("capture").secret(os.environ.get("QCLI_DEMO_MESSAGING_SECRET", "demo-secret")).build()
+    messaging_plugin = QdMessagingBuilder().dev_provider("capture").secret(os.environ.get("QD_DEMO_MESSAGING_SECRET", "demo-secret")).build()
     result.mount_plugin(messaging_plugin)
 
     # Reports plugin: two code reports on the demo SQLite data (customers and orders; stats with previous-period compare, weekly
     # bars, a donut, a table, a text block) and one on a custom data provider (`rest`, below), plus the ones admins build in the
     # Console (visual or SQL; kept in memory here: with a database use `.use_database(databases_plugin, "main")`).  Exports: CSV,
-    # JSON, HTML, SVG, XLSX, PDF and PNG (PDF and PNG need Chromium: `playwright install chromium`, or QCLI_DEMO_CHROMIUM=<path>).
+    # JSON, HTML, SVG, XLSX, PDF and PNG (PDF and PNG need Chromium: `playwright install chromium`, or QD_DEMO_CHROMIUM=<path>).
     # Schedules are jobs of the jobs plugin; the delivery goes through the capture messaging provider.  The Console's Reports
-    # page (/qcli/modules/reports), `reports` commands and MCP tools.  Mounted after the jobs and messaging plugins it uses.
-    from qodalis_cli_reports import CliReportsBuilder
-    from qodalis_cli_reports_pdf import BrowserPool, PdfSettings, create_pdf_exporter, create_png_exporter
-    from qodalis_cli_reports_xlsx import xlsx_exporter
-    from qodalis_cli_server_abstractions import DATA_EXPLORER_SERVICE
+    # page (/qd/modules/reports), `reports` commands and MCP tools.  Mounted after the jobs and messaging plugins it uses.
+    from qodalis_server_reports import QdReportsBuilder
+    from qodalis_server_reports_pdf import BrowserPool, PdfSettings, create_pdf_exporter, create_png_exporter
+    from qodalis_server_reports_xlsx import xlsx_exporter
+    from qodalis_server_abstractions import DATA_EXPLORER_SERVICE
 
     port = int(os.environ.get("PORT", "8048"))
-    pdf_settings = PdfSettings(chromium_path=os.environ.get("QCLI_DEMO_CHROMIUM", ""), page_size="A4", landscape=False, max_concurrent=2)
+    pdf_settings = PdfSettings(chromium_path=os.environ.get("QD_DEMO_CHROMIUM", ""), page_size="A4", landscape=False, max_concurrent=2)
     pdf_pool = BrowserPool(lambda: pdf_settings)
     reports_builder = (
-        CliReportsBuilder()
+        QdReportsBuilder()
         .use_jobs(jobs_plugin.scheduler)
         .use_data_explorer(lambda: result.builder.plugin_services.get(DATA_EXPLORER_SERVICE))
         .use_messaging(messaging_plugin.service)
@@ -521,12 +521,12 @@ def create_demo_server():  # noqa: ANN201
     # Flows plugin: automations of triggers, commands, HTTP calls, events and notifications, kept in memory here (`use_database(...)` keeps
     # them in a database of the databases plugin).  The jobs plugin runs the schedule triggers and the daily prune of old runs; the
     # `flows` commands, MCP tools and the Console's Flows page come with it.  Mounted after the jobs plugin it uses.
-    from qodalis_cli_flows import CliFlowsBuilder
-    from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE
+    from qodalis_server_flows import QdFlowsBuilder
+    from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE
 
     plugin_services = result.builder.plugin_services
     flows_plugin = (
-        _from_env(CliFlowsBuilder(), "set_console_dir", "QCLI_DEMO_FLOWS_CONSOLE")
+        _from_env(QdFlowsBuilder(), "set_console_dir", "QD_DEMO_FLOWS_CONSOLE")
         .use_memory()
         .add_step(ROLL_DICE_STEP)
         .add_flow(HELLO_FROM_CODE_FLOW)
@@ -543,15 +543,15 @@ def create_demo_server():  # noqa: ANN201
     )
     result.mount_plugin(flows_plugin)
 
-    # Tasks: projects with a board, tasks, comments and My work (/api/v1/qcli/tasks), kept in the demo SQLite database (tables QcliTasks*).
+    # Tasks: projects with a board, tasks, comments and My work (/api/v1/qd/tasks), kept in the demo SQLite database (tables QdTasks*).
     # A project DEMO with a few tasks is made at the start when the database holds no project yet (anyone with tasks:use sees it).
     import sqlite3
 
-    from qodalis_cli_databases import sqlite_connection
-    from qodalis_cli_tasks import SYSTEM_CALLER, CliTasksBuilder
+    from qodalis_server_databases import sqlite_connection
+    from qodalis_server_tasks import SYSTEM_CALLER, QdTasksBuilder
 
     tasks_plugin = (
-        _from_env(CliTasksBuilder(), "set_console_dir", "QCLI_DEMO_TASKS_CONSOLE")
+        _from_env(QdTasksBuilder(), "set_console_dir", "QD_DEMO_TASKS_CONSOLE")
         .use_connection(sqlite_connection(sqlite3.connect(DEMO_SQLITE, check_same_thread=False)))
         .set_audit(users_plugin.audit_store)
         .set_scheduler(jobs_plugin.scheduler)
@@ -562,7 +562,7 @@ def create_demo_server():  # noqa: ANN201
     # The JSON list the `rest` provider reads: sign-ups per day in `data.items`, filtered by `from` and `to`
     demo_api = APIRouter()
 
-    @demo_api.get("/qcli/demo-api/signups", include_in_schema=False)
+    @demo_api.get("/qd/demo-api/signups", include_in_schema=False)
     async def demo_signups_list(from_: str | None = Query(None, alias="from"), to: str | None = None) -> dict:
         items = [x for x in demo_signups() if (not from_ or x["day"] >= from_[:10]) and (not to or x["day"] < to[:10])]
         return {"data": {"items": items}}
@@ -572,7 +572,7 @@ def create_demo_server():  # noqa: ANN201
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
     admin_plugin = (
-        _from_env(CliAdminBuilder(), "set_console_path", "QCLI_DEMO_CONSOLE_DIST")
+        _from_env(QdAdminBuilder(), "set_console_path", "QD_DEMO_CONSOLE_DIST")
         .set_users_plugin(users_plugin)
         .build(AdminBuildDeps(
             registry=result.registry,
@@ -629,12 +629,12 @@ def create_demo_server():  # noqa: ANN201
     # A public route guarded by host API tokens (create one for a user with
     # users_plugin.api_tokens.create(..., ApiTokenCreateOptions(audience="host",
     # permissions=["demo:read"]))), 1000 requests a day and 60 a minute per
-    # account; its OpenAPI document at /qcli/api/openapi.json, Swagger UI at
-    # /qcli/api/swagger, guides at /qcli/docs/pages and the portal at
-    # /qcli/portal.
+    # account; its OpenAPI document at /qd/api/openapi.json, Swagger UI at
+    # /qd/api/swagger, guides at /qd/docs/pages and the portal at
+    # /qd/portal.
     public = APIRouter()
     public_api = (
-        CliPublicApiBuilder()
+        QdPublicApiBuilder()
         .set_users(users_plugin)
         .set_openapi(public)
         .set_title("Demo API")
@@ -643,7 +643,7 @@ def create_demo_server():  # noqa: ANN201
     )
 
     @public.get("/v1/demo/time", tags=["Demo"])
-    async def demo_time(caller: QcliCaller = Depends(public_api.guard("demo:read"))) -> dict:
+    async def demo_time(caller: QdCaller = Depends(public_api.guard("demo:read"))) -> dict:
         from datetime import datetime, timezone
 
         return {"utc": datetime.now(timezone.utc).isoformat(), "account": caller.user_name}
@@ -652,14 +652,14 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(public_api)
 
     docs_plugin = (
-        CliDocsBuilder()
+        QdDocsBuilder()
         .set_name("Qodalis CLI demo")
         .add_folder(os.path.join(DEMO_DIR, "docs"))
         .build()
     )
     result.mount_plugin(docs_plugin)
     portal_plugin = (
-        CliPortalBuilder()
+        QdPortalBuilder()
         .set_name("Qodalis CLI demo")
         .add_section(docs_plugin)
         .add_section(public_api)
@@ -679,17 +679,17 @@ def main() -> None:
     admin_plugin = result.demo_admin_plugin  # type: ignore[attr-defined]
 
     logger.info("Qodalis CLI Demo Server (Python) running on http://%s:%d", host, port)
-    logger.info("  API: http://%s:%d/api/qcli", host, port)
-    logger.info("  Users API: http://%s:%d/api/v1/qcli/users", host, port)
-    logger.info("  Audit API: http://%s:%d/api/v1/qcli/audit", host, port)
-    logger.info("  Admin API: http://%s:%d/api/v1/qcli/admin", host, port)
+    logger.info("  API: http://%s:%d/api/qd", host, port)
+    logger.info("  Users API: http://%s:%d/api/v1/qd/users", host, port)
+    logger.info("  Audit API: http://%s:%d/api/v1/qd/audit", host, port)
+    logger.info("  Admin API: http://%s:%d/api/v1/qd/admin", host, port)
     if admin_plugin.console_app:
-        logger.info("  Console: http://%s:%d/qcli/admin/", host, port)
-    logger.info("  MCP: http://%s:%d/api/qcli/mcp", host, port)
-    logger.info("  Public API: http://%s:%d/qcli/api/swagger", host, port)
+        logger.info("  Console: http://%s:%d/qd/admin/", host, port)
+    logger.info("  MCP: http://%s:%d/api/qd/mcp", host, port)
+    logger.info("  Public API: http://%s:%d/qd/api/swagger", host, port)
     if result.demo_portal_plugin.site_dir:  # type: ignore[attr-defined]
-        logger.info("  Portal: http://%s:%d/qcli/portal", host, port)
-    logger.info("  WebSocket: ws://%s:%d/ws/qcli/events", host, port)
+        logger.info("  Portal: http://%s:%d/qd/portal", host, port)
+    logger.info("  WebSocket: ws://%s:%d/ws/qd/events", host, port)
     logger.info("  File storage: %s", type(file_storage_provider).__name__)
 
     # uvicorn logs paths with query strings (tickets, tokens, shell commands).

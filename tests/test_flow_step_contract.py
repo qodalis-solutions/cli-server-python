@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from qodalis_cli_server_abstractions import (
-    CliCaller,
+from qodalis_server_abstractions import (
+    QdCaller,
     FlowContext,
     FlowStepContext,
     FlowStepEnd,
@@ -39,7 +39,7 @@ async def test_a_step_executes_with_a_context_and_answers_a_port_a_wait_or_an_en
     context = FlowContext(flow={"id": "f", "name": "n", "version": 1})
     ctx = FlowStepContext(
         config={}, context=context, idempotency_key="r1:n1:1", cancellation_event=asyncio.Event(),
-        caller=CliCaller(user_id="u", user_name="n"), logger=None, now=lambda: datetime(2026, 12, 24, tzinfo=timezone.utc),
+        caller=QdCaller(user_id="u", user_name="n"), logger=None, now=lambda: datetime(2026, 12, 24, tzinfo=timezone.utc),
         flow={"id": "f", "name": "n", "version": 1}, run_id="r1", node_id="n1", timeout_ms=1000,
     )
     assert await step.execute(ctx) == FlowStepPort(port="out", output={"n": 1}, vars={"v": 2})

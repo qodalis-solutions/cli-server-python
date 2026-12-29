@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_reports import (
+from qodalis_server_reports import (
     ReportError,
     compile_query,
     compute_chart_data,

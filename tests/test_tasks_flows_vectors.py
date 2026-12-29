@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli_tasks import flow_rules as r
+from qodalis_server_tasks import flow_rules as r
 
 V = json.loads((Path(__file__).parent / "fixtures" / "2026-12-27-tasks-flows-vectors.json").read_text(encoding="utf-8"))
 SECTIONS = {"version", "about", "maxDepth", "triggerFilter", "triggerConfigProblems", "waitResolution", "waitConfigProblems", "triggerConfigRead", "waitTargetRead", "waitTimeout",
@@ -109,14 +109,14 @@ def test_source_reference(c) -> None:
 
 @pytest.mark.parametrize("c", V["runNeedsPublishGuard"], ids=names(V["runNeedsPublishGuard"]))
 def test_run_needs_publish_guard(c) -> None:
-    from qodalis_cli_flows.guards import run_needs_publish_guard
+    from qodalis_server_flows.guards import run_needs_publish_guard
 
     assert run_needs_publish_guard(c["version"], c["publishedVersion"], c["debug"]) is c["expect"]
 
 
 @pytest.mark.parametrize("c", V["triggerRefusal"], ids=names(V["triggerRefusal"]))
 def test_trigger_refusal(c) -> None:
-    from qodalis_cli_flows.guards import event_permission_refusal
+    from qodalis_server_flows.guards import event_permission_refusal
 
     if c["kind"] == "task":
         assert r.task_trigger_refusal(c["grantsUse"], c["member"], c["project"]) == c["expect"]

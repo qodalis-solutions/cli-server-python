@@ -4,22 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from qodalis_cli.events import EVENTS_CATALOG_SERVICE
-from qodalis_cli_server_abstractions import CliEventDeclaration, event_fields
+from qodalis_server.events import EVENTS_CATALOG_SERVICE
+from qodalis_server_abstractions import QdEventDeclaration, event_fields
 
 
 def declare(result: Any, event_type: str, audience: Any = "authenticated", *fields: str, publishable: bool = True) -> None:
     result.event_catalog.add(
-        "tests", [CliEventDeclaration(event_type, event_type, "Tests", audience=audience, publishable=publishable, schema=event_fields(*fields))],
+        "tests", [QdEventDeclaration(event_type, event_type, "Tests", audience=audience, publishable=publishable, schema=event_fields(*fields))],
     )
 
 
 def bus_with_core_events():
-    """A bus whose catalog holds the core's own event declarations (what ``create_cli_server`` gives its bus)."""
-    from qodalis_cli.events import CliEventCatalog
-    from qodalis_cli.events.core_declarations import CORE_EVENT_DECLARATIONS
-    from qodalis_cli.services.cli_event_bus import CliEventBus
+    """A bus whose catalog holds the core's own event declarations (what ``create_qd_server`` gives its bus)."""
+    from qodalis_server.events import QdEventCatalog
+    from qodalis_server.events.core_declarations import CORE_EVENT_DECLARATIONS
+    from qodalis_server.services.qd_event_bus import QdEventBus
 
-    catalog = CliEventCatalog()
+    catalog = QdEventCatalog()
     catalog.add("core", CORE_EVENT_DECLARATIONS)
-    return CliEventBus(catalog=lambda: catalog)
+    return QdEventBus(catalog=lambda: catalog)

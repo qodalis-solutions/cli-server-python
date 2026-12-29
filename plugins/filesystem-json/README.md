@@ -1,18 +1,18 @@
-# qodalis-cli-server-plugin-filesystem-json
+# qodalis-server-plugin-filesystem-json
 
-JSON file-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/cli-server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, persisting all files and directories as a single JSON file on disk.
+JSON file-based storage provider for [Qodalis server for Python](https://github.com/qodalis-solutions/server-python). Implements the `IFileStorageProvider` interface from the filesystem plugin, persisting all files and directories as a single JSON file on disk.
 
 ## Install
 
 ```bash
-pip install qodalis-cli-server-plugin-filesystem-json
+pip install qodalis-server-plugin-filesystem-json
 ```
 
 ## Quick Start
 
 ```python
-from qodalis_cli import create_cli_server
-from qodalis_cli_filesystem_json import JsonFileStorageProvider, JsonFileProviderOptions
+from qodalis_server import create_qd_server
+from qodalis_server_filesystem_json import JsonFileStorageProvider, JsonFileProviderOptions
 
 provider = JsonFileStorageProvider(
     JsonFileProviderOptions(file_path="./data/files.json")
@@ -21,7 +21,7 @@ provider = JsonFileStorageProvider(
 def configure(builder):
     builder.set_file_storage_provider(provider)
 
-app = create_cli_server(configure=configure)
+app = create_qd_server(configure=configure)
 ```
 
 ## Configuration
@@ -34,7 +34,7 @@ The JSON file is created automatically if it does not exist. Parent directories 
 
 ## Dependencies
 
-- `qodalis-cli-server-plugin-filesystem`
+- `qodalis-server-plugin-filesystem`
 
 ## Terminal commands
 
@@ -48,12 +48,12 @@ Installable at runtime from the server plugin store (the Console's Plugins → S
 defaults of the settings below (a saved setting overrides them):
 
 ```python
-from qodalis_cli_filesystem_json import plugin as filesystem_json
+from qodalis_server_filesystem_json import plugin as filesystem_json
 
 builder.add_plugin(filesystem_json, {...})
 ```
 
-Entry point `filesystem-json = "qodalis_cli_filesystem_json.plugin:create_plugin"` (group `qodalis_cli.plugins`), load order 50. Its settings
+Entry point `filesystem-json = "qodalis_server_filesystem_json.plugin:create_plugin"` (group `qodalis_server.plugins`), load order 50. Its settings
 (provider `filesystem-json`, section `settings`; `config set filesystem-json.settings.<key> <value>`, then a restart):
 
 | Setting | Type | Default | |

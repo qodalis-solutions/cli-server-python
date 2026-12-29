@@ -11,17 +11,17 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliMcpOptions, CliServerOptions, create_cli_server
-from qodalis_cli_messaging.commands import create_command_processors
-from qodalis_cli_messaging.mcp_tools import MessagingMcpToolProvider
-from qodalis_cli_messaging.memory_store import MemoryMessagingStore
-from qodalis_cli_messaging.model import ProviderError
-from qodalis_cli_messaging.service import SYSTEM_CALLER, MessagingService, TemplateDefault
-from qodalis_cli_server_abstractions import CliModule
+from qodalis_server import QdMcpOptions, QdServerOptions, create_qd_server
+from qodalis_server_messaging.commands import create_command_processors
+from qodalis_server_messaging.mcp_tools import MessagingMcpToolProvider
+from qodalis_server_messaging.memory_store import MemoryMessagingStore
+from qodalis_server_messaging.model import ProviderError
+from qodalis_server_messaging.service import SYSTEM_CALLER, MessagingService, TemplateDefault
+from qodalis_server_abstractions import CliModule
 
 from .command_helpers import add_users, protect, run_command, sub_permissions
 
-MCP = "/api/qcli/mcp"
+MCP = "/api/qd/mcp"
 PERMISSIONS = [{"name": f"messaging:{n}", "description": n, "group": "Messaging"} for n in ("send", "read", "manage", "admin")]
 
 
@@ -39,7 +39,7 @@ class _Module(CliModule):
 @dataclass
 class FakePlugin:
     service: MessagingService
-    prefix: str = "/api/v1/qcli/messaging-test"
+    prefix: str = "/api/v1/qd/messaging-test"
     router: APIRouter = field(default_factory=APIRouter)
     permissions: list[dict[str, str]] = field(default_factory=lambda: [dict(p) for p in PERMISSIONS])
     module: Any = None
@@ -47,7 +47,7 @@ class FakePlugin:
 
 
 def server(*, protected: bool = False, mcp: Any = True):
-    result = create_cli_server(CliServerOptions(mcp=mcp))
+    result = create_qd_server(QdServerOptions(mcp=mcp))
     if protected:
         protect(result)
     service = MessagingService(MemoryMessagingStore(), tick_seconds=0)
@@ -211,7 +211,7 @@ def test_mcp_tools_listed_with_read_only_hints():
 
 
 def test_mcp_read_only_mode_leaves_send_out():
-    result, _ = server(mcp=CliMcpOptions(read_only=True))
+    result, _ = server(mcp=QdMcpOptions(read_only=True))
     with TestClient(result.app) as client:
         tools = Rpc(client).tools()
     assert set(READING) <= set(tools) and "messaging_send" not in tools

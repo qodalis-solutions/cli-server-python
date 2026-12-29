@@ -1,5 +1,5 @@
 """The demo app's example commands (``demo/processors``), for the tests that run them: echo, status,
-system, hash and base64 live in the demo, not in ``qodalis_cli``."""
+system, hash and base64 live in the demo, not in ``qodalis_server``."""
 
 from __future__ import annotations
 

@@ -1,11 +1,11 @@
 """File storage provider implementations.
 
-Re-exports from ``qodalis_cli_filesystem.providers`` for backward compatibility.
+Re-exports from ``qodalis_server_filesystem.providers`` for backward compatibility.
 """
 
 from __future__ import annotations
 
-from qodalis_cli_filesystem.providers import (
+from qodalis_server_filesystem.providers import (
     InMemoryFileStorageProvider,
     OsFileStorageProvider,
     OsProviderOptions,

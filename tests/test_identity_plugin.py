@@ -13,13 +13,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_identity import CliIdentityBuilder, IdentityLinkConflictError, InMemoryIdentityStore
-from qodalis_cli_identity import plugin as identity_entry
-from qodalis_cli_identity_github import github_identity_provider
-from qodalis_cli_identity_github import plugin as github_entry
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_users import plugin as users_entry
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_identity import QdIdentityBuilder, IdentityLinkConflictError, InMemoryIdentityStore
+from qodalis_server_identity import plugin as identity_entry
+from qodalis_server_identity_github import github_identity_provider
+from qodalis_server_identity_github import plugin as github_entry
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_users import plugin as users_entry
 
 from .command_helpers import run_command
 from .identity_helpers import IDENTITY, ROOT_PASS, FakeGitHub, FakeProfile, Harness, StubProvider, email, link
@@ -56,7 +56,7 @@ class TestPluginEntries:
             b.add_plugin(github_entry, {"clientId": "client-id", "clientSecret": "client-secret", "base_url": "https://github.test", "api_url": "https://api.github.test",
                                         "http_client": fake.client})
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
         with TestClient(cli.app) as client:
             assert states(cli) == [("users", "loaded"), ("identity", "loaded"), ("identity-github", "loaded")]
             assert client.get(f"{IDENTITY}/providers").json() == {"providers": [{"id": "github", "title": "GitHub", "icon": "github"}], "signUp": True, "password": True}
@@ -69,19 +69,19 @@ class TestPluginEntries:
             assert client.get(f"{IDENTITY}/other/start", follow_redirects=False).status_code == 401
             assert cli.builder.config_registry.has("identity") and cli.builder.config_registry.has("identity-github")
             st = {s.name: s.to_dict() for s in cli.server_plugins.states()}
-            assert st["identity"]["package"] == "qodalis-cli-server-plugin-identity" and "users" in st["identity"]["requires"]
+            assert st["identity"]["package"] == "qodalis-server-plugin-identity" and "users" in st["identity"]["requires"]
             assert st["identity"]["provides"] == ["identity"]
-            assert st["identity-github"]["package"] == "qodalis-cli-server-plugin-identity-github"
+            assert st["identity-github"]["package"] == "qodalis-server-plugin-identity-github"
 
     def test_identity_without_the_users_plugin_does_not_load(self, tmp_path):
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=lambda b: b.add_plugin(identity_entry)))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=lambda b: b.add_plugin(identity_entry)))
         with TestClient(cli.app):
             assert dict(states(cli))["identity"] != "loaded"
 
     def test_the_environment_and_option_names(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("QCLI_IDENTITY_PUBLIC_URL", "https://plugins.example.com")
-        monkeypatch.setenv("QCLI_IDENTITY_SECRET", "env-secret")
-        monkeypatch.setenv("QCLI_IDENTITY_RETURN_ORIGINS", "https://a.example.com, https://b.example.com")
+        monkeypatch.setenv("QD_IDENTITY_PUBLIC_URL", "https://plugins.example.com")
+        monkeypatch.setenv("QD_IDENTITY_SECRET", "env-secret")
+        monkeypatch.setenv("QD_IDENTITY_RETURN_ORIGINS", "https://a.example.com, https://b.example.com")
         fake = FakeGitHub()
 
         def configure(b: Any) -> None:
@@ -89,20 +89,20 @@ class TestPluginEntries:
             b.add_plugin(identity_entry)
             b.add_plugin(github_entry, {"clientId": "client-id", "clientSecret": "client-secret", "http_client": fake.client})
 
-        cli = create_cli_server(CliServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+        cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
         with TestClient(cli.app) as client:
             res = client.get(f"{IDENTITY}/github/start?returnTo=https%3A%2F%2Fb.example.com%2Fx", follow_redirects=False)
             assert res.status_code == 302 and res.headers["set-cookie"].endswith("; Secure")
-            assert "redirect_uri=https%3A%2F%2Fplugins.example.com%2Fapi%2Fv1%2Fqcli%2Fidentity%2Fgithub%2Fcallback" in res.headers["location"]
+            assert "redirect_uri=https%3A%2F%2Fplugins.example.com%2Fapi%2Fv1%2Fqd%2Fidentity%2Fgithub%2Fcallback" in res.headers["location"]
             assert client.get(f"{IDENTITY}/github/start?returnTo=https%3A%2F%2Fevil.example.com%2Fx", follow_redirects=False).status_code == 400
 
     def test_the_pyproject_blocks_follow_the_entries(self):
         versions = set()
-        for directory, entry, module in (("identity", identity_entry, "qodalis_cli_identity"), ("identity-github", github_entry, "qodalis_cli_identity_github")):
+        for directory, entry, module in (("identity", identity_entry, "qodalis_server_identity"), ("identity-github", github_entry, "qodalis_server_identity_github")):
             with open(os.path.join(ROOT, "plugins", directory, "pyproject.toml"), "rb") as f:
                 project = tomllib.load(f)["project"]
             assert project["name"] == entry.plugin.package
-            assert project["entry-points"]["qodalis_cli.plugins"] == {entry.plugin.id: f"{module}.plugin:create_plugin"}
+            assert project["entry-points"]["qodalis_server.plugins"] == {entry.plugin.id: f"{module}.plugin:create_plugin"}
             versions.add(project["version"])
         with open(os.path.join(ROOT, "plugins", "users", "pyproject.toml"), "rb") as f:
             assert versions == {tomllib.load(f)["project"]["version"]}
@@ -119,8 +119,8 @@ class TestAProviderAddedAfterThePluginWasMounted:
         assert h.get(f"{IDENTITY}/github/start/extra").status_code in (401, 404)
 
     def test_refuses_an_invalid_provider_id_and_a_second_provider_with_the_same_id(self):
-        users = CliUsersBuilder().build()
-        identity = CliIdentityBuilder().build(users)
+        users = QdUsersBuilder().build()
+        identity = QdIdentityBuilder().build(users)
         with pytest.raises(ValueError, match="invalid provider id"):
             identity.add_provider(StubProvider("Bad Id"))
         identity.add_provider(StubProvider("acme"))
@@ -129,21 +129,21 @@ class TestAProviderAddedAfterThePluginWasMounted:
         identity.dispose()
 
     def test_a_provider_added_before_mounting_is_opened_at_the_mount(self):
-        users = CliUsersBuilder().build()
-        identity = CliIdentityBuilder().add_provider(StubProvider("acme")).build(users)
+        users = QdUsersBuilder().build()
+        identity = QdIdentityBuilder().add_provider(StubProvider("acme")).build(users)
         assert identity.public_routes == [f"{IDENTITY}/providers", f"{IDENTITY}/acme/start", f"{IDENTITY}/acme/callback"]
-        server = create_cli_server(CliServerOptions())
+        server = create_qd_server(QdServerOptions())
         server.mount_plugin(users)
         server.mount_plugin(identity)
-        assert all(r in server.public_cli_routes for r in identity.public_routes)
+        assert all(r in server.public_qd_routes for r in identity.public_routes)
         identity.add_provider(StubProvider("late"))
-        assert f"{IDENTITY}/late/callback" in server.public_cli_routes
+        assert f"{IDENTITY}/late/callback" in server.public_qd_routes
 
 
 class TestModesWhereTheHostOwnsSignIn:
     @pytest.mark.parametrize("name", ["guard-only", "external-auth"])
     def test_no_routes_no_command_one_warning(self, name, caplog):
-        builder = CliUsersBuilder()
+        builder = QdUsersBuilder()
         if name == "guard-only":
             builder.set_guard_only()
         else:
@@ -152,8 +152,8 @@ class TestModesWhereTheHostOwnsSignIn:
 
             builder.set_auth_adapter(adapter)
         users = builder.build()
-        with caplog.at_level(logging.WARNING, logger="qcli.plugin.identity"):
-            identity = CliIdentityBuilder().add_provider(StubProvider("acme")).build(users)
+        with caplog.at_level(logging.WARNING, logger="qd.plugin.identity"):
+            identity = QdIdentityBuilder().add_provider(StubProvider("acme")).build(users)
         assert identity.active is False and identity.public_routes == [] and identity.module is None
         assert len([r for r in caplog.records if r.getMessage().startswith("[identity]")]) == 1
         app = FastAPI()
@@ -206,10 +206,10 @@ class TestTheTerminalCommand:
         assert "Unlinked github from octocat." in admin.plain
 
     def test_a_server_without_sign_in_needs_user(self):
-        users = CliUsersBuilder().build()
+        users = QdUsersBuilder().build()
         # (the executor of a server without the users plugin runs commands without a caller)
-        cli = create_cli_server(CliServerOptions())
-        identity = CliIdentityBuilder().build(users)
+        cli = create_qd_server(QdServerOptions())
+        identity = QdIdentityBuilder().build(users)
         cli.mount_plugin(identity)
         with TestClient(cli.app) as client:
             res = run_command(client, cli, "identity links")
@@ -235,7 +235,7 @@ class TestTheInMemoryStore:
 
 
 async def store_contract(store: Any, users: tuple[str, str]) -> None:
-    """The contract every ``ICliIdentityStore`` keeps."""
+    """The contract every ``IQdIdentityStore`` keeps."""
     a, b = users
     first = "11111111-1111-4111-8111-111111111111"
     await store.add(link(first, a, "github", "1", "1-login", 10, 10))

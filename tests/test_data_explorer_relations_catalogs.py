@@ -15,22 +15,22 @@ import pytest
 for _plugin in ("data-explorer-postgres", "data-explorer-mysql", "data-explorer-mssql", "data-explorer-mongo", "data-explorer-redis", "data-explorer-elasticsearch", "data-explorer-sql"):
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", _plugin))
 
-import qodalis_cli_data_explorer_elasticsearch.elasticsearch_provider as es  # noqa: E402
-import qodalis_cli_data_explorer_mongo.mongo_provider as mongo  # noqa: E402
-import qodalis_cli_data_explorer_mssql.mssql_provider as mssql  # noqa: E402
-import qodalis_cli_data_explorer_mysql.mysql_provider as mysql  # noqa: E402
-import qodalis_cli_data_explorer_postgres.postgres_provider as pg  # noqa: E402
-import qodalis_cli_data_explorer_redis.redis_provider as redis_provider  # noqa: E402
-from qodalis_cli_data_explorer_elasticsearch.elasticsearch_support import EngineError  # noqa: E402
-from qodalis_cli_data_explorer_mongo.mongo_support import access_of as mongo_access_of  # noqa: E402
-from qodalis_cli_data_explorer_mssql.mssql_catalog import access_of as mssql_access_of  # noqa: E402
-from qodalis_cli_data_explorer_mssql.mssql_catalog import relations_of as mssql_relations_of  # noqa: E402
-from qodalis_cli_data_explorer_mysql.mysql_catalog import access_of as mysql_access_of  # noqa: E402
-from qodalis_cli_data_explorer_mysql.mysql_catalog import parse_grant, relations_of as mysql_relations_of, roles_of_grant  # noqa: E402
-from qodalis_cli_data_explorer_postgres.postgres_catalog import access_of as pg_access_of  # noqa: E402
-from qodalis_cli_data_explorer_postgres.postgres_catalog import relations_of as pg_relations_of  # noqa: E402
-from qodalis_cli_data_explorer_redis.redis_support import acl_access_of, acl_user_of  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+import qodalis_server_data_explorer_elasticsearch.elasticsearch_provider as es  # noqa: E402
+import qodalis_server_data_explorer_mongo.mongo_provider as mongo  # noqa: E402
+import qodalis_server_data_explorer_mssql.mssql_provider as mssql  # noqa: E402
+import qodalis_server_data_explorer_mysql.mysql_provider as mysql  # noqa: E402
+import qodalis_server_data_explorer_postgres.postgres_provider as pg  # noqa: E402
+import qodalis_server_data_explorer_redis.redis_provider as redis_provider  # noqa: E402
+from qodalis_server_data_explorer_elasticsearch.elasticsearch_support import EngineError  # noqa: E402
+from qodalis_server_data_explorer_mongo.mongo_support import access_of as mongo_access_of  # noqa: E402
+from qodalis_server_data_explorer_mssql.mssql_catalog import access_of as mssql_access_of  # noqa: E402
+from qodalis_server_data_explorer_mssql.mssql_catalog import relations_of as mssql_relations_of  # noqa: E402
+from qodalis_server_data_explorer_mysql.mysql_catalog import access_of as mysql_access_of  # noqa: E402
+from qodalis_server_data_explorer_mysql.mysql_catalog import parse_grant, relations_of as mysql_relations_of, roles_of_grant  # noqa: E402
+from qodalis_server_data_explorer_postgres.postgres_catalog import access_of as pg_access_of  # noqa: E402
+from qodalis_server_data_explorer_postgres.postgres_catalog import relations_of as pg_relations_of  # noqa: E402
+from qodalis_server_data_explorer_redis.redis_support import acl_access_of, acl_user_of  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerAccessRequest,
     DataExplorerLanguage,
     DataExplorerObject,
@@ -42,7 +42,7 @@ from qodalis_cli_server_abstractions import (  # noqa: E402
     referential_rule_of,
     to_wire,
 )
-from qodalis_cli_server_abstractions import DataExplorerAccessObject  # noqa: E402
+from qodalis_server_abstractions import DataExplorerAccessObject  # noqa: E402
 
 
 def options() -> DataExplorerProviderOptions:

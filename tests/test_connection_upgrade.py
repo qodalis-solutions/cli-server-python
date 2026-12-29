@@ -1,7 +1,7 @@
 """The per-plugin upgrade step: the shared before/after vectors, running twice, a failure that leaves the old settings, the moved secret, a plugin version
 without declarations, old code options, a provider's source and the hook in ``context.settings``.
 
-Ported from cli-server-node ``src/__tests__/connection-upgrade.test.ts``."""
+Ported from server-node ``src/__tests__/connection-upgrade.test.ts``."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.connections.connection_upgrade import upgrade_plugin_settings
-from qodalis_cli.server_plugins.cli_server_plugins import server_existed_before
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_server_abstractions import CliPluginEntryInfo, CliSecretSetOptions, InMemoryConfigStore
-from qodalis_cli_server_abstractions.config import CliConfigSectionDefinition, CliConfigSettingDefinition, CliStoredConfigProvider
-from qodalis_cli_server_abstractions.connections import CliConnectionInput
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.connections.connection_upgrade import upgrade_plugin_settings
+from qodalis_server.server_plugins.qd_server_plugins import server_existed_before
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_abstractions import QdPluginEntryInfo, QdSecretSetOptions, InMemoryConfigStore
+from qodalis_server_abstractions.config import QdConfigSectionDefinition, QdConfigSettingDefinition, QdStoredConfigProvider
+from qodalis_server_abstractions.connections import QdConnectionInput
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-28-connections-and-secrets-vectors.json"), encoding="utf-8") as _f:
     VECTORS = json.load(_f)
@@ -57,12 +57,12 @@ def rig(dir_):
     made: list[Any] = []
 
     async def make():
-        secrets = CliSecrets(
+        secrets = QdSecrets(
             store=JsonFileSecretStore(os.path.join(dir_, "secrets.json")),
-            keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([7]) * 32).hex()}, dir_, allow_generated=False), logger=Logs().logger,
+            keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([7]) * 32).hex()}, dir_, allow_generated=False), logger=Logs().logger,
         )
         await secrets.start()
-        connections = CliConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Logs().logger, data_dir=dir_)
+        connections = QdConnections(store=JsonFileConnectionStore(os.path.join(dir_, "connections.json")), secrets=secrets, logger=Logs().logger, data_dir=dir_)
         await connections.start()
         made.append((connections, secrets))
 
@@ -79,17 +79,17 @@ def rig(dir_):
         secrets.stop()
 
 
-def sections_of(data: list[dict[str, Any]]) -> list[CliConfigSectionDefinition]:
+def sections_of(data: list[dict[str, Any]]) -> list[QdConfigSectionDefinition]:
     return [
-        CliConfigSectionDefinition(id=s["id"], settings=[CliConfigSettingDefinition.of(copy.deepcopy(x)) for x in s["settings"]]) for s in copy.deepcopy(data)
+        QdConfigSectionDefinition(id=s["id"], settings=[QdConfigSettingDefinition.of(copy.deepcopy(x)) for x in s["settings"]]) for s in copy.deepcopy(data)
     ]
 
 
-async def provider_of(r, id_: str, sections: list[CliConfigSectionDefinition], stored: dict[str, dict[str, Any]]) -> CliStoredConfigProvider:
+async def provider_of(r, id_: str, sections: list[QdConfigSectionDefinition], stored: dict[str, dict[str, Any]]) -> QdStoredConfigProvider:
     for section, values in stored.items():
         if values:
             await r.store.write(id_, section, values)
-    provider = CliStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
+    provider = QdStoredConfigProvider(id=id_, title=id_, sections=copy.deepcopy(sections))
     await provider.attach_store(r.store)
     return provider
 
@@ -102,7 +102,7 @@ def subst(value: Any, dir_: str) -> Any:
 async def test_vectors_upgrade(case, rig, dir_):
     r = await rig()
     for b in case.get("connectionsBefore", []):
-        await r.connections.create(CliConnectionInput(name=b["name"], type=b["type"], settings=b.get("settings", {})))
+        await r.connections.create(QdConnectionInput(name=b["name"], type=b["type"], settings=b.get("settings", {})))
     for id_ in case.get("upgradedBefore", []):
         await r.connections.mark_upgraded(id_)
     logs = Logs()
@@ -167,7 +167,7 @@ async def test_vectors_the_server_level_era_decision(n, dir_):
     store = os.path.join(dir_, "era-connections.json")
     with open(store, "w", encoding="utf-8") as f:
         json.dump({"format": 1, "items": [], "defaults": {}, "upgraded": ["format:2", "era:2026-12-29T00:00:00.000Z"] if c["markerRecorded"] else []}, f)
-    connections = CliConnections(store=JsonFileConnectionStore(store), secrets=None, logger=Logs().logger, data_dir=root)
+    connections = QdConnections(store=JsonFileConnectionStore(store), secrets=None, logger=Logs().logger, data_dir=root)
     await connections.start()
     assert connections.decide_era(server_existed_before(root)) is c["expectedExisted"]
     connections.stop()
@@ -260,7 +260,7 @@ async def test_the_moved_secret_is_in_the_vault_and_the_old_setting_is_cleared(r
 
 async def test_a_secret_kept_in_the_vault_under_the_old_key_moves_to_the_connection_and_the_old_managed_secret_goes(rig, dir_):
     r = await rig()
-    await r.secrets.set("config:cache-redis:settings:url", "redis://:pw-secret-2@h:6379/0", CliSecretSetOptions(owner=None, managed=True))
+    await r.secrets.set("config:cache-redis:settings:url", "redis://:pw-secret-2@h:6379/0", QdSecretSetOptions(owner=None, managed=True))
     sections = sections_of([{"id": "settings", "settings": [{"key": "connection", "type": "connection", "connection": {"kind": "redis", "legacy": {"from": "url", "type": "redis"}}}]}])
     provider = await provider_of(r, "cache-redis", sections, {"settings": {"url": "secret://config:cache-redis:settings:url"}})
     await upgrade_plugin_settings(**{**args(r, provider, Logs(), dir_), "plugin_id": "cache-redis", "sections": sections})
@@ -365,7 +365,7 @@ def probe_entry(seen: dict[str, Any]):
         seen["runs"] = seen.get("runs", 0) + 1
         seen["provider"] = await context.settings(id="upgrade-probe", title="Probe", sections=copy.deepcopy(DB))
 
-    create_plugin.plugin = CliPluginEntryInfo(id="upgrade-probe", package="acme-upgrade-probe")
+    create_plugin.plugin = QdPluginEntryInfo(id="upgrade-probe", package="acme-upgrade-probe")
     return create_plugin
 
 
@@ -373,7 +373,7 @@ async def seed_and_start(dir_, servers, stored, options=None):
     with open(os.path.join(dir_, "plugin-settings.json"), "w", encoding="utf-8") as f:
         json.dump({"upgrade-probe": {"settings": {"values": stored, "version": 1}}}, f)
     seen: dict[str, Any] = {}
-    cli = create_cli_server(CliServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(probe_entry(seen), options or {})))
+    cli = create_qd_server(QdServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(probe_entry(seen), options or {})))
     servers.append(cli)
     await cli.server_plugins.ready()
     return cli, seen
@@ -390,7 +390,7 @@ async def test_the_hook_converts_the_plugin_once_when_it_loads_and_a_second_star
         assert json.load(f)["upgrade-probe"]["settings"]["values"] == {"connection": "main"}
     servers.pop().builder.connections.stop()
 
-    again = create_cli_server(CliServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(probe_entry({}), {})))
+    again = create_qd_server(QdServerOptions(data_dir=dir_, configure=lambda b: b.add_plugin(probe_entry({}), {})))
     servers.append(again)
     await again.server_plugins.ready()
     assert again.builder.connections.list()["total"] == 1

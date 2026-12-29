@@ -6,11 +6,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qodalis_cli_flows.compile import CompiledCache, CompiledPolicy, compile_definition
-from qodalis_cli_flows.steps.check_config import check_rendered_config
-from qodalis_cli_flows.steps.control import CONTROL_EXECUTORS
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_server_abstractions import FlowStepEnd, FlowStepError, FlowStepPort, FlowStepWait
+from qodalis_server_flows.compile import CompiledCache, CompiledPolicy, compile_definition
+from qodalis_server_flows.steps.check_config import check_rendered_config
+from qodalis_server_flows.steps.control import CONTROL_EXECUTORS
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_abstractions import FlowStepEnd, FlowStepError, FlowStepPort, FlowStepWait
 
 from .flows_helpers import chain
 

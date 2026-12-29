@@ -12,14 +12,14 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.events.memory_transport import MemoryEventTransport
-from qodalis_cli.events.stats import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.events.memory_transport import MemoryEventTransport
+from qodalis_server.events.stats import (
     BUSIEST_PER_INTERVAL,
     MAX_COUNTED_SUBSCRIBERS,
     MAX_COUNTED_TYPES,
     MAX_ERROR_CHARS,
-    CliEventStats,
+    QdEventStats,
     StatsInputError,
     StatsSeries,
     busiest,
@@ -28,9 +28,9 @@ from qodalis_cli.events.stats import (
     rate_of,
     stats_answer,
 )
-from qodalis_cli.services.cli_event_bus import CliEventBus
-from qodalis_cli_server_abstractions import CliEventSubscribeOptions
-from qodalis_cli_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE
+from qodalis_server.services.qd_event_bus import QdEventBus
+from qodalis_server_abstractions import QdEventSubscribeOptions
+from qodalis_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -44,7 +44,7 @@ def bearer(token: str) -> dict[str, str]:
 
 
 def server(**options: Any):
-    return create_cli_server(CliServerOptions(**({"allow_anonymous_admin": True} | options)))
+    return create_qd_server(QdServerOptions(**({"allow_anonymous_admin": True} | options)))
 
 
 def sample_now(c: TestClient, cli: Any, at: float | None = None) -> None:
@@ -124,7 +124,7 @@ class Clock:
 class TestCounters:
     def test_counts_per_type_and_per_subscriber_key_with_the_last_error_cut(self):
         clock = Clock()
-        stats = CliEventStats(clock)
+        stats = QdEventStats(clock)
         stats.publish("a:one")
         clock.now += 0.005
         stats.publish("a:one")
@@ -146,7 +146,7 @@ class TestCounters:
         assert (totals["published"], totals["delivered"], totals["failed"]) == (2, 1, 1)
 
     def test_keeps_at_most_2000_types_and_2000_subscriber_keys_the_least_recently_used_leave(self):
-        stats = CliEventStats(Clock())
+        stats = QdEventStats(Clock())
         assert (MAX_COUNTED_TYPES, MAX_COUNTED_SUBSCRIBERS) == (2000, 2000)
         stats.publish("keep:me")
         for i in range(2100):
@@ -163,7 +163,7 @@ class TestCounters:
         assert stats.subscriber_counter("s0") is None
 
     def test_rates_are_per_second_over_the_last_minute_and_history_points_hold_the_counts_of_their_interval(self):
-        stats = CliEventStats(Clock())
+        stats = QdEventStats(Clock())
         for i in range(8):
             for _ in range(6):
                 stats.publish("a:one")
@@ -179,7 +179,7 @@ class TestCounters:
         assert stats.history("type", "never:seen", {"from": t, "to": t + 100, "step": 10}) is None
 
     def test_records_the_gauges_of_the_sampler_and_only_the_50_busiest_types_and_subscribers_of_an_interval(self):
-        stats = CliEventStats(Clock())
+        stats = QdEventStats(Clock())
         for i in range(60):
             for _ in range(i + 1):
                 stats.publish(f"t:{i:02d}")
@@ -199,7 +199,7 @@ class TestCounters:
         assert stats.type_counter("t:00").published == 1
 
     def test_rates_and_rows_are_numbers_as_json_writes_them(self):
-        stats = CliEventStats(Clock())
+        stats = QdEventStats(Clock())
         for _ in range(20):
             stats.publish("a:one")
         stats.sample({"now": T0 + 10, "gauges": {}})
@@ -208,7 +208,7 @@ class TestCounters:
         assert json.dumps(stats.totals()["rates"]) == '{"published": 2, "delivered": 0, "failed": 0}'
 
     async def test_the_sampler_is_a_task_that_ticks_survives_a_failing_tick_and_stops(self, caplog):
-        stats = CliEventStats()
+        stats = QdEventStats()
         ticks: list[int] = []
 
         async def sample_input() -> dict:
@@ -231,7 +231,7 @@ class TestCounters:
         assert len(ticks) == seen
 
     async def test_the_bus_starts_and_stops_the_sampler_with_its_own_lifecycle(self):
-        bus = CliEventBus()
+        bus = QdEventBus()
         await bus.start()
         task = bus.stats._task
         assert task is not None and not task.done()
@@ -246,7 +246,7 @@ class TestCounters:
 
 class TestTheBusCounts:
     async def test_handlers_groups_retries_and_dead_letters_of_a_failing_group(self):
-        bus = CliEventBus(transport=MemoryEventTransport(retry_delay=lambda n: 5))
+        bus = QdEventBus(transport=MemoryEventTransport(retry_delay=lambda n: 5))
         broadcast: list[int] = []
 
         def boom_long(e: Any) -> None:
@@ -255,10 +255,10 @@ class TestTheBusCounts:
         def always(e: Any) -> None:
             raise RuntimeError("always fails")
 
-        bus.subscribe("a:*", lambda e: broadcast.append(1), CliEventSubscribeOptions(source="plug"))
-        bus.subscribe("a:*", boom_long, CliEventSubscribeOptions(source="plug2"))
-        bus.subscribe("a:*", always, CliEventSubscribeOptions(group="test.fails", max_attempts=2, source="plug"))
-        bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(group="test.fine", source="plug"))
+        bus.subscribe("a:*", lambda e: broadcast.append(1), QdEventSubscribeOptions(source="plug"))
+        bus.subscribe("a:*", boom_long, QdEventSubscribeOptions(source="plug2"))
+        bus.subscribe("a:*", always, QdEventSubscribeOptions(group="test.fails", max_attempts=2, source="plug"))
+        bus.subscribe("a:*", lambda e: None, QdEventSubscribeOptions(group="test.fine", source="plug"))
         await bus.start()
         await bus.publish("a:one")
         await bus.publish("b:other")
@@ -281,8 +281,8 @@ class TestTheBusCounts:
         assert broadcast == [1]
 
     async def test_a_batch_group_counts_every_event_of_a_call(self):
-        bus = CliEventBus(transport=MemoryEventTransport(retry_delay=lambda n: 5))
-        bus.subscribe_batch("a:*", lambda events: None, CliEventSubscribeOptions(group="test.batch", source="plug", max_batch=10))
+        bus = QdEventBus(transport=MemoryEventTransport(retry_delay=lambda n: 5))
+        bus.subscribe_batch("a:*", lambda events: None, QdEventSubscribeOptions(group="test.batch", source="plug", max_batch=10))
         await bus.start()
         for _ in range(3):
             await bus.publish("a:one")
@@ -293,7 +293,7 @@ class TestTheBusCounts:
 
     async def test_a_transport_reports_through_observe_and_a_broken_observer_never_fails_a_delivery(self):
         transport = MemoryEventTransport(retry_delay=lambda n: 5)
-        bus = CliEventBus(transport=transport)
+        bus = QdEventBus(transport=transport)
         calls: list[tuple] = []
         seen: list[str] = []
         await bus.start()
@@ -303,14 +303,14 @@ class TestTheBusCounts:
             raise RuntimeError("observer")
 
         transport._host.observe = broken
-        bus.subscribe("a:*", lambda e: seen.append(e.id), CliEventSubscribeOptions(group="test.fine", source="plug"))
+        bus.subscribe("a:*", lambda e: seen.append(e.id), QdEventSubscribeOptions(group="test.fine", source="plug"))
         await bus.publish("a:one")
         await bus.idle()
         await bus.stop()
         assert calls == [("test.fine", "delivered")] and len(seen) == 1
 
     async def test_turned_off_nothing_is_counted(self):
-        bus = CliEventBus(stats=False)
+        bus = QdEventBus(stats=False)
         bus.subscribe("a:*", lambda e: None)
         await bus.publish("a:one")
         assert bus.stats is None
@@ -318,7 +318,7 @@ class TestTheBusCounts:
 
     async def test_counting_adds_little_to_a_publish_100000_publishes_with_a_handler(self):
         async def run(stats: bool) -> float:
-            bus = CliEventBus(stats=stats)
+            bus = QdEventBus(stats=stats)
             bus.subscribe("perf:*", lambda e: None)
             start = time.perf_counter()
             for _ in range(100_000):
@@ -339,7 +339,7 @@ class TestTheBusCounts:
 class TestTheRoutes:
     def test_answers_the_numbers_per_type_and_per_subscriber_after_a_few_publishes(self):
         cli = server()
-        cli.event_bus.subscribe("order:*", lambda e: None, CliEventSubscribeOptions(source="shop", title="Counts orders"))
+        cli.event_bus.subscribe("order:*", lambda e: None, QdEventSubscribeOptions(source="shop", title="Counts orders"))
         with TestClient(cli.app) as c:
             # The server publishes a few events of its own while it starts: the totals are counted from here
             before = c.get(f"{E}/stats").json()["totals"]
@@ -372,7 +372,7 @@ class TestTheRoutes:
 
     def test_answers_the_history_of_the_totals_of_one_type_and_of_one_subscriber_no_history_when_never_among_the_busiest(self):
         cli = server()
-        cli.event_bus.subscribe("order:*", lambda e: None, CliEventSubscribeOptions(source="shop"))
+        cli.event_bus.subscribe("order:*", lambda e: None, QdEventSubscribeOptions(source="shop"))
         with TestClient(cli.app) as c:
             now = time.time()
             c.portal.call(cli.event_bus.publish, "order:created", {})
@@ -398,7 +398,7 @@ class TestTheRoutes:
 
     def test_the_numbers_of_one_type_and_one_subscriber_also_when_not_among_the_busiest(self):
         cli = server()
-        cli.event_bus.subscribe("order:*", lambda e: None, CliEventSubscribeOptions(source="shop"))
+        cli.event_bus.subscribe("order:*", lambda e: None, QdEventSubscribeOptions(source="shop"))
         with TestClient(cli.app) as c:
             c.portal.call(cli.event_bus.publish, "order:created", {})
             typed = c.get(f"{E}/types/order:created/stats").json()
@@ -416,7 +416,7 @@ class TestTheRoutes:
             # a client that encoded the key once more finds it too
             assert c.get(f"{E}/subscribers/{quote(key, safe='')}/stats").status_code == 200
             # a subscriber nothing was delivered to answers zeros; an unknown key is 404
-            cli.event_bus.subscribe("quiet:*", lambda e: None, CliEventSubscribeOptions(source="shop"))
+            cli.event_bus.subscribe("quiet:*", lambda e: None, QdEventSubscribeOptions(source="shop"))
             quiet = c.get(f"{E}/subscribers/shop~quiet%3A%2A/stats").json()
             assert (quiet["delivered"], quiet["failed"], quiet["rate"]) == (0, 0, 0)
             unknown = c.get(f"{E}/subscribers/nothing~here/stats")
@@ -428,8 +428,8 @@ class TestTheRoutes:
         def nope(e: Any) -> None:
             raise RuntimeError("nope")
 
-        cli.event_bus.subscribe("a:*", nope, CliEventSubscribeOptions(group="test.fails", max_attempts=1, source="shop"))
-        cli.event_bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(group="test.fine", source="shop"))
+        cli.event_bus.subscribe("a:*", nope, QdEventSubscribeOptions(group="test.fails", max_attempts=1, source="shop"))
+        cli.event_bus.subscribe("a:*", lambda e: None, QdEventSubscribeOptions(group="test.fine", source="shop"))
         with TestClient(cli.app) as c:
             c.portal.call(cli.event_bus.publish, "a:one", {})
             c.portal.call(cli.event_bus.idle)
@@ -447,18 +447,18 @@ class TestTheRoutes:
     def test_flows_and_jobs_report_started_resumed_and_failed_through_the_service_each_is_listed_under_its_own_key(self):
         cli = server()
         registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-        flows = registry.for_source("qodalis-cli-server-plugin-flows")
+        flows = registry.for_source("qodalis-server-plugin-flows")
         flows.register("flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "f1", "title": "welcome", "link": "/flows/f1"}])
         for outcome in ("started", "started", "resumed", "failed"):
             flows.count("f1", outcome)
         flows.count("gone", "started")  # a flow that is not listed (deleted): not shown
-        jobs = registry.for_source("qodalis-cli-server-plugin-jobs")
+        jobs = registry.for_source("qodalis-server-plugin-jobs")
         jobs.register("jobs.events", lambda: [{"kind": "job", "pattern": "job:failed", "id": "def:on-fail", "title": "Tell on failure"}])
         jobs.count("def:on-fail", "started")
         with TestClient(cli.app) as c:
             rows = {r["key"]: r for r in c.get(f"{E}/stats?subscribers=100").json()["subscribers"]}
             f1 = rows["flow~f1"]
-            assert (f1["kind"], f1["id"], f1["title"], f1["delivered"], f1["failed"], f1["source"]) == ("flow", "f1", "welcome", 3, 1, "qodalis-cli-server-plugin-flows")
+            assert (f1["kind"], f1["id"], f1["title"], f1["delivered"], f1["failed"], f1["source"]) == ("flow", "f1", "welcome", 3, 1, "qodalis-server-plugin-flows")
             job = rows["job~def%3Aon-fail"]
             assert (job["kind"], job["title"], job["delivered"]) == ("job", "Tell on failure", 1)
             assert "flow~gone" not in rows
@@ -470,10 +470,10 @@ class TestTheRoutes:
         assert cli.event_bus.stats.subscriber_counter("flow~x").delivered == 1
 
     def test_does_not_show_a_flow_to_a_caller_who_may_not_read_flows(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-        flows = registry.for_source("qodalis-cli-server-plugin-flows")
+        flows = registry.for_source("qodalis-server-plugin-flows")
         flows.register("flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "secret-id", "title": "secret flow", "readPermission": "flows:read"}])
         flows.count("secret-id", "started")
         with TestClient(cli.app) as c:
@@ -489,7 +489,7 @@ class TestTheRoutes:
             assert c.get(f"{E}/subscribers/flow~secret-id/stats", headers=bearer(tokens["full"])).status_code == 200
 
     def test_needs_events_admin_on_every_route(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["events:read"], "admin": ["events:read", "events:admin"]})
@@ -505,8 +505,8 @@ class TestTheRoutes:
             for path in ("/stats", "/stats/history", "/types/a:one/stats", "/subscribers/core~x/stats"):
                 assert c.get(f"{E}{path}").json() == {"enabled": False}, path
 
-    def test_answers_enabled_false_with_QCLI_EVENT_STATS_0(self, monkeypatch):
-        monkeypatch.setenv("QCLI_EVENT_STATS", "0")
+    def test_answers_enabled_false_with_QD_EVENT_STATS_0(self, monkeypatch):
+        monkeypatch.setenv("QD_EVENT_STATS", "0")
         cli = server()
         with TestClient(cli.app) as c:
             assert c.get(f"{E}/stats").json() == {"enabled": False}
@@ -516,7 +516,7 @@ class TestTheRoutes:
 
     def test_history_subscriber_says_that_the_memory_transport_does_not_record_deliveries(self):
         cli = server()
-        cli.event_bus.subscribe("a:*", lambda e: None, CliEventSubscribeOptions(group="test.fine", source="shop"))
+        cli.event_bus.subscribe("a:*", lambda e: None, QdEventSubscribeOptions(group="test.fine", source="shop"))
         with TestClient(cli.app) as c:
             res = c.get(f"{E}/history?subscriber=test.fine")
             assert res.status_code == 200 and res.json() == {"items": [], "total": 0, "recorded": False}
@@ -534,7 +534,7 @@ class TestTheRoutes:
 class TestTheCommand:
     def test_events_stats_prints_the_same_numbers(self):
         cli = server()
-        cli.event_bus.subscribe("order:*", lambda e: None, CliEventSubscribeOptions(source="shop", title="Counts orders"))
+        cli.event_bus.subscribe("order:*", lambda e: None, QdEventSubscribeOptions(source="shop", title="Counts orders"))
         with TestClient(cli.app) as c:
             c.portal.call(cli.event_bus.publish, "order:created", {})
             table = run_command(c, cli, "events stats")
@@ -549,7 +549,7 @@ class TestTheCommand:
             assert "no event type" in run_command(c, cli, "events stats --type nobody:knows").plain
 
     def test_the_command_needs_events_admin(self):
-        cli = create_cli_server()
+        cli = create_qd_server()
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["commands:execute", "events:read"]})
@@ -566,9 +566,9 @@ class TestTheCommand:
 class TestTheSubscribersList:
     def test_two_subscriptions_of_one_source_and_pattern_are_one_entry_with_their_count(self):
         cli = server()
-        cli.event_bus.subscribe("user:*", lambda e: None, CliEventSubscribeOptions(source="cache", title="Forgets cached sign-ins", system=True))
-        cli.event_bus.subscribe("user:*", lambda e: None, CliEventSubscribeOptions(source="cache", title="Drops the cached list", system=True))
-        cli.event_bus.subscribe("user:*", lambda e: None, CliEventSubscribeOptions(source="other"))
+        cli.event_bus.subscribe("user:*", lambda e: None, QdEventSubscribeOptions(source="cache", title="Forgets cached sign-ins", system=True))
+        cli.event_bus.subscribe("user:*", lambda e: None, QdEventSubscribeOptions(source="cache", title="Drops the cached list", system=True))
+        cli.event_bus.subscribe("user:*", lambda e: None, QdEventSubscribeOptions(source="other"))
         with TestClient(cli.app) as c:
             items = c.get(f"{E}/subscribers?q=user:*&size=100").json()["items"]
         cache = [i for i in items if i["key"] == "cache~user%3A%2A"]
@@ -608,7 +608,7 @@ class TestTheSockets:
 
 class TestFlowsAndJobsReport:
     def test_an_event_that_starts_a_flow_resumes_a_waiting_run_and_starts_a_job_is_counted_under_their_keys(self):
-        from qodalis_cli_flows import SYSTEM_CALLER
+        from qodalis_server_flows import SYSTEM_CALLER
 
         from .jobs_helpers import SYSTEM_JOBS_CALLER, jobs_rig
         from .test_events_subscribers import TestFlowsAndJobs as Rig

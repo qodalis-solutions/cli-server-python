@@ -5,8 +5,8 @@ from __future__ import annotations
 import copy
 import json
 
-from qodalis_cli_flows.model import canonicalize, parse_duration
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_flows.model import canonicalize, parse_duration
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
 
 registry = FlowStepRegistry()
 register_built_in_steps(registry)

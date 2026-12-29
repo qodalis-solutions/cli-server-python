@@ -11,33 +11,33 @@ from typing import Any, Optional
 
 import pytest
 
-from qodalis_cli.config import CliConfigRegistry, CliConfigService, to_cli_config_entry_view, to_cli_config_section_view
-from qodalis_cli.services.cli_event_bus import CliEventBus
+from qodalis_server.config import QdConfigRegistry, QdConfigService, to_qd_config_entry_view, to_qd_config_section_view
+from qodalis_server.services.qd_event_bus import QdEventBus
 from .event_helpers import bus_with_core_events
-from qodalis_cli_server_abstractions.audit import AuditEntry
-from qodalis_cli_server_abstractions.config import (
-    CliConfigCaller,
-    CliConfigConflictError,
-    CliConfigContext,
-    CliConfigError,
-    CliConfigSectionDefinition,
-    CliConfigSettingDefinition,
-    CliConfigUpdateResult,
-    CliConfigValidation,
-    CliConfigValidationError,
-    CliStoredConfigProvider,
+from qodalis_server_abstractions.audit import AuditEntry
+from qodalis_server_abstractions.config import (
+    QdConfigCaller,
+    QdConfigConflictError,
+    QdConfigContext,
+    QdConfigError,
+    QdConfigSectionDefinition,
+    QdConfigSettingDefinition,
+    QdConfigUpdateResult,
+    QdConfigValidation,
+    QdConfigValidationError,
+    QdStoredConfigProvider,
     InMemoryConfigStore,
-    cli_config_context,
+    qd_config_context,
     create_custom_config_provider,
 )
-from qodalis_cli_server_abstractions.config.config_store import CliConfigStoredSection
-from qodalis_cli_server_abstractions.events import CliEventAudience
+from qodalis_server_abstractions.config.config_store import QdConfigStoredSection
+from qodalis_server_abstractions.events import QdEventAudience
 
-ALL = cli_config_context(None, "api")
+ALL = qd_config_context(None, "api")
 
 
-def as_(*permissions: str) -> CliConfigContext:
-    return cli_config_context(CliConfigCaller(user_id="u1", user_name="ann", permissions=tuple(permissions)), "api")
+def as_(*permissions: str) -> QdConfigContext:
+    return qd_config_context(QdConfigCaller(user_id="u1", user_name="ann", permissions=tuple(permissions)), "api")
 
 
 WRITE = as_("config:read", "config:write")
@@ -56,26 +56,26 @@ class ReadOnly:
         return [{"id": "main", "entries": [{"key": "k", "type": "string", "value": self.id}]}]
 
 
-def app() -> CliStoredConfigProvider:
-    return CliStoredConfigProvider(
+def app() -> QdStoredConfigProvider:
+    return QdStoredConfigProvider(
         id="app",
         title="App",
         sections=[
-            CliConfigSectionDefinition(id="main", settings=[
-                CliConfigSettingDefinition(
-                    key="name", type="string", default="demo", validation=CliConfigValidation(required=True, max=10),
+            QdConfigSectionDefinition(id="main", settings=[
+                QdConfigSettingDefinition(
+                    key="name", type="string", default="demo", validation=QdConfigValidation(required=True, max=10),
                 ),
-                CliConfigSettingDefinition(
-                    key="limit", type="number", default=5, validation=CliConfigValidation(min=1, max=10),
+                QdConfigSettingDefinition(
+                    key="limit", type="number", default=5, validation=QdConfigValidation(min=1, max=10),
                 ),
-                CliConfigSettingDefinition(key="apiKey", type="secret"),
-                CliConfigSettingDefinition(
-                    key="mode", type="enum", default="a", validation=CliConfigValidation(options=["a", "b"]),
+                QdConfigSettingDefinition(key="apiKey", type="secret"),
+                QdConfigSettingDefinition(
+                    key="mode", type="enum", default="a", validation=QdConfigValidation(options=["a", "b"]),
                 ),
-                CliConfigSettingDefinition(key="fixed", type="string", mutable=False, default="x"),
+                QdConfigSettingDefinition(key="fixed", type="string", mutable=False, default="x"),
             ]),
-            CliConfigSectionDefinition(id="info", settings=[
-                CliConfigSettingDefinition(key="build", type="string", mutable=False, default="1"),
+            QdConfigSectionDefinition(id="info", settings=[
+                QdConfigSettingDefinition(key="build", type="string", mutable=False, default="1"),
             ]),
         ],
     )
@@ -83,7 +83,7 @@ def app() -> CliStoredConfigProvider:
 
 class Setup:
     def __init__(self, providers: Optional[list[Any]] = None) -> None:
-        self.registry = CliConfigRegistry()
+        self.registry = QdConfigRegistry()
         for p in providers if providers is not None else [app()]:
             self.registry.add(p)
         self.registry.start()
@@ -95,11 +95,11 @@ class Setup:
         async def sink(entry: AuditEntry) -> None:
             self.audits.append(entry)
 
-        self.service = CliConfigService(self.registry, audit=lambda: sink, event_bus=lambda: bus)
+        self.service = QdConfigService(self.registry, audit=lambda: sink, event_bus=lambda: bus)
 
 
-async def refused(awaitable: Any) -> CliConfigError:
-    with pytest.raises(CliConfigError) as info:
+async def refused(awaitable: Any) -> QdConfigError:
+    with pytest.raises(QdConfigError) as info:
         await awaitable
     return info.value
 
@@ -109,7 +109,7 @@ def entry(view: dict[str, Any], key: str, section: int = 0) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# CliConfigRegistry
+# QdConfigRegistry
 # ---------------------------------------------------------------------------
 
 
@@ -128,7 +128,7 @@ class _NoTitle:
 
 class TestRegistry:
     def test_validates_ids_and_titles_refuses_duplicates(self) -> None:
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         with pytest.raises(ValueError, match="invalid config provider: Bad Id"):
             r.add(ReadOnly("Bad Id"))
         with pytest.raises(ValueError, match="needs a title"):
@@ -143,7 +143,7 @@ class TestRegistry:
         assert r.find("b") is None
 
     def test_sorts_by_order_default_100_then_id(self) -> None:
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.add(ReadOnly("zeta"))
         r.add(ReadOnly("alpha"))
         r.add(ReadOnly("first", 0))
@@ -151,7 +151,7 @@ class TestRegistry:
         assert [p.id for p in r.providers] == ["first", "alpha", "zeta", "last"]
 
     async def test_default_store_in_memory_by_default_set_before_start_attached_also_later(self) -> None:
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         assert r.default_store.source == "runtime"
         store = InMemoryConfigStore()
         await store.write("app", "main", {"limit": 9})
@@ -174,13 +174,13 @@ class TestRegistry:
         class Down(InMemoryConfigStore):
             source = "database"
 
-            async def read(self, provider: str, section: str) -> CliConfigStoredSection:
+            async def read(self, provider: str, section: str) -> QdConfigStoredSection:
                 raise RuntimeError("down")
 
-            async def write(self, *args: Any, **kwargs: Any) -> CliConfigStoredSection:
+            async def write(self, *args: Any, **kwargs: Any) -> QdConfigStoredSection:
                 raise RuntimeError("down")
 
-        r = CliConfigRegistry()
+        r = QdConfigRegistry()
         r.set_store(Down())
         r.add(app())
         r.start()
@@ -195,7 +195,7 @@ class TestRegistry:
 
 class TestViews:
     def test_entry_defaults_filled_sensitive_masked_is_set(self) -> None:
-        assert to_cli_config_entry_view({"key": "k", "type": "string", "value": "v"}, True) == {
+        assert to_qd_config_entry_view({"key": "k", "type": "string", "value": "v"}, True) == {
             "key": "k",
             "label": "k",
             "description": "",
@@ -208,18 +208,18 @@ class TestViews:
             "requiresRestart": False,
             "sensitive": False,
         }
-        view = to_cli_config_entry_view(
+        view = to_qd_config_entry_view(
             {"key": "p", "type": "secret", "value": "hunter2", "default": "x", "mutable": True}, True,
         )
         assert view["value"] is None and view["default"] is None
         assert view["sensitive"] is True and view["isSet"] is True and view["mutable"] is True
-        url = to_cli_config_entry_view({"key": "p", "type": "url", "value": "https://u:p@h", "sensitive": True}, True)
+        url = to_qd_config_entry_view({"key": "p", "type": "url", "value": "https://u:p@h", "sensitive": True}, True)
         assert url["value"] is None and url["isSet"] is True
-        assert to_cli_config_entry_view({"key": "p", "type": "secret", "isSet": False}, True)["isSet"] is False
-        assert to_cli_config_entry_view({"key": "p", "type": "secret", "value": ""}, True)["isSet"] is False
+        assert to_qd_config_entry_view({"key": "p", "type": "secret", "isSet": False}, True)["isSet"] is False
+        assert to_qd_config_entry_view({"key": "p", "type": "secret", "value": ""}, True)["isSet"] is False
         # Not a writer: nothing is mutable
-        assert to_cli_config_entry_view({"key": "k", "type": "string", "mutable": True}, False)["mutable"] is False
-        tags = to_cli_config_entry_view(
+        assert to_qd_config_entry_view({"key": "k", "type": "string", "mutable": True}, False)["mutable"] is False
+        tags = to_qd_config_entry_view(
             {"key": "k", "type": "string", "editor": "tags", "validation": {"options": ["a"]}}, True,
         )
         assert tags["editor"] == "tags"
@@ -227,22 +227,22 @@ class TestViews:
 
     def test_section_mutable_version_only_when_mutable_allow_custom_keys_only_for_writers(self) -> None:
         section = {"id": "s", "entries": [{"key": "k", "type": "string", "mutable": True}], "version": "3"}
-        view = to_cli_config_section_view(section, True)
+        view = to_qd_config_section_view(section, True)
         assert {k: view[k] for k in ("id", "title", "description", "mutable", "version", "allowCustomKeys")} == {
             "id": "s", "title": "s", "description": "", "mutable": True, "version": "3", "allowCustomKeys": False,
         }
-        ro = to_cli_config_section_view(section, False)
+        ro = to_qd_config_section_view(section, False)
         assert ro["mutable"] is False and ro["version"] is None
-        custom = to_cli_config_section_view({"id": "s", "entries": [], "allowCustomKeys": True, "version": "0"}, True)
+        custom = to_qd_config_section_view({"id": "s", "entries": [], "allowCustomKeys": True, "version": "0"}, True)
         assert custom["mutable"] is True and custom["allowCustomKeys"] is True
-        custom_ro = to_cli_config_section_view({"id": "s", "entries": [], "allowCustomKeys": True}, False)
+        custom_ro = to_qd_config_section_view({"id": "s", "entries": [], "allowCustomKeys": True}, False)
         assert custom_ro["mutable"] is False and custom_ro["allowCustomKeys"] is False
-        no_version = to_cli_config_section_view({"id": "s", "entries": [{"key": "k", "type": "string", "mutable": True}]}, True)
+        no_version = to_qd_config_section_view({"id": "s", "entries": [{"key": "k", "type": "string", "mutable": True}]}, True)
         assert no_version["version"] is None
 
 
 # ---------------------------------------------------------------------------
-# CliConfigService: reading
+# QdConfigService: reading
 # ---------------------------------------------------------------------------
 
 
@@ -315,7 +315,7 @@ class TestReading:
 
 
 # ---------------------------------------------------------------------------
-# CliConfigService: update
+# QdConfigService: update
 # ---------------------------------------------------------------------------
 
 
@@ -336,7 +336,7 @@ class Writer:
     def validate(self, section_id: str, changes: dict, context: Any = None) -> dict:
         return self._validate(section_id, changes) if self._validate else {}
 
-    async def update(self, section_id: str, changes: dict, expected: Any, context: Any = None) -> CliConfigUpdateResult:
+    async def update(self, section_id: str, changes: dict, expected: Any, context: Any = None) -> QdConfigUpdateResult:
         self.calls += 1
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, BaseException):
@@ -351,9 +351,9 @@ class TestUpdate:
         assert (err.status, err.message) == (403, "forbidden: missing permission config:write")
 
     async def test_404_unknown_provider_or_section_403_guarded(self) -> None:
-        guarded = CliStoredConfigProvider(
+        guarded = QdStoredConfigProvider(
             id="g", title="G", required_permission="ops:root",
-            sections=[CliConfigSectionDefinition(id="s", settings=[CliConfigSettingDefinition(key="k", type="string")])],
+            sections=[QdConfigSectionDefinition(id="s", settings=[QdConfigSettingDefinition(key="k", type="string")])],
         )
         s = Setup([app(), guarded])
         assert (await refused(s.service.update("nope", "main", {"changes": {"a": 1}}, WRITE))).status == 404
@@ -407,7 +407,7 @@ class TestUpdate:
         writer = Writer(
             [{"key": "a", "type": "number", "mutable": True}, {"key": "b", "type": "number", "mutable": True}],
             validate=lambda _s, c: {"a": "must not exceed b"} if c["a"] > c["b"] else {},
-            outcomes=[CliConfigUpdateResult(applied=["a", "b"], requires_restart=False, version="2")],
+            outcomes=[QdConfigUpdateResult(applied=["a", "b"], requires_restart=False, version="2")],
         )
         s = Setup([writer])
         err = await refused(s.service.update("w", "s", {"changes": {"a": 5, "b": 1}}, WRITE))
@@ -428,7 +428,7 @@ class TestUpdate:
     async def test_409_when_the_writer_reports_a_conflict_400_for_late_errors(self) -> None:
         writer = Writer(
             [{"key": "a", "type": "number", "mutable": True}],
-            outcomes=[CliConfigConflictError("7"), CliConfigValidationError({"a": "taken"}), RuntimeError("disk full")],
+            outcomes=[QdConfigConflictError("7"), QdConfigValidationError({"a": "taken"}), RuntimeError("disk full")],
         )
         s = Setup([writer])
         err = await refused(s.service.update("w", "s", {"changes": {"a": 1}, "version": "1"}, WRITE))
@@ -476,7 +476,7 @@ class TestUpdate:
 
 
 # ---------------------------------------------------------------------------
-# CliConfigService: audit and event
+# QdConfigService: audit and event
 # ---------------------------------------------------------------------------
 
 
@@ -529,19 +529,19 @@ class TestAuditAndEvent:
         assert s.audits[1].properties["changes"] == [{"key": "a", "old": 1, "new": None}]
 
     async def test_a_failing_audit_sink_does_not_fail_the_change_no_sink_no_audit(self) -> None:
-        registry = CliConfigRegistry()
+        registry = QdConfigRegistry()
         registry.add(app())
 
         async def down(_: AuditEntry) -> None:
             raise RuntimeError("audit down")
 
-        service = CliConfigService(registry, audit=lambda: down)
+        service = QdConfigService(registry, audit=lambda: down)
         assert (await service.update("app", "main", {"changes": {"limit": 2}}, ALL))["version"] == "1"
-        bare = CliConfigService(registry)
+        bare = QdConfigService(registry)
         assert (await bare.update("app", "main", {"changes": {"limit": 3}}, ALL))["version"] == "2"
 
     async def test_attach_sets_the_sink_and_the_bus(self) -> None:
-        registry = CliConfigRegistry()
+        registry = QdConfigRegistry()
         registry.add(app())
         audits: list[AuditEntry] = []
         events: list[Any] = []
@@ -551,7 +551,7 @@ class TestAuditAndEvent:
         async def sink(e: AuditEntry) -> None:
             audits.append(e)
 
-        service = CliConfigService(registry)
+        service = QdConfigService(registry)
         service.attach(audit=lambda: sink, event_bus=lambda: bus)
         await service.update("app", "main", {"changes": {"limit": 2}}, ALL)
         assert len(audits) == 1 and len(events) == 1
@@ -562,7 +562,7 @@ class TestAuditAndEvent:
         assert len(s.events) == 1
         event = s.events[0]
         assert event.type == "config:changed"
-        assert event.audience == CliEventAudience(permission="config:read")
+        assert event.audience == QdEventAudience(permission="config:read")
         assert event.data == {
             "provider": "app", "section": "main", "keys": ["apiKey", "limit"],
             "version": "1", "requiresRestart": False, "store": "memory", "user": "ann",
@@ -571,9 +571,9 @@ class TestAuditAndEvent:
 
     async def test_no_audit_and_no_event_for_refused_changes(self) -> None:
         s = Setup()
-        with pytest.raises(CliConfigError):
+        with pytest.raises(QdConfigError):
             await s.service.update("app", "main", {"changes": {"limit": 99}}, WRITE)
-        with pytest.raises(CliConfigError):
+        with pytest.raises(QdConfigError):
             await s.service.update("app", "main", {"changes": {"limit": 2}}, as_("config:read"))
         assert s.audits == []
         assert s.events == []

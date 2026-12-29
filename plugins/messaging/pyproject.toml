@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-messaging"
-version = "3.0.0"
+name = "qodalis-server-plugin-messaging"
+version = "3.1.0"
 description = "Messaging for Qodalis CLI servers — email, push and chat through provider plugins: queued, retried delivery with failover, templates, suppression, a delivery log, webhooks, terminal, MCP and the Console"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b59",
+    "qodalis-server-abstractions>=3.1.0",
     "fastapi>=0.100.0",
     # The providers' HTTP client (the webhook provider; injectable, tests use httpx.MockTransport)
     "httpx>=0.24",
@@ -34,24 +34,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-database = ["qodalis-cli-server-plugin-databases>=1.0.0b29"]
+database = ["qodalis-server-plugin-databases>=3.1.0"]
 
-[project.entry-points."qodalis_cli.plugins"]
-messaging = "qodalis_cli_messaging.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+messaging = "qodalis_server_messaging.plugin:create_plugin"
 
 # Provider packages declare their types here; the plugin registers every one it finds
-[project.entry-points."qodalis_cli.messaging.providers"]
+[project.entry-points."qodalis_server.messaging.providers"]
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_messaging"]
+packages = ["qodalis_server_messaging"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_messaging/**"]
+include = ["qodalis_server_messaging/**"]
 
 [tool.hatch.build]
-artifacts = ["qodalis_cli_messaging/console/**"]
+artifacts = ["qodalis_server_messaging/console/**"]

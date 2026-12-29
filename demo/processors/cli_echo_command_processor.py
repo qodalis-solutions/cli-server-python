@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 
-from qodalis_cli import CliCommandExample, CliCommandProcessor, CliProcessCommand, get_positional_text
-from qodalis_cli_server_abstractions import CliOutput
+from qodalis_server import CliCommandExample, CliCommandProcessor, CliProcessCommand, get_positional_text
+from qodalis_server_abstractions import CliOutput
 
 
 class CliEchoCommandProcessor(CliCommandProcessor):

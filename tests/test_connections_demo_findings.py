@@ -1,6 +1,6 @@
 """Findings from running the demo against the Console: the sqlite folder, readable test messages, implicit uses that do not block a delete.
 
-Ported from cli-server-node ``src/__tests__/connections-demo-findings.test.ts``."""
+Ported from server-node ``src/__tests__/connections-demo-findings.test.ts``."""
 
 from __future__ import annotations
 
@@ -14,17 +14,17 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.connections.connection_probe import check_reachable
-from qodalis_cli.connections.connection_settings import settings_using_connection
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli_databases.plugin import sql_connection_tester
-from qodalis_cli_server_abstractions.config import CliConfigConnectionDeclaration
-from qodalis_cli_server_abstractions.connection_errors import ConnectionTarget, describe_connection_error
-from qodalis_cli_server_abstractions.connections import CliConnectionInput, CliConnectionUse, CliResolvedConnection
-from qodalis_cli_server_abstractions.data_explorer_sources import data_explorer_connection_tester
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.connections.connection_probe import check_reachable
+from qodalis_server.connections.connection_settings import settings_using_connection
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server_databases.plugin import sql_connection_tester
+from qodalis_server_abstractions.config import QdConfigConnectionDeclaration
+from qodalis_server_abstractions.connection_errors import ConnectionTarget, describe_connection_error
+from qodalis_server_abstractions.connections import QdConnectionInput, QdConnectionUse, QdResolvedConnection
+from qodalis_server_abstractions.data_explorer_sources import data_explorer_connection_tester
 
 
 class Log:
@@ -37,12 +37,12 @@ class Log:
 @pytest.fixture
 async def service(tmp_path):
     d = str(tmp_path)
-    secrets = CliSecrets(
+    secrets = QdSecrets(
         store=JsonFileSecretStore(os.path.join(d, "secrets.json")),
-        keys=load_secret_keys({"QCLI_SECRETS_KEY": (bytes([3]) * 32).hex()}, d, allow_generated=False), logger=Log(),
+        keys=load_secret_keys({"QD_SECRETS_KEY": (bytes([3]) * 32).hex()}, d, allow_generated=False), logger=Log(),
     )
     await secrets.start()
-    connections = CliConnections(store=JsonFileConnectionStore(os.path.join(d, "connections.json")), secrets=secrets, logger=Log(), data_dir=d)
+    connections = QdConnections(store=JsonFileConnectionStore(os.path.join(d, "connections.json")), secrets=secrets, logger=Log(), data_dir=d)
     await connections.start()
     yield connections, d
     connections.stop()
@@ -61,7 +61,7 @@ class TestASqliteConnectionWithARelativeFile:
         connections, d = service
         folder = os.path.join(d, "connections")
         assert not os.path.exists(folder)
-        await connections.create(CliConnectionInput(name="demo", type="sqlite", settings={"file": "demo.db"}))
+        await connections.create(QdConnectionInput(name="demo", type="sqlite", settings={"file": "demo.db"}))
         assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
         os.rmdir(folder)
         # resolved (about to be opened): the folder is back
@@ -70,12 +70,12 @@ class TestASqliteConnectionWithARelativeFile:
 
     async def test_an_update_to_another_relative_file_makes_its_folder_an_absolute_file_makes_none(self, service):
         connections, d = service
-        await connections.create(CliConnectionInput(name="demo", type="sqlite", settings={"file": "a.db"}))
+        await connections.create(QdConnectionInput(name="demo", type="sqlite", settings={"file": "a.db"}))
         record, _ = await connections.update("demo", {"file": "nested/b.db"}, 1)
         assert record.version == 2
         assert os.path.isdir(os.path.join(d, "connections", "nested"))
         absolute = os.path.join(d, "elsewhere", "x.db")
-        await connections.create(CliConnectionInput(name="abs", type="sqlite", settings={"file": absolute}))
+        await connections.create(QdConnectionInput(name="abs", type="sqlite", settings={"file": absolute}))
         assert not os.path.exists(os.path.dirname(absolute))
 
 
@@ -114,13 +114,13 @@ class TestDescribeConnectionError:
 class TestWhatTheTestsAnswerWhenTheServerIsDown:
     async def test_the_tcp_fallback_says_connection_refused_with_the_host_and_port(self):
         port = closed_port()
-        resolved = CliResolvedConnection(name="x", type="weird", kind="weird", settings={"host": "127.0.0.1", "port": port})
+        resolved = QdResolvedConnection(name="x", type="weird", kind="weird", settings={"host": "127.0.0.1", "port": port})
         result = await check_reachable(resolved, None, 2000)
         assert (result.ok, result.message) == (False, f"connection refused (127.0.0.1:{port})")
 
     async def test_the_sql_tester_answers_the_same_for_a_postgres_connection_to_a_closed_port_without_the_password_or_the_connection_string(self):
         port = closed_port()
-        resolved = CliResolvedConnection(
+        resolved = QdResolvedConnection(
             name="pg", type="postgres", kind="sql", settings={"host": "localhost", "port": port, "username": "alice", "password": "hunter2hunter2"},
             connection_string=f"postgres://alice:hunter2hunter2@localhost:{port}/db",
         )
@@ -138,14 +138,14 @@ class TestTheDataExplorerTester:
             raise Exception("")
 
         tester = data_explorer_connection_tester(NS(type="x", create=create, check=None))
-        result = await tester(CliResolvedConnection(name="m", type="mongodb", kind="mongodb", settings={"host": "localhost", "port": port}, connection_string=f"mongodb://localhost:{port}"))
+        result = await tester(QdResolvedConnection(name="m", type="mongodb", kind="mongodb", settings={"host": "localhost", "port": port}, connection_string=f"mongodb://localhost:{port}"))
         assert (result.ok, result.message) == (False, f"connection refused (localhost:{port})")
 
     async def test_an_empty_provider_error_becomes_the_generic_sentence_an_authentication_error_names_the_user(self):
         server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
         try:
             port = server.sockets[0].getsockname()[1]
-            connection = CliResolvedConnection(name="m", type="redis", kind="redis", settings={"host": "127.0.0.1", "port": port, "username": "bob"})
+            connection = QdResolvedConnection(name="m", type="redis", kind="redis", settings={"host": "127.0.0.1", "port": port, "username": "bob"})
 
             def failing(message):
                 def create(c, probe):
@@ -163,28 +163,28 @@ class TestTheDataExplorerTester:
 class TestImplicitUsesDoNotBlockDeletingTheDefault:
     async def test_only_explicit_uses_block_a_delete_that_has_only_implicit_ones_goes_through_and_the_next_connection_becomes_the_default(self, service):
         connections, _ = service
-        await connections.create(CliConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
-        await connections.create(CliConnectionInput(name="two", type="sqlite", settings={"file": "b.db"}))
+        await connections.create(QdConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
+        await connections.create(QdConnectionInput(name="two", type="sqlite", settings={"file": "b.db"}))
         assert connections.get("one").is_default is True
-        implicit = CliConnectionUse(kind="setting", provider="data-explorer", section="settings", key="database", implicit=True)
+        implicit = QdConnectionUse(kind="setting", provider="data-explorer", section="settings", key="database", implicit=True)
         connections.add_usage_provider(lambda n: [implicit] if n == "one" else [])
         assert await connections.delete("one") is True
         assert connections.get("two").is_default is True
 
     async def test_an_explicit_use_still_blocks_next_to_implicit_ones(self, service):
-        from qodalis_cli_server_abstractions.connections import CliConnectionError
+        from qodalis_server_abstractions.connections import QdConnectionError
 
         connections, _ = service
-        await connections.create(CliConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
-        connections.add_usage_provider(lambda n: [CliConnectionUse(kind="setting", provider="a", section="s", key="k", implicit=True), CliConnectionUse(kind="source", source="orders")])
-        with pytest.raises(CliConnectionError) as err:
+        await connections.create(QdConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
+        connections.add_usage_provider(lambda n: [QdConnectionUse(kind="setting", provider="a", section="s", key="k", implicit=True), QdConnectionUse(kind="source", source="orders")])
+        with pytest.raises(QdConnectionError) as err:
             await connections.delete("one")
         assert err.value.code == "in_use"
 
     async def test_a_setting_with_an_empty_value_that_falls_back_to_the_default_is_implicit_one_that_names_the_connection_is_not(self, service):
         connections, _ = service
-        await connections.create(CliConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
-        declared = CliConfigConnectionDeclaration(kind="sql", optional=True)
+        await connections.create(QdConnectionInput(name="one", type="sqlite", settings={"file": "a.db"}))
+        declared = QdConfigConnectionDeclaration(kind="sql", optional=True)
         provider = NS(id="p", connection_settings=lambda: [
             {"section": "s", "key": "empty", "value": "", "connection": declared, "requiresRestart": False},
             {"section": "s", "key": "named", "value": "one", "connection": declared, "requiresRestart": True},

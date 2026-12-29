@@ -14,12 +14,12 @@ import pytest
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.testclient import TestClient
 
-from qodalis_cli_public_api import (
-    CliPublicApiBuilder,
+from qodalis_server_public_api import (
+    QdPublicApiBuilder,
     InMemoryPublicApiUsageStore,
     PublicApiQuota,
 )
-from qodalis_cli_users import ApiTokenCreateOptions, QcliCaller, User, UsersApiError
+from qodalis_server_users import ApiTokenCreateOptions, QdCaller, User, UsersApiError
 
 from tests.test_users_host_tokens import BASE, _make as _make_users
 
@@ -42,7 +42,7 @@ class Host:
     def __init__(self, quota: Any = None, store: Any = None) -> None:
         self.clock = Clock()
         self.result, self.users = _make_users()
-        builder = CliPublicApiBuilder().set_users(self.users).set_clock(self.clock)
+        builder = QdPublicApiBuilder().set_users(self.users).set_clock(self.clock)
         if quota is not None:
             builder.set_quota(quota)
         if store is not None:
@@ -151,7 +151,7 @@ def test_refusals(srv: Srv):
 
     cases = [
         (None, "/v1/rates", 401, "unauthorized"),
-        ("qcli_pat_unknown", "/v1/rates", 401, "invalid or expired token"),
+        ("qd_pat_unknown", "/v1/rates", 401, "invalid or expired token"),
         (session, "/v1/rates", 403, "forbidden: a host token is required"),
         (cli, "/v1/rates", 403, "forbidden: a host token is required"),
         (no_rates, "/v1/rates", 403, "forbidden: missing permission rates:read"),
@@ -325,7 +325,7 @@ async def test_quota_parallel_requests_admit_exactly_the_limit(store):
 def test_quota_resolver_throws_returns_500_not_counted(caplog):
     state = {"fail": True}
 
-    def resolver(caller: QcliCaller) -> PublicApiQuota:
+    def resolver(caller: QdCaller) -> PublicApiQuota:
         if state["fail"]:
             raise RuntimeError("db down")
         return PublicApiQuota(requests_per_day=3)
@@ -347,9 +347,9 @@ def test_quota_resolver_throws_returns_500_not_counted(caplog):
 
 
 def test_resolver_gets_the_caller():
-    seen: list[QcliCaller] = []
+    seen: list[QdCaller] = []
 
-    def resolver(caller: QcliCaller) -> PublicApiQuota:
+    def resolver(caller: QdCaller) -> PublicApiQuota:
         seen.append(caller)
         return PublicApiQuota()
 
@@ -363,7 +363,7 @@ def test_resolver_gets_the_caller():
 
 
 def test_async_resolver():
-    async def resolver(caller: QcliCaller) -> PublicApiQuota:
+    async def resolver(caller: QdCaller) -> PublicApiQuota:
         await asyncio.sleep(0)
         return PublicApiQuota(requests_per_day=5)
 
@@ -430,16 +430,16 @@ def test_prune_once_an_hour():
 
 def test_build_requires_users():
     with pytest.raises(ValueError, match=r"public-api: set_users\(users_plugin\) is required"):
-        CliPublicApiBuilder().build()
+        QdPublicApiBuilder().build()
 
 
 def test_portal_section_and_host_routes():
-    api = CliPublicApiBuilder().set_users(_make_users()[1]).set_title("Rates API").build()
-    assert api.portal_section == {"kind": "api", "title": "Rates API", "base_path": "/qcli/api"}
-    assert api.cli_routes is False
-    assert api.prefix == "/qcli/api"
-    assert api.guard("rates:read").qcli_host_token_only is True
-    assert api.guard("rates:read").qcli_permission == "rates:read"
+    api = QdPublicApiBuilder().set_users(_make_users()[1]).set_title("Rates API").build()
+    assert api.portal_section == {"kind": "api", "title": "Rates API", "base_path": "/qd/api"}
+    assert api.qd_routes is False
+    assert api.prefix == "/qd/api"
+    assert api.guard("rates:read").qd_host_token_only is True
+    assert api.guard("rates:read").qd_permission == "rates:read"
 
 
 async def test_in_memory_store():
@@ -556,7 +556,7 @@ def test_stacked_guards_most_specific_permission_in_the_document():
         async def banks(caller=Depends(api.guard("banks:read"))):
             return {}
 
-        from qodalis_cli_public_api.openapi import _guard_tags
+        from qodalis_server_public_api.openapi import _guard_tags
 
         route = next(r for r in router.routes if r.path == "/v2/banks")
         assert _guard_tags(route.dependant) == ("banks:read", True)
@@ -580,7 +580,7 @@ class _BlockingStore(InMemoryPublicApiUsageStore):
 async def test_cancelled_admission_is_not_counted():
     store = _BlockingStore()
     host = Host(_limit(5), store)
-    caller = QcliCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
+    caller = QdCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
     task = asyncio.ensure_future(host.api._admit(caller))
     await store.entered.wait()
     task.cancel()
@@ -599,7 +599,7 @@ class _CallerRecorder:
         state = scope.setdefault("state", {}) if scope["type"] == "http" else {}
         await self.app(scope, receive, send)
         if scope["type"] == "http":
-            self.seen.append("qcli_caller" in state)
+            self.seen.append("qd_caller" in state)
 
 
 def test_refused_requests_leave_no_caller():
@@ -658,7 +658,7 @@ async def test_take_back_on_cancellation_is_shielded():
 
     store = _ShieldedStore()
     host = Host(_limit(5), store)
-    caller = QcliCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
+    caller = QdCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
     async with anyio.create_task_group() as group:
         async def admit() -> None:
             with anyio.CancelScope() as scope:
@@ -733,7 +733,7 @@ def test_public_api_refusal_drops_a_users_guard_caller():
 
 
 def test_one_authentication_per_request():
-    from qodalis_cli_users import InMemoryApiTokenStore
+    from qodalis_server_users import InMemoryApiTokenStore
 
     class CountingStore(InMemoryApiTokenStore):
         lookups = 0
@@ -747,12 +747,12 @@ def test_one_authentication_per_request():
             CountingStore.touches += 1
             await super().update_last_used(token_id, last_used_at)
 
-    from qodalis_cli_users import CliUsersBuilder
+    from qodalis_server_users import QdUsersBuilder
 
     host = Host.__new__(Host)
     host.clock = Clock()
-    host.result, host.users = _make_users(CliUsersBuilder().set_api_token_store(CountingStore()))
-    host.api = CliPublicApiBuilder().set_users(host.users).set_clock(host.clock).build()
+    host.result, host.users = _make_users(QdUsersBuilder().set_api_token_store(CountingStore()))
+    host.api = QdPublicApiBuilder().set_users(host.users).set_clock(host.clock).build()
     host.result.mount_plugin(host.api)
     users, api = host.users, host.api
 
@@ -792,7 +792,7 @@ class _SlowTakeBackStore(InMemoryPublicApiUsageStore):
 async def test_take_back_survives_a_second_native_cancel():
     store = _SlowTakeBackStore()
     host = Host(_limit(5), store)
-    caller = QcliCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
+    caller = QdCaller(user_id="u1", user_name="u", token_id="t1", audience="host", permissions=("rates:read",))
     task = asyncio.ensure_future(host.api._admit(caller))
     await store.entered.wait()
     task.cancel()

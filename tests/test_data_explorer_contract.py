@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from qodalis_cli_server_abstractions import (
+from qodalis_server_abstractions import (
     MONGO_READ_OPERATIONS,
     MONGO_WRITE_OPERATIONS,
     DataExplorerBrowseResult,

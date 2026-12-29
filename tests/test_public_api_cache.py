@@ -66,7 +66,7 @@ def test_by_default_the_entry_is_the_tokens_own_a_second_request_is_a_hit_the_qu
         assert hit.headers["x-cache"] == "HIT" and hit.json() == {"built": 1}
         assert srv.account_count(alice.id, "2026-11-19") == 2 or srv.account_count(alice.id, srv.host.clock.now.strftime("%Y-%m-%d")) == 2
         assert srv.get("/v1/cached", None).status_code == 401
-        assert srv.get("/v1/cached", "qcli_pat_wrong").status_code == 401
+        assert srv.get("/v1/cached", "qd_pat_wrong").status_code == 401
         cookie = srv.c.get("/v1/cached", headers={"Authorization": f"Bearer {a}", "Cookie": "a=b"})
         assert "x-cache" not in cookie.headers
         assert srv.call(srv.host.result.cache.delete_by_tag, "public-api:rates") == 2
@@ -113,6 +113,6 @@ def test_a_per_token_entry_is_private_in_the_entry_route_value_never_shown():
         srv.get("/v1/cached", a)
         keys, total = srv.call(srv.host.result.cache.keys, "public-api", "", 1, 10)
         assert total == 1 and "|token:" in keys[0].key
-        from qodalis_cli.cache import is_private_cache_key
+        from qodalis_server.cache import is_private_cache_key
 
         assert is_private_cache_key(keys[0].key)

@@ -1,6 +1,6 @@
 """What moved onto the cache service (contract 35.5): the attention list and the docker compose-version check on ``cache.local``, ``GET /flows/stats`` per
 range on the shared cache (10 s, tag ``flows:stats``); each shows on ``GET /cache/stats`` under its namespace.  (The update check has its own file:
-``test_updates_cache``.)  Ported from cli-server-node ``cache-moves.test.ts``."""
+``test_updates_cache``.)  Ported from server-node ``cache-moves.test.ts``."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli.cache import CliCache
-from qodalis_cli_flows.errors import FlowsError
-from qodalis_cli_flows.memory_store import MemoryFlowsStore
-from qodalis_cli_flows.service import FlowsService
-from qodalis_cli_flows.steps.registry import FlowStepRegistry, register_built_in_steps
-from qodalis_cli_server_abstractions import CliAttentionItem, CliAttentionService, ICliAttentionProvider
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server.cache import QdCache
+from qodalis_server_flows.errors import FlowsError
+from qodalis_server_flows.memory_store import MemoryFlowsStore
+from qodalis_server_flows.service import FlowsService
+from qodalis_server_flows.steps.registry import FlowStepRegistry, register_built_in_steps
+from qodalis_server_abstractions import QdAttentionItem, QdAttentionService, IQdAttentionProvider
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 from .command_helpers import V1
 from .docker_helpers import DOCKER, start_docker
@@ -26,12 +26,12 @@ from .flows_helpers import RecordingBus, user
 LOCAL = "http://localhost"
 
 
-class Probe(ICliAttentionProvider):
+class Probe(IQdAttentionProvider):
     source = "probe"
 
     def __init__(self, name: str = "probe", items: list | None = None) -> None:
         self.source, self.calls = name, 0
-        self.items = [CliAttentionItem(id="p", level="warning", title="x")] if items is None else items
+        self.items = [QdAttentionItem(id="p", level="warning", title="x")] if items is None else items
 
     def get(self):
         self.calls += 1
@@ -39,7 +39,7 @@ class Probe(ICliAttentionProvider):
 
 
 async def test_the_attention_list_is_computed_once_for_the_cache_time_forced_when_asked_dropped_by_a_registration_and_shown_on_the_local_cache():
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True))
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
     probe = Probe()
     cli.attention.register(probe)
     first = await cli.attention.get()
@@ -61,7 +61,7 @@ async def test_the_attention_list_is_computed_once_for_the_cache_time_forced_whe
 
 
 async def test_without_a_cache_the_attention_service_keeps_its_own_result_for_the_same_time():
-    service = CliAttentionService()
+    service = QdAttentionService()
     probe = Probe(items=[])
     service.register(probe)
     await service.get()
@@ -80,7 +80,7 @@ def make_flows():
     register_built_in_steps(registry)
     clock = [datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)]
     service = FlowsService(store, registry, RecordingBus(), Permissions(), clock=lambda: clock[0])
-    cache = CliCache(MemoryCacheStore())
+    cache = QdCache(MemoryCacheStore())
     service.cache = cache.namespace("flows")
     return service, cache, clock
 

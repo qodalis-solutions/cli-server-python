@@ -11,11 +11,11 @@ from typing import Any, Callable, Iterator, Optional
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_flows import SYSTEM_CALLER, CliFlowsBuilder
-from qodalis_cli_server_abstractions import COMMANDS_EXECUTOR_SERVICE
-from qodalis_cli_tasks import CliTasksBuilder
-from qodalis_cli_tasks.service import DEFAULT_TASKS_SETTINGS
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_flows import SYSTEM_CALLER, QdFlowsBuilder
+from qodalis_server_abstractions import COMMANDS_EXECUTOR_SERVICE
+from qodalis_server_tasks import QdTasksBuilder
+from qodalis_server_tasks.service import DEFAULT_TASKS_SETTINGS
 
 from .command_helpers import add_users, protect
 from .tasks_api_helpers import _memoize_distributions
@@ -23,8 +23,8 @@ from .tasks_helpers import Recording, close_db, sqlite_adapter
 
 _memoize_distributions()
 
-TASKS = "/api/v1/qcli/tasks"
-FLOWS = "/api/v1/qcli/flows"
+TASKS = "/api/v1/qd/tasks"
+FLOWS = "/api/v1/qd/flows"
 ORDERS = ["tasks-first", "flows-first"]
 DONE = ("completed", "failed", "cancelled", "timed_out")
 
@@ -122,8 +122,8 @@ def status_id(project: dict[str, Any], name: str) -> str:
 @contextmanager
 def both(order: str = "tasks-first", store: str = "memory", users: Optional[dict[str, list[str]]] = None, only: Optional[str] = None, flows_background: bool = True,
          configure_flows: Optional[Callable[[Any], None]] = None, commands: bool = False, tasks_settings: Optional[dict[str, Any]] = None, anonymous: bool = False) -> Iterator[Both]:
-    cli = create_cli_server(CliServerOptions(allow_anonymous_admin=True, notifications={"file": False}))
-    tasks_builder = CliTasksBuilder().background(False).set_console_dir(False)
+    cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True, notifications={"file": False}))
+    tasks_builder = QdTasksBuilder().background(False).set_console_dir(False)
     if tasks_settings:
         tasks_builder.set_settings(lambda: {**DEFAULT_TASKS_SETTINGS, **tasks_settings})
     db: Optional[sqlite3.Connection] = None
@@ -136,7 +136,7 @@ def both(order: str = "tasks-first", store: str = "memory", users: Optional[dict
     else:
         tasks_builder.use_memory()
     tasks = tasks_builder.build()
-    flows_builder = CliFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0)
+    flows_builder = QdFlowsBuilder().use_memory().set_console_dir(False).set_task_sweep(0)
     if not flows_background:
         flows_builder.background(False)
     if commands:
@@ -173,13 +173,13 @@ def step_context(flow_id: str, flow_name: str, permissions: list[str], config: d
     """What the engine hands a step, for a test that runs one step by itself."""
     from datetime import datetime, timezone
 
-    from qodalis_cli_server_abstractions import CliCaller, FlowContext, FlowStepContext
+    from qodalis_server_abstractions import QdCaller, FlowContext, FlowStepContext
 
     return FlowStepContext(
         config=config,
         context=FlowContext(trigger={}, steps={}, vars={}, run={"id": "run-1", "correlationId": "corr-1", "hops": 0}, flow={"id": flow_id, "name": flow_name, "version": 1}),
         idempotency_key=extra.pop("idempotency_key", "run-1:s:1"), cancellation_event=extra.pop("cancellation_event", asyncio.Event()),
-        caller=CliCaller(user_id=f"flow:{flow_name}", user_name=f"flow:{flow_name}", permissions=permissions), logger=None,
+        caller=QdCaller(user_id=f"flow:{flow_name}", user_name=f"flow:{flow_name}", permissions=permissions), logger=None,
         now=lambda: datetime.now(timezone.utc), flow={"id": flow_id, "name": flow_name, "version": 1}, run_id="run-1", node_id="s", visit=extra.pop("visit", 1), **extra)
 
 
@@ -194,7 +194,7 @@ def run_step(w: "Both", type_: str, flow_id: str, config: dict[str, Any], permis
 
 def step_fails(w: "Both", type_: str, flow_id: str, config: dict[str, Any], permissions: Optional[list[str]] = None, **extra: Any) -> Any:
     """Runs one step that must fail; returns the FlowStepError."""
-    from qodalis_cli_server_abstractions import FlowStepError
+    from qodalis_server_abstractions import FlowStepError
 
     try:
         run_step(w, type_, flow_id, config, permissions, **extra)

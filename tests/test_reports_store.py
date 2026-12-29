@@ -11,10 +11,10 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from qodalis_cli_databases import sqlite_connection
-from qodalis_cli_reports import CliReportsBuilder, MemoryReportsStore
-from qodalis_cli_reports.records import SYSTEM_CALLER, from_stored_run, to_stored_run
-from qodalis_cli_reports.sql_store import SqlReportsStore
+from qodalis_server_databases import sqlite_connection
+from qodalis_server_reports import QdReportsBuilder, MemoryReportsStore
+from qodalis_server_reports.records import SYSTEM_CALLER, from_stored_run, to_stored_run
+from qodalis_server_reports.sql_store import SqlReportsStore
 from tests.content_helpers import LazyConnection
 
 REAL = {"postgres": "REPORTS_TEST_PG", "mysql": "REPORTS_TEST_MYSQL", "mssql": "REPORTS_TEST_MSSQL"}
@@ -148,7 +148,7 @@ async def test_service_on_sqlite():
     async def handler(params, ctx):
         return {"columns": ["day", "n"], "rows": [["2026-12-01", 3], ["2026-12-02", 5]]}
 
-    plugin = (CliReportsBuilder().use_connection(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))
+    plugin = (QdReportsBuilder().use_connection(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))
               .add_data_source("src", handler).build())
     svc = plugin.service
     await plugin.start()

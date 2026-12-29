@@ -10,9 +10,9 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_server_abstractions import CliEventDeclaration, CliEventSubscribeOptions, event_fields
-from qodalis_cli_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, CliEventPublishOptions, event_group_declaration
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_abstractions import QdEventDeclaration, QdEventSubscribeOptions, event_fields
+from qodalis_server_abstractions.events import EVENTS_SUBSCRIBERS_SERVICE, QdEventPublishOptions, event_group_declaration
 
 from .command_helpers import V1, add_users, protect, run_command
 
@@ -39,7 +39,7 @@ class Sink:
 
 
 def server(**options: Any):
-    cli = create_cli_server(CliServerOptions(**({"allow_anonymous_admin": True} | options)))
+    cli = create_qd_server(QdServerOptions(**({"allow_anonymous_admin": True} | options)))
     sink = Sink()
     cli.builder.set_config_audit_store(sink)
     return cli, sink
@@ -52,7 +52,7 @@ def settle(c: TestClient) -> None:
 class TestGroupsRoutes:
     def test_groups_are_listed_for_events_admin_and_operating_needs_events_operate_every_action_audited(self):
         cli, sink = server(allow_anonymous_admin=False)
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work", title="Work"))
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work", title="Work"))
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"admin": ["events:read", "events:admin"], "boss": ["events:read", "events:admin", "events:operate"]})
@@ -77,8 +77,8 @@ class TestGroupsRoutes:
 
     def test_pause_answers_the_groups_pause_effect_a_system_group_needs_confirm_and_unknown_and_instance_groups_are_404(self):
         cli, sink = server()
-        cli.event_bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="flows.triggers", **event_group_declaration("flows.triggers")))
-        cli.event_bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="identity.links", **event_group_declaration("identity.links")))
+        cli.event_bus.subscribe("x:*", lambda e: None, QdEventSubscribeOptions(group="flows.triggers", **event_group_declaration("flows.triggers")))
+        cli.event_bus.subscribe("x:*", lambda e: None, QdEventSubscribeOptions(group="identity.links", **event_group_declaration("identity.links")))
         with TestClient(cli.app) as c:
             missing = c.post(f"{E}/groups/flows.triggers/pause")
             assert missing.status_code == 409 and missing.json()["code"] == "confirm_required"
@@ -98,7 +98,7 @@ class TestGroupsRoutes:
 
     def test_an_action_that_fails_answers_500_and_is_audited_as_failed(self):
         cli, sink = server()
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work"))
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work"))
         with TestClient(cli.app) as c:
             async def broken(name: str, state: str) -> dict:
                 raise RuntimeError("the database blipped\x1b[2J")
@@ -116,7 +116,7 @@ class TestGroupsRoutes:
         def fail(event: Any) -> None:
             raise RuntimeError("no")
 
-        cli.event_bus.subscribe("w:*", fail, CliEventSubscribeOptions(group="w.work", max_attempts=1))
+        cli.event_bus.subscribe("w:*", fail, QdEventSubscribeOptions(group="w.work", max_attempts=1))
         with TestClient(cli.app) as c:
             for i in range(3):
                 c.portal.call(cli.event_bus.publish, "w:job", {"n": i})
@@ -167,14 +167,14 @@ class TestScheduledRoutes:
     def test_the_list_needs_events_admin_and_shows_every_row_in_one_paged_query_cancelling_needs_events_operate_and_the_audience(self):
         cli, _ = server(allow_anonymous_admin=False)
         cli.event_catalog.add("test", [
-            CliEventDeclaration("secret:x", "s", "D", audience={"permission": "secret:read"}, schema=event_fields("i"), publishable=True),
-            CliEventDeclaration("open:x", "o", "D", audience="authenticated", schema=event_fields("i"), publishable=True),
+            QdEventDeclaration("secret:x", "s", "D", audience={"permission": "secret:read"}, schema=event_fields("i"), publishable=True),
+            QdEventDeclaration("open:x", "o", "D", audience="authenticated", schema=event_fields("i"), publishable=True),
         ])
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["events:read", "commands:execute"], "boss": ["events:read", "events:operate"], "seer": ["events:read", "secret:read", "events:operate"], "admin": ["events:read", "events:admin", "commands:execute"]})
             async def schedule(type_: str, data: dict, owner: Any = None) -> None:
-                await cli.event_bus.publish_checked(type_, data, None, options=CliEventPublishOptions(not_before=later(), requested_by=owner))
+                await cli.event_bus.publish_checked(type_, data, None, options=QdEventPublishOptions(not_before=later(), requested_by=owner))
 
             for i in range(3):
                 c.portal.call(schedule, "secret:x", {"i": i}, "ann")
@@ -209,7 +209,7 @@ class TestReviewTraps:
         cli, _ = server()
         registrar = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE).for_source("odd\x1b[2Jsource")
         registrar.register("x.y", lambda: [{"kind": "flow", "pattern": "a:b", "id": "f1", "title": "t"}])
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work", title="a\x1b[2Jb", source="my\x1b[1msrc"))
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work", title="a\x1b[2Jb", source="my\x1b[1msrc"))
         with TestClient(cli.app) as c:
             c.post(f"{E}/publish", json={"type": "free:x", "delaySeconds": 600})
             for line in ("events scheduled", "events stats", "events groups", "events subscribers"):
@@ -220,7 +220,7 @@ class TestReviewTraps:
         cli, _ = server(allow_anonymous_admin=False)
         protect(cli)
         registry = cli.builder.plugin_services.get(EVENTS_SUBSCRIBERS_SERVICE)
-        flows = registry.for_source("qodalis-cli-flows")
+        flows = registry.for_source("qodalis-server-flows")
         flows.register("flows.triggers", lambda: [{"kind": "flow", "pattern": "user:created", "id": "secret-id", "title": "secret flow", "readPermission": "flows:read"}])
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"admin": ["events:read", "events:admin"], "full": ["events:read", "events:admin", "flows:read"]})
@@ -233,7 +233,7 @@ class TestReviewTraps:
 
     def test_events_operate_is_not_open_to_an_anonymous_caller_of_an_unprotected_server_unless_allow_anonymous_admin_is_set(self):
         closed, sink = server(allow_anonymous_admin=False)
-        closed.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work"))
+        closed.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work"))
         with TestClient(closed.app) as c:
             assert c.post(f"{E}/groups/w.work/pause").status_code == 403
             assert c.post(f"{E}/groups/w.work/purge").status_code == 403
@@ -243,17 +243,17 @@ class TestReviewTraps:
             settle(c)
         assert ("events.group.pause", "w.work refused forbidden") in sink.events()
         opened, _ = server(allow_anonymous_admin=True)
-        opened.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work"))
+        opened.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work"))
         with TestClient(opened.app) as c:
             assert c.post(f"{E}/groups/w.work/pause").status_code == 200
 
     def test_what_one_subscriber_received_has_the_shape_of_the_history(self):
         cli, _ = server()
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work"))
-        from qodalis_cli_server_abstractions.events import CliEvent, CliEventAudience
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work"))
+        from qodalis_server_abstractions.events import QdEvent, QdEventAudience
 
         async def delivered_to(group: str, page: int, size: int) -> tuple:
-            return [CliEvent(id="e1", type="w:job", timestamp="2026-12-26T10:00:00.000Z", source="test", data={"n": 1}, audience=CliEventAudience(internal=True), local=True)], 1
+            return [QdEvent(id="e1", type="w:job", timestamp="2026-12-26T10:00:00.000Z", source="test", data={"n": 1}, audience=QdEventAudience(internal=True), local=True)], 1
 
         cli.event_bus._transport.delivered_to = delivered_to  # type: ignore[attr-defined]
         with TestClient(cli.app) as c:
@@ -269,8 +269,8 @@ class TestReviewTraps:
 class TestCommands:
     def test_groups_group_pause_resume_purge_with_confirm_scheduled_and_cancel_and_publish_delay(self):
         cli, sink = server()
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work", title="Work", rate_per_second=2))
-        cli.event_bus.subscribe("x:*", lambda e: None, CliEventSubscribeOptions(group="flows.triggers", **event_group_declaration("flows.triggers")))
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work", title="Work", rate_per_second=2))
+        cli.event_bus.subscribe("x:*", lambda e: None, QdEventSubscribeOptions(group="flows.triggers", **event_group_declaration("flows.triggers")))
         with TestClient(cli.app) as c:
             groups = run_command(c, cli, "events groups")
             assert "w.work" in groups.plain and "flows.triggers" in groups.plain and "system" in groups.plain
@@ -303,7 +303,7 @@ class TestCommands:
 
     def test_the_operating_commands_need_events_operate_reading_groups_needs_events_admin(self):
         cli, _ = server(allow_anonymous_admin=False)
-        cli.event_bus.subscribe("w:*", lambda e: None, CliEventSubscribeOptions(group="w.work"))
+        cli.event_bus.subscribe("w:*", lambda e: None, QdEventSubscribeOptions(group="w.work"))
         protect(cli)
         with TestClient(cli.app) as c:
             tokens = add_users(c, {"reader": ["commands:execute", "events:read"], "admin": ["commands:execute", "events:read", "events:admin"], "boss": ["commands:execute", "events:read", "events:admin", "events:operate"]})

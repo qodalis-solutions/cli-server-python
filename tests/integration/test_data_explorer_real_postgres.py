@@ -15,8 +15,8 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import asyncpg
 import pytest
 
-from qodalis_cli_data_explorer_postgres import PostgresDataExplorerProvider
-from qodalis_cli_server_abstractions import DataExplorerLanguage
+from qodalis_server_data_explorer_postgres import PostgresDataExplorerProvider
+from qodalis_server_abstractions import DataExplorerLanguage
 
 from .dx_real_helpers import execute_confirming, RealServer, first_set, includes, matches, real_server, rid, start_server_with, text_of, wait_until
 
@@ -389,7 +389,7 @@ class TestExport:
         csv = s.download({**body, "format": "csv"})
         assert csv.status_code == 200
         assert "csv" in csv.headers["content-type"]
-        assert csv.headers["x-qcli-export-max-rows"] == "100000"
+        assert csv.headers["x-qd-export-max-rows"] == "100000"
         lines = text_of(csv).lstrip("\ufeff").strip().split("\r\n")
         assert lines[0] == "id,label"
         assert len(lines) == 3501
@@ -419,7 +419,7 @@ class TestExport:
         try:
             res = capped.download({"source": "ro", "query": "SELECT id FROM it_py_big ORDER BY id", "format": "ndjson"})
             assert res.status_code == 200
-            assert res.headers["x-qcli-export-max-rows"] == "1200"
+            assert res.headers["x-qd-export-max-rows"] == "1200"
             assert len(text_of(res).strip().split("\n")) == 1200
         finally:
             servers.close()
@@ -584,7 +584,7 @@ class TestFinalFixes:
     def test_the_provider_reads_at_most_the_cap_plus_one_of_a_returning_statement(self) -> None:
         import asyncio
 
-        from qodalis_cli_server_abstractions import DataExplorerExecutionContext, DataExplorerProviderOptions
+        from qodalis_server_abstractions import DataExplorerExecutionContext, DataExplorerProviderOptions
 
         sql("TRUNCATE public.it_pyf_log")
         options = DataExplorerProviderOptions(name="rw", description="d", language=DataExplorerLanguage.SQL, read_only=False)
@@ -616,7 +616,7 @@ class TestMcpParameterTypes:
     @staticmethod
     def tool(s: RealServer, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         res = s.client.post(
-            "/api/qcli/mcp", headers={"Accept": "application/json, text/event-stream"},
+            "/api/qd/mcp", headers={"Accept": "application/json, text/event-stream"},
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
         )
         assert res.status_code == 200, res.text

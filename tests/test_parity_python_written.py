@@ -1,6 +1,6 @@
 """One reader for the folders another server (or this one) wrote: ``python-written/`` (this server, read back: it guards the generator), and ``dotnet-written/``
 (skipped, visibly, until it is copied here).  The assertions are those of Node's ``secrets-parity-read.test.ts``; ``manifest.json`` is the expectation.
-Layout: ``cli-server-node/src/__tests__/fixtures/README-parity.md``.  ``test_node_written_files.py`` reads the Node-written set the same way, with more cases."""
+Layout: ``server-node/src/__tests__/fixtures/README-parity.md``.  ``test_node_written_files.py`` reads the Node-written set the same way, with more cases."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
-from qodalis_cli.secrets.cli_secrets import CliSecrets
-from qodalis_cli.secrets.secret_key import load_secret_keys
-from qodalis_cli.secrets.secret_mount_stores import JsonFileSecretMountStore
-from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
-from qodalis_cli.secrets.secret_transfer import SecretExportFileError, open_export_file
-from qodalis_cli.secrets.secret_usage import SecretUsageStore
-from qodalis_cli.secrets.secrets_transfer import items_of_export
+from qodalis_server.connections import QdConnections, JsonFileConnectionStore
+from qodalis_server.secrets.qd_secrets import QdSecrets
+from qodalis_server.secrets.secret_key import load_secret_keys
+from qodalis_server.secrets.secret_mount_stores import JsonFileSecretMountStore
+from qodalis_server.secrets.secret_stores import JsonFileSecretStore
+from qodalis_server.secrets.secret_transfer import SecretExportFileError, open_export_file
+from qodalis_server.secrets.secret_usage import SecretUsageStore
+from qodalis_server.secrets.secrets_transfer import items_of_export
 
 from .test_connections_core import Log
 
@@ -42,8 +42,8 @@ def written(request, tmp_path):
     def open_(sub: str, instance: str = "py-reader"):
         folder = tmp_path / sub
         shutil.copytree(root / sub, folder)
-        keys = load_secret_keys({"QCLI_SECRETS_KEY": manifest["masterKeyHex"]}, str(folder), allow_generated=False)
-        vault = CliSecrets(store=JsonFileSecretStore(os.path.join(folder, "secrets.json")), keys=keys, logger=Log(), now=lambda: NOW_MS, instance_id=instance)
+        keys = load_secret_keys({"QD_SECRETS_KEY": manifest["masterKeyHex"]}, str(folder), allow_generated=False)
+        vault = QdSecrets(store=JsonFileSecretStore(os.path.join(folder, "secrets.json")), keys=keys, logger=Log(), now=lambda: NOW_MS, instance_id=instance)
         return str(folder), vault
 
     return root, manifest, open_
@@ -81,7 +81,9 @@ async def test_the_mounts_file_when_the_manifest_names_one(written):
 
 async def test_the_export_file_opens_with_the_passphrase_and_holds_the_entries(written):
     root, manifest, _ = written
-    file = (root / "export" / "secrets-export.qcli").read_text(encoding="utf-8")
+    # A set written by 3.1.0 names its export ``.qd``; the sets still copied from 3.0.0 (the other servers') have ``.qcli``: the content is the same.
+    export = root / "export" / "secrets-export.qd"
+    file = (export if export.exists() else root / "export" / "secrets-export.qcli").read_text(encoding="utf-8")
     items = items_of_export(await open_export_file(file, manifest["passphrase"]))["items"]
     assert sorted(f"{i['name']}@{i['environment']}" if i.get("environment") else i["name"] for i in items) == manifest["export"]["names"]
     assert len(items) == manifest["export"]["count"]
@@ -113,7 +115,7 @@ async def test_the_connections_store_a_stored_connection_and_the_secret_behind_i
     m = manifest["connections"]
     folder, s = open_("connections")
     await s.start()
-    connections = CliConnections(store=JsonFileConnectionStore(os.path.join(folder, "connections.json")), secrets=s, logger=Log(), data_dir=folder)
+    connections = QdConnections(store=JsonFileConnectionStore(os.path.join(folder, "connections.json")), secrets=s, logger=Log(), data_dir=folder)
     await connections.start()
     try:
         resolved = connections.resolve(m["name"])

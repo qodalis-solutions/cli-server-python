@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "qodalis-cli-server-plugin-identity-github"
-version = "3.0.0"
+name = "qodalis-server-plugin-identity-github"
+version = "3.1.0"
 description = "\"Continue with GitHub\" for the Qodalis CLI server identity plugin: OAuth authorization code with PKCE, optional organization allow-list"
 readme = "README.md"
 license = "MIT"
@@ -24,21 +24,21 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-cli-server-abstractions>=1.0.0b53",
-    "qodalis-cli-server-plugin-identity>=1.0.0b54",
+    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-plugin-identity>=3.1.0",
     "httpx>=0.24",
 ]
 
-[project.entry-points."qodalis_cli.plugins"]
-identity-github = "qodalis_cli_identity_github.plugin:create_plugin"
+[project.entry-points."qodalis_server.plugins"]
+identity-github = "qodalis_server_identity_github.plugin:create_plugin"
 
 [project.urls]
-Homepage = "https://github.com/qodalis-solutions/cli-server-python"
-Repository = "https://github.com/qodalis-solutions/cli-server-python"
-Issues = "https://github.com/qodalis-solutions/cli-server-python/issues"
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qodalis_cli_identity_github"]
+packages = ["qodalis_server_identity_github"]
 
 [tool.hatch.build.targets.sdist]
-include = ["qodalis_cli_identity_github/**"]
+include = ["qodalis_server_identity_github/**"]

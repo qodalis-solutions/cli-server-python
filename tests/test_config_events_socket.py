@@ -1,5 +1,5 @@
-"""``config:changed`` end to end: a WebSocket client on /ws/v1/qcli/events receives it after
-PATCH /api/v1/qcli/config/{provider}/{section} (the admin plugin's API) and after the ``config set`` command, on an
+"""``config:changed`` end to end: a WebSocket client on /ws/v1/qd/events receives it after
+PATCH /api/v1/qd/config/{provider}/{section} (the admin plugin's API) and after the ``config set`` command, on an
 open server and on a protected one (a signed-in admin; a user without config:read gets nothing)."""
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from typing import Any, Iterator
 
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_admin import AdminBuildDeps, CliAdminBuilder
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_admin import AdminBuildDeps, QdAdminBuilder
 
 from .command_helpers import ROOT_PASS, V1, login, protect, run_command
 from .event_helpers import declare
@@ -21,10 +21,10 @@ MARKER = "test:marker"
 
 @contextmanager
 def start(protected: bool) -> Iterator[tuple[TestClient, Any, Any, str]]:
-    result = create_cli_server(CliServerOptions(allow_anonymous_admin=True))  # config set from an open terminal
+    result = create_qd_server(QdServerOptions(allow_anonymous_admin=True))  # config set from an open terminal
     declare(result, MARKER)
     users = protect(result) if protected else None
-    builder = CliAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-the-config-socket-test")
+    builder = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("secret-for-the-config-socket-test")
     if users is not None:
         builder.set_users_plugin(users)
     admin = builder.build(AdminBuildDeps(
@@ -66,7 +66,7 @@ def patch_cors(client: TestClient, token: str, origins: list[str]) -> None:
 
 
 def test_open_server_delivered_after_patch_and_after_config_set():
-    with start(False) as (client, result, _, token), client.websocket_connect("/ws/v1/qcli/events") as ws:
+    with start(False) as (client, result, _, token), client.websocket_connect("/ws/v1/qd/events") as ws:
         assert json.loads(ws.receive_text())["type"] == "connected"
         patch_cors(client, token, ["https://a.example"])
         [first] = config_events(client, result, ws)
@@ -80,7 +80,7 @@ def test_open_server_delivered_after_patch_and_after_config_set():
 
 
 def test_the_unversioned_path_gets_it_too():
-    with start(False) as (client, result, _, _token), client.websocket_connect("/ws/qcli/events") as ws:
+    with start(False) as (client, result, _, _token), client.websocket_connect("/ws/qd/events") as ws:
         ws.receive_text()
         run_command(client, result, "config set cors.cors.allowedOrigins https://c.example")
         [event] = config_events(client, result, ws)
@@ -100,8 +100,8 @@ def test_protected_server_the_admin_gets_it_a_user_without_config_read_does_not(
             assert res.status_code == 201, res.text
             return res.json()["ticket"]
 
-        with client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(admin_token)}") as admin_ws, \
-                client.websocket_connect(f"/ws/v1/qcli/events?ticket={ticket(plain_token)}") as plain_ws:
+        with client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(admin_token)}") as admin_ws, \
+                client.websocket_connect(f"/ws/v1/qd/events?ticket={ticket(plain_token)}") as plain_ws:
             admin_ws.receive_text()
             plain_ws.receive_text()
             patch_cors(client, admin_token, ["https://a.example"])

@@ -19,11 +19,11 @@ install_driver_stubs()
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins", "data-explorer-mysql"))
 
-import qodalis_cli_data_explorer_mysql.mysql_provider as my  # noqa: E402
+import qodalis_server_data_explorer_mysql.mysql_provider as my  # noqa: E402
 from pymysql.constants import CLIENT  # noqa: E402
-from qodalis_cli_data_explorer_mysql.mysql_catalog import quote_ident, type_name_of  # noqa: E402
-from qodalis_cli_data_explorer_mysql.mysql_plan import plan_tree_of  # noqa: E402
-from qodalis_cli_server_abstractions import (  # noqa: E402
+from qodalis_server_data_explorer_mysql.mysql_catalog import quote_ident, type_name_of  # noqa: E402
+from qodalis_server_data_explorer_mysql.mysql_plan import plan_tree_of  # noqa: E402
+from qodalis_server_abstractions import (  # noqa: E402
     DataExplorerExecutionContext,
     DataExplorerLanguage,
     DataExplorerProviderOptions,
@@ -254,7 +254,7 @@ class TestPercentInNames:
     """A ``%`` in a table or column name must not reach the driver's ``%`` formatting (PY-1)."""
 
     async def test_browse_of_a_table_and_columns_with_a_percent_runs(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from qodalis_cli_server_abstractions import DataExplorerBrowseRequest, DataExplorerObject, DataExplorerOperationContext
+        from qodalis_server_abstractions import DataExplorerBrowseRequest, DataExplorerObject, DataExplorerOperationContext
 
         conn = FakeConn()
         monkeypatch.setattr(my.aiomysql, "Connection", lambda **kw: conn)

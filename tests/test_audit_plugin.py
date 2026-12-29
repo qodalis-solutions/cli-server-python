@@ -1,5 +1,5 @@
-"""The audit plugin (``qodalis_cli_audit``): its store, its API at
-``/api/v1/qcli/audit``, on its own and added by the users plugin."""
+"""The audit plugin (``qodalis_server_audit``): its store, its API at
+``/api/v1/qd/audit``, on its own and added by the users plugin."""
 
 from __future__ import annotations
 
@@ -9,24 +9,24 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_cli import CliServerOptions, create_cli_server
-from qodalis_cli_audit import (
+from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_audit import (
     DEFAULT_AUDIT_LIMIT,
     MAX_AUDIT_LIMIT,
-    CliAuditBuilder,
+    QdAuditBuilder,
     InMemoryAuditStore,
     get_audit_plugin,
 )
-from qodalis_cli_server_abstractions import AuditEntry as AbstractionsAuditEntry
-from qodalis_cli_server_abstractions.audit import AuditEntry, AuditQueryOptions, IAuditStore
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_users.server_protection import http_permission
+from qodalis_server_abstractions import AuditEntry as AbstractionsAuditEntry
+from qodalis_server_abstractions.audit import AuditEntry, AuditQueryOptions, IAuditStore
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_users.server_protection import http_permission
 
-BASE = "/api/v1/qcli"
+BASE = "/api/v1/qd"
 AUDIT = BASE + "/audit"
 ROOT_PASS = "rootpass1"
-AUDIT_DIST = "qodalis-cli-server-plugin-audit"
-USERS_DIST = "qodalis-cli-server-plugin-users"
+AUDIT_DIST = "qodalis-server-plugin-audit"
+USERS_DIST = "qodalis-server-plugin-users"
 
 
 def _h(token: str | None) -> dict[str, str]:
@@ -52,7 +52,7 @@ def _audit_routes(result) -> list[tuple[str, frozenset]]:
 
 
 def _users(store: IAuditStore | None = None, protect: bool = True):
-    builder = CliUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000)
+    builder = QdUsersBuilder().set_default_admin_password(ROOT_PASS).set_rate_limit(1000)
     if store is not None:
         builder.set_audit_store(store)
     return builder.set_protect_server(protect).build()
@@ -84,18 +84,18 @@ def _entries(store: IAuditStore, **query: Any) -> list[AuditEntry]:
 
 class TestContract:
     def test_the_contract_is_in_the_abstractions_and_re_exported(self) -> None:
-        import qodalis_cli_users
-        from qodalis_cli_users.models import AuditEntry as UsersModelsEntry
-        from qodalis_cli_users.stores import IAuditStore as UsersStoreInterface
-        from qodalis_cli_users.stores.in_memory_audit_store import InMemoryAuditStore as UsersInMemory
+        import qodalis_server_users
+        from qodalis_server_users.models import AuditEntry as UsersModelsEntry
+        from qodalis_server_users.stores import IAuditStore as UsersStoreInterface
+        from qodalis_server_users.stores.in_memory_audit_store import InMemoryAuditStore as UsersInMemory
 
         assert AbstractionsAuditEntry is AuditEntry
-        assert qodalis_cli_users.AuditEntry is AuditEntry
+        assert qodalis_server_users.AuditEntry is AuditEntry
         assert UsersModelsEntry is AuditEntry
-        assert qodalis_cli_users.AuditQueryOptions is AuditQueryOptions
-        assert qodalis_cli_users.IAuditStore is IAuditStore
+        assert qodalis_server_users.AuditQueryOptions is AuditQueryOptions
+        assert qodalis_server_users.IAuditStore is IAuditStore
         assert UsersStoreInterface is IAuditStore
-        assert qodalis_cli_users.InMemoryAuditStore is InMemoryAuditStore
+        assert qodalis_server_users.InMemoryAuditStore is InMemoryAuditStore
         assert UsersInMemory is InMemoryAuditStore
 
     def test_entry_shape(self) -> None:
@@ -142,8 +142,8 @@ class TestInMemoryStore:
 
 class TestPluginAlone:
     def test_serves_the_log_without_the_users_plugin(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        audit = CliAuditBuilder().build()
+        result = create_qd_server(QdServerOptions())
+        audit = QdAuditBuilder().build()
         result.mount_plugin(audit)
         assert get_audit_plugin(result) is audit
         assert _ids(result)[-1] == AUDIT_DIST
@@ -161,20 +161,20 @@ class TestPluginAlone:
             assert cleared[0]["username"] == "" and "actor" not in cleared[0]
 
     def test_mounting_again_adds_nothing(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        audit = CliAuditBuilder().build()
+        result = create_qd_server(QdServerOptions())
+        audit = QdAuditBuilder().build()
         result.mount_plugin(audit)
         routes = _audit_routes(result)
         result.mount_plugin(audit)
-        result.mount_plugin(CliAuditBuilder().build())
+        result.mount_plugin(QdAuditBuilder().build())
 
         assert _audit_routes(result) == routes
         assert _ids(result).count(AUDIT_DIST) == 1
         assert get_audit_plugin(result) is audit
 
     def test_listed_with_its_package_metadata(self) -> None:
-        result = create_cli_server(CliServerOptions())
-        result.mount_plugin(CliAuditBuilder().build())
+        result = create_qd_server(QdServerOptions())
+        result.mount_plugin(QdAuditBuilder().build())
         plugin = next(p for p in result.builder.installed_plugins if p.id == AUDIT_DIST)
         assert plugin.name == "Audit"
         assert plugin.version
@@ -188,7 +188,7 @@ class TestPluginAlone:
 
 class TestAddedByUsers:
     def test_users_alone_adds_the_audit_plugin(self) -> None:
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         users = _users()
         result.mount_plugin(users)
 
@@ -201,11 +201,11 @@ class TestAddedByUsers:
 
     def test_a_store_set_on_the_users_plugin_is_kept(self) -> None:
         store = InMemoryAuditStore()
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         users = _users(store)
         result.mount_plugin(users)
         # The host's own audit plugin (default store) mounted after it.
-        result.mount_plugin(CliAuditBuilder().build())
+        result.mount_plugin(QdAuditBuilder().build())
 
         assert users.audit_plugin.store is store
         assert users.auth_service.audit_store is store
@@ -216,8 +216,8 @@ class TestAddedByUsers:
 
     def test_a_store_set_on_an_audit_plugin_mounted_first_is_kept(self) -> None:
         store = InMemoryAuditStore()
-        result = create_cli_server(CliServerOptions())
-        audit = CliAuditBuilder().set_store(store).build()
+        result = create_qd_server(QdServerOptions())
+        audit = QdAuditBuilder().set_store(store).build()
         result.mount_plugin(audit)
         users = _users()
         result.mount_plugin(users)
@@ -233,11 +233,11 @@ class TestAddedByUsers:
 
     def test_a_store_set_on_an_audit_plugin_mounted_after_is_kept(self) -> None:
         store = InMemoryAuditStore()
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         users = _users()
         result.mount_plugin(users)
         routes = _audit_routes(result)
-        result.mount_plugin(CliAuditBuilder().set_store(store).build())
+        result.mount_plugin(QdAuditBuilder().set_store(store).build())
 
         assert _audit_routes(result) == routes
         assert users.auth_service.audit_store is store
@@ -255,7 +255,7 @@ class TestAddedByUsers:
 
 @pytest.fixture()
 def srv():
-    result = create_cli_server(CliServerOptions())
+    result = create_qd_server(QdServerOptions())
     users = _users()
     result.mount_plugin(users)
     with TestClient(result.app) as client:
@@ -331,7 +331,7 @@ class TestPermissions:
 
     @pytest.mark.parametrize("protect", [True, False])
     def test_read_and_clear_need_their_permissions(self, protect: bool) -> None:
-        result = create_cli_server(CliServerOptions())
+        result = create_qd_server(QdServerOptions())
         result.mount_plugin(_users(protect=protect))
         with TestClient(result.app) as client:
             root = _login(client)

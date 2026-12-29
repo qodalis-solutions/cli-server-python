@@ -9,14 +9,14 @@ import time
 
 import pytest
 
-from qodalis_cli import create_cli_server
-from qodalis_cli_users import CliUsersBuilder
-from qodalis_cli_users.models import ApiToken, SessionMetadata
-from qodalis_cli_users.stores.in_memory_api_token_store import InMemoryApiTokenStore
-from qodalis_cli_users.stores.in_memory_group_store import InMemoryGroupStore
-from qodalis_cli_users.stores.in_memory_session_store import InMemorySessionStore
-from qodalis_cli_users.stores.in_memory_user_store import InMemoryUserStore
-from qodalis_cli_server_abstractions.cache import MemoryCacheStore
+from qodalis_server import create_qd_server
+from qodalis_server_users import QdUsersBuilder
+from qodalis_server_users.models import ApiToken, SessionMetadata
+from qodalis_server_users.stores.in_memory_api_token_store import InMemoryApiTokenStore
+from qodalis_server_users.stores.in_memory_group_store import InMemoryGroupStore
+from qodalis_server_users.stores.in_memory_session_store import InMemorySessionStore
+from qodalis_server_users.stores.in_memory_user_store import InMemoryUserStore
+from qodalis_server_abstractions.cache import MemoryCacheStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -49,11 +49,11 @@ class Rig:
 async def rig(**options) -> Rig:
     r = Rig()
     r.users, r.groups, r.sessions, r.tokens = InMemoryUserStore(), InMemoryGroupStore(), InMemorySessionStore(), InMemoryApiTokenStore()
-    builder = CliUsersBuilder().set_user_store(r.users).set_group_store(r.groups).set_session_store(r.sessions).set_api_token_store(r.tokens).set_default_admin_password("pw123456")
+    builder = QdUsersBuilder().set_user_store(r.users).set_group_store(r.groups).set_session_store(r.sessions).set_api_token_store(r.tokens).set_default_admin_password("pw123456")
     if "seconds" in options:
         builder.set_principal_cache_seconds(options["seconds"])
     r.plugin = builder.set_protect_server(False).build()
-    r.cli = create_cli_server()
+    r.cli = create_qd_server()
     r.cli.mount_plugin(r.plugin)
     r.auth = r.plugin.auth_service
     r.cli.cache.attach_bus(r.cli.event_bus)
@@ -149,7 +149,7 @@ async def test_a_session_deleted_or_a_user_disabled_or_deleted_is_refused_at_onc
 
 async def test_an_api_token_deleted_is_refused_at_once_and_an_expired_one_even_while_cached():
     r = await rig()
-    raw = "qcli_pat_" + "a" * 43
+    raw = "qd_pat_" + "a" * 43
     h = hashlib.sha256(raw.encode()).hexdigest()
     await r.tokens.create_token(ApiToken(id="t1", user_id=r.alice.id, name="ci", token_hash=h, expires_at=int(time.time() * 1000) + 300))
     assert (await r.auth.authenticate_token(raw)).api_token.id == "t1"
@@ -157,7 +157,7 @@ async def test_an_api_token_deleted_is_refused_at_once_and_an_expired_one_even_w
     await asyncio.sleep(0.4)
     with pytest.raises(Exception):
         await r.auth.authenticate_token(raw)  # expired though cached
-    raw2 = "qcli_pat_" + "b" * 43
+    raw2 = "qd_pat_" + "b" * 43
     await r.tokens.create_token(ApiToken(id="t2", user_id=r.alice.id, name="ci2", token_hash=hashlib.sha256(raw2.encode()).hexdigest()))
     assert (await r.auth.authenticate_token(raw2)).api_token.id == "t2"
     assert (await r.auth.authenticate_token(raw2)).api_token.id == "t2"

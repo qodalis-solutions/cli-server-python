@@ -1,4 +1,4 @@
-# An order arrives by webhook (POST /api/qcli/flows/hooks/<token>; the token is shown by GET /flows/order-fulfilment/webhook):
+# An order arrives by webhook (POST /api/qd/flows/hooks/<token>; the token is shown by GET /flows/order-fulfilment/webhook):
 # {"id": "A-17", "customer": "Dana", "email": "dana@example.com", "lines": [{"sku": "mug", "qty": 2, "price": 8}]}.
 # A check refuses an empty order, a loop totals the lines, and a switch sends orders over 1000 to the group finance (two days to
 # answer, then the group admin gets one day). Approved orders start the warehouse job pack-order and send the customer an email.

@@ -1,6 +1,6 @@
 """The daily reminders (spec section 17): one digest per person per day ("2 tasks are due tomorrow, 1 is overdue") over the calendar days of the
 tasks time zone, a due task is never "overdue" on its own day, the job runs once per day per deployment (the day is claimed in
-``QcliTasksReminderRuns``), and who is left out (deleted, done, archived, disabled, without ``tasks:use``, no longer a member).  The pure windows
+``QdTasksReminderRuns``), and who is left out (deleted, done, archived, disabled, without ``tasks:use``, no longer a member).  The pure windows
 are in ``test_tasks_when.py``.  Port of tasks-reminders.test.ts."""
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from qodalis_cli.notifications import CliNotificationViewer
-from qodalis_cli_tasks import CLEANUP_JOB_ID, DEFAULT_TASKS_SETTINGS, REMINDERS_JOB_ID, REMINDERS_SCHEDULE, CliTasksBuilder
-from qodalis_cli_tasks.when import server_time_zone
+from qodalis_server.notifications import QdNotificationViewer
+from qodalis_server_tasks import CLEANUP_JOB_ID, DEFAULT_TASKS_SETTINGS, REMINDERS_JOB_ID, REMINDERS_SCHEDULE, QdTasksBuilder
+from qodalis_server_tasks.when import server_time_zone
 
 from .command_helpers import run_command
 from .tasks_api_helpers import World, make_project, make_task, status_of, world
@@ -37,7 +37,7 @@ def at(text: str) -> datetime:
 
 def digests(w: World, who: str):
     """The digests of a person, oldest first."""
-    items = w.cli.notifications.list(CliNotificationViewer(w.ids[who], lambda p: True))["items"]
+    items = w.cli.notifications.list(QdNotificationViewer(w.ids[who], lambda p: True))["items"]
     return [n for n in reversed(items) if n["kind"] == "tasks.reminders"]
 
 
@@ -99,7 +99,7 @@ class TestDailyReminders:
             assert digests(w, "dee") == []
             assert digests(w, "ann") == []
             # there is no notification per task any more
-            viewer = CliNotificationViewer(w.ids["bob"], lambda p: True)
+            viewer = QdNotificationViewer(w.ids["bob"], lambda p: True)
             assert [x for x in w.cli.notifications.list(viewer)["items"] if x["kind"] in ("tasks.due", "tasks.overdue")] == []
 
     def test_a_day_is_run_once_the_second_run_of_the_same_day_is_skipped_and_what_was_read_stays_read(self, store):
@@ -108,7 +108,7 @@ class TestDailyReminders:
             make_task(w, "ann", "RB", title="Soon", assignees=["bob"], dueAt="2026-12-29")
             first = send(w)
             assert (first["due"], first["notified"], first["skipped"]) == (1, 1, False)
-            viewer = CliNotificationViewer(w.ids["bob"], lambda p: True)
+            viewer = QdNotificationViewer(w.ids["bob"], lambda p: True)
             w.cli.notifications.mark_read(viewer, digests(w, "bob")[0]["id"])
             assert send(w) == {"checked": 0, "due": 0, "overdue": 0, "notified": 0, "skipped": True}
             assert len(digests(w, "bob")) == 1
@@ -191,7 +191,7 @@ class TestDailyReminders:
             assert w.api("delete", f"/tasks/{gone['ref']}?expectedVersion={gone['version']}", "ann").status_code == 204
             # bob is removed from the private project, dee's account is disabled
             assert w.api("put", "/projects/PR/members", "ann", members(("ann", "admin"), ("cy", "member"), ("dee", "member"))).status_code == 200
-            res = w.client.put("/api/v1/qcli/users/dee", headers=w.headers("root"), json={"disabled": True})
+            res = w.client.put("/api/v1/qd/users/dee", headers=w.headers("root"), json={"disabled": True})
             assert res.status_code == 200, res.text
             w.call(w.tasks.service.cache.local.delete_by_tag, "directory")
             result = send(w)
@@ -212,7 +212,7 @@ class TestDailyReminders:
         clock = {"now": "2026-12-28T08:00:00.000Z"}
         with start(store, clock) as w:
             make_task(w, "ann", "RB", title="Soon", assignees=["bob", "cy"], dueAt="2026-12-29")
-            res = w.client.put("/api/v1/qcli/groups/bobs", headers=w.headers("root"), json={"permissions": ["commands:execute"]})
+            res = w.client.put("/api/v1/qd/groups/bobs", headers=w.headers("root"), json={"permissions": ["commands:execute"]})
             assert res.status_code == 200, res.text
             w.call(w.tasks.service.cache.local.delete_by_tag, "directory")
             send(w)
@@ -238,7 +238,7 @@ def test_only_one_of_two_copies_on_one_database_sends_the_reminders_of_a_day_and
 
         async def second_copy():
             # a second copy: its own service and notifications, the same store
-            second = CliTasksBuilder().background(False).use_store(w.tasks.store).set_clock(lambda: at(clock["now"])).set_time_zone("UTC").set_directory(lambda: None).set_notifications(fake).build()
+            second = QdTasksBuilder().background(False).use_store(w.tasks.store).set_clock(lambda: at(clock["now"])).set_time_zone("UTC").set_directory(lambda: None).set_notifications(fake).build()
             return second, await asyncio.gather(w.tasks.send_reminders(), second.send_reminders())
 
         second, (a, b) = w.call(second_copy)
@@ -304,5 +304,5 @@ def test_without_the_jobs_plugin_there_is_no_reminder_at_all_and_nothing_else_br
         make_project(w, "ann")
         assert w.api("put", "/projects/RB/members", "ann", TEAM).status_code == 200
         make_task(w, "ann", "RB", title="Soon", assignees=["bob"], dueAt="2026-12-29")
-        viewer = CliNotificationViewer(w.ids["bob"], lambda p: True)
+        viewer = QdNotificationViewer(w.ids["bob"], lambda p: True)
         assert [n["kind"] for n in w.cli.notifications.list(viewer)["items"] if n["kind"].startswith("tasks.")] == ["tasks.assigned"]
