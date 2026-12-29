@@ -5,7 +5,9 @@ from .secret_key import (  # noqa: F401
     CliSecretCodeKeys, CliSecretKeys, generate_secret_key, load_secret_keys, parse_secret_key,
 )
 from .secret_stores import ConfigStoreSecretStore, JsonFileSecretStore  # noqa: F401
-from .cli_secrets import CliScopedSecrets, CliSecrets, CliSecretsStatus  # noqa: F401
+from .cli_secrets import CliScopedSecrets, CliSecrets, CliSecretsStatus, SecretMountedEntry  # noqa: F401
+from .secret_mount_stores import ConfigStoreSecretMountStore, JsonFileSecretMountStore, MemorySecretMountStore  # noqa: F401
+from .secret_mounts import SecretMounts, map_mounted_names, mount_path_problem, mounted_name, mount_secret_name  # noqa: F401
 from .secrets_command import CliSecretsCommandProcessor  # noqa: F401
 from .secrets_controller import (  # noqa: F401
     SECRETS_ADMIN, SECRETS_READ, SECRETS_REVEAL, SECRETS_WRITE, CliSecretsApiOptions, create_secrets_router, secret_audit_entry,

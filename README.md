@@ -1656,6 +1656,7 @@ Each plugin is a separate package under [`plugins/`](plugins) with its own READM
 | [`qodalis-cli-server-plugin-users`](plugins/users/README.md) | `qodalis_cli_users` | Sign-in, users, groups and permissions, sessions, API tokens; protects the whole server; mounts the audit plugin |
 | [`qodalis-cli-server-plugin-identity`](plugins/identity/README.md) | `qodalis_cli_identity` | Sign in with external providers on top of the users plugin: sign-in, sign-up and linked accounts, a provider contract (each provider is its own plugin); the API (`/api/v1/qcli/identity`) and terminal `identity`; links in memory |
 | [`qodalis-cli-server-plugin-identity-github`](plugins/identity-github/README.md) | `qodalis_cli_identity_github` | "Continue with GitHub" for the identity plugin: OAuth with PKCE, optional organization allow-list |
+| [`qodalis-cli-server-plugin-secrets-hashicorp`](plugins/secrets-hashicorp/README.md) | `qodalis_cli_secrets_hashicorp` | HashiCorp Vault (KV 2 or 1, token or AppRole) as an external backend of the secrets vault, attached to a folder by a mount |
 | [`qodalis-cli-server-plugin-audit`](plugins/audit/README.md) | `qodalis_cli_audit` | Audit log and its API (`/api/v1/qcli/audit`), in memory or a store of your own |
 | [`qodalis-cli-server-plugin-admin`](plugins/admin/README.md) | `qodalis_cli_admin` | Qodalis Console at `/qcli/admin` and its API (status, configuration through the [config providers](#config-providers), logs) and the `admin` command |
 | [`qodalis-cli-server-plugin-jobs`](plugins/jobs/README.md) | `qodalis_cli_jobs` | Scheduled background jobs with history and logs; per-job `max_concurrent_runs` and overlap policy (skip, queue, cancel), retries holding their slot ([Concurrency](plugins/jobs/README.md#concurrency)) |
@@ -1973,7 +1974,7 @@ Every package in this repository (`qodalis-cli-server`, `qodalis-cli-server-abst
 python -m venv .venv && source .venv/bin/activate
 pip install -e packages/abstractions/ -e plugins/filesystem/ -e plugins/filesystem-json/ \
     -e plugins/databases/ -e plugins/filesystem-sqlite/ -e plugins/filesystem-s3/ -e plugins/weather/ -e plugins/docker/ \
-    -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/flows/ -e plugins/tasks/ -e plugins/audit/ -e plugins/users/ -e plugins/identity/ -e plugins/identity-github/ -e plugins/admin/ -e plugins/config-redis/
+    -e plugins/jobs/ -e plugins/content/ -e plugins/reports/ -e plugins/reports-xlsx/ -e plugins/reports-pdf/ -e plugins/messaging/ -e plugins/flows/ -e plugins/tasks/ -e plugins/audit/ -e plugins/users/ -e plugins/identity/ -e plugins/identity-github/ -e plugins/secrets-hashicorp/ -e plugins/admin/ -e plugins/config-redis/
 pip install -e ".[test]"
 pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI runs (QCLI_TEST_REDIS adds a real Redis)
 # The data explorer's wall-clock ratio tests run locally; where CI is set they only check that each input completes (under 60 s): DX_TIMING=1 asserts the ratios there too.

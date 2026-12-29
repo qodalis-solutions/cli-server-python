@@ -26,9 +26,9 @@ CORE_EVENT_DECLARATIONS: tuple[CliEventDeclaration, ...] = (
         group="Events", audience="internal", triggers=False, history=False,
     ),
     CliEventDeclaration(
-        type="secrets:changed", description="A secret was set or deleted: the other copies read the vault again (the name, never the value)",
+        type="secrets:changed", description="A secret was set or deleted, or a mount of an external backend was created, changed or removed (kind mount): the other copies read the vault again (the name, never the value)",
         group="Secrets", audience="internal", triggers=False, history=False,
-        sample={"name": "db:password", "change": "set", "origin": "instance-1"},
+        sample={"name": "db:password", "change": "set", "kind": "value", "origin": "instance-1"},
     ),
     CliEventDeclaration(
         type="secrets:expiring",

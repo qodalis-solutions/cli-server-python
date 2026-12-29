@@ -36,6 +36,7 @@ jobs:
           pip install ./plugins/audit
           pip install ./plugins/users
           pip install ./plugins/identity ./plugins/identity-github
+          pip install ./plugins/secrets-hashicorp
           pip install ./plugins/admin
           pip install ./plugins/public-api
           pip install ./plugins/docs
@@ -388,6 +389,18 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-identity-github/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      - name: Build secrets-hashicorp plugin
+        run: python -m build plugins/secrets-hashicorp/ --outdir dist-plugin-secrets-hashicorp/
+
+      - name: Publish secrets-hashicorp plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-secrets-hashicorp/
           skip-existing: true
           verbose: true
           attestations: false
