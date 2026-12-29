@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "id": "demo-vault",
+      "path": "vault/demo",
+      "backend": "fake",
+      "description": "The demo mount",
+      "settings": {
+        "address": "https://vault.demo.local"
+      },
+      "secrets": {
+        "token": {}
+      },
+      "refreshSeconds": 300,
+      "maxStaleSeconds": 86400,
+      "readOnly": false,
+      "version": 1,
+      "createdAt": "2026-12-29T10:00:00.000Z",
+      "updatedAt": "2026-12-29T10:00:00.000Z"
+    }
+  ],
+  "meta": {}
+}
