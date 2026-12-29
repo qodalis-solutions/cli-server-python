@@ -77,7 +77,7 @@ class TestPutMany:
         s = await vault_in(str(tmp_path))
         out = await s.put_many([("api", text("api-base-value-1")), ("api@prod", text("api-prod-value-1")), ("other", text("other-value-12"))])
         assert [i.name for i in out] == ["api", "api", "other"]
-        assert s.get_sync("api") == "api-base-value-1" and s.get_sync("api@prod") == "api-prod-value-1"
+        assert s.get_sync("api") == "api-base-value-1" and s.get_sync("api@prod", None, True) == "api-prod-value-1"
         assert (await s.put_many([])) == []
 
     async def test_a_value_that_is_refused_puts_back_the_ones_before_it(self, tmp_path):

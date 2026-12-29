@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from qodalis_cli_server_abstractions.expressions import SECRET_EXPRESSION_MESSAGE, is_bare_secret_reference, parse_expression, parse_template, reads_secrets
+from qodalis_cli_server_abstractions.expressions import SECRET_EXPRESSION_MESSAGE, is_bare_secret_reference, parse_expression, parse_template, reads_secrets, secret_name_read
 
-__all__ = ["secret_issues", "webhook_secret_issue"]
+__all__ = ["secret_issues", "secret_names_of", "webhook_secret_issue"]
 
 Schema = Optional[dict[str, Any]]
 
@@ -56,6 +56,29 @@ def secret_issues(schema: Schema, config: Any, allowed: bool, skip: Optional[str
 
     walk(config, schema, "")
     return out
+
+
+def secret_names_of(schema: Schema, config: Any) -> list[str]:
+    """The names of the secrets the settings of a step read (``secrets.NAME``, ``secrets["NAME"]``, one field of it), in order of appearance, without repeats."""
+    names: dict[str, None] = {}
+
+    def walk(value: Any, at: Schema) -> None:
+        if isinstance(value, str):
+            for node in _expressions_of(value, at):
+                name = secret_name_read(node) if reads_secrets(node) else None
+                if name is not None:
+                    names[name] = None
+        elif isinstance(value, list):
+            items = at.get("items") if isinstance(at, dict) and isinstance(at.get("items"), dict) else None
+            for item in value:
+                walk(item, items)
+        elif isinstance(value, dict):
+            properties = at.get("properties") if isinstance(at, dict) and isinstance(at.get("properties"), dict) else {}
+            for key in value:
+                walk(value[key], properties.get(key))
+
+    walk(config, schema)
+    return list(names)
 
 
 def webhook_secret_issue(secret: Any) -> Optional[dict[str, Any]]:

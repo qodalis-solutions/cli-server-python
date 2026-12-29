@@ -12,6 +12,7 @@ from qodalis_cli_server_abstractions import (
     secret_reference_name,
 )
 from qodalis_cli_server_abstractions.config import (
+    CliConfigContext,
     CliConfigSecretContext,
     CliConfigSecretResolver,
     CliConfigValidationError,
@@ -20,10 +21,23 @@ from qodalis_cli_server_abstractions.config import (
 )
 
 from .cli_secrets import CliSecrets
+from .secret_access import SecretPerson
+from .secret_references import reference_problem
 
 
 def _is_stored_secret_provider(provider: Any) -> bool:
     return callable(getattr(provider, "stored_secrets", None))
+
+
+def _person_of_context(context: Optional[CliConfigContext]) -> Optional[SecretPerson]:
+    """Who the rules of the vault judge for a setting saved by someone: the caller of the config request (``None`` for code of the server)."""
+    if context is None:
+        return None
+    caller = context.caller
+    return SecretPerson(
+        admin=context.has_permission("secrets:admin"), user_id=getattr(caller, "user_id", None), user_name=getattr(caller, "user_name", None),
+        groups=list(getattr(caller, "groups", ()) or ()) or None, token_id=getattr(caller, "token_id", None),
+    )
 
 
 def managed_setting_secret_name(provider: str, section: str, key: str) -> str:
@@ -43,9 +57,13 @@ class _ConfigSecretResolver:
         consumer = f"setting:{setting.provider}/{setting.section}/{setting.key}" if setting is not None else "setting"
         return self._secrets.use(consumer).resolve_sync(stored)
 
-    def check(self, reference: str) -> Optional[str]:
+    def check(self, reference: str, context: Optional[CliConfigContext] = None) -> Optional[str]:
         # A setting may point at one field of a typed secret: ``prod/db#password``
         name = reference[:reference.index("#")] if "#" in reference else reference
+        person = _person_of_context(context)
+        return reference_problem(self._secrets, name, person, self._precise_problem)
+
+    def _precise_problem(self, name: str) -> Optional[str]:
         info = self._secrets.describe_sync(name)
         if info is None:
             return f"there is no secret {name}"

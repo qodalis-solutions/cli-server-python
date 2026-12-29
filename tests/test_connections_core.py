@@ -222,7 +222,7 @@ async def test_update_a_secret_key_left_out_keeps_it_null_clears_it_secret_ref_p
 
     await secrets.set("shared:pw", "shared-password-1")
     created = await connections.create(make("main", "postgres", {"host": "h", "database": "d", "password": "first-password-1"}))
-    record, _ = await connections.update("main", {"host": "h2"}, created.version)
+    record, _ = await connections.update("main", {"host": "h2", "password": "first-password-1"}, created.version)
     assert record.settings["host"] == "h2"
     assert secrets.get_sync("connection:main:password") == "first-password-1"
     record, _ = await connections.update("main", {"password": {"secretRef": "shared:pw"}}, record.version)
@@ -493,7 +493,7 @@ async def test_an_unsaved_body_with_a_name_takes_the_secrets_it_leaves_out_from_
         return {"ok": True}
 
     connections.add_tester("postgres", tester)
-    await connections.test({"type": "postgres", "name": "main", "settings": {"host": "other", "database": "d", "username": "u"}})
+    await connections.test({"type": "postgres", "name": "main", "settings": {"host": "other", "database": "d", "username": "u", "password": "first-password-1"}})
     assert seen == ["postgres://u:first-password-1@other:5432/d"]
     assert connections.get("main").settings["host"] == "h"
     # invalid body: an invalid error
@@ -535,7 +535,7 @@ async def test_two_copies_over_one_shared_settings_store_a_connection_and_its_se
         assert b_conn.get("main").name == "main" and b_conn.get("main").is_default is True
         assert b_conn.resolve("main").connection_string == "postgres://u:first-password-1@h:5432/d"
         assert changes == ["main:created", "main:default"]
-        await a_conn.update("main", {"host": "h2"}, 1)
+        await a_conn.update("main", {"host": "h2", "password": "first-password-1"}, 1)
         await a_conn.delete("main")
         await b_conn.refresh()
         assert b_conn.get("main") is None

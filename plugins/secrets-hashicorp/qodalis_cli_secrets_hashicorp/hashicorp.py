@@ -53,7 +53,7 @@ def hashicorp_setting_definitions() -> list[CliConfigSettingDefinition]:
         D(key="skipTlsVerify", label="Skip TLS verification", description="Trust any certificate. For a test Vault only: it removes the protection of the connection", type="boolean", default=False),
     ]
     return add_config_hints(settings, {
-        "address": {"placeholder": "https://vault.example.com:8200"},
+        "address": {"placeholder": "https://vault.example.com:8200", "endpoint": True},
         "namespace": {"placeholder": "admin/team1", "advanced": True},
         "mountPath": {"placeholder": "secret"},
         "pathPrefix": {"placeholder": "apps/prod"},

@@ -26,6 +26,7 @@ from qodalis_cli_server_abstractions import (
 from qodalis_cli_server_abstractions.config import is_cli_config_secret_ref, validate_cli_config_value
 
 from ..connections.connection_probe import scrub_message
+from .secret_references import ENDPOINT_CHANGED, secrets_to_enter_again
 from .secret_types import SecretContent, build_secret_content
 
 MOUNT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
@@ -716,6 +717,8 @@ class SecretMounts:
         return CliSecretMountError("invalid", message or "invalid mount", fields)
 
     def _ref_problem(self, name: str) -> Optional[str]:
+        if "@" in name:
+            return f"there is no secret {name}"
         info = self._secrets.describe_sync(name)
         if info is None:
             return f"there is no secret {name}"
@@ -772,6 +775,10 @@ class SecretMounts:
                 errors[key] = problem
             else:
                 settings[key] = raw
+        # The credentials stored with a saved mount are not sent to a new address: the request enters them again
+        if existing is not None:
+            for key in secrets_to_enter_again(backend.settings, existing["settings"], existing["secrets"], settings, patch or {}):
+                errors[key] = ENDPOINT_CHANGED
         for f in backend.settings:
             if f.key in errors or not (f.validation is not None and f.validation.required is True):
                 continue

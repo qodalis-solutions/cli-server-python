@@ -36,7 +36,12 @@ def caller_from_auth(ctx: Any) -> JobsCaller:
         check: Callable[[str], bool] = lambda p: bool(can(p))  # noqa: E731
     else:
         check = lambda p: has_cli_permission(permissions, p)  # noqa: E731
-    return JobsCaller(can=check, user_id=str(user_id) if user_id else None, user_name=name or None, permissions=list(permissions) if permissions is not None else None)
+    groups = getattr(ctx, "groups", None)
+    token_id = getattr(ctx, "token_id", None)
+    return JobsCaller(
+        can=check, user_id=str(user_id) if user_id else None, user_name=name or None, permissions=list(permissions) if permissions is not None else None,
+        groups=list(groups) if groups else None, token_id=str(token_id) if token_id else None,
+    )
 
 
 def _caller_of(request: Request) -> JobsCaller:

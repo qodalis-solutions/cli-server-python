@@ -38,6 +38,8 @@ from qodalis_cli_server_abstractions.connections import (
 from qodalis_cli_server_abstractions.paging import matches, slice_page
 
 from ..secrets.cli_secrets import CliSecrets
+from ..secrets.secret_access import SecretPerson
+from ..secrets.secret_references import ENDPOINT_CHANGED, SECRET_REFERENCE_REFUSAL, reference_problem, secrets_to_enter_again
 from .connection_probe import check_reachable, scrub_message
 from .connection_types import _text, builtin_connection_types, compose_connection_string, with_field_defaults
 
@@ -534,7 +536,7 @@ class CliConnections(ICliConnections):
         message = "; ".join(f"{key} {problem}" for key, problem in fields.items())
         return CliConnectionError("invalid", message or "invalid connection", fields=fields)
 
-    def _plan(self, d: CliConnectionTypeDescriptor, existing: Optional[Any], patch: Mapping[str, Any]) -> _Plan:
+    def _plan(self, d: CliConnectionTypeDescriptor, existing: Optional[Any], patch: Mapping[str, Any], caller: Optional[SecretPerson] = None) -> _Plan:
         """Applies a patch to the fields of a connection (nothing stored yet) and checks the result: the new settings, the new secret references and what to
         do in the vault."""
         errors: dict[str, str] = {}
@@ -558,7 +560,7 @@ class CliConnections(ICliConnections):
                         secrets[key] = {}
                         ops.append((key, "set", raw))
                 elif is_cli_config_secret_ref(raw):
-                    problem = validate_cli_config_value(f, raw) or self._ref_problem(raw["secretRef"])
+                    problem = validate_cli_config_value(f, raw) or self._ref_problem(raw["secretRef"], caller)
                     if problem:
                         errors[key] = problem
                     else:
@@ -591,12 +593,20 @@ class CliConnections(ICliConnections):
                 continue
             if not is_set(f):
                 errors[f.key] = "is required"
+        # Credentials stored with a saved connection are not sent to a new address: the request enters them again
+        if existing is not None and not errors:
+            normalized = (d.normalize(dict(patch or {})) if d.normalize else patch) or {}
+            for key in secrets_to_enter_again(d.fields, existing.settings, existing.secrets, settings, normalized):
+                errors[key] = ENDPOINT_CHANGED
         if errors:
             raise self._invalid(errors)
         return _Plan(settings, secrets, ops)
 
-    def _ref_problem(self, name: str) -> Optional[str]:
-        """Why a shared secret cannot be pointed at (it must exist, be shared and readable), or ``None``."""
+    def _ref_problem(self, name: str, caller: Optional[SecretPerson] = None) -> Optional[str]:
+        """Why a shared secret cannot be pointed at (it must exist, be shared and readable, and the caller may use it), or ``None``."""
+        return reference_problem(self._secrets, name, caller, self._precise_ref_problem)
+
+    def _precise_ref_problem(self, name: str) -> Optional[str]:
         info = self._secrets.describe_sync(name)
         if info is None:
             return f"there is no secret {name}"
@@ -632,7 +642,7 @@ class CliConnections(ICliConnections):
             except Exception:  # noqa: BLE001 - best effort
                 pass
 
-    async def create(self, input: CliConnectionInput, promote: bool = True) -> CliConnectionRecord:  # noqa: A002
+    async def create(self, input: CliConnectionInput, promote: bool = True, caller: Optional[SecretPerson] = None) -> CliConnectionRecord:  # noqa: A002
         """``promote=False`` (the upgrade, until ``settle_upgrade`` ran): the connection does not become the default of its kind, ``settle_upgrade`` decides that
         for every plugin at once."""
         async def run() -> CliConnectionRecord:
@@ -646,7 +656,7 @@ class CliConnections(ICliConnections):
                 raise CliConnectionError("exists", f"there is already a connection {input.name}")
             if input.default is True and self.default_in_code(d.kind):
                 raise CliConnectionError("default_in_code", f"the default {d.kind} connection is set in code")
-            plan = self._plan(d, None, input.settings or {})
+            plan = self._plan(d, None, input.settings or {}, caller)
             now = self._stamp()
             record = CliStoredConnection(
                 name=input.name, type=d.id, kind=d.kind, description=input.description or None, settings=plan.settings, secrets=plan.secrets,
@@ -732,7 +742,7 @@ class CliConnections(ICliConnections):
         return {"updated": len(changed), "undo": rollback}
 
     async def update(
-        self, name: str, settings: Optional[Mapping[str, Any]], expected_version: int, description: Optional[str] = None,
+        self, name: str, settings: Optional[Mapping[str, Any]], expected_version: int, description: Optional[str] = None, caller: Optional[SecretPerson] = None,
     ) -> tuple[CliConnectionRecord, list[CliConnectionUse]]:
         async def run() -> tuple[CliConnectionRecord, list[CliConnectionUse]]:
             if name in self._externals:
@@ -746,7 +756,7 @@ class CliConnections(ICliConnections):
             if d is None:
                 raise self._invalid({"type": f"the connection type {existing.type} is not installed"})
             patch = settings or {}
-            plan = self._plan(d, existing, patch)
+            plan = self._plan(d, existing, patch, caller)
             nxt = CliStoredConnection(
                 name=existing.name, type=existing.type, kind=existing.kind, description=existing.description, settings=plan.settings, secrets=plan.secrets,
                 version=existing.version + 1, created_at=existing.created_at, updated_at=self._stamp(), last_test=existing.last_test,
@@ -846,7 +856,7 @@ class CliConnections(ICliConnections):
 
     # --- testing ------------------------------------------------------------------------------------------------------------------------------------
 
-    async def test(self, target: Union[str, Mapping[str, Any]]) -> CliConnectionTestResult:
+    async def test(self, target: Union[str, Mapping[str, Any]], caller: Optional[SecretPerson] = None) -> CliConnectionTestResult:
         """Tries a connection: a stored or declared one by name, or an unsaved body ``{"type", "settings", "name"?}`` (a secret it leaves out is taken from the
         stored record ``name``).  A tester failure is a result, not an exception; an invalid body raises ``invalid``."""
         named = target if isinstance(target, str) else None
@@ -860,14 +870,18 @@ class CliConnections(ICliConnections):
                 raise self._invalid({"type": f"unknown connection type {_text(target.get('type') if isinstance(target, Mapping) else None)}"})
             existing = self._stored.get(target["name"]) if target.get("name") else None
             same = existing if existing is not None and existing.type == d.id else None
-            plan = self._plan(d, same, target.get("settings") or {})
+            plan = self._plan(d, same, target.get("settings") or {}, caller)
             values: dict[str, str] = {}
             for key in self._secret_keys(d):
                 op = next((o for o in reversed(plan.ops) if o[0] == key), None)
                 if op is not None and op[1] == "set":
                     values[key] = op[2]
                 elif op is not None and op[1] == "ref":
-                    values[key] = self._secrets.get_sync(op[2]) or ""
+                    # The test is not a use of the secret: it is not counted, and a name that cannot be read answers like a missing one
+                    text = self._secrets.use(f"connection:{target.get('name') or '(test)'}", record=False).get_sync(op[2])
+                    if text is None:
+                        raise self._invalid({key: SECRET_REFERENCE_REFUSAL})
+                    values[key] = text
                 elif (op is None or op[1] != "clear") and same is not None and key in same.secrets:
                     values[key] = self._secret_value(same.name, key) or ""
             resolved = self._build_resolved(target.get("name") or "", d.id, d.kind, plan.settings, values)

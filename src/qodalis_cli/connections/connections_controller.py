@@ -14,6 +14,7 @@ from qodalis_cli_server_abstractions.config import CLI_CONNECTION_NAME_PATTERN
 from qodalis_cli_server_abstractions.connections import CliConnectionError, CliConnectionTypeDescriptor, CliConnectionUse
 
 from ..paging import parse_page_required
+from ..secrets.secret_access import SecretPerson
 from ..security import get_auth_context
 from .cli_connections import CliConnections
 from .rate_limit import ActorRateLimit
@@ -39,6 +40,9 @@ class CliConnectionsApiOptions:
     can: Optional[Callable[[Request, str], bool]] = None
     #: Whether a caller who is not signed in holds the permission (the same rule as ``can`` without a session): the commands ask it, they have no request.
     anonymous_can: Optional[Callable[[str], bool]] = None
+    #: Who the rules of the vault judge when a connection points at a shared secret: the person of a request (``None``: of the command being run).  Default: an
+    #: administrator (a server without sign-in).
+    person_of: Optional[Callable[..., SecretPerson]] = None
 
 
 def connection_audit_entry(event: str, actor: str, details: str) -> Any:
@@ -58,6 +62,10 @@ def _field_data(f: Any) -> dict[str, Any]:
         out["placeholder"] = f.placeholder
     if f.advanced:
         out["advanced"] = True
+    if getattr(f, "group", None):
+        out["group"] = f.group
+    if getattr(f, "visible_when", None) is not None:
+        out["visibleWhen"] = f.visible_when.to_dict()
     return out
 
 
@@ -81,6 +89,10 @@ def _bad(message: str, code: str = "invalid", status: int = 400, **extra: Any) -
 def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
     router = APIRouter()
     connections = options.connections
+
+    def person_of(request: Request) -> SecretPerson:
+        return options.person_of(request) if options.person_of is not None else SecretPerson(admin=True)
+
     limit = options.rate_limit or {"max": 10, "window_ms": 60_000}
     calls = ActorRateLimit(limit["max"], limit["window_ms"])
 
@@ -204,7 +216,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         if slot is None:
             return seal(_bad("too many tests: try again in a minute", "rate_limited", 429))
         try:
-            result = await connections.test({"type": body["type"], "settings": body.get("settings") or {}, **({"name": body["name"]} if isinstance(body.get("name"), str) else {})})
+            result = await connections.test({"type": body["type"], "settings": body.get("settings") or {}, **({"name": body["name"]} if isinstance(body.get("name"), str) else {})}, person_of(request))
         except Exception as err:  # noqa: BLE001
             # Settings that fail validation ran nothing: the slot is given back
             if isinstance(err, CliConnectionError) and err.code == "invalid":
@@ -248,7 +260,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
             record = await connections.create(CliConnectionInput(
                 name=body["name"], type=body["type"], description=body.get("description") if isinstance(body.get("description"), str) else None,
                 settings=body.get("settings") or {}, default=body.get("default") is True,
-            ))
+            ), caller=person_of(request))
         except Exception as err:  # noqa: BLE001
             return seal(fail(err))
         await audit(request, "connections.create", record.name)
@@ -289,7 +301,7 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         try:
             record, restart = await connections.update(
                 name, body.get("settings") or {}, expected if expected is not None else current.version,
-                description=body["description"] if isinstance(body.get("description"), str) else None,
+                description=body["description"] if isinstance(body.get("description"), str) else None, caller=person_of(request),
             )
         except Exception as err:  # noqa: BLE001
             return seal(fail(err))

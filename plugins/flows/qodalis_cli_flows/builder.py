@@ -594,6 +594,7 @@ class CliFlowsBuilder:
         self._notifications: Callable[[], Any] = lambda: None
         self._catalog: Callable[[], Any] = lambda: None
         self._secret_service: Callable[[], Any] = lambda: None
+        self._secret_use: Callable[[], Any] = lambda: None
         self._plugin_steps: Optional[Callable[[], list[dict[str, Any]]]] = None
         self._audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None
         self._logger: Any = None
@@ -679,6 +680,11 @@ class CliFlowsBuilder:
     def set_event_catalog(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
         """``get()`` answers the event catalog (an object with ``find(type)``), or ``None``."""
         self._catalog = get
+        return self
+
+    def set_secret_use(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
+        """The check of the vault for a person who saves a flow that reads a secret (the plugin service ``flows.secretUse``)."""
+        self._secret_use = get
         return self
 
     def set_secret_service(self, get: Callable[[], Any]) -> "CliFlowsBuilder":
@@ -877,7 +883,7 @@ class CliFlowsBuilder:
             reserved_event_type=reserved_event_type,
             event_trigger=lambda event_type, permissions: check_event_trigger(catalog_entry(event_type), lambda p: has_cli_permission(permissions, p)),
             close_run_tasks=lambda run_id: holder["tasks"].cancel_for_run(run_id) if holder.get("tasks") is not None else asyncio.sleep(0), settings=live, on_run_queued=lambda: worker.wake(), origin_title=lambda source: holder["sources"].title_of(source), secrets=secrets,
-            guards=guards)
+            guards=guards, secret_use=lambda caller, name: (lambda fn: True if fn is None else bool(fn(caller, name)))(self._secret_use()))
         service.step_cache = lambda: cache_service[0].namespace(STEP_CACHE_NAMESPACE, private=True) if cache_service[0] is not None else None
         flows_port = _ActionFlows(service)
         actions = FlowActionsService(store, registry, bus, ActionStepDeps(executor=executor_get, http_fetch=self._fetch, http_hosts=lambda: list(settings()["httpAllowedHosts"]), flows=lambda: flows_port),

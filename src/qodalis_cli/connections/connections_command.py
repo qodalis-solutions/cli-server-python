@@ -22,6 +22,7 @@ from qodalis_cli_server_abstractions import (
 from qodalis_cli_server_abstractions.config import CLI_CONNECTION_NAME_PATTERN, has_cli_permission
 from qodalis_cli_server_abstractions.connections import CliConnectionError, CliConnectionInput
 
+from ..secrets.secret_access import SecretPerson
 from ..services.cli_command_executor_service import get_cli_caller
 from .connections_controller import CONNECTIONS_READ, CONNECTIONS_WRITE, CliConnectionsApiOptions, connection_audit_entry
 
@@ -60,6 +61,11 @@ async def _audit(options: CliConnectionsApiOptions, event: str, details: str) ->
 _NAME = CliCommandParameterDescriptor("name", "The connection name", True, "string")
 _SET = CliCommandParameterDescriptor("set", "A field: key=value (repeat it); secret://<name> points a secret field at a shared secret; key= clears the field", False, "string")
 _ASK = CliCommandParameterDescriptor("ask", "A secret field to ask for without echo (repeat it)", False, "string")
+
+
+def _person_of(options: CliConnectionsApiOptions) -> Optional[SecretPerson]:
+    """The caller of the command as the rules of the vault judge them (without the option: the CLI caller, an administrator)."""
+    return options.person_of() if options.person_of is not None else None
 
 
 def _service_error(out: CliOutput, err: BaseException) -> int:
@@ -249,7 +255,7 @@ class ConnectionsAddProcessor(_ConnectionsProcessor):
                 return 1
             record = await options.connections.create(CliConnectionInput(
                 name=name, type=type_, description=_text(command, "description"), settings=settings, default=(command.args or {}).get("default") is True,
-            ))
+            ), caller=_person_of(options))
         except (CliConnectionError, CliSecretError, CliPromptUnavailableError) as err:
             return _service_error(out, err)
         await _audit(options, "connections.create", record.name)
@@ -279,7 +285,7 @@ class ConnectionsSetProcessor(_ConnectionsProcessor):
             description = raw if isinstance(raw, str) else None
             if not settings and description is None:
                 return _fail(out, "nothing to change: give --set key=value")
-            _, restart = await options.connections.update(name, settings, current.version, description=description)
+            _, restart = await options.connections.update(name, settings, current.version, description=description, caller=_person_of(options))
         except (CliConnectionError, CliSecretError, CliPromptUnavailableError) as err:
             return _service_error(out, err)
         await _audit(options, "connections.update", name)

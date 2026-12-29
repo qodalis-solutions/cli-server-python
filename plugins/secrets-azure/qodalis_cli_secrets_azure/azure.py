@@ -46,11 +46,11 @@ def azure_setting_definitions() -> list[CliConfigSettingDefinition]:
         D(key="scope", label="Token scope", description="The scope of the token (https://vault.azure.net/.default; another for sovereign clouds)", type="string", default="https://vault.azure.net/.default", validation={"max": 300}),
     ]
     return add_config_hints(settings, {
-        "vaultUrl": {"placeholder": "https://my-vault.vault.azure.net"},
+        "vaultUrl": {"placeholder": "https://my-vault.vault.azure.net", "endpoint": True},
         "tenantId": {"placeholder": "00000000-0000-0000-0000-000000000000"},
         "clientId": {"placeholder": "00000000-0000-0000-0000-000000000000"},
         "separator": {"advanced": True},
-        "authorityHost": {"advanced": True},
+        "authorityHost": {"advanced": True, "endpoint": True},
         "scope": {"advanced": True},
     })
 

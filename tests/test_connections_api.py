@@ -156,7 +156,7 @@ def test_put_returns_the_record_and_restart_needed_a_key_left_out_is_kept_null_c
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings()})
         use = CliConnectionUse(kind="setting", provider="p", section="s", key="k", requires_restart=True)
         cli.builder.connections.add_usage_provider(lambda n: [use])
-        put = api.put("/main", t["writer"], {"settings": {"host": "other.example.com"}, "expectedVersion": 1})
+        put = api.put("/main", t["writer"], {"settings": {"host": "other.example.com", "password": PASSWORD}, "expectedVersion": 1})
         assert put.status_code == 200
         body = put.json()
         assert (body["name"], body["version"], body["settings"]["host"], body["secrets"]["password"]) == ("main", 2, "other.example.com", {"isSet": True})
@@ -166,7 +166,8 @@ def test_put_returns_the_record_and_restart_needed_a_key_left_out_is_kept_null_c
         ref = api.put("/main", t["writer"], {"settings": {"password": {"secretRef": "shared:pw"}}, "expectedVersion": 2})
         assert ref.json()["secrets"]["password"] == {"isSet": True, "secretRef": "shared:pw"}
         bad = api.put("/main", t["writer"], {"settings": {"password": {"secretRef": "missing"}}, "expectedVersion": 3}).json()
-        assert bad["code"] == "invalid" and "missing" in bad["fields"]["password"]
+        # a writer who is not an administrator hears the one message of every refusal
+        assert bad["code"] == "invalid" and bad["fields"]["password"] == "that secret does not exist or you may not use it"
         cleared = api.put("/main", t["writer"], {"settings": {"password": None}, "expectedVersion": 3})
         assert cleared.json()["secrets"]["password"] == {"isSet": False}
         assert api.put("/ghost", t["writer"], {"settings": {}}).status_code == 404
@@ -237,7 +238,7 @@ def test_tests_answer_200_with_ok_true_or_false_a_name_takes_the_stored_secrets_
         stored = api.post("/main/test", t["writer"])
         assert stored.status_code == 200
         assert stored.json()["ok"] is True and stored.json()["serverVersion"] == "16.1" and isinstance(stored.json()["latencyMs"], (int, float))
-        unsaved = api.post("/test", t["writer"], {"type": "postgres", "name": "main", "settings": {"host": "down.example.com", "database": "app", "username": "app"}})
+        unsaved = api.post("/test", t["writer"], {"type": "postgres", "name": "main", "settings": {"host": "down.example.com", "database": "app", "username": "app", "password": PASSWORD}})
         assert unsaved.status_code == 200 and unsaved.json()["ok"] is False
         assert quote(PASSWORD, safe="!*'()") in seen[-1]
         assert PASSWORD not in unsaved.json()["message"] and quote(PASSWORD, safe="!*'()") not in unsaved.json()["message"]
@@ -278,7 +279,7 @@ def test_audit_create_update_delete_default_and_test_are_recorded_with_the_name_
         cli.builder.add_connection_tester("postgres", ok)
         api.post("", t["writer"], {"name": "main", "type": "postgres", "settings": settings()})
         api.post("", t["writer"], {"name": "two", "type": "postgres", "settings": settings()})
-        api.put("/main", t["writer"], {"settings": {"host": "x.example.com"}, "expectedVersion": 1})
+        api.put("/main", t["writer"], {"settings": {"host": "x.example.com", "password": PASSWORD}, "expectedVersion": 1})
         api.put("/two/default", t["writer"])
         api.post("/main/test", t["writer"])
         api.delete("/main", t["writer"])
@@ -303,7 +304,7 @@ def test_no_response_body_of_any_route_contains_the_password(tmp_path):
         api.get("/main", t["writer"])
         api.get("/choices", t["writer"])
         api.post("/main/test", t["writer"])
-        api.put("/main", t["writer"], {"settings": {"host": "y"}, "expectedVersion": 1})
+        api.put("/main", t["writer"], {"settings": {"host": "y", "password": PASSWORD}, "expectedVersion": 1})
         api.post("/test", t["writer"], {"type": "postgres", "settings": settings()})
         for body in api.bodies:
             assert PASSWORD not in body

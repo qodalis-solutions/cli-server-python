@@ -1927,6 +1927,20 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         if not builder.plugin_services.has("flows.secrets"):
             builder.plugin_services.set("flows.secrets", _FlowSecrets(secrets))
 
+        def _secret_use(caller: Any, name: str) -> bool:
+            """Whether the person who saves a flow or a job may use the secret it reads (the rules of the vault in their own view): a name that is no reference
+            (``name@env``) or that the vault does not have is no refusal, there is nothing to read."""
+            if "@" in name or secrets.describe_sync(name) is None:
+                return True
+            can = getattr(caller, "can", None)
+            person = SecretPerson(
+                admin=bool(can("secrets:admin")) if callable(can) else False, user_id=getattr(caller, "user_id", None), user_name=getattr(caller, "user_name", None),
+                groups=list(getattr(caller, "groups", None) or []) or None, token_id=getattr(caller, "token_id", None),
+            )
+            return secrets.permit(name, person, "use").allowed
+
+        builder.plugin_services.set("flows.secretUse", _secret_use)
+
         # Secret settings: stored providers keep them in the vault as references (those registered before the vault get the resolver now)
         builder.config_registry.set_secret_resolver(create_config_secret_resolver(secrets))
         secrets.add_usage_provider(lambda name: settings_using(builder.config_registry, name))
@@ -2085,7 +2099,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
                 await sink(entry)
 
         connections_api[0] = CliConnectionsApiOptions(
-            connections=connections, audit=connection_audit, can=connections_can, anonymous_can=anonymous_can,
+            connections=connections, audit=connection_audit, can=connections_can, anonymous_can=anonymous_can, person_of=caller_person,
             rate_limit=connection_options.get("rate_limit") or None,
         )
         if opts.cli_routes:

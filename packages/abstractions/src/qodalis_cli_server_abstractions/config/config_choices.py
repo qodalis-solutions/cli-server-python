@@ -294,7 +294,7 @@ class CliConfigConnectionHook(Protocol):
 
 #: The hints a form takes besides the setting itself: how it is drawn and where its choices come from (never the key, type, default or meaning).
 CLI_CONFIG_HINT_FIELDS = (
-    "label", "description", "placeholder", "unit", "group", "advanced", "visible_when", "choices", "items", "editor", "validate",
+    "label", "description", "placeholder", "unit", "group", "advanced", "endpoint", "visible_when", "choices", "items", "editor", "validate",
 )
 
 

@@ -139,6 +139,7 @@ async def create_plugin(context: Any) -> Any:
     builder.set_executor(lambda: service(COMMANDS_EXECUTOR_SERVICE))
     builder.set_event_catalog(lambda: service("events.catalog"))
     builder.set_notifications(lambda: context.notifications)
+    builder.set_secret_use(lambda: service("flows.secretUse"))
     builder.set_secret_service(lambda: service("flows.secrets"))
     builder.set_scheduler(service("jobs.scheduler"))
     builder.set_plugin_steps(plugin_steps_from_services(services))

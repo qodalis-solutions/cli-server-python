@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from qodalis_cli_server_abstractions.expressions import whole_numbers
 from qodalis_cli_server_abstractions import (
+    CLI_SECRET_REFERENCE_REFUSAL,
     CliCaller,
     FlowContext,
     FlowStepContext,
@@ -32,6 +33,7 @@ from .clock import iso_utc
 from qodalis_cli_server_abstractions.definitions import ParameterValuesError, actors_empty, check_parameter_values, parameters_to_schema, validate_parameters
 
 from .errors import FlowsError
+from .secret_rules import secret_names_of
 from .guards import hide_list_row, hide_run, hide_step, run_needs_publish_guard
 from .model import (
     DEFAULT_LIMITS,
@@ -65,6 +67,9 @@ class FlowsCaller:
     user_name: Optional[str] = None
     #: The caller's permission names, when known (a run's identity carries them).
     permissions: Optional[list[str]] = None
+    #: The caller's groups and API token, when known: the rules of the vault judge a person by them.
+    groups: Optional[list[str]] = None
+    token_id: Optional[str] = None
 
 
 SYSTEM_CALLER = FlowsCaller(can=lambda _p: True, user_id="system", user_name="system")
@@ -176,8 +181,11 @@ class FlowsService:
                  audit: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None, clock: Optional[Callable[[], datetime]] = None,
                  logger: Any = None, command_permissions: Optional[Callable[[str], list[str]]] = None, reserved_event_type: Optional[Callable[[str], bool]] = None, event_trigger: Optional[Callable[[str, list[str]], Optional[dict[str, Any]]]] = None, close_run_tasks: Optional[Callable[[str], Awaitable[Any]]] = None, settings: Optional[dict[str, Any]] = None,
                  on_run_queued: Optional[Callable[[], None]] = None, origin_title: Optional[Callable[[str], Optional[str]]] = None, secrets: Any = None,
-                 guards: Any = None) -> None:
+                 guards: Any = None, secret_use: Optional[Callable[[FlowsCaller, str], bool]] = None) -> None:
         self.store = store
+        #: Whether the caller may use the named secret (the rules of the vault, in the caller's own view): saving a definition that newly reads a secret the caller
+        #: may not use is refused, so a flow cannot be used to read what its author could not.  Existing references keep working.  Without it nothing is checked.
+        self.secret_use = secret_use
         #: What other plugins guard about flows: who reads run data, who puts a version live (a :class:`~.guards.FlowGuardSet`).
         self.guards = guards
         #: The server's cache, the namespace ``flows`` (given when the plugin is mounted): ``GET /flows/stats`` is kept in it (contract 35.5).
@@ -395,6 +403,27 @@ class FlowsService:
         schema = manual_input_schema(flow["draft"])
         return {**self._titled(row), **({"inputSchema": schema} if schema else {}), "definition": flow["draft"], "draftRevision": flow["draftRevision"], "issues": self._issues_of(flow["draft"])}
 
+    def _secrets_read(self, definition: dict[str, Any]) -> set[str]:
+        """The secrets a definition reads, by the settings of its steps."""
+        names: set[str] = set()
+        for node in definition.get("nodes") or []:
+            if not self.registry.is_available(node.get("type")):
+                continue
+            config = node.get("config") if _is_object(node.get("config")) else {}
+            step = self.registry.get(node.get("type"))
+            names.update(secret_names_of(getattr(step, "config_schema", None), config))
+        return names
+
+    def _check_secret_use(self, caller: FlowsCaller, definition: dict[str, Any], before: Optional[dict[str, Any]] = None) -> None:
+        """A person who saves a definition may only add a read of a secret they may use themselves (their own view, the rules for people included); one message for every refusal."""
+        may = self.secret_use
+        if may is None or caller is SYSTEM_CALLER:
+            return
+        known = self._secrets_read(before) if before is not None else set()
+        for name in sorted(self._secrets_read(definition)):
+            if name not in known and not may(caller, name):
+                raise FlowsError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {name}")
+
     def _definition_of(self, raw: Any) -> dict[str, Any]:
         """A definition from a request: an object that fits the size limits (its problems are reported by validation), canonicalized."""
         if not _is_object(raw) or raw.get("schema") != 1 or not isinstance(raw.get("nodes"), list) or not isinstance(raw.get("edges"), list):
@@ -465,6 +494,7 @@ class FlowsService:
         description = self._check_text(body.get("description"), "description", 2000)
         description = "" if description is None else description
         draft = _manual_definition() if body.get("definition") is None else self._definition_of(body["definition"])
+        self._check_secret_use(caller, draft)
         now = self._now()
         flow: Record = {
             "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
@@ -496,6 +526,8 @@ class FlowsService:
         flow = await self._load(id_or_name)
         if self._is_code(flow):
             raise FlowsError.code_flow()
+        if definition is not None:
+            self._check_secret_use(caller, definition, flow["draft"])
         draft = definition if definition is not None else flow["draft"]
         unpublished = flow["publishedVersion"] is None
         nxt = {
