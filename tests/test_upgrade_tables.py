@@ -193,3 +193,16 @@ async def test_flows_events_and_grants_that_hold_an_old_name_are_rewritten_once(
     await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
     assert [line for line in conn.iterdump() if "QdMigrationRuns" not in line] == first
     conn.close()
+
+
+async def test_status_and_runs_only_read_and_do_not_rename_a_3_0_0_database(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    before = [line for line in conn.iterdump()]
+    runner = runner_for(conn)
+    await runner.status()
+    await runner.runs()
+    assert [line for line in conn.iterdump()] == before
+    assert any(t.startswith("Qcli") for t in tables(conn)) and not any(t.startswith("Qd") for t in tables(conn))
+    await runner.up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert not any(t.startswith("Qcli") for t in tables(conn))
+    conn.close()
