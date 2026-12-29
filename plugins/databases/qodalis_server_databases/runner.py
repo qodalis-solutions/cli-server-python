@@ -220,7 +220,8 @@ class QdMigrationRunner:
     async def _ensure_renamed(self, db: QdSqlSession) -> None:
         """The 3.1.0 upgrade, once per runner and before any history is read: the ``Qcli<Base>`` tables of the history and of every source
         become ``Qd<Base>`` (keys and indexes with them) and the history's ``qcli-<x>`` sources become ``qd-<x>``, so no migration runs again.
-        Skipped when the host owns the schema (``owns_schema``) and for a table with another prefix or an explicit name."""
+        Skipped when the host owns the schema (``owns_schema``) and for a table with another prefix or an explicit name.  Only ``_exclusive`` calls it, under the
+        database lock: ``status()`` and ``runs()`` only read."""
         if self._renamed or self.options.owns_schema:
             return
         names = [self.tables.migrations, self.tables.runs]
@@ -236,7 +237,6 @@ class QdMigrationRunner:
         self._renamed = True
 
     async def _history(self, db: QdSqlSession) -> list[dict[str, Any]]:
-        await self._ensure_renamed(db)
         if not await table_exists(db, self.tables.migrations, self.options.schema):
             return []
         return await db.query(
@@ -288,7 +288,6 @@ class QdMigrationRunner:
             return await self._runs_on(db, limit, offset)
 
     async def _runs_on(self, db: QdSqlSession, limit: int, offset: int) -> tuple[list[QdMigrationRun], int]:
-        await self._ensure_renamed(db)
         if not await table_exists(db, self.tables.runs, self.options.schema):
             return [], 0
         table = self._table(self.tables.runs)
