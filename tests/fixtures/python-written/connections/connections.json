@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "name": "main-db",
+      "type": "postgres",
+      "kind": "sql",
+      "description": "The demo database",
+      "settings": {
+        "host": "db.demo.local",
+        "port": 5432,
+        "database": "app",
+        "username": "app_user"
+      },
+      "secrets": {
+        "password": {}
+      },
+      "version": 1,
+      "createdAt": "2026-12-29T11:59:44.873Z",
+      "updatedAt": "2026-12-29T11:59:44.873Z"
+    }
+  ],
+  "defaults": {
+    "sql": "main-db"
+  },
+  "upgraded": []
+}
