@@ -13,7 +13,12 @@ from typing import Any
 
 import pytest
 
-from qodalis_cli_server_abstractions import CLI_PLUGIN_LOAD_ORDER, CliPluginEntryInfo, resolve_plugin_dependencies
+from qodalis_cli_server_abstractions import (
+    CLI_PLUGIN_LOAD_ORDER,
+    CliPluginEntryInfo,
+    resolve_plugin_dependencies,
+    satisfies_plugin_version_range,
+)
 
 PLUGINS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins")
 
@@ -123,6 +128,33 @@ def test_load_in_the_same_order_as_before_in_any_order_added_nothing_blocked(rev
     # The thresholds (CONFIG_STORE) see the same orders
     for n in nodes:
         assert resolution.effective_order[n["id"]] == n["order"], n["id"]
+
+
+def test_at_the_repository_version_every_declared_range_accepts_every_official_plugin_and_none_is_incompatible():
+    nodes = official_set()
+    with open(os.path.join(os.path.dirname(PLUGINS), "pyproject.toml"), "rb") as f:
+        root_version = tomllib.load(f)["project"]["version"]
+    assert root_version == "3.0.0"
+    for n in nodes:
+        assert n["version"] == root_version, n["id"]
+
+    def text(r: Any) -> str:
+        value = r if isinstance(r, str) else (r.get("range") if isinstance(r, dict) else getattr(r, "range", None))
+        return (value or "*").removeprefix("before:")
+
+    ranges = [
+        (f"{n['id']} -> {dep}", text(r))
+        for n in nodes
+        for group in (n["requires"], n["optional"])
+        for dep, r in (group or {}).items()
+    ]
+    assert len(ranges) > 15
+    for label, range_ in ranges:
+        assert satisfies_plugin_version_range(root_version, range_), f"{label}: {range_}"
+    resolution = resolve_plugin_dependencies(nodes)
+    incompatible = [d for deps in resolution.blocked.values() for d in deps if d.get("status") == "incompatible"]
+    assert incompatible == []
+    assert resolution.blocked == {}
 
 
 def test_the_official_set_loads_in_the_same_order_without_the_optional_plugins():
