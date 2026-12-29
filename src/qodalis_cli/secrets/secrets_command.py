@@ -24,6 +24,7 @@ from qodalis_cli_server_abstractions import (
     CliPromptUnavailableError,
     CliSecretError,
     CliSecretFilter,
+    CliSecretMountError,
     CliSecretPut,
     CliSecretSetOptions,
     ICliCommandProcessor,
@@ -259,7 +260,7 @@ class _SecretsProcessor(CliCommandProcessor):
             return await self.run(command, out, options)
         except SecretFieldsError as err:
             return _fail(out, "; ".join(f"{_printable(k)}: {v}" for k, v in err.fields.items()))
-        except (CliSecretError, CliPromptUnavailableError) as err:
+        except (CliSecretError, CliPromptUnavailableError, CliSecretMountError) as err:
             return _vault_error(out, err)
 
     async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:  # pragma: no cover - abstract
@@ -1254,6 +1255,273 @@ class SecretsRekeyProcessor(_SecretsProcessor):
         return 0
 
 
+# Mounts of external backends (spec 1b.8)
+
+
+def _mounts_of(options: CliSecretsApiOptions, out: CliOutput) -> Any:
+    if options.mounts is not None:
+        return options.mounts
+    _fail(out, "this server has no mounts")
+    return None
+
+
+class SecretsMountsProcessor(_SecretsProcessor):
+    command = "mounts"
+    description = "Lists the mounts: folders of the vault that hold the secrets of an external backend, with their state"
+    required_permissions = [SECRETS_READ]
+    parameters = [_JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        result = mounts.list()
+        if _flag(command, "json"):
+            out.text(_json_text(result))
+            return 0
+        out.table(
+            [
+                [_printable(m["id"]), _printable(m["path"]), _printable(m["backend"]), m["state"], m["count"], "read-only" if m["readOnly"] or not m["writable"] else "read-write",
+                 _printable(m.get("lastRefreshAt") or ""), _printable(m.get("lastError") or "")]
+                for m in result["items"]
+            ],
+            [col.code("Mount"), col.code("Path"), col.text("Backend"), col.text("State"), col.number("Secrets"), col.text("Access"), col.text("Last read"), col.text("Last error")],
+        )
+        return 0
+
+
+class SecretsMountBackendsProcessor(_SecretsProcessor):
+    command = "mount-backends"
+    description = "Lists the kinds of external vault this server can mount, with what each takes"
+    required_permissions = [SECRETS_READ]
+    parameters = [_JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        items = [
+            {"id": b["id"], "title": b["title"], "capabilities": b["capabilities"],
+             "fields": [{"key": f.key, "type": f.type, "required": f.validation is not None and f.validation.required is True} for f in b["settings"]]}
+            for b in mounts.backends()
+        ]
+        if _flag(command, "json"):
+            out.text(_json_text(items))
+            return 0
+        if not items:
+            out.info("No backend is installed: add a plugin such as secrets-hashicorp, secrets-aws or secrets-azure.")
+        else:
+            out.table(
+                [
+                    [_printable(b["id"]), _printable(b["title"]), "yes" if b["capabilities"]["write"] else "no", "yes" if b["capabilities"]["versions"] else "no",
+                     _printable(", ".join(f"{f['key']}{'*' if f['required'] else ''}" for f in b["fields"]))]
+                    for b in items
+                ],
+                [col.code("Backend"), col.text("Title"), col.text("Write"), col.text("Versions"), col.text("Settings")],
+            )
+        return 0
+
+
+_MOUNT_PARAMS = [
+    CliCommandParameterDescriptor("backend", "The kind of vault (see mount-backends)", True, "string"),
+    CliCommandParameterDescriptor("id", "The name of the mount (default: the path with - for /)", False, "string"),
+    CliCommandParameterDescriptor("setting", "A setting of the backend as key=value (several with commas): addresses, regions, names; never a credential", False, "string"),
+    CliCommandParameterDescriptor("secret", "A credential of the backend: its key (asked without echo), key=@file (a file of the secrets-input folder) or key=secret://name (a shared secret)", False, "string"),
+    CliCommandParameterDescriptor("refresh-seconds", "How often the secrets are read again (30 to 86400, default 300)", False, "string"),
+    CliCommandParameterDescriptor("max-stale-seconds", "How long the last values are served when the backend cannot be reached (default 86400)", False, "string"),
+    CliCommandParameterDescriptor("read-only", "Never write to the backend", False, "boolean"),
+    CliCommandParameterDescriptor("description", "What the mount is for", False, "string"),
+    _JSON,
+]
+
+
+async def _mount_settings(command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> Optional[dict[str, Any]]:
+    """The settings of a mount from ``--setting`` and ``--secret`` (a credential is asked for without echo or read from a file, never taken from an argument)."""
+
+    def listed(name: str) -> list[str]:
+        raw = (command.args or {}).get(name)
+        items = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+        return [v for v in (p.strip() for item in items for p in str(item).split(",")) if v]
+
+    settings: dict[str, Any] = {}
+    for entry in listed("setting"):
+        at = entry.find("=")
+        if at <= 0:
+            _fail(out, f"--setting is key=value (got {_printable(entry)})")
+            return None
+        value = entry[at + 1:]
+        settings[entry[:at]] = True if value == "true" else False if value == "false" else int(value) if re.fullmatch(r"-?\d+", value) else value
+    for entry in listed("secret"):
+        at = entry.find("=")
+        key = entry if at < 0 else entry[:at]
+        source = None if at < 0 else entry[at + 1:]
+        if source is not None and source.startswith("@"):
+            settings[key] = re.sub(r"\r?\n\Z", "", _read_input_file(options, source[1:]).decode("utf-8"))
+        elif source is not None and source.startswith("secret://"):
+            settings[key] = {"secretRef": source[len("secret://"):]}
+        elif source is None:
+            if not out.interactive:
+                _fail(out, f"this terminal cannot ask for {_printable(key)}: pass --secret {_printable(key)}=@<file> (a file of the secrets-input folder)")
+                return None
+            value = await out.password(f"{_printable(key)}")
+            if not value:
+                _fail(out, f"no value given for {_printable(key)}")
+                return None
+            settings[key] = value
+        else:
+            _fail(out, "--secret is a key (asked without echo), key=@file or key=secret://name: a credential is never taken from an argument")
+            return None
+    return settings
+
+
+def _whole_arg(command: CliProcessCommand, name: str) -> Optional[int]:
+    raw = (command.args or {}).get(name)
+    if raw is None or raw is False:
+        return None
+    n = raw if isinstance(raw, int) and not isinstance(raw, bool) else int(raw) if isinstance(raw, str) and re.fullmatch(r"\d+", raw) else None
+    return n if n is not None else -1
+
+
+def _mount_fields_error(out: CliOutput, err: CliSecretMountError) -> int:
+    return _fail(out, "; ".join(f"{_printable(k)} {v}" for k, v in err.fields.items()))
+
+
+class SecretsMountAddProcessor(_SecretsProcessor):
+    command = "mount-add"
+    description = "Mounts an external vault at a folder of the vault: its secrets appear there (read at start and on its interval, kept in memory only)"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [CliCommandParameterDescriptor("path", "The folder to mount at (vault/prod)", True, "string"), *_MOUNT_PARAMS]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        positionals = get_positionals(command)
+        mount_path = re.sub(r"^/+|/+\Z", "", _text(command, "path") or (positionals[0] if positionals else ""))
+        backend = _text(command, "backend")
+        if not mount_path or not backend:
+            return _fail(out, "usage: secrets mount-add <path> --backend <id> [--setting key=value] [--secret key] [--read-only]")
+        try:
+            settings = await _mount_settings(command, out, options)
+            if settings is None:
+                return 1
+            refresh, stale = _whole_arg(command, "refresh-seconds"), _whole_arg(command, "max-stale-seconds")
+            given: dict[str, Any] = {"path": mount_path, "backend": backend, "settings": settings}
+            if _text(command, "id"):
+                given["id"] = _text(command, "id")
+            if _text(command, "description"):
+                given["description"] = _text(command, "description")
+            if refresh is not None:
+                given["refreshSeconds"] = refresh
+            if stale is not None:
+                given["maxStaleSeconds"] = stale
+            if _flag(command, "read-only"):
+                given["readOnly"] = True
+            info = await mounts.create(given)
+            await _audit(options, "secrets.mount.create", f"{info['id']} ({info['path']})")
+            if _flag(command, "json"):
+                out.text(_json_text(info))
+            else:
+                error = f" ({_printable(info['lastError'])})" if info.get("lastError") else ""
+                out.success(f"Mounted {_printable(info['backend'])} at {_printable(info['path'])} as {_printable(info['id'])}: {info['state']}, {info['count']} secret(s){error}.")
+            return 0
+        except CliSecretMountError as err:
+            if err.fields:
+                return _mount_fields_error(out, err)
+            raise
+
+
+class SecretsMountTestProcessor(_SecretsProcessor):
+    command = "mount-test"
+    description = "Tries a saved mount (its id), or a backend with settings before saving it (--backend); a message never holds a credential"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [
+        CliCommandParameterDescriptor("mount", "The id of a saved mount", False, "string"),
+        *[CliCommandParameterDescriptor("backend", "Without a saved mount: the kind of vault to try", False, "string") if p.name == "backend" else p for p in _MOUNT_PARAMS],
+    ]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        positionals = get_positionals(command)
+        id_ = _text(command, "mount") or (positionals[0] if positionals else None)
+        backend = _text(command, "backend")
+        if not id_ and not backend:
+            return _fail(out, "usage: secrets mount-test <id>  or  secrets mount-test --backend <id> [--setting key=value] [--secret key]")
+        limit = options.mount_tests
+        caller = get_cli_caller()
+        actor = getattr(caller, "user_name", None) or "anonymous"
+        if limit is not None and limit.reserve(actor) is None:
+            return _fail(out, "too many tests: try again in a minute")
+        try:
+            settings = None if id_ else await _mount_settings(command, out, options)
+            if not id_ and settings is None:
+                return 1
+            result = await mounts.test(id_ or {"backend": backend, "settings": settings})
+            await _audit(options, "secrets.mount.test", id_ or f"(unsaved {backend})")
+            if _flag(command, "json"):
+                out.text(_json_text(result))
+            elif result["ok"]:
+                version = f", {_printable(result['serverVersion'])}" if result.get("serverVersion") else ""
+                count = f", {result['secrets']} secret(s)" if result.get("secrets") is not None else ""
+                out.success(f"OK{version}{count} ({result['latencyMs']} ms).")
+            else:
+                out.error(f"Failed: {_printable(result.get('message') or 'no answer')}")
+            return 0 if result["ok"] else 1
+        except CliSecretMountError as err:
+            if err.fields:
+                return _mount_fields_error(out, err)
+            raise
+
+
+class SecretsMountRefreshProcessor(_SecretsProcessor):
+    command = "mount-refresh"
+    description = "Reads a mount's backend now instead of at the next interval"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [CliCommandParameterDescriptor("mount", "The id of the mount", True, "string"), _JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        positionals = get_positionals(command)
+        id_ = _text(command, "mount") or (positionals[0] if positionals else None)
+        if not id_:
+            return _fail(out, "usage: secrets mount-refresh <id>")
+        info = await mounts.refresh(id_)
+        await _audit(options, "secrets.mount.refresh", id_)
+        if _flag(command, "json"):
+            out.text(_json_text(info))
+        elif info["state"] == "ok":
+            out.success(f"Read {info['count']} secret(s) from {_printable(info['backend'])}.")
+        else:
+            out.error(f"{_printable(info['id'])} is {info['state']}: {_printable(info.get('lastError') or 'the backend did not answer')}")
+        return 0 if info["state"] == "ok" else 1
+
+
+class SecretsMountRmProcessor(_SecretsProcessor):
+    command = "mount-rm"
+    description = "Removes a mount: its secrets leave the vault (the backend is not touched); its credentials are deleted"
+    required_permissions = [SECRETS_ADMIN]
+    parameters = [CliCommandParameterDescriptor("mount", "The id of the mount", True, "string")]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
+        mounts = _mounts_of(options, out)
+        if mounts is None:
+            return 1
+        positionals = get_positionals(command)
+        id_ = _text(command, "mount") or (positionals[0] if positionals else None)
+        if not id_:
+            return _fail(out, "usage: secrets mount-rm <id>")
+        was = mounts.get(id_)
+        if not await mounts.delete(id_):
+            return _fail(out, f"there is no mount {_printable(id_)}")
+        await _audit(options, "secrets.mount.delete", f"{id_} ({was['path'] if was else '?'})")
+        out.success(f"Removed the mount {_printable(id_)}.")
+        return 0
+
+
 class CliSecretsCommandProcessor(CliCommandProcessor):
     command = "secrets"
     description = "Encrypted secrets that settings and connections refer to (the secrets vault)"
@@ -1268,6 +1536,8 @@ class CliSecretsCommandProcessor(CliCommandProcessor):
             SecretsActivityProcessor(options),
             SecretsFoldersProcessor(options), SecretsFolderProcessor(options), SecretsFolderSetProcessor(options), SecretsFolderRmProcessor(options), SecretsFolderRenameProcessor(options),
             SecretsRulesProcessor(options), SecretsRulesSetProcessor(options), SecretsAccessProcessor(options), SecretsEnvsProcessor(options),
+            SecretsMountsProcessor(options), SecretsMountBackendsProcessor(options), SecretsMountAddProcessor(options), SecretsMountTestProcessor(options),
+            SecretsMountRefreshProcessor(options), SecretsMountRmProcessor(options),
             SecretsImportProcessor(options), SecretsExportProcessor(options), SecretsRestoreFileProcessor(options), SecretsMigrateProcessor(options), SecretsRekeyProcessor(options),
         ]
 

@@ -262,6 +262,8 @@ from .permission_aliases import *  # noqa: F401,F403 (dashboard:install = consol
 from .permission_aliases import __all__ as _permission_aliases_all
 from .secrets import *  # noqa: F401,F403 (the secrets vault)
 from .secrets import __all__ as _secrets_all
+from .secret_backends import *  # noqa: F401,F403 (external secret backends and mounts)
+from .secret_backends import __all__ as _secret_backends_all
 from .connections import *  # noqa: F401,F403 (the connections service contract)
 from .connections import __all__ as _connections_all
 from .connection_errors import ConnectionTarget, connection_target, describe_connection_error, preflight_connection  # noqa: F401
@@ -313,6 +315,7 @@ __all__ = [
     "package_source",
     "sanitize_source_id",
     *_secrets_all,
+    *_secret_backends_all,
     *_connections_all,
     "ConnectionTarget", "connection_target", "describe_connection_error", "preflight_connection",
     *_config_all,

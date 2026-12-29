@@ -171,6 +171,14 @@ class CliSecretInfo:
     environment: Optional[str] = None
     #: True in a list of what an environment resolves: this row is the base value, the environment has none of its own.
     fallback: bool = False
+    #: The id of the mount this secret comes from (an external backend, spec 1b.8); its value lives in memory only.
+    mount: Optional[str] = None
+    #: A mounted secret the server may not change in the backend (read-only mount or backend).
+    mount_read_only: bool = False
+    #: A mounted secret whose last refresh failed: the value shown is the last one read.
+    stale: bool = False
+    #: A mounted secret the backend no longer has (its local metadata is kept until removed).
+    missing: bool = False
     #: The keys of the record this describes, in its order (the API answers in it).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
 
@@ -190,6 +198,13 @@ class CliSecretInfo:
             values["rotateEveryDays"] = self.rotate_every_days
         if self.environment is not None:
             values["environment"] = self.environment
+        if self.mount is not None:
+            values["mount"] = self.mount
+            if self.missing:
+                values["missing"] = True
+            # A mounted secret's own dates are in its record: they keep the record's place
+            if self.expires_at is not None and "expiresAt" in self.order:
+                values["expiresAt"] = self.expires_at
         out: dict[str, Any] = {}
         for key in self.order or _RECORD_ORDER:
             if key in values and key not in _NOT_IN_INFO:
@@ -200,6 +215,11 @@ class CliSecretInfo:
         for key in ("type", "fields", "readable"):
             if key not in out:
                 out[key] = values[key]
+        if self.mount is not None:
+            if self.stale:
+                out["stale"] = True
+            if self.mount_read_only:
+                out["mountReadOnly"] = True
         if self.environments is not None and self.environment is None:
             out["environments"] = list(self.environments)
         # After these: the dates the info derives, in the order the other servers append them
@@ -258,6 +278,9 @@ class CliSecretRecord:
     rules: Optional[list[dict[str, Any]]] = None
     #: False: the rules of the folders above are ignored for this secret.
     inherit: Optional[bool] = None
+    #: In memory only (never stored): the id of the mount a secret comes from, and whether the backend no longer has it.
+    mount: Optional[str] = None
+    missing: bool = False
     #: The keys of the stored record in their order, and the ones this version does not know (kept as they are).
     order: list[str] = _field(default_factory=list, repr=False, compare=False)
     extra: dict[str, Any] = _field(default_factory=dict, repr=False, compare=False)

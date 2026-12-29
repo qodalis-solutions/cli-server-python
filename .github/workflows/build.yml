@@ -69,6 +69,7 @@ jobs:
           pip install -e plugins/users/
           pip install -e plugins/identity/
           pip install -e plugins/identity-github/
+          pip install -e plugins/secrets-hashicorp/
           pip install -e plugins/admin/
           pip install -e plugins/public-api/
           pip install -e plugins/docs/

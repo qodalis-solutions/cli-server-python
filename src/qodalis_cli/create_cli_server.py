@@ -51,6 +51,7 @@ from qodalis_cli_server_abstractions import (
     CLI_CONNECTIONS_SERVICE,
     CLI_SECRETS_CHANGED_EVENT,
     CLI_SECRETS_SERVICE,
+    CLI_SECRET_MOUNTS_SERVICE,
     register_secret_redaction,
     CLI_NOTIFICATION_CHANGED_EVENT,
     CLI_SERVER_RESTART_REQUIRED_EVENT,
@@ -144,7 +145,7 @@ from .notifications import (
 from .server_health import CliAttentionCommandProcessor
 from .secrets import (
     CliSecretCodeKeys, CliSecrets, CliSecretsApiOptions, CliSecretsCommandProcessor, ConfigStoreSecretStore, JsonFileSecretStore,
-    create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
+    ConfigStoreSecretMountStore, JsonFileSecretMountStore, SecretMounts, create_config_secret_resolver, create_secrets_router, find_plain_text_settings, generate_secret_key, load_secret_keys,
     migrate_plain_text_settings, secret_audit_entry, settings_rename_rewriter, settings_using,
     SecretPerson, parse_known_environments, resolve_secret_environment,
     DEFAULT_SECRET_SETTINGS, SECRET_EXPIRING_EVENT, SECRET_EXPIRY_HEALTH_ID, SecretExpiryMonitor, SecretSettings, SecretUsageStore, create_secrets_config_provider,
@@ -264,7 +265,10 @@ class CliServerOptions:
     #: settings store needs one of the first three: its copies must use the same key).  ``previous_keys`` (and ``QCLI_SECRETS_KEY_PREVIOUS``) are
     #: older keys that still open records until ``secrets rekey``.  Records go to ``file`` (``QCLI_SECRETS_FILE``, default ``<data_dir>/secrets.json``),
     #: or into the default settings store when that one is shared (Redis, database), or into the host's ``store``.
-    #: A dict: ``{"key", "previous_keys", "store", "file", "reveal_rate_limit"}`` (``reveal_rate_limit``: ``{"max": n, "window_ms": ms}``, default 30 a minute per caller).
+    #: A dict: ``{"key", "previous_keys", "store", "file", "reveal_rate_limit", "mount_store", "mount_timeout_ms", "mount_test_rate_limit"}`` (``reveal_rate_limit``:
+    #: ``{"max": n, "window_ms": ms}``, default 30 a minute per caller; ``mount_store``: where the mounts of external backends are kept (an ``ICliSecretMountStore``, default
+    #: ``<data_dir>/secret-mounts.json`` or the shared settings store); ``mount_timeout_ms``: a call to a backend that takes longer fails (default 10000);
+    #: ``mount_test_rate_limit``: the limit of the mount tests per caller, default 10 a minute).
     secrets: dict[str, Any] | None = None
     #: The environment this server runs in (``dev``, ``staging``, ``prod``: lower case letters, digits and ``-``; default ``QCLI_ENVIRONMENT``, else none).
     #: A secret can have a value of its own per environment; this server reads its own environment's value, else the base value.
@@ -1857,21 +1861,26 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             # The key file is created on the first write, never before, and only where this copy alone uses it
             generate_key=None if store.shared else (lambda: generate_secret_key(resolve_data_dir(opts.data_dir))),
             redact=register_secret_redaction,
-            publish=lambda name, change: _keep(asyncio.ensure_future(_publish_secret_change(name, change))),
+            publish=lambda name, change, kind=None: _keep(asyncio.ensure_future(_publish_secret_change(name, change, kind))),
         )
 
-        async def _publish_secret_change(name: str, change: str) -> None:
+        async def _publish_secret_change(name: str, change: str, kind: str | None = None) -> None:
             try:
-                await event_bus.publish(CLI_SECRETS_CHANGED_EVENT, {"name": name, "change": change, "origin": instance_id})
+                await event_bus.publish(CLI_SECRETS_CHANGED_EVENT, {"name": name, "change": change, **({"kind": kind} if kind else {}), "origin": instance_id})
             except Exception:  # noqa: BLE001 - a lost event is caught by the periodic refresh of a shared store
                 pass
 
         await secrets.start()
 
         async def another_copy_changed(event: Any) -> None:
-            if (event.data or {}).get("origin") != instance_id:
+            data = event.data or {}
+            if data.get("origin") != instance_id:
                 try:
-                    await secrets.refresh()
+                    # A mount was created, changed or removed by another copy: read the mounts again; else the vault
+                    if data.get("kind") == "mount" and builder.secret_mounts is not None:
+                        await builder.secret_mounts.reload()
+                    else:
+                        await secrets.refresh()
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -1923,6 +1932,51 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
         secrets.add_usage_provider(lambda name: settings_using(builder.config_registry, name))
         secrets.add_rename_rewriter(settings_rename_rewriter(builder.config_registry))
 
+        # External backends: mounts attach them to folders of the vault; what they hold is in memory only
+        mount_store = secret_options.get("mount_store") or (
+            ConfigStoreSecretMountStore(registry.default_store) if shared_store
+            else JsonFileSecretMountStore(os.path.join(resolve_data_dir(opts.data_dir), "secret-mounts.json"), logging.getLogger("qcli.secrets"))
+        )
+
+        async def _publish_mount_change(id_: str, change: str) -> None:
+            try:
+                await event_bus.publish(CLI_SECRETS_CHANGED_EVENT, {"name": id_, "change": "deleted" if change == "deleted" else "set", "kind": "mount", "origin": instance_id})
+            except Exception:  # noqa: BLE001
+                pass
+
+        def _mount_state(info: dict[str, Any], previous: str | None) -> None:
+            health_id = f"secrets-mount:{info['id']}"
+            key = f"secret.mount:{info['id']}"
+            if info["state"] in ("ok", "pending"):
+                builder.service_health.unregister(health_id)
+                builder.notifications.resolve(key)
+                return
+            builder.service_health.register(health_id, f"Secrets mount {info['id']}")
+            last_error = info.get("lastError")
+            builder.service_health.report_failure(
+                health_id,
+                f"the backend cannot be reached: serving the last values read{f' ({last_error})' if last_error else ''}" if info["state"] == "stale" else (last_error or "the backend cannot be reached"),
+            )
+            if previous != info["state"]:
+                is_error = info["state"] == "error"
+                builder.notifications.notify({
+                    "key": key, "kind": "secret", "severity": "error" if is_error else "warning",
+                    "title": "A secrets mount cannot be read" if is_error else "A secrets mount cannot be reached",
+                    "message": (f"The mount {info['id']} ({info['path']}) holds nothing: {last_error or 'its backend did not answer'}." if is_error
+                                else f"The mount {info['id']} ({info['path']}) serves the values it read last, until they are too old."),
+                    "link": "/system/secrets", "requiredPermission": "secrets:admin", "data": {"mount": info["id"], "state": info["state"]},
+                })
+
+        mounts = SecretMounts(
+            secrets=secrets, store=mount_store, backends=lambda: list(builder.secret_backends.values()), logger=logging.getLogger("qcli.secrets"),
+            timeout_ms=secret_options.get("mount_timeout_ms") or None,
+            publish=lambda id_, change: _keep(asyncio.ensure_future(_publish_mount_change(id_, change))), on_state=_mount_state,
+        )
+        await mounts.start()
+        restart.on_shutdown("secret-mounts", mounts.stop)
+        builder.set_secret_mounts(mounts)
+        builder.plugin_services.set(CLI_SECRET_MOUNTS_SERVICE, mounts)
+
         def caller_person(request: Any = None) -> SecretPerson:
             """Who the rules of the vault judge: the signed-in person (or the token's owner) of the request, or of the command being run, and whether they hold ``secrets:admin``."""
             ctx = get_auth_context(request) if request is not None else command_auth.get()
@@ -1966,7 +2020,7 @@ def create_cli_server(options: CliServerOptions | None = None) -> CliServerResul
             return out
 
         secrets_api[0] = CliSecretsApiOptions(
-            secrets=secrets,
+            secrets=secrets, mounts=mounts, mount_test_rate_limit=secret_options.get("mount_test_rate_limit"),
             backend="file" if isinstance(store, JsonFileSecretStore) else "settings-store" if isinstance(store, ConfigStoreSecretStore) else "custom",
             # The settings (and later the connections) that refer to a secret are added with ``secrets.add_usage_provider``
             used_by=secrets.usages, audit=audit, can=secrets_can, anonymous_can=anonymous_can,

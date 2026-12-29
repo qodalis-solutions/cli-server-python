@@ -61,6 +61,10 @@ def _field_data(f: Any) -> dict[str, Any]:
     return out
 
 
+#: A field as the API shows it (the secrets API shows the form of a backend the same way).
+field_data = _field_data
+
+
 def _type_data(connections: CliConnections, d: CliConnectionTypeDescriptor) -> dict[str, Any]:
     out: dict[str, Any] = {"id": d.id, "title": d.title, "kind": d.kind}
     if d.dialect:

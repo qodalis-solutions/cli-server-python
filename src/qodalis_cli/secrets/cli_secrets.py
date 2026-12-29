@@ -6,7 +6,7 @@ import asyncio
 import functools
 import re
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
@@ -64,7 +64,7 @@ from .secret_types import SecretContent, build_secret_content, canonical_json, f
 
 #: Values shorter than this are not passed to ``redact`` (they would mask ordinary text).
 _REDACT_MIN_LENGTH = 8
-_RESERVED_PREFIXES = ("config:", "connection:")
+_RESERVED_PREFIXES = ("config:", "connection:", "mount:")
 _DEFAULT_KEEP_VERSIONS = 10
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?\Z")
 _DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
@@ -119,6 +119,32 @@ def _entry_record(record: CliSecretRecord, entry: dict[str, Any]) -> CliSecretRe
         name=record.name, environment=record.environment, owner=None, managed=False, version=int(entry.get("version", 0)), created_at="", updated_at="", rotated_at="", kid=str(entry.get("kid", "")),
         wrapped_key=str(entry.get("wrappedKey", "")), value=str(entry.get("value", "")),
     )
+
+
+@dataclass
+class SecretMountedEntry:
+    """A secret of a mount handed to the vault by ``SecretMounts``: what the backend holds (in memory only) and what the server keeps beside it."""
+
+    name: str
+    type: str
+    #: What is sealed for the type (the text, or the canonical JSON of the fields); ``None`` for a secret the backend no longer has.
+    sealed: Optional[str] = None
+    field_names: list[str] = field(default_factory=list)
+    certificate: Optional[dict[str, Any]] = None
+    file: Optional[dict[str, Any]] = None
+    version: int = 1
+    created_at: str = ""
+    updated_at: str = ""
+    rotated_at: str = ""
+    backend_expires_at: Optional[str] = None
+    backend_description: Optional[str] = None
+    #: The dates and description kept here (they win over the backend's).
+    meta: dict[str, Any] = field(default_factory=dict)
+    missing: bool = False
+
+
+#: The keys of a mounted secret's info, in the order Node's ``info()`` gives them.
+_MOUNTED_ORDER = ["name", "owner", "managed", "version", "createdAt", "updatedAt", "rotatedAt", "kid", "type", "fields", "mount", "description", "certificate", "file", "expiresAt", "rotateEveryDays", "missing"]
 
 
 class CliSecrets:
@@ -181,6 +207,9 @@ class CliSecrets:
         self._reference_scanners: list[Callable[[list[str]], Awaitable[list[dict[str, Any]]]]] = []
         #: What the last write of :meth:`put_with_change` did (writes run one after the other).
         self._last_change = "none"
+        #: The mounts service (``attach_mounts``) and what each mount handed over: its records and their sealed texts, put back after the store is read again.
+        self._mount_host: Any = None
+        self._mounted: dict[str, list[tuple[CliSecretRecord, Optional[str]]]] = {}
 
     # --- keys ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -252,6 +281,11 @@ class CliSecrets:
                         if err.reason == "unknown_key"
                         else f"secrets: {key} is unreadable: it failed authentication"
                     )
+        for held in self._mounted.values():
+            for record, sealed in held:
+                records[record.name] = record
+                if sealed is not None:
+                    values[record.name] = sealed
         before = self._records
         self._records = records
         self._values = values
@@ -366,13 +400,239 @@ class CliSecrets:
         shared = self._records.get(record.name) if record.environment else None
         return CliSecretInfo(
             name=record.name, owner=shared.owner if shared is not None else record.owner, managed=record.managed, version=record.version, created_at=record.created_at,
-            updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=_key_of(record) in self._values,
+            updated_at=record.updated_at, rotated_at=record.rotated_at, kid=record.kid, readable=self._served(_key_of(record)),
             description=(shared.description or None) if shared is not None else record.description, type=record.type or "text", fields=list(record.fields or []),
             certificate=record.certificate, file=record.file, expires_at=self._expires_of(record), rotate_every_days=record.rotate_every_days,
             rotation_due_at=dated.get("rotationDueAt"), on_expiry=record.on_expiry or "warn", status=dated["status"], last_used_at=self._last_used(record.name),
             environments=None if record.environment else list(self._env_index.get(record.name, [])), environment=record.environment,
-            order=list(record.to_json().keys()),
+            order=list(_MOUNTED_ORDER) if record.mount else list(record.to_json().keys()),
+            **(self._mount_flags(record) if record.mount else {}),
         )
+
+    def _served(self, key: str) -> bool:
+        """Whether the value of a record can be read: it is held, and a mounted one is still within its age."""
+        if key not in self._values:
+            return False
+        record = self._records.get(key)
+        mount = record.mount if record is not None else None
+        if not mount:
+            return True
+        status = self._mount_host.status(mount) if self._mount_host is not None else None
+        return status is not None and status["serving"] is True
+
+    def _mount_flags(self, record: CliSecretRecord) -> dict[str, Any]:
+        status = self._mount_host.status(record.mount) if self._mount_host is not None else None
+        return {
+            "mount": record.mount, "missing": record.missing, "stale": bool(status and status["stale"]),
+            "mount_read_only": bool(status and not status["writable"]),
+        }
+
+    # --- mounts (spec 1b.8) -------------------------------------------------------------------------------------------------------------------------
+
+    def attach_mounts(self, host: Any) -> None:
+        """The mounts service attaches itself; without one nothing here is used."""
+        self._mount_host = host
+
+    def keys_sync(self) -> list[str]:
+        """Every record key (``name`` or ``name@environment``)."""
+        return list(self._records.keys())
+
+    @staticmethod
+    def _mounted_record(mount: str, e: SecretMountedEntry) -> CliSecretRecord:
+        meta = e.meta
+        expires_at = meta.get("expiresAt") or e.backend_expires_at
+        description = meta.get("description") or e.backend_description
+        return CliSecretRecord(
+            name=e.name, owner=None, managed=False, version=e.version, created_at=e.created_at, updated_at=e.updated_at, rotated_at=meta.get("rotatedAt") or e.rotated_at, kid="",
+            wrapped_key="", value="", format=2, type=e.type, fields=list(e.field_names), mount=mount, description=description or None, certificate=e.certificate, file=e.file,
+            expires_at=expires_at or None, rotate_every_days=meta.get("rotateEveryDays") or None, on_expiry=meta.get("onExpiry") or None, missing=e.missing is True,
+        )
+
+    def set_mounted(self, mount: str, entries: list[SecretMountedEntry]) -> None:
+        """Replaces what a mount holds with ``entries`` (the backend's secrets, in memory only; nothing here reaches the store).  A secret that is new, changed or
+        gone fires the change listeners, as a write would."""
+        old = self._mounted.get(mount, [])
+        for record, _ in old:
+            self._records.pop(record.name, None)
+            self._values.pop(record.name, None)
+            self._field_cache.pop(record.name, None)
+        held: list[tuple[CliSecretRecord, Optional[str]]] = []
+        for e in entries:
+            other = self._records.get(e.name)
+            if other is not None and not other.mount:
+                continue
+            record = self._mounted_record(mount, e)
+            self._records[e.name] = record
+            if e.sealed is not None:
+                self._values[e.name] = e.sealed
+                self._redact_sealed(e.type, e.sealed)
+            held.append((record, e.sealed))
+        self._mounted[mount] = held
+        self._reindex()
+        before = {r.name: (r, sealed) for r, sealed in old}
+        now = {r.name: (r, sealed) for r, sealed in held}
+
+        def same(a: tuple[CliSecretRecord, Optional[str]], b: tuple[CliSecretRecord, Optional[str]]) -> bool:
+            (ra, sa), (rb, sb) = a, b
+            return (
+                sa == sb and ra.version == rb.version and ra.updated_at == rb.updated_at and ra.expires_at == rb.expires_at and ra.description == rb.description
+                and ra.on_expiry == rb.on_expiry and ra.rotate_every_days == rb.rotate_every_days and ra.missing == rb.missing
+            )
+
+        for name, h in now.items():
+            if name not in before or not same(before[name], h):
+                self._emit(name, "set", None, False)
+        for name in before:
+            if name not in now:
+                self._emit(name, "deleted", None, False)
+
+    def clear_mounted(self, mount: str) -> None:
+        """Takes a mount's secrets out of the vault (the mount was removed)."""
+        self.set_mounted(mount, [])
+        self._mounted.pop(mount, None)
+
+    @staticmethod
+    def _mounted_gate(name: str, mount: str, what: str) -> Any:
+        raise CliSecretError("mounted", f"{name} is in the mount {mount}: {what}")
+
+    async def _put_mounted(self, mount: str, key: str, put: CliSecretPut, dry: bool = False) -> Any:
+        host = self._mount_host
+        parts = split_secret_key(key)
+        name, environment = parts["name"], parts.get("environment")
+        if environment is not None:
+            self._mounted_gate(name, mount, "a mounted secret has no environment values")
+        if put.value is not None and not isinstance(put.value, str):
+            raise SecretValueError("a secret value is a string")
+        if put.fields is not None and not isinstance(put.fields, dict):
+            raise SecretFieldsError({"fields": "must be an object"})
+        if put.type is not None and put.type not in CLI_SECRET_TYPES:
+            raise SecretFieldsError({"type": f"must be one of {', '.join(CLI_SECRET_TYPES)}"})
+        existing = self._records.get(name)
+        live = existing if existing is not None and not existing.missing else None
+        existing_type = (live.type or "text") if live is not None else None
+        type_ = put.type or existing_type or "text"
+        writes_content = put.value is not None or put.fields is not None
+        if live is not None and existing_type != type_:
+            raise SecretTypeChangeError(name, str(existing_type), type_)
+        if live is not None and put.value is not None and type_ != "text":
+            raise SecretTypeChangeError(name, type_, "text")
+        if put.expected_version is not None and put.expected_version != (live.version if live is not None else 0):
+            raise SecretVersionConflictError(name, put.expected_version, live.version if live is not None else 0)
+        if live is None and not writes_content:
+            raise SecretValueError("value is required to create a secret")
+        if live is None and put.type is not None and put.type != "text" and put.fields is None:
+            raise SecretFieldsError({"fields": "fields are required to create a secret of this type"})
+        if type_ == "text" and put.fields is not None:
+            raise SecretFieldsError({"fields": "a text secret takes a value, not fields"})
+        if type_ != "text" and put.value is not None:
+            raise SecretFieldsError({"value": f"a {type_} secret takes fields, not a value"})
+        content: Optional[SecretContent] = None
+        if writes_content:
+            current: Optional[dict[str, Any]] = None
+            if type_ != "text" and live is not None:
+                sealed = self._values.get(name)
+                if sealed is None:
+                    raise SecretUnreadableError("unknown_key", "")
+                current = self._fields_of(name, type_, sealed)
+            content = build_secret_content(type_, {"value": put.value} if type_ == "text" else put.fields, current)
+        changed = content is not None and (live is None or self._values.get(name) != content.sealed)
+        local = host.meta_of(name) or {}
+        from types import SimpleNamespace
+
+        dates = self._dates_of(put, SimpleNamespace(expires_at=local.get("expiresAt"), rotate_every_days=local.get("rotateEveryDays"), on_expiry=local.get("onExpiry")))  # type: ignore[arg-type]
+        description = (put.description or None) if put.description is not None else local.get("description")
+        meta: dict[str, Any] = {}
+        if description:
+            meta["description"] = description
+        if dates["expires_at"]:
+            meta["expiresAt"] = dates["expires_at"]
+        if dates["rotate_every_days"]:
+            meta["rotateEveryDays"] = dates["rotate_every_days"]
+        if dates["on_expiry"]:
+            meta["onExpiry"] = dates["on_expiry"]
+        if local.get("rotatedAt"):
+            meta["rotatedAt"] = local["rotatedAt"]
+        meta_changed = meta != local
+        if dry:
+            if changed and not (host.status(mount) or {}).get("writable"):
+                self._mounted_gate(name, mount, "it is read-only here: change it in the backend" if host.status(mount) else "the mount is gone")
+            return {
+                "action": "create" if live is None else ("update" if changed or meta_changed else "same"), "type": type_,
+                "fields": list(content.field_names) if content is not None else list(live.fields or []) if live is not None else [],
+            }
+        change = "none"
+        if changed:
+            assert content is not None
+            await host.put_secret(mount, name, {"type": type_, **({"value": content.sealed} if type_ == "text" else {"fields": content.fields})})
+            change = "created" if live is None else "value"
+        if meta_changed:
+            await host.set_meta(name, meta)
+            if change == "none":
+                change = "metadata"
+            elif change == "value":
+                change = "both"
+            if self._publish is not None:
+                self._publish(name, "set", "mount")
+        record = self._records.get(name)
+        if record is None:
+            raise CliSecretError("backend", f"{name} was not found in the backend after it was written")
+        self._last_change = change
+        return self._info(record)
+
+    def _mounted_gate_record(self, record: CliSecretRecord, what: str) -> tuple[str, dict[str, Any]]:
+        status = self._mount_host.status(record.mount) if self._mount_host is not None else None
+        if status is None:
+            self._mounted_gate(record.name, record.mount or "", "the mount is gone")
+        if not status["versions"]:
+            self._mounted_gate(record.name, record.mount or "", f"its backend keeps no versions, so there is nothing to {what}")
+        return record.mount or "", status
+
+    async def _mounted_versions(self, record: CliSecretRecord, page: Optional[int], size: Optional[int]) -> dict[str, Any]:
+        mount, _ = self._mounted_gate_record(record, "list")
+        found = await self._mount_host.versions_of(mount, record.name)
+        everything = [
+            CliSecretVersionInfo(
+                version=v.version, created_at=v.created_at or record.updated_at, created_by=v.created_by or None,
+                current=v.current if v.current is not None else v.version == record.version, fields=[], changed_fields=[], readable=False,
+            )
+            for v in sorted(found, key=lambda v: -v.version)
+        ]
+        if page is None and size is None:
+            return {"items": everything, "total": len(everything)}
+        n = size if size is not None else len(everything)
+        return slice_page(everything, page if page is not None else 1, n)
+
+    async def _mounted_version_item(self, record: CliSecretRecord, version: int) -> tuple[str, SecretContent]:
+        mount, _ = self._mounted_gate_record(record, "reveal or restore")
+        item = await self._mount_host.version_content(mount, record.name, version)
+        if item is None:
+            raise SecretNotFoundError(f"{record.name} has no version {version}")
+        type_ = item.type or record.type or "text"
+        return type_, build_secret_content(type_, {"value": item.value or ""} if type_ == "text" else (item.fields or {}))
+
+    async def _reveal_mounted_version(self, record: CliSecretRecord, version: int, field: Optional[str]) -> str:
+        type_, content = await self._mounted_version_item(record, version)
+        value = (content.sealed if field is None else None) if type_ == "text" else read_secret_field(type_, content.sealed, field)
+        if value is None:
+            raise SecretNotFoundError(f"{record.name} has no field {field}")
+        return value
+
+    async def _restore_mounted(self, record: CliSecretRecord, version: int, options: CliSecretSetOptions) -> CliSecretInfo:
+        type_, content = await self._mounted_version_item(record, version)
+        now = self._values.get(record.name)
+        if now == content.sealed:
+            return self._info(record)
+        if type_ == "text":
+            return await self._put_mounted(record.mount or "", record.name, self._put_of(options, value=content.sealed))
+        # Fields the old version lacks are removed
+        old = content.fields
+        current = {} if now is None else (self._fields_of(record.name, type_, now) or {})
+        patch: dict[str, Any] = dict(old)
+        if type_ != "json":
+            for k in current:
+                if k not in old:
+                    patch[k] = None
+        return await self._put_mounted(record.mount or "", record.name, self._put_of(options, fields=patch))
 
     # --- ICliSecrets --------------------------------------------------------------------------------------------------------------------------------
 
@@ -382,7 +642,7 @@ class CliSecrets:
     def get_sync(self, name: str, field: Optional[str] = None, exact: bool = False) -> Optional[str]:
         key = name if exact else self._resolve_key(name)
         sealed = self._values.get(key)
-        if sealed is None or self._blocked(key):
+        if sealed is None or self._blocked(key) or not self._served(key):
             return None
         record = self._records.get(key)
         type_ = (record.type if record is not None else None) or "text"
@@ -543,7 +803,7 @@ class CliSecrets:
             total += 1
             by_type[record.type or "text"] += 1
             by_status[self._status_of(record)] += 1
-            if record.name not in self._values:
+            if not self._served(record.name):
                 unreadable += 1
             if self._last_used(record.name) is None:
                 never_used += 1
@@ -635,7 +895,7 @@ class CliSecrets:
             and (flt.owner is CLI_SECRET_ANY_OWNER or r.owner == flt.owner)
             and (flt.managed is None or r.managed == flt.managed)
             and (flt.type is None or (r.type or "text") == flt.type)
-            and (flt.readable is None or (_key_of(r) in self._values) == flt.readable)
+            and (flt.readable is None or self._served(_key_of(r)) == flt.readable)
             and (flt.folder is None or self._in_folder(r, flt.folder, flt.direct is True))
             and self._passes(r, flt)
         ]
@@ -669,6 +929,16 @@ class CliSecrets:
                 path = "/".join(parts[:i])
                 counts[path] = counts.get(path, 0) + 1
         out: dict[str, dict[str, Any]] = {path: {"path": path, "count": count} for path, count in counts.items()}
+        # A mount's folder is there even when the backend holds nothing
+        for m in (self._mount_host.paths() if self._mount_host is not None else []):
+            if counts.get(m["path"], 0) == 0 and folder_visible is not None and not folder_visible(m["path"]):
+                continue
+            parts = m["path"].split("/")
+            for i in range(1, len(parts)):
+                above = "/".join(parts[:i])
+                if above not in out:
+                    out[above] = {"path": above, "count": 0}
+            out[m["path"]] = {"path": m["path"], "count": counts.get(m["path"], 0), "mount": m["id"]}
         for folder in self._folder_recs.values():
             path = folder["path"]
             if path == SECRET_ROOT_FOLDER:
@@ -684,6 +954,8 @@ class CliSecrets:
             if folder.get("description"):
                 entry["description"] = folder["description"]
             entry["explicit"] = True
+            if out.get(path, {}).get("mount"):
+                entry["mount"] = out[path]["mount"]
             out[path] = entry
         return sorted(out.values(), key=lambda f: f["path"])
 
@@ -718,6 +990,12 @@ class CliSecrets:
         (records, values and the store) and the error is raised."""
 
         async def run() -> list[CliSecretInfo]:
+            # An import never writes to a mount: the backend cannot be put back as it was when a later row fails
+            for key, _ in items:
+                name = split_secret_key(key)["name"]
+                mount_id = self._mount_host.mount_at(name) if self._mount_host is not None else None
+                if mount_id:
+                    raise CliSecretError("mounted", f"{name} is in the mount {mount_id}: import into a folder of the vault, or change it in the backend")
             done: list[tuple[str, Optional[CliSecretRecord], Optional[str]]] = []
             out: list[CliSecretInfo] = []
             try:
@@ -769,7 +1047,7 @@ class CliSecrets:
 
         items: list[dict[str, Any]] = []
         skipped = 0
-        records = [r for r in self._records.values() if not r.managed and wanted(r.name) and (visible(r) if visible is not None else True)]
+        records = [r for r in self._records.values() if not r.managed and not r.mount and wanted(r.name) and (visible(r) if visible is not None else True)]
         records.sort(key=lambda r: (r.name, r.environment or ""))
         for record in records:
             sealed = self._values.get(_key_of(record))
@@ -855,6 +1133,9 @@ class CliSecrets:
         name, environment = parts["name"], parts.get("environment")
         if not is_valid_secret_name(name):
             raise SecretValueError(_NAME_MESSAGE)
+        mount_id = self._mount_host.mount_at(name) if self._mount_host is not None else None
+        if mount_id:
+            return await self._put_mounted(mount_id, key, put, dry)
         base_record: Optional[CliSecretRecord] = None
         if environment is not None:
             if not is_valid_secret_environment(environment):
@@ -1081,6 +1362,14 @@ class CliSecrets:
     async def _delete_now(self, key: str) -> bool:
         parts = split_secret_key(key)
         name, environment = parts["name"], parts.get("environment")
+        mount_id = self._mount_host.mount_at(name) if self._mount_host is not None else None
+        if mount_id:
+            if environment is not None or name not in self._records:
+                return False
+            done = await self._mount_host.remove_secret(mount_id, name)
+            if done and self._usage is not None:
+                self._usage.forget(name)
+            return done
         existing = self._records.get(key)
         # The base takes its environment values with it
         if environment is None:
@@ -1153,6 +1442,8 @@ class CliSecrets:
         record = self._records.get(name)
         if record is None:
             raise SecretNotFoundError(f"no secret {name}")
+        if record.mount:
+            return await self._mounted_versions(record, page, size)
         type_ = record.type or "text"
         chain: list[tuple[dict[str, Any], Optional[str], bool]] = [(self._history_entry_of(record), self._values.get(name), True)]
         chain.extend((entry, self._try_open(record, entry), False) for entry in (record.history or []))
@@ -1173,6 +1464,9 @@ class CliSecrets:
         return slice_page(everything, page if page is not None else 1, size if size is not None else len(everything))
 
     async def reveal_version(self, name: str, version: int, field: Optional[str] = None) -> str:
+        mounted = self._records.get(name)
+        if mounted is not None and mounted.mount:
+            return await self._reveal_mounted_version(mounted, version, field)
         record, sealed = self._open_version(name, version)
         type_ = record.type or "text"
         value = (sealed if field is None else None) if type_ == "text" else read_secret_field(type_, sealed, field)
@@ -1182,6 +1476,9 @@ class CliSecrets:
 
     async def restore(self, name: str, version: int, options: Optional[CliSecretSetOptions] = None) -> CliSecretInfo:
         opts = options or CliSecretSetOptions()
+        mounted = self._records.get(name)
+        if mounted is not None and mounted.mount:
+            return await self._write(lambda: self._restore_mounted(mounted, version, opts))
 
         async def run() -> CliSecretInfo:
             record, sealed = self._open_version(name, version)
@@ -1202,6 +1499,8 @@ class CliSecrets:
             record = self._records.get(name)
             if record is None:
                 raise SecretNotFoundError(f"no secret {name}")
+            if record.mount:
+                raise CliSecretError("mounted", f"{name} is in the mount {record.mount}: versions are deleted in the backend")
             if version == record.version:
                 raise SecretValueError("the current version cannot be deleted")
             history = [h for h in (record.history or []) if h.get("version") != version]
@@ -1228,6 +1527,10 @@ class CliSecrets:
         for record in self._records.values():
             if visible is not None and not visible(record):
                 continue
+            if record.mount:
+                if not self._served(_key_of(record)):
+                    unreadable += 1
+                continue
             if _key_of(record) not in self._values:
                 unreadable += 1
             elif kid is not None and (record.kid != kid or any(h.get("kid") != kid and h.get("kid") in self._keys.keys for h in (record.history or []))):
@@ -1249,6 +1552,8 @@ class CliSecrets:
         rewrapped = 0
         unreadable = 0
         for record in list(self._records.values()):
+            if record.mount:
+                continue
             if _key_of(record) not in self._values:
                 unreadable += 1
                 continue
@@ -1367,6 +1672,8 @@ class CliSecrets:
                 raise SecretNotFoundError(f"no secret {name}")
             if existing.managed:
                 raise SecretValueError(f"{name} is managed by the server and takes no rules", "managed")
+            if existing.mount:
+                raise CliSecretError("mounted", f"{name} is in the mount {existing.mount}: put the rule on its folder (a folder rule covers everything in the mount)")
             checked = check_secret_rules(rules)
             if "problem" in checked:
                 raise SecretFieldsError({"rules": checked["problem"]})
@@ -1410,6 +1717,10 @@ class CliSecrets:
                 raise SecretValueError(problem)
         if to == from_ or to.startswith(f"{from_}/"):
             raise SecretValueError("the new path cannot be the folder itself or inside it")
+        if self._mount_host is not None:
+            crossing = [*self._mount_host.overlapping(from_), *self._mount_host.overlapping(to)]
+            if crossing:
+                raise CliSecretError("mounted", f"the folder {from_} or {to} holds or is inside the mount {crossing[0]}: a mount's folder cannot be renamed or moved")
 
         def inside(name: str) -> bool:
             return name.startswith(f"{from_}/")

@@ -84,6 +84,10 @@ def apply_data_explorer_policy(options: Any, policy: Any) -> Any:
     return _replace(options, **changes) if changes else options
 
 
+#: The tasks the builder started and nothing else holds.
+_BACKGROUND: set[Any] = set()
+
+
 class CliBuilder:
     """Fluent builder for registering command processors, modules, and services."""
 
@@ -121,6 +125,10 @@ class CliBuilder:
         self._secrets: Any = None
         self._connections: Any = None
         self._pending_connections: list[Callable[[Any], None]] = []
+        #: The external secret backends plugins (or the host) registered: HashiCorp Vault, AWS Secrets Manager, ... (``add_secret_backend``).
+        self.secret_backends: dict[str, Any] = {}
+        self._secret_mounts: Any = None
+        self._pending_mounts: list[Callable[[Any], None]] = []
         #: The host application's name, version and build time (``GET /status`` ``app``): set from
         #: ``CliServerOptions.app`` and the ``QCLI_APP_VERSION`` / ``QCLI_APP_BUILT_AT`` environment.
         self.app_info = CliAppInfo.resolve()
@@ -286,6 +294,67 @@ class CliBuilder:
         """Set by the server when the vault started."""
         self._secrets = secrets
         return self
+
+    @property
+    def secret_mounts(self) -> Any:
+        """The mounts of the vault (spec 1b.8), once the settings store has settled."""
+        return self._secret_mounts
+
+    def set_secret_mounts(self, mounts: Any) -> CliBuilder:
+        """Set by the server when the vault's mounts service started; applies the mounts declared before."""
+        self._secret_mounts = mounts
+        pending, self._pending_mounts = self._pending_mounts, []
+        for apply in pending:
+            try:
+                apply(mounts)
+            except Exception as exc:  # noqa: BLE001 - one refused declaration does not stop the others
+                logging.getLogger("qcli.secrets").warning("a mount declaration was refused: %s", exc)
+        return self
+
+    def add_secret_backend(self, backend: Any) -> CliBuilder:
+        """Registers a kind of external vault a mount can attach (``id`` is what a mount names as its ``backend``); mounts that waited for it read now.
+        Raises when the id is taken."""
+        if not getattr(backend, "id", None) or not callable(getattr(backend, "connect", None)):
+            raise ValueError("a secret backend needs an id and a connect function")
+        if backend.id in self.secret_backends:
+            raise ValueError(f"secret backend already registered: {backend.id}")
+        self.secret_backends[backend.id] = backend
+        if self._secret_mounts is not None:
+            self._schedule(self._secret_mounts.backends_changed())
+        return self
+
+    def add_secret_mount(self, id: str, options: Mapping[str, Any]) -> CliBuilder:  # noqa: A002
+        """Declares a mount in code (or, with ``origin: "plugin"``, for a plugin): listed read-only, kept in memory, never stored.  Its credentials are text or
+        ``{"secretRef": name}``.  ``options``: ``path``, ``backend``, ``settings``, ``description``, ``refreshSeconds``, ``maxStaleSeconds``, ``readOnly``, ``origin``."""
+        rest = {k: v for k, v in options.items() if k not in ("id", "deferFirstRefresh", "origin")}
+        origin = options.get("origin") or "code"
+
+        def apply(mounts: Any) -> None:
+            mounts.register_external({"id": id, "origin": origin, **rest})
+
+        if self._secret_mounts is not None:
+            apply(self._secret_mounts)
+        else:
+            self._pending_mounts.append(apply)
+        return self
+
+    @staticmethod
+    def _schedule(awaitable: Any) -> None:
+        import asyncio
+
+        async def quiet() -> None:
+            try:
+                await awaitable
+            except Exception:  # noqa: BLE001
+                pass
+
+        try:
+            task = asyncio.get_running_loop().create_task(quiet())
+        except RuntimeError:
+            awaitable.close()
+            return
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
 
     @property
     def connections(self) -> Any:

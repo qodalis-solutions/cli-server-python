@@ -21,6 +21,7 @@ from qodalis_cli_server_abstractions import (
     CliSecretError,
     CliSecretFilter,
     CliSecretInfo,
+    CliSecretMountError,
     CliSecretPut,
     CliSecretSetOptions,
     SecretFieldsError,
@@ -96,6 +97,12 @@ class CliSecretsApiOptions:
     #: Set by :func:`create_secrets_router`: the limits of exports and of tries at opening a file, shared with the commands: ``{"exports": ActorRateLimit, "openings": ActorRateLimit}``
     #: (take a slot with ``reserve(actor)``, ``retry_after_ms(actor)`` says how long to wait).
     transfer_limits: Optional[dict[str, ActorRateLimit]] = None
+    #: The external backends' mounts (spec 1b.8); without it the mount routes answer 404 and the overview lists none.
+    mounts: Any = None
+    #: The limit of the mount test routes per caller (default 10 a minute), like the connection tests: ``{"max": n, "window_ms": ms}``.
+    mount_test_rate_limit: Optional[dict[str, float]] = None
+    #: Set by :func:`create_secrets_router`: the limit of mount tests, shared with the commands.
+    mount_tests: Optional[ActorRateLimit] = None
 
 
 def secret_audit_entry(event: str, actor: str, details: str) -> Any:
@@ -129,8 +136,11 @@ def _fail(err: BaseException) -> JSONResponse:
         return _bad(str(err), "unreadable", 409)
     if isinstance(err, SecretFieldsError):
         return _bad(str(err), "invalid", 400, fields=err.fields)
+    if isinstance(err, CliSecretMountError):
+        status = {"invalid": 400, "not_found": 404, "unavailable": 503}.get(err.code, 409)
+        return _bad(str(err), err.code, status, **({"fields": err.fields} if err.fields else {}))
     if isinstance(err, CliSecretError):
-        status = {"invalid": 400, "scope": 403, "forbidden": 403, "too_large": 413, "not_found": 404}.get(err.code, 409)
+        status = {"invalid": 400, "scope": 403, "forbidden": 403, "too_large": 413, "not_found": 404, "backend": 502}.get(err.code, 409)
         return _bad(str(err), err.code, status)
     # Anything else is ours: answered, never left hanging
     _log.error("secrets: %s", err)
@@ -170,6 +180,9 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
     openings = ActorRateLimit(export_limit["max"] * 7 if export_limit else 20, export_limit["window_ms"] if export_limit else 3_600_000)
     # The commands go through the same limits
     options.transfer_limits = {"exports": exports, "openings": openings}
+    mount_limit = options.mount_test_rate_limit
+    mount_tests = ActorRateLimit(mount_limit["max"] if mount_limit else 10, mount_limit["window_ms"] if mount_limit else 60_000)
+    options.mount_tests = mount_tests
 
     def actor_of(request: Request) -> str:
         user = getattr(get_auth_context(request), "user", None)
@@ -339,7 +352,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
         if (refused := need(request, SECRETS_READ)) is not None:
             return seal(refused)
         plain = await options.plain_text_settings()
-        return seal(respond({**view_of(request).overview(), "environment": secrets.environment or None, "environments": secrets.known_environments(), "plainTextSettings": len(plain), "mounts": []}))
+        return seal(respond({**view_of(request).overview(), "environment": secrets.environment or None, "environments": secrets.known_environments(), "plainTextSettings": len(plain), "mounts": options.mounts.summaries() if options.mounts is not None else []}))
 
     @router.post("/generate")
     async def generate(request: Request) -> Any:
@@ -651,6 +664,129 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 out["updatedAt"] = record["updatedAt"]
         return out
 
+    async def mount_routes(request: Request, tail: list[str], method: str, body: dict[str, Any]) -> JSONResponse:
+        """The routes of the mounts behind ``/-/mounts``: reads need secrets:read, everything else secrets:admin.  No answer holds a value."""
+        mounts = options.mounts
+        if mounts is None:
+            return _bad("no such route", "not_found", 404)
+
+        def label(id_: str) -> str:
+            info = mounts.get(id_)
+            return f"{id_} ({info['path'] if info else '?'})"
+
+        def not_object(key: str, noun: str) -> Optional[JSONResponse]:
+            if body.get(key) is not None and not isinstance(body[key], dict):
+                return _bad(f"{key} is {noun}", "invalid", 400, fields={key: "must be an object"})
+            return None
+
+        try:
+            if len(tail) == 0 and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return refused
+                page, size = parse_page_required(request.query_params)
+                q = request.query_params.get("q")
+                return respond(mounts.list(page=page, size=size, q=q or None))
+            if len(tail) == 0 and method == "POST":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                if "settings" in body and (wrong := not_object("settings", "an object")) is not None:
+                    return wrong
+                given: dict[str, Any] = {}
+                if isinstance(body.get("id"), str):
+                    given["id"] = body["id"]
+                given["path"] = body.get("path")
+                given["backend"] = body.get("backend")
+                if isinstance(body.get("description"), str):
+                    given["description"] = body["description"]
+                given["settings"] = body.get("settings") if body.get("settings") is not None else {}
+                for key in ("refreshSeconds", "maxStaleSeconds", "readOnly"):
+                    if key in body and body[key] is not None:
+                        given[key] = body[key]
+                info = await mounts.create(given)
+                await audit(request, "secrets.mount.create", label(info["id"]))
+                return respond(info, 201)
+            if len(tail) == 1 and tail[0] == "test" and method == "POST":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                if not isinstance(body.get("backend"), str):
+                    return _bad("backend is required", "invalid", 400, fields={"backend": "is required"})
+                if "settings" in body and (wrong := not_object("settings", "an object")) is not None:
+                    return wrong
+                if body.get("id") is not None and not isinstance(body["id"], str):
+                    return _bad("id is text", "invalid", 400, fields={"id": "must be text"})
+                who = actor_of(request)
+                slot_id = mount_tests.reserve(who)
+                if slot_id is None:
+                    return _bad("too many tests: try again in a minute", "rate_limited", 429, retryAfterSeconds=max(1, math.ceil(mount_tests.retry_after_ms(who) / 1000)))
+                try:
+                    result = await mounts.test({"backend": body["backend"], "settings": body.get("settings") if body.get("settings") is not None else {}, **({"id": body["id"]} if isinstance(body.get("id"), str) else {})})
+                    await audit(request, "secrets.mount.test", body["id"] if isinstance(body.get("id"), str) else f"(unsaved {body['backend']})")
+                    return respond(result)
+                except CliSecretMountError as err:
+                    # Settings that fail validation ran nothing: the slot is given back
+                    if err.code == "invalid":
+                        mount_tests.release(who, slot_id)
+                    raise
+            id_ = tail[0] if tail else ""
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", id_):
+                return _bad("not a valid mount id", "invalid", 400, fields={"id": "not a valid mount id"})
+            if len(tail) == 1 and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return refused
+                info = mounts.get(id_)
+                return respond(info) if info is not None else _bad(f"there is no mount {id_}", "not_found", 404)
+            if len(tail) == 1 and method == "PUT":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                current = mounts.get(id_)
+                if current is None:
+                    return _bad(f"there is no mount {id_}", "not_found", 404)
+                if "settings" in body and (wrong := not_object("settings", "an object")) is not None:
+                    return wrong
+                expected = body.get("expectedVersion")
+                if expected is not None and (isinstance(expected, bool) or not isinstance(expected, int)):
+                    return _bad("expectedVersion is a number", "invalid", 400, fields={"expectedVersion": "must be a number"})
+                patch: dict[str, Any] = {}
+                if isinstance(body.get("description"), str):
+                    patch["description"] = body["description"]
+                if body.get("settings") is not None:
+                    patch["settings"] = body["settings"]
+                for key in ("refreshSeconds", "maxStaleSeconds", "readOnly"):
+                    if key in body and body[key] is not None:
+                        patch[key] = body[key]
+                info = await mounts.update(id_, patch, expected if isinstance(expected, int) else current["version"])
+                await audit(request, "secrets.mount.update", label(id_))
+                return respond(info)
+            if len(tail) == 1 and method == "DELETE":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                was = label(id_)
+                if not await mounts.delete(id_):
+                    return _bad(f"there is no mount {id_}", "not_found", 404)
+                await audit(request, "secrets.mount.delete", was)
+                return respond({"deleted": True})
+            if len(tail) == 2 and tail[1] == "test" and method == "POST":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                if mounts.get(id_) is None:
+                    return _bad(f"there is no mount {id_}", "not_found", 404)
+                if (limited := take(mount_tests, request, "tests")) is not None:
+                    return limited
+                result = await mounts.test(id_)
+                await audit(request, "secrets.mount.test", id_)
+                return respond(result)
+            if len(tail) == 2 and tail[1] == "refresh" and method == "POST":
+                if (refused := need(request, SECRETS_ADMIN)) is not None:
+                    return refused
+                if mounts.get(id_) is None:
+                    return _bad(f"there is no mount {id_}", "not_found", 404)
+                info = await mounts.refresh(id_)
+                await audit(request, "secrets.mount.refresh", id_)
+                return respond(info)
+        except (CliSecretMountError, CliSecretError) as err:
+            return _fail(err)
+        return _bad("no such route", "not_found", 404)
+
     async def collection(request: Request, rest: list[str], body: dict[str, Any], as_method: Optional[str] = None) -> JSONResponse:
         """The routes of the vault as a whole that sit behind ``/-/``: folders and the access check."""
         method = as_method or request.method
@@ -672,6 +808,20 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 checked = secrets.check_subject(name, q.get("subject") or "", action)
                 [with_label] = await labelled([{"subject": checked["subject"]}])
                 return respond({"name": name, "action": action, **checked, "subject": with_label["subject"]})
+            if verb == "backends" and len(tail) == 0 and method == "GET":
+                if (refused := need(request, SECRETS_READ)) is not None:
+                    return refused
+                if options.mounts is None:
+                    return respond([])
+                from ..connections.connections_controller import field_data
+
+                return respond([
+                    {"id": b["id"], "title": b["title"], **({"description": b["description"]} if b.get("description") else {}), "capabilities": b["capabilities"],
+                     "fields": [field_data(f) for f in b["settings"]]}
+                    for b in options.mounts.backends()
+                ])
+            if verb == "mounts":
+                return await mount_routes(request, tail, method, body)
             if verb == "folders" and len(tail) >= 1:
                 renaming = method == "POST" and len(tail) >= 2 and tail[-1] == "rename"
                 path = "/".join(tail[:-1] if renaming else tail)

@@ -21,6 +21,12 @@ os.environ.setdefault("QCLI_DEMO_SQLITE", os.path.join(tempfile.mkdtemp(prefix="
 # so the suite lists it; the tests of that rule clear this variable and name their own hosts.
 os.environ.setdefault("QCLI_ALLOWED_HOSTS", "testserver,test")
 
+# The secrets backend plugins are not installed in every environment (CI installs them with ``pip install -e``): their folders stand in
+for _plugin in ("secrets-hashicorp", "secrets-aws", "secrets-azure"):
+    _folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", _plugin)
+    if os.path.isdir(_folder) and _folder not in sys.path:
+        sys.path.append(_folder)
+
 from qodalis_cli.abstractions import CliProcessCommand, ICliCommandProcessor
 from qodalis_cli.services import CliCommandRegistry, CliCommandExecutorService
 from qodalis_cli_server_abstractions import ICliStreamCommandProcessor
