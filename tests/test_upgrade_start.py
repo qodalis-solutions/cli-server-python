@@ -15,6 +15,7 @@ from qodalis_server import QdServerOptions, create_qd_server
 from qodalis_server.notifications.qd_notification_service import QdNotificationService
 from qodalis_server.secrets import JsonFileSecretStore, QdSecrets, load_secret_keys
 from qodalis_server.upgrade import (
+    OLD_VARIABLE_PREFIXES,
     OLD_VARIABLES,
     QdUpgradeRefused,
     move_data_folder,
@@ -30,8 +31,9 @@ WRITTEN = Path(__file__).parent / "fixtures" / "3.0.0" / "python-written"
 
 
 def test_the_list_is_the_shared_fixture():
-    shared = json.loads(FIXTURE.read_text(encoding="utf-8"))["variables"]
-    assert OLD_VARIABLES == {v["old"]: v["new"] for v in shared}
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert OLD_VARIABLES == {v["old"]: v["new"] for v in fixture["variables"]}
+    assert OLD_VARIABLE_PREFIXES == {v["old"]: v["new"] for v in fixture["prefixes"]}
 
 
 def test_an_old_variable_is_named_with_its_new_name_and_stops_the_start():

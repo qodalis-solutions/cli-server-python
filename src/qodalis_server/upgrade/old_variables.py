@@ -2,7 +2,7 @@
 (``qd_upgrade.refuse_old_configuration``): it never falls back to a default while an old variable is present.
 
 The list is the shared fixture ``fixtures/upgrade/old-variables.json`` (the same bytes in the three server repositories; a test compares them).
-The prefix variables are the ones this server reads by prefix, which the shared list cannot name one by one.  The variables the server sets for
+The prefixes are the variables read by prefix, which the list cannot name one by one.  The variables the server sets for
 its own child processes (``QD_SHELL_ID``, ``QD_SHELL_TOKEN``) and the test variables are not on it, and neither is an unrelated ``QCLI_URL`` left
 for an old mcp-cli."""
 
@@ -50,7 +50,7 @@ OLD_VARIABLES: dict[str, str] = {
     "QCLI_CONTENT_SALT": "QD_CONTENT_SALT",
 }
 
-#: Variables read by prefix: ``QCLI_FLOW_SECRET_<NAME>`` (flow secrets from the environment) is ``QD_FLOW_SECRET_<NAME>``.
+#: Variables read by prefix (``prefixes`` of the shared fixture; a test compares them): ``QCLI_FLOW_SECRET_<NAME>`` is ``QD_FLOW_SECRET_<NAME>``.
 OLD_VARIABLE_PREFIXES: dict[str, str] = {"QCLI_FLOW_SECRET_": "QD_FLOW_SECRET_"}
 
 
