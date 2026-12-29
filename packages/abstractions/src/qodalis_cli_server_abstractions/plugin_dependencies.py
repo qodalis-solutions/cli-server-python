@@ -145,10 +145,12 @@ class _Bound:
 
 @dataclass(frozen=True)
 class CliPluginVersionRange:
-    """A parsed range: every bound must hold (an empty list accepts every version)."""
+    """A parsed range: every bound must hold (an empty list accepts every version).  ``or_`` holds the alternatives
+    after a ``||``: the range is satisfied when this one is or any of them is."""
 
     any: bool
     bounds: tuple[_Bound, ...] = ()
+    or_: tuple["CliPluginVersionRange", ...] = ()
 
 
 _COMPARATOR = re.compile(
@@ -158,10 +160,21 @@ _COMPARATOR = re.compile(
 
 def parse_plugin_version_range(range_: Any) -> Optional[CliPluginVersionRange]:
     """A range: ``*`` or empty (anything), else comparators separated by spaces (all must hold): ``>=1.2``, ``<2``,
-    ``^1.2``, ``~1.2``, ``1.2.3`` (exact), ``1.2`` (a prefix: ``>=1.2.0 <1.3.0``).  ``None`` when it cannot be read
-    (``>=1.x``, ``1 || 2``)."""
+    ``^1.2``, ``~1.2``, ``1.2.3`` (exact), ``1.2`` (a prefix: ``>=1.2.0 <1.3.0``); alternatives separated by ``||`` (any one
+    may hold: ``^1.0.0-beta.30 || ^3.0.0``; an empty alternative is not a range).  ``None`` when it cannot be read
+    (``>=1.x``, ``>=1.0 ||``)."""
     if not isinstance(range_, str):
         return None
+    if "||" not in range_:
+        return _parse_alternative(range_)
+    parts = [None if part.strip() == "" else _parse_alternative(part) for part in range_.split("||")]
+    if any(p is None for p in parts):
+        return None
+    first, *rest = parts
+    return CliPluginVersionRange(any=any(p.any for p in parts), bounds=first.bounds, or_=tuple(rest))
+
+
+def _parse_alternative(range_: str) -> Optional[CliPluginVersionRange]:
     text = range_.strip()
     if text == "" or text == "*":
         return CliPluginVersionRange(any=True)
@@ -227,7 +240,9 @@ def satisfies_plugin_version_range(version: Optional[str], range_: "str | CliPlu
     if parsed.any:
         return True
     v = parse_plugin_version(version)
-    return v is not None and all(_holds(b, v) for b in parsed.bounds)
+    if v is None:
+        return False
+    return all(_holds(b, v) for b in parsed.bounds) or any(satisfies_plugin_version_range(version, alt) for alt in parsed.or_)
 
 
 # ------------------------------------------------------------------------ declarations
