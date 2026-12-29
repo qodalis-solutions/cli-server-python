@@ -131,9 +131,9 @@ def test_parsing_a_1mb_body_with_many_keys_is_fast_enough():
 
 
 class TestTheRoutesOwnBodyReads:
-    """A body the middleware does not look at (another content type) is still capped by the routes that read it, as the 1 MB of Node's body parser."""
+    """A body that is not declared as JSON is not read by the routes (Node's body parser skips it, whatever its size): it is an empty body, so no 413."""
 
-    def test_secrets_and_connections_answer_413_to_an_oversized_body_of_any_type(self, tmp_path):
+    def test_secrets_and_connections_do_not_read_an_oversized_body_that_is_not_declared_as_json(self, tmp_path):
         from .command_helpers import V1
         from .secrets_helpers import rig
 
@@ -142,5 +142,5 @@ class TestTheRoutesOwnBodyReads:
             big = b'{"value":"' + b"a" * (2 * CAP) + b'"}'
             for method, url in (("PUT", f"{V1}/secrets/cap-one"), ("POST", f"{V1}/connections")):
                 res = c.request(method, url, headers={"Authorization": f"Bearer {t['admin']}", "Content-Type": "text/plain"}, content=big)
-                assert res.status_code == 413, (url, res.status_code)
-                assert res.json() == {"error": "request body too large"}
+                assert res.status_code == 400, (url, res.status_code)  # as an empty body
+                assert "too large" not in res.text

@@ -44,3 +44,9 @@ async def read_capped(request: Any, limit: Optional[int] = None) -> bytes:
             raise RequestBodyTooLarge()
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def declares_json(request: Any) -> bool:
+    """True when the request declares ``application/json`` (parameters such as ``charset`` ignored, any case): the only type Node's ``express.json`` parses, so
+    a body of any other type, or of none, is an empty body to the controllers."""
+    return str(request.headers.get("content-type", "")).split(";", 1)[0].strip().lower() == "application/json"
