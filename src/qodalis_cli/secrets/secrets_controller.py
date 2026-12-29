@@ -36,6 +36,7 @@ from qodalis_cli_server_abstractions.js_compat import utf16_length
 
 from ..connections.rate_limit import ActorRateLimit
 from ..paging import parse_page_required
+from ..request_keys import refuse_unknown_keys
 from ..security import get_auth_context
 from .cli_secrets import SECRET_ROOT_FOLDER
 from .secret_access import SecretPerson
@@ -493,6 +494,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
     # Import (spec 1b.7): the preview and the chosen rows; the content is read, judged and dropped, never logged or kept
     async def import_plan(request: Request, body: dict[str, Any]) -> Any:
         """The plan of an import body, or the answer (400) when the body is not valid."""
+        if (unknown := refuse_unknown_keys(body, ["format", "content", "folder", "env", "type", "name", "keepNames", "names", "comment"])) is not None:
+            return unknown
         comment = body.get("comment")
         if "comment" in body and (not isinstance(comment, str) or utf16_length(comment) > 200):
             return _bad("comment is text of at most 200 characters", "invalid", 400, fields={"comment": "at most 200 characters"})
@@ -537,6 +540,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
         if (refused := need(request, SECRETS_ADMIN)) is not None:
             return seal(refused)
         body = await body_of(request)
+        if (unknown := refuse_unknown_keys(body, ["paths", "passphrase", "history"])) is not None:
+            return seal(unknown)
         passphrase, paths, history = body.get("passphrase"), body.get("paths"), body.get("history")
         fields: dict[str, str] = {}
         if not isinstance(passphrase, str) or utf16_length(passphrase) < SECRET_EXPORT_MIN_PASSPHRASE:
@@ -573,6 +578,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
 
     async def open_restore(request: Request, body: dict[str, Any]) -> Any:
         """Opens the file of a restore request: ``(plan, exported_at)``, or the answer; the same answer for a wrong passphrase and for a file that is not one."""
+        if (unknown := refuse_unknown_keys(body, ["file", "content", "passphrase", "names", "comment"])) is not None:
+            return unknown
         # The Console sends the text of the file as ``content``
         if "file" not in body and "content" in body:
             body["file"] = body["content"]
@@ -633,6 +640,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
 
     def put_of(body: dict[str, Any], by: str) -> Any:
         """The write body, checked: ``value`` or ``fields`` for the content, the metadata, ``expectedVersion`` and ``comment``; the answer (400) when it is not valid."""
+        if (unknown := refuse_unknown_keys(body, ["value", "fields", "type", "description", "owner", "expiresAt", "rotateEveryDays", "onExpiry", "comment", "expectedVersion"])) is not None:
+            return unknown
         put = CliSecretPut(by=by)
         if "value" in body:
             if not isinstance(body["value"], str):
@@ -807,6 +816,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if len(tail) == 0 and method == "POST":
                 if (refused := need(request, SECRETS_ADMIN)) is not None:
                     return refused
+                if (unknown := refuse_unknown_keys(body, ["id", "path", "backend", "description", "settings", "refreshSeconds", "maxStaleSeconds", "readOnly"])) is not None:
+                    return unknown
                 if "settings" in body and (wrong := not_object("settings", "an object")) is not None:
                     return wrong
                 given: dict[str, Any] = {}
@@ -826,6 +837,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if len(tail) == 1 and tail[0] == "test" and method == "POST":
                 if (refused := need(request, SECRETS_ADMIN)) is not None:
                     return refused
+                if (unknown := refuse_unknown_keys(body, ["backend", "settings", "id"])) is not None:
+                    return unknown
                 if not isinstance(body.get("backend"), str):
                     return _bad("backend is required", "invalid", 400, fields={"backend": "is required"})
                 if "settings" in body and (wrong := not_object("settings", "an object")) is not None:
@@ -857,6 +870,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
             if len(tail) == 1 and method == "PUT":
                 if (refused := need(request, SECRETS_ADMIN)) is not None:
                     return refused
+                if (unknown := refuse_unknown_keys(body, ["description", "settings", "refreshSeconds", "maxStaleSeconds", "readOnly", "expectedVersion"])) is not None:
+                    return unknown
                 current = mounts.get(id_)
                 if current is None:
                     return _bad(f"there is no mount {id_}", "not_found", 404)
@@ -947,6 +962,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if renaming:
                     if (refused := need(request, SECRETS_ADMIN)) is not None:
                         return refused
+                    if (unknown := refuse_unknown_keys(body, ["to"])) is not None:
+                        return unknown
                     to = body.get("to")
                     if not isinstance(to, str) or to == "":
                         return _bad("to is the new path of the folder", "invalid", 400, fields={"to": "is required"})
@@ -961,6 +978,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if method == "PUT":
                     if (refused := need(request, SECRETS_WRITE)) is not None:
                         return refused
+                    if (unknown := refuse_unknown_keys(body, ["description", "rules", "inherit"])) is not None:
+                        return unknown
                     # ``rules: null`` is no change, here and in what is written below
                     rules_change = body.get("rules") is not None or "inherit" in body
                     refusal = view_of(request).folder_change_refusal(path, rules_change)
@@ -1090,6 +1109,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if (refused := need(request, SECRETS_WRITE)) is not None:
                     return refused
                 body = await body_of(request)
+                if (unknown := refuse_unknown_keys(body, ["generate", "value", "field", "comment"])) is not None:
+                    return unknown
                 existing = await view.describe(name)
                 if existing is None:
                     return _bad(f"no secret {name}", "not_found", 404)
@@ -1140,6 +1161,8 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
                 if not secrets.explicitly_granted(name, person_of(request), "admin", False):
                     return _bad("changing the rules of a secret needs secrets:admin or the admin right on it", "forbidden", 403)
                 body = await body_of(request)
+                if (unknown := refuse_unknown_keys(body, ["rules", "inherit"])) is not None:
+                    return unknown
                 if not isinstance(body.get("rules"), list):
                     return _bad("rules is a list", "invalid", 400, fields={"rules": "must be a list"})
                 info = await secrets.set_rules(name, body["rules"], body.get("inherit"))
