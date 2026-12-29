@@ -35,6 +35,9 @@ MAX_BODY = 4 * 1024 * 1024
 MAX_ATTEMPTS = 4
 
 
+_NOT_SERVER_CREDENTIALS = {"key": "useServerCredentials", "anyOf": [{"key": "useServerCredentials", "equals": False}, {"key": "useServerCredentials", "equals": None}]}
+
+
 def aws_setting_definitions() -> list[CliConfigSettingDefinition]:
     D = CliConfigSettingDefinition
     settings = [
@@ -48,10 +51,12 @@ def aws_setting_definitions() -> list[CliConfigSettingDefinition]:
     ]
     return add_config_hints(settings, {
         "region": {"placeholder": "eu-north-1", "endpoint": True},
-        "accessKeyId": {"placeholder": "AKIA…"},
-        "sessionToken": {"advanced": True},
-        "namePrefix": {"placeholder": "prod/"},
-        "endpoint": {"advanced": True, "endpoint": True, "placeholder": "https://secretsmanager.eu-north-1.amazonaws.com"},
+        # The keys are for a mount that signs with its own: with the server's credentials on they are not asked (a switch never set counts as off)
+        "accessKeyId": {"placeholder": "AKIA…", "visible_when": _NOT_SERVER_CREDENTIALS},
+        "secretAccessKey": {"visible_when": _NOT_SERVER_CREDENTIALS},
+        "sessionToken": {"advanced": True, "group": "advanced"},
+        "namePrefix": {"placeholder": "prod/", "group": "advanced"},
+        "endpoint": {"advanced": True, "group": "advanced", "endpoint": True, "placeholder": "https://secretsmanager.eu-north-1.amazonaws.com"},
     })
 
 
@@ -146,7 +151,8 @@ def _config_of(settings: Mapping[str, Any], env: Mapping[str, Optional[str]]) ->
     access_key = _text(settings, "accessKeyId") or ((env.get("AWS_ACCESS_KEY_ID") or "").strip() if use_server else "")
     secret_key = _text(settings, "secretAccessKey") if _text(settings, "accessKeyId") else ((env.get("AWS_SECRET_ACCESS_KEY") or "").strip() if use_server else "")
     if not access_key:
-        raise ValueError("accessKeyId is required (or turn on Use the server's AWS credentials)")
+        # A mount stored before "Use the server's credentials" existed has no keys: it says so, it never signs with the server's own
+        raise ValueError("the server has no AWS_ACCESS_KEY_ID" if use_server else "no credentials: enter keys or turn on 'Use the server's credentials'")
     if not secret_key:
         raise ValueError("the server has no AWS_SECRET_ACCESS_KEY" if use_server else "secretAccessKey is required")
     raw = _text(settings, "endpoint") or f"https://secretsmanager.{region}.amazonaws.com"

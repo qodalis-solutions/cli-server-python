@@ -54,15 +54,15 @@ def hashicorp_setting_definitions() -> list[CliConfigSettingDefinition]:
     ]
     return add_config_hints(settings, {
         "address": {"placeholder": "https://vault.example.com:8200", "endpoint": True},
-        "namespace": {"placeholder": "admin/team1", "advanced": True},
+        "namespace": {"placeholder": "admin/team1", "advanced": True, "group": "advanced"},
         "mountPath": {"placeholder": "secret"},
-        "pathPrefix": {"placeholder": "apps/prod"},
+        "pathPrefix": {"placeholder": "apps/prod", "group": "advanced"},
         "token": {"visible_when": {"key": "auth", "equals": "token"}},
         "roleId": {"visible_when": {"key": "auth", "equals": "approle"}},
         "secretId": {"visible_when": {"key": "auth", "equals": "approle"}},
-        "approleMount": {"visible_when": {"key": "auth", "equals": "approle"}, "advanced": True},
-        "caCert": {"editor": "textarea", "advanced": True, "endpoint": True, "placeholder": "-----BEGIN CERTIFICATE-----"},
-        "skipTlsVerify": {"advanced": True, "endpoint": True},
+        "approleMount": {"visible_when": {"key": "auth", "equals": "approle"}, "advanced": True, "group": "advanced"},
+        "caCert": {"editor": "textarea", "advanced": True, "group": "advanced", "endpoint": True, "placeholder": "-----BEGIN CERTIFICATE-----"},
+        "skipTlsVerify": {"advanced": True, "group": "advanced", "endpoint": True},
     })
 
 

@@ -49,7 +49,7 @@ class TestAws:
 
     def test_signs_with_the_servers_own_credentials_only_when_the_form_says_so(self):
         env = {"AWS_ACCESS_KEY_ID": "AKIDAMBIENT", "AWS_SECRET_ACCESS_KEY": "ambient-secret-key-1"}
-        with pytest.raises(Exception, match="server's AWS credentials|accessKeyId"):
+        with pytest.raises(Exception, match="no credentials: enter keys or turn on 'Use the server's credentials'"):
             aws_secrets_backend(env=env).connect({"region": "eu-north-1"}, CONTEXT)
         aws_secrets_backend(env=env).connect({"region": "eu-north-1", "useServerCredentials": True}, CONTEXT)
         field = next(s for s in aws_setting_definitions() if s.key == "useServerCredentials")
