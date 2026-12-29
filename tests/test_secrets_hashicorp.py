@@ -331,6 +331,24 @@ class TestTheHashicorpVaultBackend:
         assert (await connect(f, {"skipTlsVerify": True}).health()).ok is True
 
 
+    @pytest.mark.skipif(shutil.which("openssl") is None, reason="needs openssl")
+    async def test_tls_a_mount_with_its_own_ca_trusts_only_that_ca_not_the_system_ones(self, fake, tmp_path, monkeypatch):
+        def sh(*args: str) -> None:
+            subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=tmp_path)
+
+        for ca in ("own", "public"):  # two throwaway CAs; "public" stands in for a CA the system trusts
+            sh("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", f"{ca}.key", "-out", f"{ca}.pem", "-days", "2", "-subj", f"/CN={ca}-ca", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+        sh("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=localhost")
+        (tmp_path / "ext.cnf").write_text("subjectAltName=IP:127.0.0.1,DNS:localhost\nauthorityKeyIdentifier=keyid,issuer\n")
+        sh("x509", "-req", "-in", "srv.csr", "-CA", "public.pem", "-CAkey", "public.key", "-CAcreateserial", "-out", "srv.pem", "-days", "2", "-extfile", "ext.cnf")
+        # the server certificate is signed by the "public" CA, which the system trusts (OpenSSL reads SSL_CERT_FILE for its default roots)
+        monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "public.pem"))
+        f = fake((str(tmp_path / "srv.key"), str(tmp_path / "srv.pem")))
+        refused = await connect(f, {"caCert": (tmp_path / "own.pem").read_text()}).health()
+        assert refused.ok is False and any(w in refused.message.lower() for w in ("certificate", "tls", "verify"))
+        assert (await connect(f, {"caCert": (tmp_path / "public.pem").read_text()}).health()).ok is True
+
+
 class TestThePluginEntry:
     async def test_registers_the_backend_on_the_server_a_mount_of_it_shows_the_vault_secrets_resolves_them_and_leaves_no_value_on_disk(self, fake, tmp_path):
         from qodalis_cli_secrets_hashicorp import plugin as entry

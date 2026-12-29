@@ -204,7 +204,8 @@ class _VaultClient:
         if c.insecure:
             return False
         if c.ca:
-            ctx = ssl.create_default_context()
+            # Only this CA is trusted, like Node's ``ca`` option (``create_default_context`` would add it to the system roots); the host name and the certificate stay checked
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             ctx.load_verify_locations(cadata=c.ca)
             return ctx
         return True
