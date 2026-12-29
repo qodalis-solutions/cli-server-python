@@ -271,10 +271,11 @@ class TestAFlowThatNewlyReadsASecretNeedsTheRightToUseIt:
             loaded = c.get(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"])).json()
             keep = c.put(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"]), json={"title": "x", "definition": definition("prod/db"), "expectedRevision": loaded["draftRevision"]})
             assert keep.status_code == 200, keep.text
-            added = c.put(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"]), json={"definition": definition("prod/other-hidden-1"), "expectedRevision": keep.json()["draftRevision"]})
-            assert added.status_code == 200, added.text
+            # a name that is not in the vault yet is judged by the folders above it, like the secret it may become (re-review finding 3)
+            planted = c.put(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"]), json={"definition": definition("prod/other-hidden-1"), "expectedRevision": keep.json()["draftRevision"]})
+            assert planted.status_code == 400, planted.text
             assert put("prod/other-hidden-2", "x-value-12345").status_code == 201
-            bad = c.put(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"]), json={"definition": definition("prod/other-hidden-2"), "expectedRevision": added.json()["draftRevision"]})
+            bad = c.put(f"{V1}/flows/{mine.json()['id']}", headers=bearer(t["editor"]), json={"definition": definition("prod/other-hidden-2"), "expectedRevision": keep.json()["draftRevision"]})
             assert bad.status_code == 400
             c.portal.call(flows.dispose)
 

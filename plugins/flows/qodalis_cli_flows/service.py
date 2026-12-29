@@ -403,26 +403,33 @@ class FlowsService:
         schema = manual_input_schema(flow["draft"])
         return {**self._titled(row), **({"inputSchema": schema} if schema else {}), "definition": flow["draft"], "draftRevision": flow["draftRevision"], "issues": self._issues_of(flow["draft"])}
 
-    def _secrets_read(self, definition: dict[str, Any]) -> set[str]:
-        """The secrets a definition reads, by the settings of its steps."""
-        names: set[str] = set()
-        for node in definition.get("nodes") or []:
-            if not self.registry.is_available(node.get("type")):
-                continue
-            config = node.get("config") if _is_object(node.get("config")) else {}
-            step = self.registry.get(node.get("type"))
-            names.update(secret_names_of(getattr(step, "config_schema", None), config))
-        return names
+    def _secrets_of(self, node: dict[str, Any]) -> list[str]:
+        """The names of the secrets one step reads, by its settings."""
+        if not self.registry.is_available(node.get("type")):
+            return []
+        step = self.registry.get(node.get("type"))
+        return list(secret_names_of(getattr(step, "config_schema", None), node.get("config") if _is_object(node.get("config")) else {}))
 
     def _check_secret_use(self, caller: FlowsCaller, definition: dict[str, Any], before: Optional[dict[str, Any]] = None) -> None:
-        """A person who saves a definition may only add a read of a secret they may use themselves (their own view, the rules for people included); one message for every refusal."""
+        """A person who saves a definition may only keep a read of a secret they may not use themselves (their own view, the rules for people included) where it was:
+        the same step (id and type) with every input of it unchanged (type, settings, policy; the name, place and lane of the step are not inputs).  A read in a new
+        step, a step edited in any way, a moved or copied one is judged like a new read.  Judged by the rules whether or not the secret exists; one message for every refusal."""
         may = self.secret_use
         if may is None or caller is SYSTEM_CALLER:
             return
-        known = self._secrets_read(before) if before is not None else set()
-        for name in sorted(self._secrets_read(definition)):
-            if name not in known and not may(caller, name):
-                raise FlowsError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {name}")
+
+        def inputs(node: dict[str, Any]) -> str:
+            return stable({"type": node.get("type"), "config": node.get("config"), "policy": node.get("policy")})
+
+        prior = {n.get("id"): n for n in (before or {}).get("nodes") or []}
+        for node in definition.get("nodes") or []:
+            refused = [name for name in self._secrets_of(node) if not may(caller, name)]
+            if not refused:
+                continue
+            old = prior.get(node.get("id"))
+            if old is not None and old.get("type") == node.get("type") and inputs(old) == inputs(node):
+                continue
+            raise FlowsError.invalid_field("definition", f"{CLI_SECRET_REFERENCE_REFUSAL}: {refused[0]}")
 
     def _definition_of(self, raw: Any) -> dict[str, Any]:
         """A definition from a request: an object that fits the size limits (its problems are reported by validation), canonicalized."""
@@ -579,6 +586,8 @@ class FlowsService:
         self._require(caller, FlowsPermissions.edit)
         name = self._check_name(body.get("name"))
         source = await self._load(id_or_name)
+        # A copy is a new flow: every read in it is judged like a new one
+        self._check_secret_use(caller, source["draft"])
         title = self._check_text(body.get("title"), "title", 200)
         title = source["title"] if title is None else title
         now = self._now()
@@ -669,6 +678,7 @@ class FlowsService:
         if found is None:
             raise FlowsError.not_found("version")
         draft = copy.deepcopy(found["definition"])
+        self._check_secret_use(caller, draft, flow["draft"])
         unpublished = flow["publishedVersion"] is None
         nxt = {**flow, "draft": draft, "hasDraftChanges": await self._changed_from_published(flow, draft), "trigger": trigger_of(draft) if unpublished else flow["trigger"],
                "limits": limits_of(draft) if unpublished else flow["limits"], "runners": runners_of(draft) if unpublished else flow.get("runners"),
