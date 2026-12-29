@@ -9,6 +9,8 @@ import copy
 import json
 from typing import Any, Optional
 
+import pytest
+
 from qodalis_cli.secrets.cli_secrets import CliSecrets
 from qodalis_cli_server_abstractions import secret_key
 
@@ -241,3 +243,48 @@ async def _outcome(coro: Any) -> str:
         return "done"
     except Exception as err:  # noqa: BLE001
         return f"cut: {err}"
+
+
+class TestARenameAlwaysReleasesItsFlag:
+    async def test_the_copy_that_renames_gives_up_without_touching_the_journal_or_the_keys_when_another_copy_took_the_journal_in_the_phase_deleting(self, tmp_path):
+        CLOCK["t"] = 1_000_000
+        data, _conn, a = await seeded(str(tmp_path))
+        theirs: dict[str, str] = {}
+
+        async def rewriter(renames):
+            # another copy took the rename over (it completes it): its journal, in the phase deleting
+            entry = data.folders["$rename-journal"]
+            theirs["description"] = json.dumps({**json.loads(entry.get("description") or "{}"), "instance": "b", "phase": "deleting"})
+            data.folders["$rename-journal"] = {**entry, "description": theirs["description"]}
+            raise RuntimeError("the rewrite failed")
+
+        a.add_rename_rewriter(rewriter)
+        with pytest.raises(Exception):
+            await a.rename_folder("old", "new")
+        assert data.folders["$rename-journal"].get("description") == theirs["description"]
+        assert sorted(data.records) == ["new/a", "new/b", "old/a", "old/b"]
+        # this copy sees the old names again; the other copy's recovery decides what the store ends as
+        assert sorted(i.name for i in (await a.list())["items"]) == ["old/a", "old/b"]
+        a.stop()
+
+    async def test_a_throw_that_is_not_an_error_of_a_write_still_releases_the_flag_so_a_stale_journal_is_recovered_later(self, tmp_path):
+        CLOCK["t"] = 1_000_000
+        _data, _conn, a = await seeded(str(tmp_path))
+
+        async def rewriter(renames):
+            return {"updated": 0}
+
+        async def scanner(names):
+            raise RuntimeError("scanner broke")
+
+        a.add_rename_rewriter(rewriter)
+        a.add_reference_scanner(scanner)
+
+        def broken_emit(*args, **kwargs):
+            raise RuntimeError("emit broke")
+
+        a._emit = broken_emit  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError, match="emit broke"):
+            await a.rename_folder("old", "new")
+        assert a._renaming is False
+        a.stop()
