@@ -95,7 +95,7 @@ def is_valid_server_plugin_version(version: Any) -> bool:
 
 
 def normalize_distribution(name: str) -> str:
-    """PEP 503 normalized name (``Qodalis_CLI.x`` -> ``qodalis-server-x``)."""
+    """PEP 503 normalized name (``Qodalis_CLI.x`` -> ``qodalis-cli-x``)."""
     return re.sub(r"[-_.]+", "-", name).lower()
 
 

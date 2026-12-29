@@ -7,15 +7,17 @@ src/qodalis_server/upgrade/**
 fixtures/upgrade/**
 tests/fixtures/upgrade/**
 tests/test_upgrade_*.py
-plugins/databases/qodalis_server_databases/table_renames.py
-plugins/databases/qodalis_server_databases/runner.py
-plugins/databases/qodalis_server_databases/sources.py
-plugins/events-database/qodalis_server_events_database/transport.py
-plugins/config-redis/qodalis_server_config_redis/redis_config_store.py
+plugins/databases/qodalis_server_databases/table_renames.py :: Qcli|qcli[-/.]|cli-server|Qodalis\.Cli|embedded\.qodalis\.cli
+plugins/databases/qodalis_server_databases/runner.py :: Qcli<Base>|qcli-<x>
+plugins/databases/qodalis_server_databases/sources.py :: Qcli<Base>
+plugins/events-database/qodalis_server_events_database/transport.py :: qcli/…
+plugins/config-redis/qodalis_server_config_redis/redis_config_store.py :: qcli:config:|qcli\.secrets
 plugins/config-redis/tests/test_config_redis_upgrade.py
-packages/abstractions/src/qodalis_server_abstractions/table_names.py
-packages/abstractions/src/qodalis_server_abstractions/config/config_store.py
-src/qodalis_server/server_plugins/qd_server_plugins.py
+packages/abstractions/src/qodalis_server_abstractions/table_names.py :: Qcli
+packages/abstractions/src/qodalis_server_abstractions/config/config_store.py :: qcli\.<name>
+packages/abstractions/src/qodalis_server_abstractions/previous_names.py :: qcli|cli-server|Qodalis\.Cli|embedded\.qodalis\.cli
+plugins/flows/qodalis_server_flows/sql_store.py :: "qcli/%"
+src/qodalis_server/server_plugins/qd_server_plugins.py :: Qodalis_CLI\.x
 # The changelog names the old packages, routes and variables in its upgrade table
 CHANGELOG.md
 # Frozen: bytes that 3.0.0 wrote into the stored data (secrets AAD, messaging scrypt salt, default content salt); changing them makes stored data unreadable
@@ -29,9 +31,9 @@ tests/test_node_written_files.py
 tests/test_parity_python_written.py
 tests/test_secrets_transfer_pure.py
 # Names of packages of other projects: the web CLI plugins @qodalis/cli-server-*, and the lock files of the npm packages the Console is installed from
-README.md
-plugins/admin/README.md
-plugins/jobs/README.md
+README.md :: @qodalis/cli-server-(jobs|logs)
+plugins/admin/README.md :: @qodalis/cli-server-logs
+plugins/jobs/README.md :: @qodalis/cli-server-jobs
 plugins/admin/package-lock.json
 plugins/portal/package-lock.json
 # The check itself
