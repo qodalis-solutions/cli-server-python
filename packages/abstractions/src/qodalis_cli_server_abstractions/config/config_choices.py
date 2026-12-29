@@ -111,6 +111,9 @@ class CliChoiceProviderOptions:
 
     #: The caller must hold any one of these permissions; without it the answer is an empty list (not an error), so a form degrades to free text.
     permission: Union[str, list[str], None] = None
+    #: Whether the provider offers exactly this value (for the caller of the request): how a setting's value is validated.  Optional: without it the
+    #: registry scans the provider's whole answer, but a provider that filters by ``q`` and cuts its answer should have it.  ``has(value, request)``.
+    has: Optional[Callable[[str, "CliConfigChoiceRequest"], Any]] = None
     #: Replaces a provider of the same id (a plugin that starts again).
     replace: bool = False
 
@@ -121,7 +124,7 @@ class CliChoiceProviderOptions:
         if isinstance(value, CliChoiceProviderOptions):
             return value
         if isinstance(value, Mapping):
-            return CliChoiceProviderOptions(permission=value.get("permission"), replace=bool(value.get("replace", False)))
+            return CliChoiceProviderOptions(permission=value.get("permission"), has=value.get("has") if callable(value.get("has")) else None, replace=bool(value.get("replace", False)))
         raise TypeError(f"invalid choice provider options: {value!r}")
 
     @property
