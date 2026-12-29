@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-cli-server"
-version = "1.0.0b59"
+version = "3.0.0"
 description = "The Qodalis server for Python (FastAPI): extend it with plugins, operate it from the Qodalis Console and the Qodalis CLI"
 readme = "README.md"
 license = "MIT"

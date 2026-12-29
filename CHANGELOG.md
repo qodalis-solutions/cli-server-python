@@ -2,7 +2,17 @@
 
 Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodalis-cli-server-abstractions`,
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
-PEP 440 for `1.0.0-beta.19`).
+PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
+
+## 3.0.0
+
+The version line follows Qodalis CLI 3 and the Qodalis Console: the servers, the Console and the CLI share one major version from now on. Every package (`qodalis-cli-server`, `qodalis-cli-server-abstractions` and every `qodalis-cli-server-plugin-*`, the new `secrets-hashicorp`, `secrets-aws` and `secrets-azure` included) goes from `1.0.0b59` to `3.0.0`. The internal dependency ranges (`>=1.0.0b7`, `>=1.0.0b59`, ...) are minimums and accept 3.0.0, so nothing else changes for whoever installs: install the same version of every `qodalis-cli-server*` package you use. This version also carries the work since 1.0.0b59:
+
+- **Connections**: named, typed connections with defaults, testing, permissions and audit (API and the `connections` command); the `connection` setting type; Redis, RabbitMQ and SQL consumers pick a connection, and an upgrade moves old connection settings and code options per plugin.
+- **Secrets vault**: envelope encryption with master keys, typed secrets with fields and versions, folders with access rules and environments, expiry and rotation, a generator, import, encrypted export and restore, usage and activity; secret settings are kept as references.
+- **External vault backends**: mounts for external stores, with the plugins `secrets-hashicorp` (HashiCorp Vault), `secrets-aws` (AWS Secrets Manager) and `secrets-azure` (Azure Key Vault).
+- **Data explorer sources**: source types and testers registered by the providers, stored sources, a live registry, the sources admin API and the `data sources` commands.
+- **Choice providers**: choices for settings, flow step inputs, command parameters and page filters; a choice value is checked against the whole list.
 
 ## 1.0.0b59
 
