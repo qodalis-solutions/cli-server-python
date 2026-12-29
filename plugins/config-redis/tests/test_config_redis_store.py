@@ -287,7 +287,7 @@ class TestCliRedisConfigStore:
         plugin = CliInstalledPlugin.from_distribution("qodalis-cli-server-plugin-config-redis")
         assert plugin.name == "Config Redis"
         assert plugin.icon == "🔴"
-        assert plugin.version is None or plugin.version.startswith("1.")
+        assert plugin.version is None or plugin.version.startswith("3.")
 
 
 # ---------------------------------------------------------------------------

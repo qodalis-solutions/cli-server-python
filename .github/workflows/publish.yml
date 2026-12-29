@@ -45,7 +45,7 @@ jobs:
           pip install ./plugins/aws
           pip install ./plugins/config-redis ./plugins/events-database ./plugins/events-rabbitmq ./plugins/cache-redis
           # The demo (tests/test_demo_process.py starts it) imports the data explorer plugin and its providers
-          pip install ./plugins/data-explorer ./plugins/data-explorer-sql ./plugins/data-explorer-postgres ./plugins/data-explorer-mysql \
+          pip install ./plugins/data-explorer ./plugins/data-explorer-sql ./plugins/data-explorer-postgres ./plugins/data-explorer-mongo ./plugins/data-explorer-mysql \
             ./plugins/data-explorer-mssql ./plugins/data-explorer-redis ./plugins/data-explorer-elasticsearch
           pip install -e ".[test]"
 
