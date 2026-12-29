@@ -246,8 +246,10 @@ class CliConfigConnectionDeclaration:
     kind: Optional[str] = None
     #: The connection types it accepts.
     types: Optional[list[str]] = None
-    #: ``none`` (no connection) is a valid value.
+    #: The Console offers ``None``: ``none`` is a value of every connection setting, this says the form shows it.
     optional: bool = False
+    #: What ``none`` is called where the choice provider lists it ("None (in memory)"); without it the provider offers "None".
+    none_label: Optional[str] = None
     #: How a plugin's old settings map to a connection (the per-plugin upgrade step, see :mod:`qodalis_cli.connections`); a mapping.
     legacy: Optional[dict[str, Any]] = None
 
@@ -259,6 +261,8 @@ class CliConfigConnectionDeclaration:
             out["types"] = list(self.types)
         if self.optional:
             out["optional"] = True
+        if self.none_label:
+            out["noneLabel"] = self.none_label
         if self.legacy is not None:
             out["legacy"] = dict(self.legacy)
         return out
@@ -270,7 +274,7 @@ class CliConfigConnectionDeclaration:
         if isinstance(value, Mapping):
             return CliConfigConnectionDeclaration(
                 kind=value.get("kind"), types=list(value["types"]) if value.get("types") is not None else None,
-                optional=bool(value.get("optional", False)), legacy=dict(value["legacy"]) if value.get("legacy") else None,
+                optional=bool(value.get("optional", False)), none_label=value.get("noneLabel") or value.get("none_label") or None, legacy=dict(value["legacy"]) if value.get("legacy") else None,
             )
         raise TypeError(f"invalid connection declaration: {value!r}")
 

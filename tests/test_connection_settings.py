@@ -69,7 +69,9 @@ async def test_empty_resolves_to_the_default_of_the_declared_kind_and_none_to_no
     assert seen["connections"].for_setting("cache") is None
     await set_(cli, {"cache": "none"})
     assert seen["connections"].for_setting("cache") is None
-    assert seen["connections"].for_setting("db", "main").name == "main"
+    # ``none`` is a value of every connection setting, not only the optional ones
+    await set_(cli, {"db": "none"})
+    assert seen["connections"].for_setting("db") is None
 
 
 async def test_for_setting_returns_the_named_connection_and_nothing_for_an_unknown_setting(rig):

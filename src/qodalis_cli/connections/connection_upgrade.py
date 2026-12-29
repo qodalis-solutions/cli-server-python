@@ -41,8 +41,14 @@ def _str(value: Any) -> str:
 
 
 class _Item:
-    def __init__(self, section: str, key: str, legacy: dict[str, Any], mode: str, old_keys: list[str]) -> None:
+    def __init__(
+        self, section: str, key: str, legacy: dict[str, Any], mode: str, old_keys: list[str], synthetic: bool = False, leftover: Optional[str] = None,
+    ) -> None:
         self.section, self.key, self.legacy, self.mode, self.old_keys = section, key, legacy, mode, old_keys
+        #: A provider plugin's source names its connection: there is no setting of its own to write an explicit value to.
+        self.synthetic = synthetic
+        #: The setting holds a name already while old keys are still stored: a run that stopped before it removed them.
+        self.leftover = leftover
 
 
 async def upgrade_plugin_settings(
@@ -57,8 +63,12 @@ async def upgrade_plugin_settings(
     legacy_source: Optional[Mapping[str, Any]] = None,
     sources: Optional[Any] = None,
     secrets: Optional[Any] = None,
-) -> None:
+    existed: bool = True,
+) -> bool:
+    """Returns ``False`` when the step failed (the next start tries again).  ``existed``: whether the plugin ran before this version (its data folder existed).  A plugin that did keeps what it used: an empty connection setting becomes an explicit value.  A plugin installed later has
+    nothing to keep: an empty setting means the default of its kind, as designed."""
     code = dict(code_options or {})
+    synthetic = False
     decls = legacy_connection_settings(sections)
     # A provider plugin has no ``connection`` setting: its source names the connection, and the step writes the name under the key ``connection``
     own = (legacy_source or {}).get("connection")
@@ -68,17 +78,18 @@ async def upgrade_plugin_settings(
             connection=CliConfigConnectionDeclaration(types=own.get("types") or None, legacy=own),
         )
         decls.append((sections[0].id, setting, own))
+        synthetic = True
     if not decls and not legacy_source:
-        return
+        return True
     if plugin_id in connections.upgraded():
         provider.set_legacy_values({})
-        return
+        return True
     # A provider plugin converts its source into the data explorer's service: until that exists the step waits for a later start
     if legacy_source and sources is None:
-        return
+        return True
     store = getattr(provider, "store", None)
     if store is None:
-        return
+        return True
 
     undo: list[Callable[[], Awaitable[Any]]] = []
     try:
@@ -89,7 +100,11 @@ async def upgrade_plugin_settings(
         def stored_of(section: str, key: Optional[str]) -> str:
             return _str(raw.get(section, {}).get(key)) if key else ""
 
-        nothing_stored = all(len(values) == 0 for values in raw.values())
+        # A data folder says the plugin ran before; so does a value stored under one of its old keys (a folder that was removed, a copy of the settings)
+        old_keys_of_all = {k for _s, _set, lg in decls for k in (lg.get("from"), lg.get("typeFrom"), lg.get("nameFrom"), *(lg.get("extra") or {}).keys()) if k}
+        if legacy_source:
+            old_keys_of_all |= {k for k in (legacy_source.get("nameFrom"), legacy_source.get("descriptionFrom"), *(legacy_source.get("options") or {}).keys()) if k}
+        ran = existed or any(k in old_keys_of_all and v not in ("", None) for values in raw.values() for k, v in values.items())
 
         items: list[_Item] = []
         for section, setting, legacy in decls:
@@ -106,12 +121,16 @@ async def upgrade_plugin_settings(
                 mode = "stored"
             elif any_of(lambda k: _str(code.get(k)) if k else ""):
                 mode = "code"
-            # The old plugin filled the value in itself (a SQLite file in its data folder) and something else of it is stored: that is its storage
-            elif legacy.get("fieldDefaults") and not nothing_stored:
+            # The setting's own code option (``database="app"``) is its value: it keeps winning over any default, nothing is written over it
+            elif not synthetic and _str(code.get(setting.key)) != "":
+                mode = "keep"
+            # The old plugin filled the value in itself (a SQLite file in its data folder): an existing plugin used it, with or without other settings
+            elif legacy.get("fieldDefaults") and ran:
                 mode = "stored"
             else:
                 mode = "empty"
-            items.append(_Item(section, setting.key, legacy, mode, old_keys))
+            leftover = current if mode == "keep" and isinstance(current, str) and current != "" and any(k in raw.get(section, {}) for k in old_keys) else None
+            items.append(_Item(section, setting.key, legacy, mode, old_keys, synthetic, leftover))
 
         # What is still stored under the old keys, for the plugin's own fallback when the step fails
         legacy_values: dict[str, Any] = {}
@@ -129,10 +148,6 @@ async def upgrade_plugin_settings(
                         legacy_values[key] = value
         provider.set_legacy_values(legacy_values)
 
-        if nothing_stored and not any(i.mode == "code" for i in items):
-            await connections.mark_upgraded(plugin_id)
-            return
-
         created: dict[str, str] = {}
         drop_secrets: list[str] = []
         used_code = False
@@ -141,15 +156,13 @@ async def upgrade_plugin_settings(
             if item.mode == "keep":
                 continue
             if item.mode == "empty":
-                means = item.legacy.get("emptyMeans")
-                if means == "none":
-                    value: Optional[str] = "none"
-                elif means and means != "default" and connections.get(means):
-                    value = means
-                else:
-                    value = None
-                if value is None:
+                # A plugin installed later has nothing to keep: empty means the default of its kind.  A provider plugin has no setting of its own
+                if not ran or item.synthetic:
                     continue
+                # What the empty value meant before there were connections, as an explicit value: a name (``main``), else none (memory, the plugin's own
+                # file, or "needs configuration"); never left empty, so a default connection created later cannot take the plugin
+                means = item.legacy.get("emptyMeans")
+                value = means if means and means not in ("none", "default") else "none"
                 await provider.update(item.section, {item.key: value}, None)
                 undo.append(lambda i=item: provider.update(i.section, {i.key: None}, None))
                 logger.info("connections: %s: %s was empty, now %s", plugin_id, item.key, value)
@@ -257,7 +270,7 @@ async def upgrade_plugin_settings(
         # Last: the old keys go (restored when the next write fails)
         removable: dict[str, list[str]] = {}
         for item in items:
-            if item.mode == "keep":
+            if item.mode == "keep" and not item.leftover:
                 continue
             defined = {s.key for s in next((x for x in sections if x.id == item.section), CliConfigSectionDefinition(id="")).settings}
             keys = removable.setdefault(item.section, [])
@@ -287,6 +300,7 @@ async def upgrade_plugin_settings(
                 await secrets.delete(name)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("%s", f"connections: {plugin_id}: the old secret {name} was not removed: {redact_secret_values(str(exc))}")
+        return True
     except Exception as exc:  # noqa: BLE001
         for step in reversed(undo):
             try:
@@ -294,6 +308,7 @@ async def upgrade_plugin_settings(
             except Exception:  # noqa: BLE001 - the old settings are what counts; a record left behind is found by the next start
                 pass
         logger.warning("%s", f"connections: the settings of {plugin_id} were not upgraded, the old ones stay in use: {redact_secret_values(str(exc))}")
+        return False
 
 
 def _value_field(descriptor: CliConnectionTypeDescriptor) -> str:
@@ -370,6 +385,6 @@ async def _create_connection(
     undo: list[Callable[[], Awaitable[Any]]],
 ) -> str:
     name = _free_name(connections, name_value, plugin_id)
-    await connections.create(CliConnectionInput(name=name, type=descriptor.id, settings=settings))
+    await connections.create(CliConnectionInput(name=name, type=descriptor.id, settings=settings), promote=False)
     undo.append(lambda: connections.delete(name, force=True))
     return name

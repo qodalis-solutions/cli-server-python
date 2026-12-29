@@ -111,8 +111,10 @@ async def test_vectors_upgrade(case, rig, dir_):
         provider = await provider_of(r, run["pluginId"], sections, run["stored"])
         await upgrade_plugin_settings(
             plugin_id=run["pluginId"], provider=provider, sections=sections, code_options=run["codeOptions"], connections=r.connections, secrets=r.secrets,
-            data_dir=data_dir, logger=logs.logger,
+            data_dir=data_dir, logger=logs.logger, **({"existed": False} if run.get("existed") is False else {}),
         )
+    # After the step of every plugin of the start: the defaults of the kinds the step made connections for
+    await r.connections.settle_upgrade()
     want = subst(case["expected"], dir_)
     for id_, values in want["stored"].items():
         assert (await r.store.read(id_, "settings")).values == values, f"stored {id_}"

@@ -45,7 +45,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps projects and tasks; empty: the default SQL connection. Without a database the tasks are kept in memory (lost on a restart)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", legacy={"emptyMeans": "main"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="timeZone", label="Time zone", description="The IANA time zone (Europe/Chisinau) whose calendar days decide what is overdue, due today or this week, My work and the daily reminders (08:00 in this zone); empty: the time zone of the server",
                                    type="string", default="", requires_restart=True, validation=CliConfigValidation(max=64)),
         CliConfigSettingDefinition(key="allowProjectCreation", label="Who may create projects", description="everyone: every account with tasks:use; admins: only tasks:admin",

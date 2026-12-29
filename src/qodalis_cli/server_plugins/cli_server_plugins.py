@@ -155,6 +155,9 @@ class CliServerPlugins:
 
     def __init__(self, data_dir: str = DEFAULT_DATA_DIR, options: Any = None) -> None:
         self.data_dir = os.path.abspath(data_dir)
+        #: An upgrade of a plugin's connection settings failed in this start: the next start tries again, and no default is chosen before every plugin
+        #: holds its explicit value.
+        self._upgrade_failed = False
         self.enabled = options is not False
         custom = getattr(options, "dir", None) if options not in (None, False) else None
         if isinstance(options, dict):
@@ -400,6 +403,7 @@ class CliServerPlugins:
                     raise
                 self._fail(candidate.name, candidate.package, candidate.version, candidate.source, candidate.order, exc)
         await self._settle_config_store(host)
+        await self._settle_connections(host)
         if self._parked_moved_need_ready(host):
             await host.config.ready()
         # Also without a plugin to load: the stored data explorer sources open once the provider plugins registered their source types
@@ -410,6 +414,21 @@ class CliServerPlugins:
         except Exception as exc:  # noqa: BLE001
             logger.error("wiring the server plugins failed: %s", exc)
         self._save_states(records)
+
+    async def _settle_connections(self, host: CliServerPluginsHost) -> None:
+        """After the upgrade of every plugin of this start: the connections the upgrade made give their kinds a default (none of them was promoted before, so
+        no plugin that still waited for its upgrade could resolve to one).  Not when an upgrade failed: that plugin has no explicit value yet."""
+        connections = getattr(host.builder, "connections", None)
+        settle = getattr(connections, "settle_upgrade", None)
+        if not callable(settle):
+            return
+        if self._upgrade_failed:
+            logger.warning("connections: an upgrade of plugin settings failed: no default connection is chosen until the next start succeeds")
+            return
+        try:
+            await settle()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("connections: choosing the default connections failed: %s", exc)
 
     @staticmethod
     def _parked_moved_need_ready(host: CliServerPluginsHost) -> bool:
@@ -560,6 +579,8 @@ class CliServerPlugins:
             **_installed_fields(fields),
         ))
         data_dir = os.path.join(self.data_dir, "plugin-data", re.sub(r"[^A-Za-z0-9._-]", "-", candidate.name))
+        # A data folder that already exists says the plugin ran before this start: its upgrade keeps what it used (a plugin installed later has none)
+        existed = os.path.isdir(data_dir)
         os.makedirs(data_dir, exist_ok=True)
         options = candidate.options
         missing: list[list[str]] = []
@@ -590,13 +611,15 @@ class CliServerPlugins:
             # The per-plugin upgrade of old connection settings: only for a version that declares it, once the connections service exists
             connections = getattr(host.builder, "connections", None)
             if connections is not None and (legacy_source or legacy_connection_settings(provider_sections)):
-                await upgrade_plugin_settings(
-                    plugin_id=candidate.name, provider=provider, sections=provider_sections, legacy_source=legacy_source, code_options=options,
+                upgraded = await upgrade_plugin_settings(
+                    existed=existed, plugin_id=candidate.name, provider=provider, sections=provider_sections, legacy_source=legacy_source, code_options=options,
                     connections=connections,
                     # The data explorer's stored sources, once that plugin shares them (a later start converts a provider's source)
                     sources=self._services.get("data-explorer.sources"),
                     secrets=getattr(host.builder, "secrets", None), data_dir=data_dir, logger=plugin_logger,
                 )
+                if not upgraded:
+                    self._upgrade_failed = True
             return provider
 
         def needs_configuration(reason: Any) -> None:

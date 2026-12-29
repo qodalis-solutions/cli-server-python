@@ -34,7 +34,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps definitions, runs, schedules and favorites; empty: the default SQL connection; None: in memory (lost on a restart)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="maxRows", label="Max rows", description="Rows per dataset; more and the dataset is marked truncated",
                                    type="number", default=50000, validation=CliConfigValidation(min=1, max=1000000)),
         CliConfigSettingDefinition(key="timeoutSeconds", label="Timeout seconds", description="Time limit of one run (every dataset shares it)",

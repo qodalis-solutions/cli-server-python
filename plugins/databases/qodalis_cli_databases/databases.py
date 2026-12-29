@@ -95,6 +95,8 @@ class CliDatabases:
         self._health_services: Any = None
         #: The runners opened from stored connections: how to close them.
         self._opened: dict[str, Callable[[], Any]] = {}
+        #: The connections service a mounted set announces its databases to (a set mounted from code has no opener: it only lists its databases).
+        self._announcer: Any = None
         #: Migration sources a stored connection's runner gets whenever it is (re)opened.
         self._pending_sources: dict[str, list[CliMigrationSource]] = {}
         self._unsubscribe: Optional[Callable[[], None]] = None
@@ -119,12 +121,20 @@ class CliDatabases:
 
         self._unsubscribe = connections.on_change(changed)
 
+    def announce_to(self, connections: Any) -> None:
+        """Lists the databases added in code as connections without opening stored ones (the set was mounted from code, not loaded as the plugin): a stored
+        connection of the same name is refused, so a plugin that resolved to the database never moves."""
+        self._announcer = connections
+        for runner in self._runners.values():
+            self._announce(runner)
+
     def _announce(self, runner: CliMigrationRunner) -> None:
         """A database added in code is listed as an opaque ``sql`` connection of its dialect (no fields: it is a live object)."""
-        if self._connections is None or runner.name in self._opened:
+        target = self._connections if self._connections is not None else self._announcer
+        if target is None or runner.name in self._opened:
             return
         try:
-            self._connections.register_external(runner.name, runner.dialect, "sql", "code", opaque=True)
+            target.register_external(runner.name, runner.dialect, "sql", "code", opaque=True)
         except Exception as exc:  # noqa: BLE001
             logger.warning("the database %s could not be listed as a connection: %s", runner.name, exc)
 

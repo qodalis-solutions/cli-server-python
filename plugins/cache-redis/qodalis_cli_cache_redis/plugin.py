@@ -34,7 +34,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="connection", label="Redis", type="connection", required=True, **restart,
                                    description="The Redis connection (kind redis). Empty: the environment variable QCLI_CACHE_REDIS_URL, else the default Redis connection",
-                                   connection=CliConfigConnectionDeclaration(kind="redis", legacy={"from": "url", "type": "redis"})),
+                                   connection=CliConfigConnectionDeclaration(kind="redis", optional=True, none_label="None (the cache stays in memory)", legacy={"from": "url", "type": "redis"})),
         CliConfigSettingDefinition(key="keyPrefix", label="Key prefix", type="string", default=DEFAULT_REDIS_CACHE_KEY_PREFIX, validation=CliConfigValidation(max=200), **restart,
                                    description="Prepended to every key: <prefix><key>. Default qcli:cache:<id>: (the deployment id, QCLI_DEPLOYMENT_ID, is `default` when not set). "
                                                "Every deployment that shares this Redis needs its own"),
@@ -134,7 +134,8 @@ async def create_plugin(context: Any) -> Any:
     if client is None and not url:
         context.logger.warning("cache-redis: no Redis url (a Redis connection, the setting connection, or QCLI_CACHE_REDIS_URL): the cache stays in memory")
         missing = provider.missing_required()
-        return context.needs_configuration(missing or ["connection" if connections is not None else "url"])
+        none = connections is not None and text("connection") == "none"
+        return context.needs_configuration(["settings.connection: no connection chosen"] if none else missing or ["connection" if connections is not None else "url"])
     wanted = (getattr(context, "cache_backend", "") or os.environ.get("QCLI_CACHE_BACKEND", "")).strip().lower()
     mode = wanted if wanted in ("redis", "hybrid") else "redis" if text("mode") == "redis" else "hybrid"
     redis = RedisCacheStore(**({"client": client} if client is not None else {"url": url}), key_prefix=cache_key_prefix(text("keyPrefix"), getattr(context, "deployment_id", "") or ""))

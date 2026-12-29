@@ -30,7 +30,7 @@ def _settings() -> list[Any]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps the definitions of jobs defined at runtime; empty: the default SQL connection; None: a JSON file in the server data directory",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="definitionFiles", label="Definition files", description="Paths or globs (*, **) of *.job.yaml files, relative to the server data directory; jobs are reloaded when the files change",
                                    type="string[]", default=[], validation=CliConfigValidation(max=100)),
         CliConfigSettingDefinition(key="definitionDirectory", label="Definition directory", description="A directory whose *.job.yaml files are jobs (relative to the server data directory); empty: none",

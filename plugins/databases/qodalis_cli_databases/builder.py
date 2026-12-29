@@ -119,6 +119,13 @@ class CliDatabasesPlugin:
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("databases"):
             services.set("databases", self.databases)
+        # The databases added in code are connections under their name, however the set was added (a stored connection of that name is refused); the
+        # connections service starts after the first plugins: the set announces itself then
+        connections = getattr(getattr(server, "builder", None), "connections", None)
+        if connections is not None:
+            self.databases.announce_to(connections)
+        elif hasattr(server, "code_database_sets"):
+            server.code_database_sets.append(self.databases)
         if services is not None:
             # Each database is listed in the health list (``databases:<name>``, contract 37)
             self.databases.set_health_services(services)

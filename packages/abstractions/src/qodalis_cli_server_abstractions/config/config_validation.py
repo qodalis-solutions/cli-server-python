@@ -228,8 +228,8 @@ def validate_cli_config_value(entry: Any, value: Any) -> Optional[str]:
         if value == "":
             return None
         if value == "none":
-            declaration = getattr(entry, "connection", None)
-            return None if declaration is not None and getattr(declaration, "optional", False) else "a connection is required"
+            # ``none`` is a value of every connection setting: no connection (what the plugin did before there were connections)
+            return None
         if value == "default":
             return "must be a connection name, or empty for the default one"
         return None if CLI_CONNECTION_NAME_PATTERN.match(value) else "must be a connection name: letters, digits, _, . and - (at most 64 characters)"

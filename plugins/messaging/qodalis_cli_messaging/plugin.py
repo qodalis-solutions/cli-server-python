@@ -25,7 +25,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
     return [
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps the messages; empty: the default SQL connection; None: in memory (lost on a restart)",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
         CliConfigSettingDefinition(key="secret", label="Secret", description="Encrypts stored provider secrets and signs unsubscribe links; keep it the same across restarts",
                                    type="secret", default="", validation=CliConfigValidation(max=200)),
         CliConfigSettingDefinition(key="publicUrl", label="Public URL",

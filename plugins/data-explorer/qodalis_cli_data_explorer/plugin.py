@@ -68,7 +68,7 @@ def _settings() -> list[CliConfigSettingDefinition]:
                                    type="enum", default="auto", validation=CliConfigValidation(options=["auto", "memory", "json", "database", "off"]), **restart),
         CliConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps the saved queries (savedQueries: auto or database); empty: the default SQL connection; None: a file in the plugin data directory",
-                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, legacy={"emptyMeans": "none"})),
+                                   connection=CliConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (saved queries in a file)", legacy={"emptyMeans": "none"})),
     ]
 
 

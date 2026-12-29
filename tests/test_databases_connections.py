@@ -373,7 +373,8 @@ async def test_the_setting_definition_is_the_connection_setting_of_kind_sql_with
     first = plugin_module.settings()[0]
     assert first.type == "connection" and first.requires_restart is True
     assert first.connection.to_dict() == {
-        "kind": "sql", "legacy": {"from": "connectionString", "typeFrom": "dialect", "typeDefault": "postgres", "nameFrom": "name", "nameDefault": "main"},
+        "kind": "sql", "optional": True, "noneLabel": "None (needs a connection)",
+        "legacy": {"from": "connectionString", "typeFrom": "dialect", "typeDefault": "postgres", "nameFrom": "name", "nameDefault": "main"},
     }
 
 
