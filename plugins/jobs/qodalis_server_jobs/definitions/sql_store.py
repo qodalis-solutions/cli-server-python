@@ -41,6 +41,18 @@ def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None
     return {base: qd_table_name(base, options) for base in JOBS_TABLES}
 
 
+def _upgrade_names(names: dict[str, str], schema: Optional[str]) -> Any:
+    """The first start of 3.1: the removed permission names inside a definition (and each saved version): only the keys ``permission`` and ``permissions``."""
+    async def upgrade(db: QdSqlSession) -> None:
+        from qodalis_server_abstractions import previous_names
+        from qodalis_server_databases import rewrite_column
+
+        for base in ("JobDefinitions", "JobDefinitionVersions"):
+            await rewrite_column(db, names[base], "DefinitionJson", lambda text: previous_names.rewrite_document_text(text, ("permission", "permissions")), (), schema)
+
+    return upgrade
+
+
 def jobs_migrations(names: dict[str, str], schema: Optional[str] = None) -> Any:
     """The two tables as migrations (source ``qd-jobs``, migration ``1``)."""
 
@@ -72,7 +84,7 @@ def jobs_migrations(names: dict[str, str], schema: Optional[str] = None) -> Any:
 
     from qodalis_server_databases import QdMigration
 
-    return code_source(JOBS_MIGRATION_SOURCE, [QdMigration(id="1", name="job definition tables", up=up, down=down)]).owning(names.values())
+    return code_source(JOBS_MIGRATION_SOURCE, [QdMigration(id="1", name="job definition tables", up=up, down=down)]).owning(names.values(), _upgrade_names(names, schema))
 
 
 def _str(v: Any) -> Optional[str]:

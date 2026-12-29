@@ -142,3 +142,25 @@ async def test_config_providers_and_settings_documents_follow_the_rule(tmp_path)
     assert {"qd.connections", "acme.qcli.secrets"} <= set(rows) and "qcli.connections" not in rows
     assert json.loads(rows["qd.connections"]) == {"values": {"permissions": ["console:*"], "installers": ["dashboard:install"]}}
     conn.close()
+
+
+#: Inputs for the abstractions packages and the prefix rule of the Node server's ``previousSource`` (not in the shared fixture): the same output for the same input.
+NODE_SOURCE_CASES = [
+    ("qodalis-cli-server-abstractions", "qodalis-server-abstractions"),
+    ("@qodalis/cli-server-abstractions", "@qodalis/server-abstractions"),
+    ("@qodalis/cli-server-abstractions-extra", "@qodalis/server-abstractions-extra"),
+    ("@qodalis/cli-server-node", "@qodalis/server-node"),
+    ("@qodalis/cli-server-node-extra", "@qodalis/server-node-extra"),
+    ("qodalis-cli-server-extra", "qodalis-server-extra"),
+    ("@qodalis/cli-server-jobs", "@qodalis/cli-server-jobs"),
+    ("qodalis-cli-serverless", "qodalis-serverless"),
+    ("Qodalis.Cli", "Qodalis.Server"),
+    ("Qodalis.Cli.Plugins.Jobs", "Qodalis.Server.Plugins.Jobs"),
+    ("Qodalis.Client", "Qodalis.Client"),
+    ("x qcli/users", "x qcli/users"),
+]
+
+
+@pytest.mark.parametrize(("value", "expected"), NODE_SOURCE_CASES)
+def test_source_rule_matches_the_node_server(value, expected):
+    assert previous_names.source(value) == expected
