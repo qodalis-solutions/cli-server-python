@@ -52,6 +52,12 @@ def _table(options: QdMigrationDatabaseOptions) -> str:
     return qd_table_name("EventOutbox", QdTableNameOptions(table_prefix=options.table_prefix, tables=dict(options.tables or {}), schema=options.schema))
 
 
+async def _upgrade(db: QdSqlSession, table: str, schema: Optional[str]) -> None:
+    from .table_renames import rewrite_outbox_options
+
+    await rewrite_outbox_options(db, table, schema)  # a 3.0 row still waiting keeps its source inside OptionsJson; DataJson is the payload: never changed
+
+
 def outbox_migrations(options: QdMigrationDatabaseOptions) -> CodeSource:
     """``QdEventOutbox``: the events written in the transaction of a change and not yet relayed."""
     table = _table(options)
@@ -78,7 +84,7 @@ def outbox_migrations(options: QdMigrationDatabaseOptions) -> CodeSource:
     async def down(db: QdSqlSession) -> None:
         await db.exec(f"DROP TABLE IF EXISTS {quote_table(db.dialect, table, schema)}")
 
-    return code_source(OUTBOX_MIGRATION_SOURCE, [QdMigration(id="1", name="event outbox", up=up, down=down)]).owning([table])
+    return code_source(OUTBOX_MIGRATION_SOURCE, [QdMigration(id="1", name="event outbox", up=up, down=down)]).owning([table], lambda db: _upgrade(db, table, schema))
 
 
 class _PluginHandle:

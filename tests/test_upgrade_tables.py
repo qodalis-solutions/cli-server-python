@@ -188,7 +188,7 @@ async def test_flows_events_and_grants_that_hold_an_old_name_are_rewritten_once(
     version = conn.execute('SELECT "DefinitionJson" FROM "QdFlowVersions"').fetchone()[0]
     assert "qodalis-cli-server-plugin-" in version and '"console:*"' in version  # a filter inside the definition is author text
     assert conn.execute('SELECT "Source" FROM "QdScheduledEvents"').fetchone()[0] == "qd/core"
-    assert conn.execute('SELECT "OptionsJson" FROM "QdEventOutbox"').fetchone()[0] == '{"source":"qodalis-cli-server-plugin-jobs"}'  # options are not touched
+    assert conn.execute('SELECT "OptionsJson" FROM "QdEventOutbox"').fetchone()[0] == '{"source":"qodalis-server-plugin-jobs"}'  # only the source key follows
     assert '"console:install"' in conn.execute('SELECT "Data" FROM "QdConfig" WHERE "Provider" = \'custom\'').fetchone()[0]
     first = [line for line in conn.iterdump() if "QdMigrationRuns" not in line]
     await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
@@ -206,4 +206,45 @@ async def test_status_and_runs_only_read_and_do_not_rename_a_3_0_0_database(tmp_
     assert any(t.startswith("Qcli") for t in tables(conn)) and not any(t.startswith("Qd") for t in tables(conn))
     await runner.up(QdMigrationRunOptions(trigger="startup", wait=True))
     assert not any(t.startswith("Qcli") for t in tables(conn))
+    conn.close()
+
+
+async def test_a_waiting_outbox_row_keeps_everything_but_its_source_key(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    now = "2026-12-28T10:00:00.000Z"
+    options = '{"delayMs":5,"source":"qcli/users","note":"qcli/users","nested":{"source":"qcli/x"}}'
+    conn.execute('INSERT INTO "QcliEventOutbox" ("Id","Type","DataJson","AudienceJson","OptionsJson","CreatedAt") VALUES (\'o2\',\'t\',\'{"source":"qcli/users"}\',\'{}\',?,?)', (options, now))
+    conn.execute('INSERT INTO "QcliEventOutbox" ("Id","Type","DataJson","AudienceJson","OptionsJson","CreatedAt") VALUES (\'o3\',\'t\',\'{}\',\'{}\',?,?)', ('not json "source" qcli/', now))
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    rows = dict(conn.execute('SELECT "Id", "OptionsJson" FROM "QdEventOutbox"').fetchall())
+    assert rows["o2"] == '{"delayMs":5,"source":"qd/users","note":"qcli/users","nested":{"source":"qcli/x"}}'
+    assert rows["o3"] == 'not json "source" qcli/'
+    assert conn.execute('SELECT "DataJson" FROM "QdEventOutbox" WHERE "Id" = \'o2\'').fetchone()[0] == '{"source":"qcli/users"}'
+    conn.close()
+
+
+async def test_a_config_section_under_both_provider_ids_keeps_the_new_one_and_drops_the_old(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    now = "2026-12-28T10:00:00.000Z"
+    conn.execute('INSERT INTO "QcliConfig" VALUES (\'qd.secrets\',\'items\',9,\'{"new":"1"}\',?)', (now,))
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    rows = conn.execute('SELECT "Provider","Section","Version","Data" FROM "QdConfig" WHERE "Section" = \'items\' ORDER BY "Provider"').fetchall()
+    assert rows == [("qd.data-sources", "items", 1, '{"item.main":"{}"}'), ("qd.secrets", "items", 9, '{"new":"1"}')]
+    assert not conn.execute('SELECT 1 FROM "QdConfig" WHERE "Provider" LIKE \'qcli.%\'').fetchall()
+    conn.close()
+
+
+async def test_job_definitions_and_versions_get_new_permission_names_by_key_only_and_once(tmp_path):
+    conn = database(written_by_3_0_0(tmp_path))
+    now = "2026-12-28T10:00:00.000Z"
+    definition = '{"name":"j","permission":"dashboard:install","permissions":["dashboard:*","jobs:read"],"event":"dashboard:x","command":"echo dashboard:install"}'
+    conn.execute('INSERT INTO "QcliJobDefinitions" ("Name","DefinitionJson","Revision","Version","CreatedAt","UpdatedAt") VALUES (\'j\',?,1,1,?,?)', (definition, now, now))
+    conn.execute('INSERT INTO "QcliJobDefinitionVersions" ("Name","Version","DefinitionJson","SavedAt") VALUES (\'j\',1,?,?)', (definition, now))
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    expected = '{"name":"j","permission":"console:install","permissions":["console:*","jobs:read"],"event":"dashboard:x","command":"echo dashboard:install"}'
+    assert conn.execute('SELECT "DefinitionJson" FROM "QdJobDefinitions"').fetchone()[0] == expected
+    assert conn.execute('SELECT "DefinitionJson" FROM "QdJobDefinitionVersions"').fetchone()[0] == expected
+    first = [line for line in conn.iterdump() if "QdMigrationRuns" not in line]
+    await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert [line for line in conn.iterdump() if "QdMigrationRuns" not in line] == first
     conn.close()

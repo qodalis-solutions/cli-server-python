@@ -34,7 +34,7 @@ from .controller import create_databases_router
 from .commands import CliDatabasesCommandProcessor
 from .table_renames import (
     QdTableRenameConflict, rename_old_prefix_tables, rewrite_column, rewrite_config_provider_ids, rewrite_event_types, rewrite_history_sources,
-    rewrite_origin_sources, rewrite_stored_documents, rewrite_stored_sources,
+    rewrite_origin_sources, rewrite_outbox_options, rewrite_stored_documents, rewrite_stored_sources,
 )
 from .dialects import (
     adopt_legacy_table,
@@ -98,6 +98,7 @@ __all__ = [
     "rewrite_config_provider_ids",
     "rewrite_history_sources",
     "rewrite_origin_sources",
+    "rewrite_outbox_options",
     "rewrite_stored_documents",
     "rewrite_event_types",
     "rewrite_column",

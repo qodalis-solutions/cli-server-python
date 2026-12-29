@@ -17,7 +17,7 @@ from .dialects import TRANSACTION, quote_ident, quote_table, rename_table, table
 
 __all__ = [
     "QdTableRenameConflict", "rename_old_prefix_tables", "rewrite_column", "rewrite_config_provider_ids", "rewrite_event_types", "rewrite_history_sources",
-    "rewrite_origin_sources", "rewrite_stored_documents", "rewrite_stored_sources",
+    "rewrite_origin_sources", "rewrite_outbox_options", "rewrite_stored_documents", "rewrite_stored_sources",
 ]
 
 
@@ -184,10 +184,15 @@ async def rewrite_stored_documents(db: QdSqlSession, table: str, columns: Sequen
     return sum([await rewrite_column(db, table, column, previous_names.rewrite_document_text, _DASHBOARD_LIKE, schema) for column in columns])
 
 
+async def rewrite_outbox_options(db: QdSqlSession, table: str, schema: Optional[str] = None) -> int:
+    """Rewrites the ``source`` key of the ``OptionsJson`` of the outbox rows still waiting (the options are parsed, nothing else in them changes)."""
+    return await rewrite_column(db, table, "OptionsJson", previous_names.rewrite_options_source, ('%"source"%',), schema)
+
+
 async def rewrite_config_provider_ids(db: QdSqlSession, table: str, schema: Optional[str] = None) -> int:
     """Moves the settings stored under a provider id of 3.0.0 (``qcli.secrets``, ``qcli.data-sources``, ``qcli.connections``) to the new id (``qd.<x>``) in a
     config table (``Provider``, ``Section``), so the vault, its mounts and the data sources are found.  A section that already exists under the new id
-    is left (nothing is merged)."""
+    has the new one win: the old row is removed (nothing is merged)."""
     if not await table_exists(db, table, schema):
         return 0
     d = db.dialect
@@ -197,8 +202,11 @@ async def rewrite_config_provider_ids(db: QdSqlSession, table: str, schema: Opti
     for row in await db.query(f"SELECT {p} AS p, {s} AS s FROM {t} WHERE {p} LIKE ?", [previous_names.CONFIG_PROVIDER_PREFIX + "%"]):
         old, section = row["p"], row["s"]
         new = previous_names.config_provider(old)
-        if new == old or await db.query(f"SELECT 1 AS x FROM {t} WHERE {p} = ? AND {s} = ?", [new, section]):
+        if new == old:
             continue
-        await db.query(f"UPDATE {t} SET {p} = ? WHERE {p} = ? AND {s} = ?", [new, old, section])
+        if await db.query(f"SELECT 1 AS x FROM {t} WHERE {p} = ? AND {s} = ?", [new, section]):
+            await db.query(f"DELETE FROM {t} WHERE {p} = ? AND {s} = ?", [old, section])
+        else:
+            await db.query(f"UPDATE {t} SET {p} = ? WHERE {p} = ? AND {s} = ?", [new, old, section])
         moved += 1
     return moved
