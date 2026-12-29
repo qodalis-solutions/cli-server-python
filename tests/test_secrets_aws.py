@@ -149,7 +149,7 @@ class TestTheAwsSecretsManagerBackend:
         assert backend.id == AWS_BACKEND_ID == "aws-secrets-manager"
         assert backend.capabilities.to_dict() == {"write": True, "versions": True, "list": True}
         by = {s.key: s for s in backend.settings}
-        assert list(by) == ["region", "accessKeyId", "secretAccessKey", "sessionToken", "namePrefix", "endpoint"]
+        assert list(by) == ["region", "accessKeyId", "useServerCredentials", "secretAccessKey", "sessionToken", "namePrefix", "endpoint"]
         assert by["secretAccessKey"].type == "secret" and by["sessionToken"].type == "secret"
         assert by["region"].validation.required is True and by["region"].placeholder == "eu-north-1" and by["endpoint"].advanced is True
         assert [s.key for s in aws_setting_definitions()] == list(by)
@@ -165,7 +165,7 @@ class TestTheAwsSecretsManagerBackend:
         assert ACCESS not in str(e.value)
         f = fake()
         f.add("one", string="plain-text-value")
-        via_env = connect(f, {"accessKeyId": None, "secretAccessKey": None}, None, {"AWS_ACCESS_KEY_ID": ACCESS, "AWS_SECRET_ACCESS_KEY": SECRET, "AWS_SESSION_TOKEN": SESSION})
+        via_env = connect(f, {"accessKeyId": None, "secretAccessKey": None, "useServerCredentials": True}, None, {"AWS_ACCESS_KEY_ID": ACCESS, "AWS_SECRET_ACCESS_KEY": SECRET, "AWS_SESSION_TOKEN": SESSION})
         assert [i.name for i in await via_env.list("")] == ["one"]
         assert f.state["session_seen"] == SESSION
 

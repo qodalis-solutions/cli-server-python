@@ -173,6 +173,12 @@ async def build_restore(view: Any, items: list[dict[str, Any]], by: str, comment
         key = secret_key(str(item["name"]), item.get("environment"))
         type_ = item.get("type")
         type_ = "text" if type_ is None else type_
+        # A file is a document anyone can edit: what is not text where text belongs is a row that cannot be written, never a crash
+        odd = ("description must be text" if item.get("description") is not None and not isinstance(item.get("description"), str) else None) or (
+            "owner must be text" if item.get("owner") is not None and not isinstance(item.get("owner"), str) else None)
+        if odd:
+            plan.rows.append({"name": str(item["name"]), **({"environment": environment} if environment else {}), "action": "invalid", "reason": odd, "type": "text", "fields": []})
+            continue
         raw_fields = item.get("fields")
         fields = raw_fields if isinstance(raw_fields, dict) else {}
         more: dict[str, Any] = {}

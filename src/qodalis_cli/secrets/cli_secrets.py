@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import functools
 import re
 import time
@@ -70,6 +71,8 @@ _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?
 _DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
 #: The record that holds the rules of the root folder (everything), kept among the folder records under this internal path.
 SECRET_ROOT_FOLDER = "$root"
+#: The folder record that holds the journal of a folder rename that is under way.
+_RENAME_JOURNAL = "$rename-journal"
 _NAME_MESSAGE = "a secret name is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all), or a first-round name with letters, digits and _ . : -"
 
 
@@ -231,10 +234,47 @@ class CliSecrets:
             self._warn_generated()
         elif self._keys.source == "none" and self._store.shared:
             self._logger.warning("secrets: no master key (QCLI_SECRETS_KEY): the vault holds nothing and writes to it are refused")
+        await self._recover_rename()
         await self._load(False)
         self.stop()
         if self._store.shared:
             self._task = asyncio.ensure_future(self._refresh_loop())
+
+    async def _recover_rename(self) -> None:
+        """A folder rename writes its journal first (a folder record at :data:`_RENAME_JOURNAL`): while it says ``writing`` the new names are not all there and the
+        old ones are untouched, so a restart removes the new ones; once it says ``deleting`` the new names are complete and a restart removes the old ones.
+        Either way the folder ends under one name only."""
+        store = self._store
+        if not store.folders_supported:
+            return
+        entry = next((f for f in await store.list_folders() if f["path"] == _RENAME_JOURNAL), None)
+        if entry is None:
+            return
+        try:
+            data = json.loads(entry.get("description") or "{}")
+        except ValueError:
+            data = {}  # an unreadable journal says nothing to undo
+        if not isinstance(data, dict):
+            data = {}
+        forward = data.get("phase") == "deleting"
+        keys = data.get("olds" if forward else "news") or []
+        folders = data.get("oldFolders" if forward else "newFolders") or []
+        if data.get("phase") == "writing" or forward:
+            for key in keys:
+                try:
+                    await store.delete(key)
+                except Exception as err:  # noqa: BLE001
+                    self._logger.warning(f"secrets: could not clean up {key} after an interrupted rename: {err}")
+            for path in folders:
+                try:
+                    await store.delete_folder(path)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._logger.warning(
+                f"secrets: a folder rename was interrupted and has been {'completed' if forward else 'undone'}"
+                f"{'' if forward else '; settings that were already rewritten may still name the new folder'}"
+            )
+        await store.delete_folder(_RENAME_JOURNAL)
 
     async def _refresh_loop(self) -> None:
         while True:
@@ -265,7 +305,7 @@ class CliSecrets:
 
     async def _load(self, notify: bool) -> None:
         stored = await self._store.list()
-        folders = {f["path"]: f for f in (await self._store.list_folders() if self._store.folders_supported else [])}
+        folders = {f["path"]: f for f in (await self._store.list_folders() if self._store.folders_supported else []) if f["path"] != _RENAME_JOURNAL}
         records: dict[str, CliSecretRecord] = {}
         values: dict[str, str] = {}
         for record in stored:
@@ -1520,6 +1560,9 @@ class CliSecrets:
             nxt = self._settled(replace(record, format=2, history=history or None))
             await self._store.put(nxt, record.version)
             self._records[name] = nxt
+            self._emit(name, "set", nxt.owner, nxt.managed)
+            if self._publish is not None:
+                self._publish(name, "set", "metadata")
 
         await self._write(run)
 
@@ -1779,6 +1822,18 @@ class CliSecrets:
         done: list[CliSecretRecord] = []
         done_folders: list[str] = []
         undos: list[Callable[[], Awaitable[None]]] = []
+        journaled = self._store.folders_supported
+
+        async def write_journal(phase: str) -> None:
+            if not journaled:
+                return
+            await self._store.put_folder({
+                "path": _RENAME_JOURNAL, "rules": [], "inherit": True,
+                "description": json.dumps({
+                    "phase": phase, "olds": [_key_of(p[0]) for p in plans], "news": [_key_of(p[1]) for p in plans],
+                    "oldFolders": [f["path"] for f in moving_folders], "newFolders": [renamed(f["path"]) for f in moving_folders],
+                }, separators=(",", ":")),
+            })
 
         async def rollback() -> None:
             for undo in reversed(undos):
@@ -1799,9 +1854,16 @@ class CliSecrets:
                     await self._store.delete_folder(path)
                 except Exception:  # noqa: BLE001
                     pass
+            if journaled:
+                try:
+                    await self._store.delete_folder(_RENAME_JOURNAL)
+                except Exception:  # noqa: BLE001
+                    pass
 
         references: dict[str, Any] = {"updated": 0}
         try:
+            # First on record: a restart that finds this knows what a half-done rename has to undo
+            await write_journal("writing")
             for _, nxt in plans:
                 await self._store.put(nxt, 0)
                 done.append(nxt)
@@ -1821,6 +1883,8 @@ class CliSecrets:
                 references["updated"] = references["updated"] + result["updated"]
                 if result.get("kind"):
                     references[result["kind"]] = references.get(result["kind"], 0) + result["updated"]
+            # From here on the new names are complete: a restart finishes by removing the old ones
+            await write_journal("deleting")
         except BaseException:
             await rollback()
             raise
@@ -1835,6 +1899,11 @@ class CliSecrets:
                 await self._store.delete_folder(f["path"])
             except Exception as err:  # noqa: BLE001
                 self._logger.warning(f"secrets: could not remove the folder {f['path']} after the rename: {err}")
+        if journaled:
+            try:
+                await self._store.delete_folder(_RENAME_JOURNAL)
+            except Exception:  # noqa: BLE001
+                pass
         for record, nxt in plans:
             self._records.pop(_key_of(record), None)
             self._values.pop(_key_of(record), None)
