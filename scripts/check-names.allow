@@ -26,6 +26,7 @@ tests/fixtures/2026-12-28-connections-and-secrets-vectors.json
 tests/fixtures/3.0.0/**
 tests/test_node_written_files.py
 tests/test_parity_python_written.py
+tests/test_secrets_transfer_pure.py
 # Vector files that are byte-identical copies of the specs in web-cli (they still hold /qcli/ paths until that repository is renamed)
 tests/fixtures/identity/2026-12-23-identity-vectors.json
 tests/fixtures/mcp-data-tools.json
