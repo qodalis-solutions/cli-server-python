@@ -23,6 +23,7 @@ from qodalis_cli.connections.connection_upgrade import upgrade_plugin_settings
 from qodalis_cli.secrets.cli_secrets import CliSecrets
 from qodalis_cli.secrets.secret_key import load_secret_keys
 from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
+from qodalis_cli.server_plugins.cli_server_plugins import server_existed_before
 from qodalis_cli_cache_redis import plugin as cache_redis_entry
 from qodalis_cli_content import plugin as content_entry
 from qodalis_cli_data_explorer import plugin as data_explorer_entry
@@ -217,6 +218,7 @@ def sql_states(dir_: str, row: tuple) -> list[tuple[str, dict[str, Any], dict[st
     nothing = "main|main" if old == "main" else "none|"
     return [
         ("nothing configured", {**base, "settings": {**quiet}}, {}, nothing),
+        ("in memory: no data folder, nothing stored (the server existed)", {"connections": dbs, "settings": {**quiet, "unrelated": {"x": 1}}}, {}, nothing),
         ("nothing but another setting stored", {**base, "settings": {**quiet, provider: {**other_stored}}}, {}, nothing),
         ("a stored name", {**base, "settings": {**quiet, provider: {key: "b"}}}, {}, "b|b"),
         ("a stored none", {**base, "settings": {**quiet, provider: {key: "none"}}}, {}, "none|"),
@@ -605,6 +607,102 @@ async def test_the_defaults_are_chosen_once_after_the_upgrade_a_later_connection
     await r.connections.create(CliConnectionInput(name="two", type="sqlite", settings={"file": file(dir_, "two.db")}), promote=False)
     # settled: the same call now promotes like any create (a plugin installed later converting its old settings)
     assert r.connections.default_of("sql").name == "one"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# Whether a plugin predates connections is decided for the whole server
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+def test_a_data_folder_that_did_not_exist_is_empty_or_holds_only_what_the_feature_writes_is_fresh_any_other_file_means_the_server_existed(dir_):
+    d = file(dir_, "snap")
+    assert server_existed_before(d) is False
+    os.mkdir(d)
+    assert server_existed_before(d) is False
+    for f in ("connections.json", "secrets.json", "secrets.key", "secrets-usage.json"):
+        with open(os.path.join(d, f), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+    assert server_existed_before(d) is False
+    with open(os.path.join(d, "plugin-settings.json"), "w", encoding="utf-8") as fh:
+        fh.write("{}")
+    assert server_existed_before(d) is True
+
+
+async def test_a_fresh_server_every_plugin_is_new_and_nothing_the_feature_wrote_can_make_the_next_start_see_an_existing_one(dir_, servers):
+    def start():
+        def configure(b):
+            b.add_plugin(databases_entry, {})
+            b.add_plugin(messaging_entry, {})
+
+        return boot(dir_, servers, configure)
+
+    cli = await start()
+    await admin_creates(cli, dir_, 0)
+    for n in range(2):
+        cli = await restart(servers, start)
+        assert opened(cli) == ["later-sql"], f"start {n + 2}"
+        assert stored_settings(dir_, "messaging").get("database", "") == ""
+    assert server_existed_before(dir_) is True
+
+
+async def test_an_existing_server_an_in_memory_plugin_stays_in_memory_for_good_the_marker_is_written_after_the_settle_step(dir_, servers):
+    seed(dir_, settings={"unrelated": {"x": 1}}, connections=[sqlite(dir_, "a")])
+
+    def start():
+        def configure(b):
+            b.add_plugin(databases_entry, {})
+            b.add_plugin(messaging_entry, {})
+
+        return boot(dir_, servers, configure)
+
+    cli = await start()
+    assert stored_settings(dir_, "messaging").get("database") == "none"
+    with open(file(dir_, "connections.json"), encoding="utf-8") as f:
+        assert any(e.startswith("era:") for e in json.load(f)["upgraded"])
+    await admin_creates(cli, dir_, 0)
+    again = await restart(servers, start)
+    assert opened(again) == []
+    assert stored_settings(dir_, "messaging").get("database") == "none"
+
+
+async def test_a_plugin_first_seen_after_the_marker_is_new_empty_recorded(dir_, servers):
+    seed(dir_, settings={"unrelated": {"x": 1}})
+    cli = await boot(dir_, servers, lambda b: b.add_plugin(databases_entry, {}))
+    await admin_creates(cli, dir_, 0)
+    cli = await restart(servers, lambda: start_with(dir_, servers, messaging_entry))
+    assert opened(cli) == ["later-sql"]
+    assert stored_settings(dir_, "messaging").get("database", "") == ""
+    assert "messaging" in cli.builder.connections.upgraded()
+
+
+async def test_a_stop_before_the_marker_repeats_the_decision_and_a_fresh_server_stays_fresh(dir_):
+    # existing server: the start wrote the upgrade record of one plugin and stopped before the settle step
+    seed(dir_, settings={"unrelated": {"x": 1}})
+    first = CliConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
+    await first.start()
+    assert first.decide_era(server_existed_before(dir_)) is True
+    await first.mark_upgraded("messaging")
+    first.stop()
+    assert server_existed_before(dir_) is True
+    second = CliConnections(store=JsonFileConnectionStore(file(dir_, "connections.json")), secrets=None, logger=LOGGER, data_dir=dir_)
+    await second.start()
+    assert second.decide_era(server_existed_before(dir_)) is True
+    second.stop()
+    # fresh server: the first write carries the marker; what the stopped start wrote of the feature does not matter
+    fresh = file(dir_, "fresh-dir")
+    os.mkdir(fresh)
+    f1 = CliConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
+    await f1.start()
+    assert f1.decide_era(server_existed_before(fresh)) is False
+    await f1.mark_upgraded("messaging")
+    f1.stop()
+    with open(os.path.join(fresh, "secrets.key"), "w", encoding="utf-8") as fh:
+        fh.write("k")
+    assert server_existed_before(fresh) is False
+    f2 = CliConnections(store=JsonFileConnectionStore(os.path.join(fresh, "connections.json")), secrets=None, logger=LOGGER, data_dir=fresh)
+    await f2.start()
+    assert f2.decide_era(server_existed_before(fresh)) is False
+    f2.stop()
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------

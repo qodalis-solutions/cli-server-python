@@ -16,6 +16,7 @@ import pytest
 from qodalis_cli import CliServerOptions, create_cli_server
 from qodalis_cli.connections import CliConnections, JsonFileConnectionStore
 from qodalis_cli.connections.connection_upgrade import upgrade_plugin_settings
+from qodalis_cli.server_plugins.cli_server_plugins import server_existed_before
 from qodalis_cli.secrets.cli_secrets import CliSecrets
 from qodalis_cli.secrets.secret_key import load_secret_keys
 from qodalis_cli.secrets.secret_stores import JsonFileSecretStore
@@ -149,6 +150,27 @@ DB = sections_of([{
         {"key": "migrationsFolder", "type": "string"},
     ],
 }])
+
+
+ERA_CASES = VECTORS["upgrade"]["eraCases"]["cases"]
+
+
+@pytest.mark.parametrize("n", range(len(ERA_CASES)))
+async def test_vectors_the_server_level_era_decision(n, dir_):
+    c = ERA_CASES[n]
+    root = os.path.join(dir_, "era")
+    if c["serverFiles"] is not None:
+        os.makedirs(root, exist_ok=True)
+        for name in c["serverFiles"]:
+            with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+                f.write("{}" if name.endswith(".json") else "")
+    store = os.path.join(dir_, "era-connections.json")
+    with open(store, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "items": [], "defaults": {}, "upgraded": ["format:2", "era:2026-12-29T00:00:00.000Z"] if c["markerRecorded"] else []}, f)
+    connections = CliConnections(store=JsonFileConnectionStore(store), secrets=None, logger=Logs().logger, data_dir=root)
+    await connections.start()
+    assert connections.decide_era(server_existed_before(root)) is c["expectedExisted"]
+    connections.stop()
 
 
 def args(r, provider, logs, dir_, **extra):
