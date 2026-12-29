@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "id": "vault-demo",
+      "path": "vault",
+      "backend": "hashicorp",
+      "description": "The demo HashiCorp Vault",
+      "settings": {
+        "address": "https://vault.demo.local:8200",
+        "mount": "secret"
+      },
+      "secrets": {},
+      "refreshSeconds": 300,
+      "maxStaleSeconds": 3600,
+      "readOnly": true,
+      "version": 1,
+      "createdAt": "2026-12-29T10:00:00.000Z",
+      "updatedAt": "2026-12-29T10:00:00.000Z"
+    }
+  ],
+  "meta": {}
+}

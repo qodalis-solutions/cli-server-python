@@ -291,7 +291,7 @@ logs in its lists.
 
 The Qodalis Console's Jobs page is the module `@qodalis/console-module-jobs` (formerly
 `@qodalis/cli-dashboard-module-jobs`), embedded in this package (`qodalis_server_jobs/console`, copied at build by
-`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+`scripts/copy_console.py` from the sibling `qodalis-console` repo, else the npm package
 under either name) and served at `/qd/modules/jobs`, outside the API, when the plugin is mounted; it is listed as a
 Console extension (permission `jobs:read`), with cards on the Overview (`widgets`: `overview`), entries in the command
 palette (`palette`) and a search (`/?q=`). `QdJobsBuilder().set_console_dir(path)` serves another build,

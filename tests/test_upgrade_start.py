@@ -26,7 +26,7 @@ from qodalis_server.upgrade import (
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "fixtures" / "upgrade" / "old-variables.json"
-WRITTEN = Path(__file__).parent / "fixtures" / "python-written"
+WRITTEN = Path(__file__).parent / "fixtures" / "3.0.0" / "python-written"
 
 
 def test_the_list_is_the_shared_fixture():

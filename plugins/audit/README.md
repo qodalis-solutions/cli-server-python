@@ -85,7 +85,7 @@ everything (the default implementation keeps everything and returns 0).
 
 The Qodalis Console's Audit page is the module `@qodalis/console-module-audit` (formerly
 `@qodalis/cli-dashboard-module-audit`), embedded in this package (`qodalis_server_audit/console`, copied at build by
-`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+`scripts/copy_console.py` from the sibling `qodalis-console` repo, else the npm package
 under either name) and served at `/qd/modules/audit`, outside the API, when the plugin is mounted; it is listed as a
 Console extension (permission `audit:read`), with a search (`/?q=`); the audit plugin that serves the log serves it,
 once per server. `QdAuditBuilder().set_console_dir(path)` serves another build, `set_console_dir(False)` leaves the

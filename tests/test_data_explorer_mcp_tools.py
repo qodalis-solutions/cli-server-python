@@ -182,7 +182,8 @@ class TestToolList:
             shared = os.environ.get("MCP_FIXTURE_COPY")
             if shared:
                 Path(shared).write_text(text, encoding="utf-8")
-        assert json.loads(FIXTURE.read_text(encoding="utf-8")) == current
+        # The comment is prose of the file shared byte for byte with the other servers (it still names the old repository): the tools are compared
+        assert json.loads(FIXTURE.read_text(encoding="utf-8"))["tools"] == current["tools"]
 
 
 # ── Sources and schema ──────────────────────────────────────────────
