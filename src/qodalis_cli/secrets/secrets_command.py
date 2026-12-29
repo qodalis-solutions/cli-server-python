@@ -106,12 +106,24 @@ async def _audit(options: CliSecretsApiOptions, event: str, details: str) -> Non
         pass
 
 
+async def _audit_now(options: CliSecretsApiOptions, event: str, details: str) -> bool:
+    """Writes the entry and waits; false when the audit store refused it (the caller then returns nothing)."""
+    if options.audit is None:
+        return True
+    caller = get_cli_caller()
+    try:
+        await options.audit(secret_audit_entry(event, getattr(caller, "user_name", None) or "anonymous", details))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _vault_error(out: CliOutput, err: BaseException) -> int:
     """The error of the vault as one line."""
     return _fail(out, str(err))
 
 
-def _name_of(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional[str]:
+def _name_of(command: CliProcessCommand, out: CliOutput, usage: str, allow_env: bool = True) -> Optional[str]:
     positionals = get_positionals(command)
     name = _text(command, "name") or (positionals[0] if positionals else None)
     if not name:
@@ -120,7 +132,11 @@ def _name_of(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional
     if not is_valid_secret_name(name):
         _fail(out, f"{_printable(name)} is not a valid secret name")
         return None
-    return secret_key(name, _env_arg(command))
+    env = _env_arg(command)
+    if env is not None and not allow_env:
+        _fail(out, "rules belong to the secret, not to one of its environments")
+        return None
+    return secret_key(name, env)
 
 
 def _env_arg(command: CliProcessCommand) -> Optional[str]:
@@ -527,10 +543,19 @@ class SecretsRevealProcessor(_SecretsProcessor):
         info = await _view(options).describe(name)
         if info is None:
             return _fail(out, f"no secret {_printable(name)}")
+        if not _view(options).can(name, "reveal"):
+            return _fail(out, f"you may not reveal {_printable(split_secret_key(name)['name'])}")
+        limit = options.reveal_limit
+        if limit is not None:
+            caller = get_cli_caller()
+            if limit.reserve(getattr(caller, "user_name", None) or "anonymous") is None:
+                return _fail(out, "too many reveals: wait a moment")
         value = await _view(options).get(name, field, True)
         if value is None:
             return _fail(out, f"{_printable(name)} has no field {_printable(field)}" if info.readable else f"{_printable(name)} cannot be read with this server's keys (it needs {info.kid})")
-        await _audit(options, "secrets.reveal", f"{name}{f'#{field}' if field else ''}: {reason}")
+        # The value leaves only when the reveal is on record
+        if not await _audit_now(options, "secrets.reveal", f"{name}{f'#{field}' if field else ''}: {reason}"):
+            return _fail(out, "the reveal could not be audited, so the value is not returned")
         if _flag(command, "json"):
             out.text(json.dumps({"value": value}, ensure_ascii=False, separators=(",", ":")))
         else:
@@ -938,7 +963,7 @@ class SecretsRulesProcessor(_SecretsProcessor):
     parameters = [_NAME, *_RULE_PARAMS, _JSON]
 
     async def run(self, command: CliProcessCommand, out: CliOutput, options: CliSecretsApiOptions) -> int:
-        name = _name_of(command, out, "secrets rules <name> [--rule kind:id=actions] [--clear] [--no-inherit]")
+        name = _name_of(command, out, "secrets rules <name> [--rule kind:id=actions] [--clear] [--no-inherit]", False)
         if not name:
             return 1
         rules = _parse_rules(command, out)
@@ -977,6 +1002,7 @@ class SecretsAccessProcessor(_SecretsProcessor):
     description = "Who can do what with a secret: the rules that apply, or --check <kind:id> --action <action> for one subject"
     required_permissions = [SECRETS_READ]
     parameters = [
+        _ENV,
         _NAME,
         CliCommandParameterDescriptor("check", "Ask for one subject: user:ann, group:dev, token:<id>, plugin:<id>, flow:<id>", False, "string"),
         CliCommandParameterDescriptor("action", f"The action asked about: {', '.join(CLI_SECRET_ACTIONS)} (default read)", False, "string"),
@@ -1160,6 +1186,9 @@ class SecretsExportProcessor(_SecretsProcessor):
             return _fail(out, "there is nothing to export")
         plain = _json_text({"format": 1, "exportedAt": iso_of_ms(time.time() * 1000), "items": items})
         file = await seal_export_file(plain, passphrase)
+        details = f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history else ''}"
+        if not await _audit_now(options, "secrets.export", details):
+            return _fail(out, "the export could not be audited, so the file is not written")
         os.makedirs(directory, mode=0o700, exist_ok=True)
         day = time.strftime("%Y-%m-%d", time.gmtime())
         name = f"secrets-{day}.qcli"
@@ -1170,7 +1199,6 @@ class SecretsExportProcessor(_SecretsProcessor):
         fd = os.open(os.path.join(directory, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(file)
-        await _audit(options, "secrets.export", f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history else ''}")
         if _flag(command, "json"):
             out.text(_json_text({"count": len(items), "skipped": skipped, "file": name}))
         else:

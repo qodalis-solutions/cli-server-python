@@ -97,6 +97,8 @@ class CliSecretsApiOptions:
     #: Set by :func:`create_secrets_router`: the limits of exports and of tries at opening a file, shared with the commands: ``{"exports": ActorRateLimit, "openings": ActorRateLimit}``
     #: (take a slot with ``reserve(actor)``, ``retry_after_ms(actor)`` says how long to wait).
     transfer_limits: Optional[dict[str, ActorRateLimit]] = None
+    #: Set by :func:`create_secrets_router`: the reveal limit of the routes, shared with the ``secrets reveal`` command.
+    reveal_limit: Optional[ActorRateLimit] = None
     #: The external backends' mounts (spec 1b.8); without it the mount routes answer 404 and the overview lists none.
     mounts: Any = None
     #: The limit of the mount test routes per caller (default 10 a minute), like the connection tests: ``{"max": n, "window_ms": ms}``.
@@ -202,6 +204,7 @@ def create_secrets_router(options: CliSecretsApiOptions) -> APIRouter:
     secrets = options.secrets
     limit = options.reveal_rate_limit or {"max": 30, "window_ms": 60_000}
     reveals = ActorRateLimit(limit["max"], limit["window_ms"])
+    options.reveal_limit = reveals
     # At most 3 exports an hour per person (spec 1b.7) and 20 tries an hour at opening a file (a passphrase cannot be guessed here)
     export_limit = options.export_rate_limit
     exports = ActorRateLimit(export_limit["max"] if export_limit else 3, export_limit["window_ms"] if export_limit else 3_600_000)
