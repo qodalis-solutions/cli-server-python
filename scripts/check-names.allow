@@ -1,0 +1,41 @@
+# Files that may hold an old name (qcli, cli-server, Qodalis.Cli, qodalis_cli), one glob per line, and why.  Everything else fails scripts/check-names.py.
+
+# The rename itself: the codemod, its mapping and the identifier lists of 3.0.0 / the removed names
+scripts/rename-qd/**
+# The upgrade from 3.0.0 reads the old names on purpose (variables, tables, folders, keys, packages, entry-point group); its tests and the 3.0.0 database build on them
+src/qodalis_server/upgrade/**
+fixtures/upgrade/**
+tests/fixtures/upgrade/**
+tests/test_upgrade_*.py
+plugins/databases/qodalis_server_databases/table_renames.py
+plugins/databases/qodalis_server_databases/runner.py
+plugins/databases/qodalis_server_databases/sources.py
+plugins/events-database/qodalis_server_events_database/transport.py
+plugins/config-redis/qodalis_server_config_redis/redis_config_store.py
+plugins/config-redis/tests/test_config_redis_upgrade.py
+packages/abstractions/src/qodalis_server_abstractions/table_names.py
+src/qodalis_server/server_plugins/qd_server_plugins.py
+# The changelog names the old packages, routes and variables in its upgrade table
+CHANGELOG.md
+# Frozen: bytes that 3.0.0 wrote into the stored data (secrets AAD, messaging scrypt salt, default content salt); changing them makes stored data unreadable
+src/qodalis_server/secrets/secret_crypto.py
+plugins/messaging/qodalis_server_messaging/service.py
+plugins/content/qodalis_server_content/common.py
+tests/fixtures/2026-12-28-connections-and-secrets-vectors.json
+# Files 3.0.0 wrote (all three servers): kept as they were, the first-start tests read them
+tests/fixtures/3.0.0/**
+tests/test_node_written_files.py
+tests/test_parity_python_written.py
+# Vector files that are byte-identical copies of the specs in web-cli (they still hold /qcli/ paths until that repository is renamed)
+tests/fixtures/identity/2026-12-23-identity-vectors.json
+tests/fixtures/mcp-data-tools.json
+tests/fixtures/output-v2-vectors.json
+# Names of packages of other projects: the web CLI plugins @qodalis/cli-server-*, and the lock files of the npm packages the Console is installed from
+README.md
+plugins/admin/README.md
+plugins/jobs/README.md
+plugins/admin/package-lock.json
+plugins/portal/package-lock.json
+# The check itself
+scripts/check-names.py
+scripts/check-names.allow

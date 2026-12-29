@@ -23,7 +23,7 @@ from qodalis_server_abstractions import QdSecretPut
 
 from .test_connections_core import Log
 
-FIXTURES = Path(__file__).parent / "fixtures" / "node-written"
+FIXTURES = Path(__file__).parent / "fixtures" / "3.0.0" / "node-written"
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
 NOW_MS = 1_798_538_400_000  # 2026-12-29T10:00:00Z, the clock of the script
 

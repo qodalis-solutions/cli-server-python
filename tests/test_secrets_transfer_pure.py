@@ -84,3 +84,13 @@ async def test_a_wrong_passphrase_a_changed_byte_another_format_and_rubbish_are_
         else:
             raise AssertionError(label)
     assert messages == {"invalid_export_file|the file cannot be opened: the passphrase is wrong or the file is damaged"}
+
+
+async def test_an_export_file_of_3_0_0_named_qcli_opens_and_the_extension_is_not_looked_at():
+    """The content format did not change with the rename: a file written by 3.0.0 (``secrets-<day>.qcli``) opens under 3.1.0, whatever it is called."""
+    old = Path(__file__).parent / "fixtures" / "3.0.0" / "python-written" / "export" / "secrets-export.qcli"
+    text = old.read_text(encoding="utf-8")
+    manifest = json.loads((old.parent.parent / "manifest.json").read_text(encoding="utf-8"))
+    plain = await open_export_file(text, manifest["passphrase"])
+    assert plain and json.loads(plain)
+    assert await open_export_file(json.loads(text), manifest["passphrase"]) == plain  # the same file as parsed JSON, as an upload gives it

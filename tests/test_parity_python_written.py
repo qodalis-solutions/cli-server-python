@@ -29,7 +29,7 @@ NOW_MS = 1_798_538_400_000  # 2026-12-29T10:00:00Z
 def _writers() -> list:
     return [
         pytest.param(w, marks=pytest.mark.skipif(not (FIXTURES / w / "manifest.json").exists(), reason=f"{w}: not there yet (tests/fixtures/{w}/manifest.json)"))
-        for w in ("python-written", "dotnet-written")
+        for w in ("python-written", "3.0.0/python-written", "3.0.0/dotnet-written")
     ]
 
 

@@ -92,6 +92,9 @@ jobs:
           pip install -e plugins/data-explorer-elasticsearch/
           pip install -e ".[test]"
 
+      - name: Check names
+        run: python scripts/check-names.py
+
       - name: Test
         env:
           QD_TEST_POSTGRES: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/qd_test

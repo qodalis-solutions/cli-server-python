@@ -327,7 +327,7 @@ the process that creates the token.
 ## Console pages
 
 The plugin serves three pages of the Qodalis Console, embedded in this package (copied at build by
-`scripts/copy_console.py` from the sibling `qodalis-console` repo (or `cli-server-dashboard`), else the npm package
+`scripts/copy_console.py` from the sibling `qodalis-console` repo, else the npm package
 under either name) and served outside the
 API when the plugin is mounted (not in guard-only mode; also when the host application signs users in):
 

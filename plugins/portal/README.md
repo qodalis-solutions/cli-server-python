@@ -96,7 +96,7 @@ with `//` or `/\` answers 400 `{"error": "invalid path base"}`.
 
 Without `set_site_dir`, the site is looked up in this order: the npm package
 (`node_modules/@qodalis/server-portal/dist`, searched upwards from the working directory), the sibling repository's
-build in a development checkout (`qodalis-console/portal/dist`, else `cli-server-dashboard/portal/dist`), then the copy embedded in the package
+build in a development checkout (`qodalis-console/portal/dist`), then the copy embedded in the package
 (`qodalis_server_portal/site`). When none is found the plugin logs `[qd] portal site not found; the portal is not served`
 once and serves nothing, `portal.json` included.
 
@@ -138,7 +138,7 @@ Branding: config get portal.branding
 ```
 
 Where the site came from (Source): `set_site_dir`, `@qodalis/server-portal`,
-`qodalis-console/portal/dist (or cli-server-dashboard/portal/dist)` or
+`qodalis-console/portal/dist` or
 `bundled with the plugin`; without one, `Site: not found` and the warning
 `The portal is not served: install @qodalis/server-portal or call set_site_dir.` Without sections:
 `No sections: the site shows "Nothing published yet".`

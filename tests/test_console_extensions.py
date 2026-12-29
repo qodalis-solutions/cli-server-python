@@ -1,6 +1,5 @@
-"""Dashboard extensions (cli-server-dashboard ``docs/extensions.md``):
-``builder.add_console_extension``, a mounted plugin's ``console_extensions``
-and ``GET /api/v1/qd/dashboard/extensions`` (admin plugin)."""
+"""Console extensions (the Console's ``docs/extensions.md``): ``builder.add_console_extension``, a mounted plugin's ``console_extensions``
+and ``GET /api/v1/qd/console/extensions`` (admin plugin)."""
 
 from __future__ import annotations
 

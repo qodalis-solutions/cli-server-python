@@ -4,6 +4,82 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.1.0
+
+Qodalis CLI becomes **Qodalis Server**: `qcli` becomes `qd` and `cli-server` becomes `server` in every name that is public (packages, modules, routes, variables, tables, tokens, identifiers). Every package of the three servers moves to `3.1.0` together. Nothing else changes in what the server does.
+
+### Changes that need action
+
+Read this before you upgrade. A 3.1 server does **not** read a 3.0 setting, whatever its place; it stops at start and says what to rename.
+
+- **New package names** (PyPI). Install the new names; the old ones are not published again. The Python modules change the same way (`import qodalis_server`).
+
+  | 3.0.0 | 3.1.0 |
+  |---|---|
+  | `qodalis-cli-server` | `qodalis-server` (module `qodalis_cli` -> `qodalis_server`) |
+  | `qodalis-cli-server-abstractions` | `qodalis-server-abstractions` (module `qodalis_cli_server_abstractions` -> `qodalis_server_abstractions`) |
+  | `qodalis-cli-server-plugin-<id>` | `qodalis-server-plugin-<id>` (module `qodalis_cli_<id>` -> `qodalis_server_<id>`), for every plugin |
+
+  The entry-point groups `qodalis_cli.plugins` and `qodalis_cli.messaging.providers` are now `qodalis_server.plugins` and `qodalis_server.messaging.providers`; the old group is not read. The classes and functions called `Cli*`, `ICli*` and `Qcli*` are `Qd*`, `IQd*` (for example `create_cli_server` is `create_qd_server`, `cli_builder.py` is `qd_builder.py`); the command model keeps its `Cli` names (the processors, commands and modules a plugin writes). The list of every name is in `scripts/rename-qd/`.
+- **Routes.** `/api/v1/qcli/...` is `/api/v1/qd/...`, `/api/qcli/...` is `/api/qd/...`, `/ws/v1/qcli/...` is `/ws/v1/qd/...`, `/ws/qcli/...` is `/ws/qd/...` and the Console at `/qcli/admin` is at `/qd/admin`. The old routes answer 404. Update clients, reverse proxies, health checks and firewall rules.
+- **Environment variables.** Every `QCLI_*` variable is `QD_*` (the same name after the prefix). **The server refuses to start while a `QCLI_*` variable it knows is set** and names each one with its new name (`QCLI_SECRETS_KEY is no longer read; set QD_SECRETS_KEY`); it never falls back to a default, and it creates nothing before it stops. The variables read by prefix (`QCLI_FLOW_SECRET_<NAME>` is `QD_FLOW_SECRET_<NAME>`) are refused the same way. The list is `fixtures/upgrade/old-variables.json`:
+
+  | 3.0.0 | 3.1.0 |
+  |---|---|
+  | `QCLI_ADMIN_USERNAME` | `QD_ADMIN_USERNAME` |
+  | `QCLI_ADMIN_PASSWORD` | `QD_ADMIN_PASSWORD` |
+  | `QCLI_ADMIN_JWT_SECRET` | `QD_ADMIN_JWT_SECRET` |
+  | `QCLI_ALLOWED_HOSTS` | `QD_ALLOWED_HOSTS` |
+  | `QCLI_ALLOWED_ORIGINS` | `QD_ALLOWED_ORIGINS` |
+  | `QCLI_APP_VERSION` | `QD_APP_VERSION` |
+  | `QCLI_APP_BUILT_AT` | `QD_APP_BUILT_AT` |
+  | `QCLI_CACHE_BACKEND` | `QD_CACHE_BACKEND` |
+  | `QCLI_CACHE_REDIS_URL` | `QD_CACHE_REDIS_URL` |
+  | `QCLI_CACHE_MAX_ENTRIES` | `QD_CACHE_MAX_ENTRIES` |
+  | `QCLI_CACHE_MAX_BYTES` | `QD_CACHE_MAX_BYTES` |
+  | `QCLI_CACHE_DEFAULT_TTL` | `QD_CACHE_DEFAULT_TTL` |
+  | `QCLI_CONNECTIONS_FILE` | `QD_CONNECTIONS_FILE` |
+  | `QCLI_DATA_DIR` | `QD_DATA_DIR` |
+  | `QCLI_DEPLOYMENT_ID` | `QD_DEPLOYMENT_ID` |
+  | `QCLI_ENVIRONMENT` | `QD_ENVIRONMENT` |
+  | `QCLI_ENV` | `QD_ENV` |
+  | `QCLI_INSTANCE_ID` | `QD_INSTANCE_ID` |
+  | `QCLI_READ_ONLY` | `QD_READ_ONLY` |
+  | `QCLI_DOCKER_ENDPOINT` | `QD_DOCKER_ENDPOINT` |
+  | `QCLI_DOCKER_ALLOW_UNPROTECTED` | `QD_DOCKER_ALLOW_UNPROTECTED` |
+  | `QCLI_DOCKER_COMPOSE_ROOTS` | `QD_DOCKER_COMPOSE_ROOTS` |
+  | `QCLI_EVENT_STATS` | `QD_EVENT_STATS` |
+  | `QCLI_EVENTS_SECRET` | `QD_EVENTS_SECRET` |
+  | `QCLI_EVENTS_TRANSPORT` | `QD_EVENTS_TRANSPORT` |
+  | `QCLI_RABBITMQ_URL` | `QD_RABBITMQ_URL` |
+  | `QCLI_IDENTITY_PUBLIC_URL` | `QD_IDENTITY_PUBLIC_URL` |
+  | `QCLI_IDENTITY_SECRET` | `QD_IDENTITY_SECRET` |
+  | `QCLI_IDENTITY_RETURN_ORIGINS` | `QD_IDENTITY_RETURN_ORIGINS` |
+  | `QCLI_SECRETS_KEY` | `QD_SECRETS_KEY` |
+  | `QCLI_SECRETS_KEY_PREVIOUS` | `QD_SECRETS_KEY_PREVIOUS` |
+  | `QCLI_SECRETS_KEY_FILE` | `QD_SECRETS_KEY_FILE` |
+  | `QCLI_SECRETS_FILE` | `QD_SECRETS_FILE` |
+  | `QCLI_CONTENT_SALT` | `QD_CONTENT_SALT` |
+- **Tokens are invalidated.** API tokens start with `qd_pat_` (not `qcli_pat_`) and sign-in cookies are `qd_identity…`: every API token has to be created again, every signed-in cookie of an identity sign-in in progress is lost. Passwords, accounts, sessions' users and everything in the vault stay.
+- **Every copy stops for the upgrade.** The first start renames the tables and the data folder; a copy of 3.0 that runs on the same database or the same Redis while a 3.1 copy starts breaks. Stop every copy of the server, upgrade, then start them (a rolling upgrade is not possible across this release).
+- **RabbitMQ is not migrated.** Exchanges and queues that 3.0 created (`qcli.*`) stay as they are and are not read. Drain them before you stop 3.0 (let the consumers finish) or delete them afterwards; 3.1 creates its own `qd.*`.
+- **Third-party plugins** have to be rebuilt for 3.1 (the abstractions package and the entry-point group changed). A plugin installed at run time that is built for 3.0 is left on disk, not loaded, and reported in **one notification** each (its key is `upgrade:plugin:<name>`); ask its author for a 3.1 version.
+- **Removed: the dashboard aliases.** Everything that answered to the old name "dashboard" is gone: the packages `@qodalis/cli-server-dashboard*` and `@qodalis/cli-dashboard-module-*`, `add_dashboard_extension`, the `dashboard:install` permission (a stored grant of it stops working: grant `console:install`), the `dashboard-plugins` data folder and `<dataDir>/dashboard-plugins`, the `admin dashboard` commands, the `dashboard_modules.py` shim and the `/api/v1/qd/dashboard/...` routes. Use the Console names (`add_console_extension`, `console:install`, `console-plugins`, `admin console ...`, `/api/v1/qd/console/...`). The Plugin store's wire format keeps `kind: "dashboard"` and its `dashboardApi` field.
+- **Exports of the vault** are `.qd` files (`application/vnd.qd.secrets`, header `X-Qd-Secrets-Count`); an export file of 3.0 (`.qcli`) is still read.
+
+### What the server does at its first start
+
+In this order, each step once and then never again (a second start does nothing; a start cut in the middle goes on where it stopped):
+
+1. **Refuses an old configuration** (above): before it opens a database or a file.
+2. **Moves the data folder**: `qcli-data` becomes `qd-data` when the default folder is used (no `data_dir`, no `QD_DATA_DIR`). When both exist it stops and names both; it never merges. The vault and `secrets.json` are moved as they are: **a vault written by 3.0 is read by 3.1 with the same master key** (the encryption inputs stay as they were: they are frozen, see below).
+3. **Renames the tables** with the default prefix: `Qcli<Name>` becomes `Qd<Name>` with its data, keys, constraints and indexes, in one transaction per database where the database allows it (not MySQL, where a rename cannot be undone), then the migration history: the sources `qcli-<x>` become `qd-<x>`, so **no migration runs again**. A table prefix you set yourself, and a table you named yourself, are not touched. A host that creates and renames its own schema sets `owns_schema` on the database options and nothing is renamed. When both `Qcli<Name>` and `Qd<Name>` exist the server stops and names both. (SQLite keeps the constraint names inside a table's definition; its indexes are renamed.)
+4. **Rewrites the names stored in rows**: the `source` of stored events and event groups (`qcli/…` and the official package names), the ids of the config providers `qcli.secrets` and `qcli.data-sources` (`qd.secrets`, `qd.data-sources`).
+5. **Renames the Redis settings** `qcli:config:*` to `qd:config:*` (the default prefix only; a key whose new name exists is left). Cache keys are not moved: they expire and are filled again.
+6. **Installs the official plugins that were installed at run time again** under their new names (the settings stay: they are stored by plugin id); when the Plugin store cannot be reached the record stays and the next start tries again.
+
+**Frozen, not renamed** (changing them would make stored data unreadable): the secret vault's authenticated-data strings `qcli-secret-key:` and `qcli-secret:`, the messaging scrypt salt `qcli-messaging` and the default content salt `qcli-content` (set `QD_CONTENT_SALT` to change it). The sign-in cookie key info `qd-identity-cookie-v1` and the data explorer confirmation label **are** renamed: they only protect values that live for minutes.
+
 ## 3.0.0
 
 The version line follows Qodalis CLI 3 and the Qodalis Console: the servers, the Console and the CLI share one major version from now on. Every package (`qodalis-cli-server`, `qodalis-cli-server-abstractions` and every `qodalis-cli-server-plugin-*`, the new `secrets-hashicorp`, `secrets-aws` and `secrets-azure` included) goes from `1.0.0b59` to `3.0.0`. The internal dependency ranges (`>=1.0.0b7`, `>=1.0.0b59`, ...) are minimums and accept 3.0.0, so nothing else changes for whoever installs: install the same version of every `qodalis-cli-server*` package you use. This version also carries the work since 1.0.0b59:
