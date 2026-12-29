@@ -147,6 +147,25 @@ async def test_an_official_plugin_installed_at_run_time_is_installed_again_under
     assert await reinstall_official_plugins(folder, install, removed.append) == {"reinstalled": [], "pending": [], "third_party": []}  # the second start
 
 
+async def test_an_old_package_that_cannot_be_removed_is_reported_and_the_start_goes_on(tmp_path):
+    folder = plugin_dir(tmp_path, [record("weather", "qodalis-cli-server-plugin-weather")], {"qodalis-cli-server-plugin-weather": "qodalis_cli.plugins"})
+    notifications = QdNotificationService()
+
+    async def install(name: str) -> None:
+        records = json.loads(Path(folder, "installed.json").read_text())["plugins"]
+        records.append(record(name, "qodalis-server-plugin-weather"))
+        Path(folder, "installed.json").write_text(json.dumps({"plugins": records}))
+
+    def locked(package: str) -> None:
+        raise PermissionError("the folder is read-only")
+
+    result = await reinstall_official_plugins(folder, install, locked, notifications.notify)
+
+    assert result["reinstalled"] == ["weather"]
+    assert "read-only" in notifications.get("upgrade:plugin:weather")["message"]
+    assert [r["package"] for r in json.loads(Path(folder, "installed.json").read_text())["plugins"]] == ["qodalis-server-plugin-weather"]
+
+
 async def test_when_the_store_cannot_be_reached_the_record_stays_and_the_next_start_tries_again(tmp_path):
     folder = plugin_dir(tmp_path, [record("weather", "qodalis-cli-server-plugin-weather")], {})
 

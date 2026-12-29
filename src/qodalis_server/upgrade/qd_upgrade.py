@@ -137,7 +137,18 @@ async def reinstall_official_plugins(
                 out["pending"].append(name)
                 continue
             if uninstall is not None:
-                uninstall(package)
+                try:
+                    uninstall(package)
+                except Exception as exc:  # noqa: BLE001
+                    # The plugin is installed under its new name: the old package left on disk is not loaded (old entry-point group); say so, carry on
+                    logger.warning("the old package %s of the plugin %s could not be removed (%s); it stays on disk, not loaded", package, name, exc)
+                    if notify is not None:
+                        notify({
+                            "key": f"{THIRD_PARTY_NOTIFICATION_PREFIX}{name}", "kind": "plugin", "severity": "warning",
+                            "title": f"The old package of the plugin {name} was not removed",
+                            "message": f"{name} runs as {NEW_PLUGIN_PACKAGE_PREFIX}{package[len(OLD_PLUGIN_PACKAGE_PREFIX):]}; {package} could not be removed ({exc}): remove it by hand.",
+                            "link": "/plugins", "requiredPermission": "plugins:install", "data": {"plugin": name, "package": package},
+                        })
             _write_records(plugins_dir, [r for r in _records(plugins_dir) if r.get("package") != package])
             logger.info("the plugin %s was installed again as %s", name, NEW_PLUGIN_PACKAGE_PREFIX + package[len(OLD_PLUGIN_PACKAGE_PREFIX):])
             out["reinstalled"].append(name)
