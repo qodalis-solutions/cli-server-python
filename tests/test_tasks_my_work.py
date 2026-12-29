@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any
@@ -130,11 +131,12 @@ def test_the_dataclass_provider_works_too():
 
 @pytest.mark.parametrize("store", ["memory", "sql"])
 def test_merges_the_tasks_with_what_providers_add(store):
-    with world(store, {"ann": ["tasks:use"]}, configure=lambda b: b.set_my_work_timeout(150)) as w:
+    with world(store, {"ann": ["tasks:use"]}, configure=lambda b: b.set_my_work_timeout(1500)) as w:
         make_project(w, "ann")
         make_task(w, "ann", "RB", title="mine", priority="low", assignees=["ann"])
 
         async def lst(_u, _q):
+            time.sleep(0.3)  # a stall of the event loop (a busy machine): longer than the old 150 ms limit, far shorter than the slow provider's wait
             return [item("approval", "a1", priority="high"), item("approval", "a2")]
 
         async def count(_u):

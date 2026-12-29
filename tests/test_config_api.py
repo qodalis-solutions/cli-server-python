@@ -400,6 +400,11 @@ class TestConfigApiProtectedServer:
         assert writable.json()["writable"] is True
 
     def test_audits_config_update_in_the_users_audit_log_secrets_masked(self, protected_srv: _Protected):
+        # the value before the change is whatever the shared server holds now (an earlier test may have written it), so it is read, not assumed
+        before = protected_srv.c.get(f"{V1}/config/billing", headers=protected_srv.h("will"))
+        assert before.status_code == 200, before.text
+        invoices = next(sec for sec in before.json()["sections"] if sec["id"] == "invoices")
+        old_due_days = _entry(invoices, "dueDays")["value"]
         res = protected_srv.c.patch(
             f"{V1}/config/billing/invoices", headers=protected_srv.h("will"),
             json={"changes": {"apiKey": "never-log-me", "dueDays": 9}},
@@ -416,7 +421,7 @@ class TestConfigApiProtectedServer:
         assert entry.target == "config:billing.invoices"
         assert entry.properties["changes"] == [
             {"key": "apiKey", "old": None, "new": "***"},
-            {"key": "dueDays", "old": 5, "new": 9},
+            {"key": "dueDays", "old": old_due_days, "new": 9},
         ]
         assert entry.properties["via"] == "api"
         assert "never-log-me" not in json.dumps([e.to_dict() if hasattr(e, "to_dict") else vars(e) for e in entries],
