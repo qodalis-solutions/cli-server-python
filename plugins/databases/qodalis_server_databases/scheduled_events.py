@@ -87,10 +87,9 @@ async def create_scheduled_events_table(db: QdSqlSession, table_prefix: Optional
 
 
 async def _upgrade(db: QdSqlSession, table: str, schema: Optional[str]) -> None:
-    from .table_renames import rewrite_stored_sources, rewrite_stored_text
+    from .table_renames import rewrite_stored_sources
 
-    await rewrite_stored_sources(db, table, "Source", schema)
-    await rewrite_stored_text(db, table, ["DataJson"], schema)
+    await rewrite_stored_sources(db, table, "Source", schema)  # DataJson is the event's payload: never changed
 
 
 def scheduled_events_migrations(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict] = None) -> CodeSource:

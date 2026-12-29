@@ -1,0 +1,55 @@
+{
+  "description": "What the first start after 3.0.0 rewrites in stored rows, and what it must leave alone. The same file in server-node, server-python and server-dotnet; each server's upgrade tests run every case. Rule: only a field whose whole value is a name the server assigned is rewritten, matched from the start of the value; JSON fields are parsed and only the keys event, permission and permissions are rewritten; event payloads and text an author wrote are never changed.",
+  "source": [
+    { "input": "qcli/users", "expected": "qd/users" },
+    { "input": "qcli/", "expected": "qd/" },
+    { "input": "myqcli/users", "expected": "myqcli/users" },
+    { "input": "app/qcli/users", "expected": "app/qcli/users" },
+    { "input": "QCLI/users", "expected": "QCLI/users" },
+    { "input": "@qodalis/cli-server-plugin-jobs", "expected": "@qodalis/server-plugin-jobs" },
+    { "input": "@qodalis/cli-server-node", "expected": "@qodalis/server-node" },
+    { "input": "qodalis-cli-server-plugin-jobs", "expected": "qodalis-server-plugin-jobs" },
+    { "input": "qodalis-cli-server", "expected": "qodalis-server" },
+    { "input": "Qodalis.Cli.Plugin.Jobs", "expected": "Qodalis.Server.Plugin.Jobs" },
+    { "input": "Qodalis.Cli", "expected": "Qodalis.Server" },
+    { "input": "Qodalis.Client", "expected": "Qodalis.Client" },
+    { "input": "@acme/cli-server-plugin-jobs", "expected": "@acme/cli-server-plugin-jobs" },
+    { "input": "@qodalis/cli-server-jobs", "expected": "@qodalis/cli-server-jobs" },
+    { "input": "orders", "expected": "orders" }
+  ],
+  "originSource": [
+    { "input": "embedded.qodalis.cli", "expected": "embedded.qodalis.server" },
+    { "input": "embedded.qodalis.cli.plugin.tasks", "expected": "embedded.qodalis.server.plugin.tasks" },
+    { "input": "embedded.qodalis.client", "expected": "embedded.qodalis.client" },
+    { "input": "embedded.acme.cli", "expected": "embedded.acme.cli" }
+  ],
+  "eventType": [
+    { "input": "dashboard:extensions-changed", "expected": "console:extensions-changed" },
+    { "input": "job:failed", "expected": "job:failed" },
+    { "input": "my-dashboard:extensions-changed", "expected": "my-dashboard:extensions-changed" },
+    { "input": "dashboards:changed", "expected": "dashboards:changed" }
+  ],
+  "permission": [
+    { "input": "dashboard:install", "expected": "console:install" },
+    { "input": "dashboard:*", "expected": "console:*" },
+    { "input": "dashboards:view", "expected": "dashboards:view" },
+    { "input": "admin:access", "expected": "admin:access" }
+  ],
+  "configProvider": [
+    { "input": "qcli.secrets", "expected": "qd.secrets" },
+    { "input": "qcli.data-sources", "expected": "qd.data-sources" },
+    { "input": "qcli.connections", "expected": "qd.connections" },
+    { "input": "acme.qcli.secrets", "expected": "acme.qcli.secrets" }
+  ],
+  "document": [
+    {
+      "name": "a flow definition: only event, permission and permissions change",
+      "input": { "trigger": { "event": "dashboard:extensions-changed", "filter": "data.url == '/api/qcli/execute' && source == 'qcli/users'" }, "runners": [{ "permission": "dashboard:install" }, { "permissions": ["dashboard:*", "jobs:run"] }], "steps": [{ "type": "http", "url": "http://old-host/api/qcli/execute", "body": "qcli/ and qodalis-cli-server stay as written", "event": "job:failed" }] },
+      "expected": { "trigger": { "event": "console:extensions-changed", "filter": "data.url == '/api/qcli/execute' && source == 'qcli/users'" }, "runners": [{ "permission": "console:install" }, { "permissions": ["console:*", "jobs:run"] }], "steps": [{ "type": "http", "url": "http://old-host/api/qcli/execute", "body": "qcli/ and qodalis-cli-server stay as written", "event": "job:failed" }] }
+    }
+  ],
+  "untouched": {
+    "description": "Stored exactly as it was: an event's payload (DataJson of scheduled events, of the outbox and of the event transport), a queued event's OptionsJson, and a flow's TriggerFilter.",
+    "values": ["{\"url\":\"/api/qcli/execute\",\"path\":\"/srv/qcli/data\",\"package\":\"qodalis-cli-server\"}", "data.path == '/srv/qcli/' || source == 'qcli/users'"]
+  }
+}

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence
 
 from .fail_fast import RedisFailFast, redis_not_reached
+from qodalis_server_abstractions import previous_names
 from qodalis_server_abstractions.config import (
     QdConfigConflictError,
     QdConfigStoreDescription,
@@ -20,9 +21,8 @@ from qodalis_server_abstractions.config import (
 
 #: The key prefix when none is given: ``qd:config:<provider>:<section>``.
 DEFAULT_REDIS_CONFIG_KEY_PREFIX = "qd:config:"
-#: The default prefix of 3.0.0 and the provider ids it stored settings under: only the 3.1.0 upgrade reads them (``QdRedisConfigStore.upgrade_old_keys``).
+#: The default prefix of 3.0.0: only the 3.1.0 upgrade reads it (``QdRedisConfigStore.upgrade_old_keys``).
 OLD_REDIS_CONFIG_KEY_PREFIX = "qcli:config:"
-OLD_PROVIDER_IDS = {"qcli.secrets": "qd.secrets", "qcli.data-sources": "qd.data-sources"}
 #: Connections the store opens to Redis at most, and the milliseconds a connect, a read or a wait for a free connection may take.
 REDIS_CONFIG_POOL_CONNECTIONS = 32
 REDIS_CONFIG_COMMAND_TIMEOUT_MS = 2000
@@ -204,9 +204,7 @@ class QdRedisConfigStore(IQdConfigStore):
             for raw in keys:
                 key = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
                 rest = key[len(OLD_REDIS_CONFIG_KEY_PREFIX):]
-                for old, new in OLD_PROVIDER_IDS.items():
-                    if rest.startswith(f"{old}:"):
-                        rest = f"{new}:{rest[len(old) + 1:]}"
+                rest = previous_names.config_provider(rest)
                 if await self._call(lambda k=key, r=rest: self.client.renamenx(k, f"{DEFAULT_REDIS_CONFIG_KEY_PREFIX}{r}")):
                     moved += 1
             if str(cursor) == "0":

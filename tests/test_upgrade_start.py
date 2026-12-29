@@ -184,10 +184,10 @@ async def test_a_settings_file_of_3_0_0_keeps_the_vault_settings_and_the_grants_
     file.write_text(json.dumps({
         "qcli.secrets": {"items": {"version": 3, "values": {"x": 1}}},
         "qcli.data-sources": {"items": {"version": 1, "values": {"y": 2}}},
-        "custom": {"perms": {"version": 1, "values": {"installers": ["dashboard:install", "logs:read"], "all": "dashboard:*"}}},
+        "custom": {"perms": {"version": 1, "values": {"permissions": ["dashboard:install", "logs:read"], "permission": "dashboard:*", "note": "dashboard:install"}}},
     }))
     store = JsonFileConfigStore(file)
 
     assert (await store.read("qd.secrets", "items")).values == {"x": 1} and (await store.read("qcli.secrets", "items")).values == {}
     assert (await store.read("qd.data-sources", "items")).version == 1
-    assert (await store.read("custom", "perms")).values == {"installers": ["console:install", "logs:read"], "all": "console:*"}
+    assert (await store.read("custom", "perms")).values == {"permissions": ["console:install", "logs:read"], "permission": "console:*", "note": "dashboard:install"}
