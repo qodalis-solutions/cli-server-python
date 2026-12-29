@@ -20,7 +20,7 @@ from ..request_keys import refuse_unknown_keys
 from ..security import get_auth_context
 from .cli_connections import CliConnections
 from .rate_limit import ActorRateLimit
-from ..utils.body_limit import read_capped
+from ..utils.body_limit import declares_json, read_capped
 
 CONNECTIONS_READ = "connections:read"
 CONNECTIONS_WRITE = "connections:write"
@@ -143,6 +143,8 @@ def create_connections_router(options: CliConnectionsApiOptions) -> APIRouter:
         return name
 
     async def body_of(request: Request) -> dict[str, Any]:
+        if not declares_json(request):
+            return {}  # as in Node: only application/json is parsed, any other body is an empty one
         try:
             body = json.loads(await read_capped(request))
         except ValueError:
