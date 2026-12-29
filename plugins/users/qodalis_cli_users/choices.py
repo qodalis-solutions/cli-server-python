@@ -15,7 +15,7 @@ def create_users_choices(user_store: IUserStore, group_store: IGroupStore, token
 
     async def groups(request: Any) -> list[CliConfigChoice]:
         return [
-            CliConfigChoice(value=g.name, **({"description": g.description} if g.description else {}), **({"badge": "built-in"} if g.built_in else {}))
+            CliConfigChoice(value=g.name, label=g.name, **({"description": g.description} if g.description else {}), **({"badge": "built-in"} if g.built_in else {}))
             for g in sorted(await group_store.get_groups(), key=lambda g: g.name.lower())
         ]
 

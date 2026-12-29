@@ -140,7 +140,7 @@ class TestTheShapesTheConsoleReads:
             assert subjects[0] == {"kind": "user", "id": admin["id"], "label": "admin"}
             assert subjects[2] == {"kind": "user", "id": "ghost"}
             access = a.call("get", "/db/-/access", "admin").json()
-            assert [r["subject"] for r in access["rules"]] == [{"kind": "user", "id": admin["id"], "label": "admin"}, {"kind": "group", "id": "admins"}, {"kind": "user", "id": "ghost"}]
+            assert [r["subject"] for r in access["rules"]] == [{"kind": "user", "id": admin["id"], "label": "admin"}, {"kind": "group", "id": "admins", "label": "admins"}, {"kind": "user", "id": "ghost"}]
             a.call("put", "/folders/prod", "admin", {"rules": [rules[0]]})
             assert a.call("get", "/folders/prod", "admin").json()["rules"][0]["subject"]["label"] == "admin"
             check = a.call("get", f"/-/access/check?name=db&subject=user:{admin['id']}&action=read", "admin").json()

@@ -50,8 +50,9 @@ from .secrets_controller import (
     SECRETS_WRITE,
     CliSecretsApiOptions,
     _list_item,
+    audit_transfer_items,
+    secret_audit_activity,
     secret_audit_entry,
-    secret_of_audit,
 )
 from .secret_transfer import SECRET_EXPORT_MIN_PASSPHRASE, SecretExportFileError, open_export_file, seal_export_file
 from .secrets_transfer import TransferPlan, TransferRequestError, apply_transfer, build_import, build_restore, count_rows, items_of_export
@@ -116,6 +117,14 @@ async def _audit_now(options: CliSecretsApiOptions, event: str, details: str) ->
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+async def _audit_items(event: str, options: CliSecretsApiOptions, items: list[dict[str, Any]]) -> None:
+    """One entry per secret an import or a restore wrote (``name created``); a failing store never fails the change."""
+    async def write(e: str, d: str) -> None:
+        await _audit(options, e, d)
+
+    await audit_transfer_items(write, event, items)
 
 
 def _vault_error(out: CliOutput, err: BaseException) -> int:
@@ -731,16 +740,8 @@ class SecretsActivityProcessor(_SecretsProcessor):
         if kind != "audit":
             for u in options.secrets.usage_of(split_secret_key(name)["name"]):
                 items.append({"kind": "usage", "at": u["lastUsedAt"], "consumer": u["consumer"], "firstUsedAt": u["firstUsedAt"], "lastUsedAt": u["lastUsedAt"], "count": u["count"]})
-        if kind != "usage" and options.audit_entries is not None:
-            for e in await options.audit_entries(name):
-                details = str(getattr(e, "details", None) or "")
-                if secret_of_audit(e) != name:
-                    continue
-                stamp = getattr(e, "timestamp", None)
-                items.append({
-                    "kind": "audit", "at": iso_of_ms(stamp if stamp is not None else time.time() * 1000), "event": e.event,
-                    "actor": getattr(e, "actor", None) or getattr(e, "username", None), "details": details,
-                })
+        if kind != "usage":
+            items.extend(await secret_audit_activity(options, name, _person_of(options)))
         items.sort(key=lambda i: i["at"], reverse=True)
         size = _int_arg(command, "size", 20, 100)
         page = _int_arg(command, "page", 1, 1_000_000)
@@ -1056,7 +1057,7 @@ class SecretsEnvsProcessor(_SecretsProcessor):
 
 def _rows_table(out: CliOutput, rows: list[dict[str, Any]]) -> None:
     out.table(
-        [[_printable(r["name"]), r.get("environment") or "", r["action"], r["type"], _fields_text(r["fields"]), _printable(r.get("reason") or "")] for r in rows],
+        [[_printable(f"{r['name']} (was {r['originalName']})" if r.get("originalName") else r["name"]), r.get("environment") or "", r["action"], r["type"], _fields_text(r["fields"]), _printable(r.get("reason") or "")] for r in rows],
         [col.code("Name"), col.text("Env"), col.text("Action"), col.text("Type"), col.text("Fields"), col.text("Reason")],
     )
     c = count_rows(rows)
@@ -1148,6 +1149,7 @@ class SecretsImportProcessor(_SecretsProcessor):
                 return 0
             result = await apply_transfer(_view(options), plan, _names_arg(command))
             await _audit(options, "secrets.import", f"{result['created']} created, {result['updated']} updated, {result['same']} unchanged")
+            await _audit_items("secrets.import.item", options, [{**i, "what": "created" if i["action"] == "create" else "updated"} for i in result["items"] if i["action"] in ("create", "update")])
             if _flag(command, "json"):
                 out.text(_json_text(result))
             else:
@@ -1192,6 +1194,14 @@ class SecretsExportProcessor(_SecretsProcessor):
         file = await seal_export_file(plain, passphrase)
         details = f"{len(items)} secret(s){f', {skipped} unreadable left out' if skipped else ''}{f', paths {chr(32).join(paths)}' if paths else ''}{', with history' if history else ''}"
         if not await _audit_now(options, "secrets.export", details):
+            return _fail(out, "the export could not be audited, so the file is not written")
+        audited = [True]
+
+        async def _write(event: str, details_: str) -> None:
+            audited[0] = (await _audit_now(options, event, details_)) and audited[0]
+
+        await audit_transfer_items(_write, "secrets.export.item", [{"name": str(i["name"]), **({"environment": i["environment"]} if i.get("environment") else {}), "what": "exported"} for i in items])
+        if not audited[0]:
             return _fail(out, "the export could not be audited, so the file is not written")
         os.makedirs(directory, mode=0o700, exist_ok=True)
         day = time.strftime("%Y-%m-%d", time.gmtime())
@@ -1251,6 +1261,7 @@ class SecretsRestoreFileProcessor(_SecretsProcessor):
                 return 0
             result = await apply_transfer(_view(options), plan, _names_arg(command))
             await _audit(options, "secrets.restore.file", f"{result['created']} created, {result['updated']} overwritten, {result['same']} unchanged")
+            await _audit_items("secrets.restore.file.item", options, [{**i, "what": "created" if i["action"] == "create" else "overwritten"} for i in result["items"] if i["action"] in ("create", "update")])
             if _flag(command, "json"):
                 out.text(_json_text({**result, "historyRestored": False}))
             else:

@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable, Optional
 from qodalis_cli_server_abstractions import (
     CLI_SECRET_ANY_OWNER,
     CLI_SECRET_ON_EXPIRY,
+    CLI_SECRET_RESERVED_FIRST_SEGMENTS,
     CLI_SECRET_RESERVED_NAMES,
     CLI_SECRET_UNSET,
     CLI_SECRET_SEGMENT_PATTERN,
@@ -1237,6 +1238,8 @@ class CliSecrets:
             raise SecretValueError(f"names starting with {' or '.join(_RESERVED_PREFIXES)} are reserved for managed secrets")
         if existing is None and environment is None and name in CLI_SECRET_RESERVED_NAMES:
             raise SecretValueError(f"{name} is the name of a route of the API: choose another name")
+        if existing is None and environment is None and name.split("/")[0] in CLI_SECRET_RESERVED_FIRST_SEGMENTS:
+            raise SecretValueError(f"{name.split('/')[0]} is the name of a route of the API: a secret's name cannot start with it, choose another name")
         if put.value is not None and not isinstance(put.value, str):
             raise SecretValueError("a secret value is a string")
         if put.fields is not None and not isinstance(put.fields, dict):
@@ -1818,6 +1821,8 @@ class CliSecrets:
                 raise SecretValueError(problem)
         if to == from_ or to.startswith(f"{from_}/"):
             raise SecretValueError("the new path cannot be the folder itself or inside it")
+        if to.split("/")[0] in CLI_SECRET_RESERVED_FIRST_SEGMENTS:
+            raise SecretValueError(f"{to.split('/')[0]} is the name of a route of the API: a folder cannot be moved to a path that starts with it")
         if self._mount_host is not None:
             crossing = [*self._mount_host.overlapping(from_), *self._mount_host.overlapping(to)]
             if crossing:
