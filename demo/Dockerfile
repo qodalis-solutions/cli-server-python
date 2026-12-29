@@ -41,7 +41,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/flows ./plugins/tasks \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users ./plugins/identity ./plugins/identity-github \
-    && pip install --no-cache-dir ./plugins/secrets-hashicorp \
+    && pip install --no-cache-dir ./plugins/secrets-hashicorp ./plugins/secrets-aws ./plugins/secrets-azure \
     && pip install --no-cache-dir ./plugins/data-explorer \
     && pip install --no-cache-dir ./plugins/data-explorer-sql \
     && pip install --no-cache-dir ./plugins/data-explorer-mongo \
