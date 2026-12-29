@@ -7,6 +7,7 @@ import json
 import functools
 import re
 import time
+import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -73,6 +74,10 @@ _DATE_ZONE = re.compile(r"(Z|[+-]\d{2}:?\d{2})\Z")
 SECRET_ROOT_FOLDER = "$root"
 #: The folder record that holds the journal of a folder rename that is under way.
 _RENAME_JOURNAL = "$rename-journal"
+#: A rename journal of another copy that has not been refreshed for this long belongs to a copy that is gone: any copy may recover it.
+RENAME_JOURNAL_STALE_MS = 120_000
+#: How often the copy that renames refreshes its journal while it writes.
+_RENAME_HEARTBEAT_MS = 20_000
 _NAME_MESSAGE = "a secret name is a path of 1 to 8 segments of letters, digits and _ . - (at most 64 characters each, 200 in all), or a first-round name with letters, digits and _ . : -"
 
 
@@ -177,6 +182,7 @@ class CliSecrets:
         random: Any = None,
         environment: Optional[str] = None,
         environments: Optional[Callable[[], list[str]]] = None,
+        instance_id: Optional[str] = None,
     ) -> None:
         self._store = store
         self._keys = keys
@@ -207,6 +213,13 @@ class CliSecrets:
         #: True while any folder or secret has rules or does not inherit: without it nothing is checked (a server with no rules is as before).
         self._ruled = False
         self._rename_rewriters: list[Callable[[dict[str, str]], Awaitable[dict[str, Any]]]] = []
+        #: This copy of the server, in the journal of a rename (the copies of one shared store must differ).
+        self._instance = instance_id or str(uuid.uuid4())
+        #: True while this copy renames a folder (its own journal is then not for recovery).
+        self._renaming = False
+        #: The names a rename that was completed by a restart moved: the rewriters registered next rewrite their references too.
+        self._pending_renames: Optional[dict[str, str]] = None
+        self._replays: set["asyncio.Task[None]"] = set()
         self._reference_scanners: list[Callable[[list[str]], Awaitable[list[dict[str, Any]]]]] = []
         #: What the last write of :meth:`put_with_change` did (writes run one after the other).
         self._last_change = "none"
@@ -256,6 +269,14 @@ class CliSecrets:
             data = {}  # an unreadable journal says nothing to undo
         if not isinstance(data, dict):
             data = {}
+        # Several copies share a shared store: a journal that another copy keeps fresh is that copy's rename in progress and is left alone.  Only the journal of this
+        # copy, or one nobody has refreshed for a while (its copy is gone), is recovered.  A store of one copy has nobody else.
+        beat = data.get("heartbeat")
+        if (
+            store.shared and data.get("instance") != self._instance and isinstance(beat, (int, float)) and not isinstance(beat, bool)
+            and self._now_ms() - beat <= RENAME_JOURNAL_STALE_MS
+        ):
+            return
         forward = data.get("phase") == "deleting"
         keys = data.get("olds" if forward else "news") or []
         folders = data.get("oldFolders" if forward else "newFolders") or []
@@ -270,10 +291,15 @@ class CliSecrets:
                     await store.delete_folder(path)
                 except Exception:  # noqa: BLE001
                     pass
-            self._logger.warning(
-                f"secrets: a folder rename was interrupted and has been {'completed' if forward else 'undone'}"
-                f"{'' if forward else '; settings that were already rewritten may still name the new folder'}"
-            )
+            self._logger.warning(f"secrets: a folder rename was interrupted and has been {'completed' if forward else 'undone'}")
+            # Completed: the references name the new folder now, as the rename would have left them
+            renames = data.get("renames")
+            if forward and renames:
+                self._pending_renames = {str(k): str(v) for k, v in renames}
+                try:
+                    asyncio.get_running_loop().call_later(60, lambda: setattr(self, "_pending_renames", None))
+                except RuntimeError:
+                    pass
         await store.delete_folder(_RENAME_JOURNAL)
 
     async def _refresh_loop(self) -> None:
@@ -295,6 +321,12 @@ class CliSecrets:
 
     async def refresh(self) -> None:
         """Reads the store again (writes of other copies) and fires ``on_change`` for what differs."""
+        # The journal of a rename whose copy is gone is recovered by whichever copy sees it first (not while this copy renames)
+        if self._store.shared and not self._renaming:
+            try:
+                await self._recover_rename()
+            except Exception as err:  # noqa: BLE001
+                self._logger.warning(f"secrets: could not recover an interrupted rename: {err}")
         await self._load(True)
 
     def stop(self) -> None:
@@ -1752,6 +1784,20 @@ class CliSecrets:
     def add_rename_rewriter(self, rewriter: Callable[[dict[str, str]], Awaitable[dict[str, Any]]]) -> Callable[[], None]:
         """Adds a rewriter of the references to renamed secrets (settings, connections): it gets ``{old: new}`` and answers ``{"updated": n, "kind"?: "settings" | "connections", "undo"?: async fn}``."""
         self._rename_rewriters.append(rewriter)
+        if self._pending_renames:
+            pending = self._pending_renames
+
+            async def replay() -> None:
+                try:
+                    await rewriter(pending)
+                except Exception as err:  # noqa: BLE001
+                    self._logger.warning(f"secrets: could not rewrite the references after a completed rename: {err}")
+
+            try:
+                self._replays.add(task := asyncio.get_running_loop().create_task(replay()))
+                task.add_done_callback(self._replays.discard)
+            except RuntimeError:
+                pass
         return lambda: self._rename_rewriters.remove(rewriter) if rewriter in self._rename_rewriters else None
 
     def add_reference_scanner(self, scanner: Callable[[list[str]], Awaitable[list[dict[str, Any]]]]) -> Callable[[], None]:
@@ -1824,17 +1870,36 @@ class CliSecrets:
         done_folders: list[str] = []
         undos: list[Callable[[], Awaitable[None]]] = []
         journaled = self._store.folders_supported
+        last_beat = 0
 
         async def write_journal(phase: str) -> None:
+            nonlocal last_beat
             if not journaled:
                 return
+            last_beat = int(self._now_ms())
             await self._store.put_folder({
                 "path": _RENAME_JOURNAL, "rules": [], "inherit": True,
                 "description": json.dumps({
-                    "phase": phase, "olds": [_key_of(p[0]) for p in plans], "news": [_key_of(p[1]) for p in plans],
-                    "oldFolders": [f["path"] for f in moving_folders], "newFolders": [renamed(f["path"]) for f in moving_folders],
+                    "phase": phase, "instance": self._instance, "heartbeat": last_beat, "olds": [_key_of(p[0]) for p in plans], "news": [_key_of(p[1]) for p in plans],
+                    "oldFolders": [f["path"] for f in moving_folders], "newFolders": [renamed(f["path"]) for f in moving_folders], "renames": [[k, v] for k, v in renames.items()],
                 }, separators=(",", ":")),
             })
+
+        async def journal_is_mine(phase: str) -> bool:
+            """The journal is this copy's own (no other copy recovered the rename while it wrote) and in the phase it should be in."""
+            entry = next((f for f in await self._store.list_folders() if f["path"] == _RENAME_JOURNAL), None)
+            if entry is None:
+                return False
+            try:
+                data = json.loads(entry.get("description") or "{}")
+            except ValueError:
+                return False
+            return isinstance(data, dict) and data.get("instance") == self._instance and data.get("phase") == phase
+
+        async def beat() -> None:
+            """Tells the other copies this rename is alive (between writes, not more often than the heartbeat)."""
+            if journaled and self._now_ms() - last_beat >= _RENAME_HEARTBEAT_MS:
+                await write_journal("writing")
 
         async def rollback() -> None:
             for undo in reversed(undos):
@@ -1855,28 +1920,54 @@ class CliSecrets:
                     await self._store.delete_folder(path)
                 except Exception:  # noqa: BLE001
                     pass
+            # The journal of another copy (it took the rename over) is not ours to remove
             if journaled:
                 try:
-                    await self._store.delete_folder(_RENAME_JOURNAL)
+                    mine = await journal_is_mine("writing")
                 except Exception:  # noqa: BLE001
-                    pass
+                    mine = True
+                if mine:
+                    try:
+                        await self._store.delete_folder(_RENAME_JOURNAL)
+                    except Exception:  # noqa: BLE001
+                        pass
 
         references: dict[str, Any] = {"updated": 0}
+        self._renaming = True
         try:
             # First on record: a restart that finds this knows what a half-done rename has to undo
             await write_journal("writing")
             for _, nxt in plans:
                 await self._store.put(nxt, 0)
                 done.append(nxt)
+                await beat()
             for f in moving_folders:
                 moved = {**f, "path": renamed(f["path"])}
                 await self._store.put_folder(moved)
                 done_folders.append(moved["path"])
+                await beat()
             # The new names are in memory beside the old ones while the references are rewritten (they are checked against the vault)
             for record, nxt in plans:
                 self._records[_key_of(nxt)] = nxt
                 self._values[_key_of(nxt)] = self._values.get(_key_of(record), "")
             self._reindex()
+            # Another copy may have taken the journal for a dead one and undone the rename: then the new names are gone and the old ones must stay
+            if journaled and not await journal_is_mine("writing"):
+                raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
+            # From here on the new names are complete: a restart finishes by removing the old ones (and the references follow them)
+            await write_journal("deleting")
+            # A copy that took this rename for a dead one may have undone it between the check and the write above: the old names go only when every new one is still there
+            try:
+                present = {f["path"] for f in await self._store.list_folders()} if journaled else set()
+            except Exception:  # noqa: BLE001
+                present = set()
+            intact = all(p in present for p in done_folders)
+            for _, nxt in plans:
+                intact = intact and await self._store.get(_key_of(nxt)) is not None
+            if not intact:
+                raise CliSecretError("conflict", "the folder rename was interrupted by another copy of the server: nothing was changed")
+            # The references follow the names only now that a restart would complete the rename (and rewrite them: see ``_pending_renames``), so no rollback or
+            # restart leaves a reference on a name that is gone.  A rewrite that fails undoes the others and the rename
             for rewriter in self._rename_rewriters:
                 result = await rewriter(renames)
                 if result.get("undo"):
@@ -1884,10 +1975,15 @@ class CliSecrets:
                 references["updated"] = references["updated"] + result["updated"]
                 if result.get("kind"):
                     references[result["kind"]] = references.get(result["kind"], 0) + result["updated"]
-            # From here on the new names are complete: a restart finishes by removing the old ones
-            await write_journal("deleting")
         except BaseException:
+            # Back to "undo" before the new names go: a restart in the middle of this must not complete a rename that is being given up
+            try:
+                if journaled and await journal_is_mine("deleting"):
+                    await write_journal("writing")
+            except Exception:  # noqa: BLE001
+                pass
             await rollback()
+            self._renaming = False
             raise
         # Everything new is in place: the old names go
         for record, _ in plans:
@@ -1927,6 +2023,7 @@ class CliSecrets:
                 unrewritten.extend(await scanner(list(renames.keys())))
             except Exception:  # noqa: BLE001 - a failed scan only reports less
                 pass
+        self._renaming = False
         return {"renamed": len(plans), "from": from_, "to": to, "references": references, "unrewritten": unrewritten}
 
     # --- scopes -------------------------------------------------------------------------------------------------------------------------------------
