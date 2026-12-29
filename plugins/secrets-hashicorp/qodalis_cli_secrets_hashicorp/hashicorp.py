@@ -61,8 +61,8 @@ def hashicorp_setting_definitions() -> list[CliConfigSettingDefinition]:
         "roleId": {"visible_when": {"key": "auth", "equals": "approle"}},
         "secretId": {"visible_when": {"key": "auth", "equals": "approle"}},
         "approleMount": {"visible_when": {"key": "auth", "equals": "approle"}, "advanced": True},
-        "caCert": {"editor": "textarea", "advanced": True, "placeholder": "-----BEGIN CERTIFICATE-----"},
-        "skipTlsVerify": {"advanced": True},
+        "caCert": {"editor": "textarea", "advanced": True, "endpoint": True, "placeholder": "-----BEGIN CERTIFICATE-----"},
+        "skipTlsVerify": {"advanced": True, "endpoint": True},
     })
 
 
