@@ -110,7 +110,7 @@ class TestMkdirEndpoint:
     def test_mkdir(self, client: TestClient) -> None:
         resp = client.post("/api/qd/fs/mkdir", json={"path": "/newdir"})
         assert resp.status_code == 200
-        assert resp.json()["status"] == "created"
+        assert resp.json() == {"path": "/newdir"}
 
         # Verify it exists
         resp = client.get("/api/qd/fs/stat", params={"path": "/newdir"})
@@ -132,7 +132,7 @@ class TestRmEndpoint:
 
         resp = client.delete("/api/qd/fs/rm", params={"path": "/f.txt"})
         assert resp.status_code == 200
-        assert resp.json()["status"] == "deleted"
+        assert resp.json() == {"deleted": "/f.txt"}
 
         # Verify it's gone
         resp = client.get("/api/qd/fs/stat", params={"path": "/f.txt"})
@@ -151,7 +151,7 @@ class TestUploadEndpoint:
             files={"file": ("uploaded.txt", b"file content", "text/plain")},
         )
         assert resp.status_code == 200
-        assert resp.json()["status"] == "uploaded"
+        assert resp.json() == {"path": "/uploaded.txt", "size": 12}
 
         # Verify content
         resp = client.get("/api/qd/fs/cat", params={"path": "/uploaded.txt"})
@@ -196,7 +196,9 @@ class TestUploadLimit:
         resp = self._upload(client, b"0123456789X")
         assert resp.status_code == 413
         assert resp.headers["content-type"] == "application/json"
-        assert resp.json() == {"detail": "File exceeds the maximum upload size of 10 bytes"}
+        assert resp.json() == {
+            "error": "File too large: the upload limit is 10 bytes", "code": "too_large", "limit": 10,
+        }
         assert client.get("/api/qd/fs/stat", params={"path": "/big.bin"}).status_code == 404
 
     def test_large_body_rejected_by_content_length(self, provider: InMemoryFileStorageProvider) -> None:
@@ -229,27 +231,50 @@ class TestUploadLimit:
         assert resp.status_code == 413
         assert client.get("/api/qd/fs/stat", params={"path": "/big.bin"}).status_code == 404
 
-    def test_body_reader_stops_after_limit(self) -> None:
+    def test_body_reader_stops_after_limit(self, provider: InMemoryFileStorageProvider, tmp_path, monkeypatch) -> None:
+        """A chunked multipart body far larger than the limit is refused while it streams: the rest of the body is never read and
+        no temporary file is left."""
         import asyncio
+        import tempfile
 
-        from qodalis_server.controllers.filesystem_controller import _limited_receive, _UploadTooLarge
+        temp = tmp_path / "tmp"
+        temp.mkdir()
+        monkeypatch.setenv("TMPDIR", str(temp))
+        monkeypatch.setattr(tempfile, "tempdir", None)
 
+        boundary = "qdboundary"
+        head = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n/big.bin\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.bin\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode()
+        messages = [{"type": "http.request", "body": head, "more_body": True}]
+        messages += [{"type": "http.request", "body": b"x" * 65536, "more_body": True} for _ in range(64)]  # 4 MiB
+        messages.append({"type": "http.request", "body": f"\r\n--{boundary}--\r\n".encode(), "more_body": False})
         pulled = 0
+        sent: list[dict] = []
 
         async def receive():
             nonlocal pulled
             pulled += 1
-            return {"type": "http.request", "body": b"x" * 100, "more_body": True}
+            return messages.pop(0) if messages else {"type": "http.disconnect"}
 
-        async def run():
-            limited = _limited_receive(receive, 250)
-            await limited()
-            await limited()
-            with pytest.raises(_UploadTooLarge):
-                await limited()
+        async def send(message):
+            sent.append(message)
 
-        asyncio.run(run())
-        assert pulled == 3  # nothing read past the message that crossed the cap
+        app = FastAPI()
+        app.include_router(create_filesystem_router(provider, max_upload_bytes=10), prefix="/api/qd/fs")
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+            "path": "/api/qd/fs/upload", "raw_path": b"/api/qd/fs/upload", "root_path": "", "query_string": b"",
+            "headers": [(b"host", b"testserver"), (b"content-type", f"multipart/form-data; boundary={boundary}".encode())],
+            "client": ("127.0.0.1", 1), "server": ("testserver", 80),
+        }
+        asyncio.run(app(scope, receive, send))
+        assert sent[0]["status"] == 413
+        assert pulled < 10  # of 66 messages: nothing read past the one that crossed the limit
+        assert list(temp.iterdir()) == []
+        assert asyncio.run(provider.exists("/big.bin")) is False
 
     def test_legacy_router_limit(self, tmp_path) -> None:
         from qodalis_server.filesystem import FileSystemPathValidator
@@ -273,10 +298,11 @@ class TestUploadLimit:
         assert self._upload(client, b"0123456789X", str(tmp_path / "a.bin")).status_code == 413
         assert self._upload(client, b"0123456789", str(tmp_path / "a.bin")).status_code == 200
 
-    def test_missing_fields_is_422(self, provider: InMemoryFileStorageProvider) -> None:
+    def test_missing_fields_is_400(self, provider: InMemoryFileStorageProvider) -> None:
         client = self._client(provider, 10)
         resp = client.post("/api/qd/fs/upload", data={"path": "/x"})
-        assert resp.status_code == 422
+        assert resp.status_code == 400
+        assert resp.json()["code"] == "invalid_request"
 
 
 class TestDownloadEndpoint:
