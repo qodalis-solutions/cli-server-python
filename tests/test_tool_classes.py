@@ -1,8 +1,7 @@
 """The class of every tool of a server with all the plugins that load here: the table in the vectors file (``toolClasses``), which the three servers
 share.  The classes come from ``QdTools.classify``, the same call the assistant's approval rules use.  Ported from the Node ``tool-classes.test.ts``.
 
-The Python server is compared on the tools it registers: a tool the vectors have and Python has not (``plugins_*``: the plugin tools of the admin plugin,
-not ported yet) and the ten parent commands that do real work on their own (see ``PYTHON_ONLY``) are listed by the last test, never hidden."""
+The Python server is compared on the tools it registers: a tool the vectors have and Python has not (none now) and the ten parent commands that do real work on their own (see ``PYTHON_ONLY``) are listed by the last test, never hidden."""
 
 from __future__ import annotations
 
@@ -20,11 +19,8 @@ from .tool_classes_helpers import ADMINISTRATOR, full_server
 VECTORS = Path(__file__).parent / "fixtures" / "2026-12-30-ai-assistant-vectors.json"
 EXPECTED: dict[str, str] = json.loads(VECTORS.read_text(encoding="utf-8"))["toolClasses"]
 
-#: Tools of the vectors that the Python server does not have yet: their task is not ported (the admin plugin's ``plugins_*`` tools).
-NODE_ONLY = {
-    "plugins_info", "plugins_install", "plugins_installed", "plugins_plan", "plugins_remove", "plugins_search",
-    "plugins_settings_get", "plugins_settings_set", "plugins_update",
-}
+#: Tools of the vectors that the Python server does not have: none since the admin plugin's ``plugins_*`` tools were ported.
+NODE_ONLY: set[str] = set()
 #: Tools only Python has: parent commands that do real work when called without a sub-command (they list something), so they stay tools of their own
 #: (Node has no such tool).  Their class is the one of their mark: ``read`` where every sub-command reads, else ``change``.
 PYTHON_ONLY = {

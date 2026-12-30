@@ -338,8 +338,9 @@ PLAN_ACTION_TONES = {
 }
 
 
-def _write_plan(out: CliOutput, plan: dict[str, Any], from_version: Optional[str] = None) -> None:
-    """The plan as a table Plugin, Action (status), Version, From, Detail: the plugin first, then what comes with it."""
+def plan_rows(plan: dict[str, Any], from_version: Optional[str] = None) -> list[list[Any]]:
+    """The rows of the plan table Plugin, Action (status), Version, From, Detail: the plugin first, then what comes with it
+    (the command writes them, the ``plugins_*`` tools' previews show them)."""
     rows: list[list[Any]] = [[plan["plugin"]["name"], plan["action"], plan["plugin"].get("version"), from_version or "", ""]]
     for i in plan.get("install") or []:
         rows.append([i["name"], "install", i.get("version"), "", f"required by {', '.join(i.get('requiredBy') or [])} ({i.get('range')})"])
@@ -357,7 +358,12 @@ def _write_plan(out: CliOutput, plan: dict[str, Any], from_version: Optional[str
         rows.append([d["name"], "requires it", d.get("version"), "", d.get("range")])
     for c in plan.get("conflicts") or []:
         rows.append([c["id"], "conflict", c.get("found"), "", c.get("message")])
-    out.table(rows, [col.text("Plugin"), col.status("Action", PLAN_ACTION_TONES), col.text("Version"), col.text("From"),
+    return rows
+
+
+def _write_plan(out: CliOutput, plan: dict[str, Any], from_version: Optional[str] = None) -> None:
+    """The plan as a table Plugin, Action (status), Version, From, Detail: the plugin first, then what comes with it."""
+    out.table(plan_rows(plan, from_version), [col.text("Plugin"), col.status("Action", PLAN_ACTION_TONES), col.text("Version"), col.text("From"),
                      col.text("Detail")])
 
 
@@ -366,7 +372,7 @@ def _plan_involves_others(plan: dict[str, Any]) -> bool:
     return any(plan.get(k) for k in ("install", "update", "satisfied", "capabilities", "optional", "dependents", "conflicts"))
 
 
-def _plan_problems(plan: dict[str, Any]) -> str:
+def plan_problems(plan: dict[str, Any]) -> str:
     """One line per conflict, or the dependents of a removal."""
     if plan.get("conflicts"):
         return "\n".join(c.get("message") or "" for c in plan["conflicts"])
@@ -397,7 +403,7 @@ async def _preview(
             if plan.get("ok"):
                 out.callout("info", "Nothing was changed (--dry-run).", title="The plan can be carried out")
                 return 0
-            out.callout("danger", _plan_problems(plan), title="The plan cannot be carried out as is")
+            out.callout("danger", plan_problems(plan), title="The plan cannot be carried out as is")
             return 1
 
         return None, await store_call(out, dry)
