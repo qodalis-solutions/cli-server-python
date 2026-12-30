@@ -477,3 +477,20 @@ async def test_a_malformed_base_url_is_an_unavailable_error_without_the_url_or_t
     assert listed.value.code == "unavailable" and "SECRET-IN-URL" not in str(listed.value) and KEY not in str(listed.value)
 
 
+async def test_a_call_that_finishes_at_the_moment_of_the_stop_does_not_leave_its_response_open() -> None:
+    from qodalis_server_ai_anthropic.transport import Aborted, or_abort
+
+    closed: list[bool] = []
+
+    class Response:
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    async def work() -> Response:
+        return Response()
+
+    signal = new_signal()
+    signal.set()
+    with pytest.raises(Aborted):
+        await or_abort(work(), signal)
+    assert closed == [True]

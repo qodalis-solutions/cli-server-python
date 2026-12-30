@@ -30,9 +30,13 @@ async def or_abort(awaitable: Awaitable[T], signal: asyncio.Event) -> T:
         await asyncio.gather(task, stop, return_exceptions=True)
         raise
     if signal.is_set():
+        finished = task.done() and not task.cancelled() and task.exception() is None
         task.cancel()
         stop.cancel()
         await asyncio.gather(task, stop, return_exceptions=True)
+        if finished:
+            # the call finished at the moment of the stop: its result (an open streamed response) would never be closed
+            await close(task.result())
         raise Aborted()
     stop.cancel()
     await asyncio.gather(stop, return_exceptions=True)
