@@ -1,0 +1,61 @@
+"""Helpers on site bundles and documents: the references of a document and the stamp of a bundle."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from .documents import load_catalog
+
+
+def collect_refs(doc: Any) -> dict[str, set]:
+    """The media, form and page ids a document points at (by the catalogue's field types, also inside list rows):
+    ``{media, forms, pages}``."""
+    refs: dict[str, set] = {"media": set(), "forms": set(), "pages": set()}
+    by_type = {b["type"]: b for b in load_catalog()["blocks"]}
+
+    def visit_value(field: dict, value: Any) -> None:
+        if value is None:
+            return
+        kind = field.get("type")
+        if kind == "media" and isinstance(value, str) and value:
+            refs["media"].add(value)
+        elif kind == "form" and isinstance(value, str) and value:
+            refs["forms"].add(value)
+        elif kind == "link" and isinstance(value, dict) and value.get("type") == "page" and isinstance(value.get("pageId"), str):
+            refs["pages"].add(value["pageId"])
+        elif kind == "list" and isinstance(value, list):
+            for row in value:
+                if isinstance(row, dict):
+                    for f in field.get("itemFields", []):
+                        visit_value(f, row.get(f["name"]))
+
+    stack = list(doc.get("blocks", [])) if isinstance(doc, dict) and isinstance(doc.get("blocks"), list) else []
+    while stack:
+        block = stack.pop()
+        if not isinstance(block, dict):
+            continue
+        definition = by_type.get(block.get("type")) if isinstance(block.get("type"), str) else None
+        settings = block.get("settings") if isinstance(block.get("settings"), dict) else {}
+        for field in (definition or {}).get("fields", []):
+            visit_value(field, settings.get(field["name"]))
+        if isinstance(block.get("children"), list):
+            stack.extend(block["children"])
+    return refs
+
+
+def canonical_json(value: Any) -> str:
+    """JSON with the keys of every object sorted: the same value gives the same text whatever the order the keys were made in."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def sha256_hex(data: Any) -> str:
+    raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def stamp_of(bundle: Any) -> str:
+    """The stamp of a bundle: SHA-256 of its canonical serialization.  Opaque to clients: the same stored state gives
+    the same stamp and any change to what the bundle holds changes it."""
+    return sha256_hex(canonical_json(bundle))
