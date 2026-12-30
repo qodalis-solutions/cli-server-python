@@ -127,6 +127,8 @@ from .mcp.core import McpCallContext
 from qodalis_server_abstractions.config import QdConfigChoice
 from qodalis_server_abstractions.secrets import QdSecretFilter
 from .mcp.endpoint import MCP_PATH
+from .tools import QD_TOOLS_SERVICE, QdTools
+from qodalis_server_abstractions.qd_caller import with_tool_origin
 from .restart import (
     QdRestartRequestTracker,
     QdServerRestart,
@@ -1556,6 +1558,9 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
             app.include_router(router, prefix=opts.base_path)
 
     mcp_tools = McpToolRegistry(mcp_options)
+    # The tool service: what the MCP endpoint and in-process callers (the assistant) list and call; it works with the endpoint off
+    qd_tools = QdTools(mcp_tools, lambda: _requires_authentication(server_ref[0]) if server_ref else False)
+    builder.plugin_services.set(QD_TOOLS_SERVICE, qd_tools)
     package_version = _package_version()
 
     mcp_tools.add_provider(ServerInfoMcpToolProvider(
@@ -1777,14 +1782,16 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         skip=lambda root: isinstance(root, CliConfigCommandProcessor) or getattr(root, "expose_to_mcp", True) is False,
     ))
     _register_choice_providers(builder, mcp_tools, cache, event_catalog)
-    if mcp_options is not None and opts.qd_routes:
+    if opts.qd_routes:
         mcp_tools.add_provider(NotificationsMcpToolProvider(notifications, notification_viewer), builtin=True)
+    if mcp_options is not None and opts.qd_routes:
         app.include_router(create_mcp_router(
             mcp_tools,
             mcp_options,
             server_version=package_version,
             allowed_origins=lambda: allowed_origins,
             trust_proxy=lambda: opts.shell.trust_proxy,
+            qd_tools=qd_tools,
         ))
 
     async def websocket_events(websocket: WebSocket, v2: bool = False) -> None:
@@ -2423,7 +2430,7 @@ def _data_explorer_audit_sink(server: Any) -> Any:
             username=entry.user_name,
             details=str(entry.metadata.get("source") or entry.metadata.get("name") or ""),
             actor=entry.user_name,
-            metadata=entry.metadata,
+            metadata=with_tool_origin(entry.metadata),
             user_id=entry.user_id or None,
             actor_id=entry.user_id or None,
         ))
@@ -2536,8 +2543,7 @@ def _configure_config_providers(
     builder.config_registry.start()
     if opts.qd_routes and config_options.command is not False and result.registry.find_processor("config") is None:
         builder.add_processor(CliConfigCommandProcessor(builder.config))
-    if mcp_options is not None:
-        result.mcp.add_provider(ConfigMcpToolProvider(builder.config), builtin=True)
+    result.mcp.add_provider(ConfigMcpToolProvider(builder.config), builtin=True)
 
 
 def _requires_authentication(result: QdServerResult) -> bool:

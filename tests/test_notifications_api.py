@@ -337,9 +337,11 @@ def test_the_mcp_tool_lists_the_callers_notifications(tmp_path):
         assert tool["annotations"] == {"readOnlyHint": True}
 
 
-def test_no_mcp_tool_without_mcp(tmp_path):
+def test_the_mcp_tools_are_in_the_tool_service_but_the_endpoint_stays_off_without_mcp(tmp_path):
+    # Built-in tools are in the tool service whether or not the MCP endpoint is on (it only serves them); the endpoint has no route
     cli = server(tmp_path)
-    assert not any(getattr(p, "name", None) == "notifications" for p in cli.mcp.providers)
+    assert any(getattr(p, "name", None) == "notifications" for p in cli.mcp.providers)
+    assert not cli.mcp.enabled
 
 
 # --------------------------------------------------------------------------- the server's own sources
