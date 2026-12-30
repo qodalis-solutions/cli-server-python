@@ -65,6 +65,10 @@ The final review of this release found and fixed these: an uploaded non-page fil
 - The `weather` plugin has an intro as the worked example of the `setup` block (it has no permission of its own).
 - Abstractions: `QdPluginSetupManifest`, `parse_plugin_setup_manifest`, `plugin_setup_plan` (checked by the shared vectors `2026-12-30-plugin-setup-vectors.json`), `qd_plugin_config_manifest`.
 
+### Changed
+
+- **A server with the users plugin and `protectServer` off is no longer treated as protected by the tool service and the anonymous-administration check.** Before, loading the users plugin was enough to count as protected, even with `protectServer: false`: the tool service (what the assistant and in-process callers use) listed no tools for a call made without a person, and an anonymous caller was let through the admin actions that otherwise need `allow_anonymous_admin` or a sign-in (restart, configuration writes, plugin installs). Now both follow `protectServer`, as on the Node server: on such a server an anonymous HTTP caller gets 403 from those admin actions unless `allow_anonymous_admin` is set, and the tool service lists and calls tools without a caller. To keep the old behaviour of anonymous admin access, set `allow_anonymous_admin=True` (only on a server nobody untrusted can reach) or turn `protectServer` back on.
+
 ## 3.1.1
 
 No changes of their own. This release keeps every Qodalis package on one version: the Node server fixed a crash in its secrets routes, and this server did not have that crash.
