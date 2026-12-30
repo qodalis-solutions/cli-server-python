@@ -103,7 +103,7 @@ def _site_values(s: Record) -> list[tuple[str, Any]]:
         ("Title", s["title"]), ("Description", s["description"]), ("LogoMediaId", s["logoMediaId"]), ("FaviconMediaId", s["faviconMediaId"]),
         ("HeaderMenuId", s["headerMenuId"]), ("FooterMenuId", s["footerMenuId"]), ("FooterText", s["footerText"]),
         ("Indexable", 1 if s["indexable"] else 0), ("Theme", _dump(s["theme"])), ("HomePageId", s["homePageId"]),
-        ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
+        ("DataCollections", _dump(s["dataCollections"])), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
     ]
 
 
@@ -113,7 +113,7 @@ def _site_from(r: Record) -> Record:
         "language": str(r["Language"]), "title": str(r["Title"]), "description": str(r["Description"]), "logoMediaId": _s(r["LogoMediaId"]),
         "faviconMediaId": _s(r["FaviconMediaId"]), "headerMenuId": _s(r["HeaderMenuId"]), "footerMenuId": _s(r["FooterMenuId"]),
         "footerText": str(r["FooterText"] or ""), "indexable": _flag(r["Indexable"]), "theme": _json(r["Theme"], {}), "homePageId": str(r["HomePageId"]),
-        "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
+        "dataCollections": _json(r.get("DataCollections"), []), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
         "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
@@ -123,7 +123,7 @@ def _page_values(p: Record) -> list[tuple[str, Any]]:
         ("SiteId", p["siteId"]), ("ParentId", p["parentId"]), ("Slug", p["slug"]), ("Title", p["title"]), ("Position", p["position"]),
         ("Layout", p["layout"]), ("Document", _dump(p["document"])), ("SeoTitle", p["seoTitle"]), ("SeoDescription", p["seoDescription"]),
         ("SeoOgImageMediaId", p["seoOgImageMediaId"]), ("SeoCanonicalUrl", p["seoCanonicalUrl"]), ("SeoNoindex", 1 if p["seoNoindex"] else 0),
-        ("InSitemap", 1 if p["inSitemap"] else 0), ("Status", p["status"]), ("PublishedRevision", p["publishedRevision"]),
+        ("InSitemap", 1 if p["inSitemap"] else 0), ("Kind", p["kind"]), ("ItemCollection", p["itemCollection"]), ("Status", p["status"]), ("PublishedRevision", p["publishedRevision"]),
         ("PublishedAt", p["publishedAt"]), ("Revision", p["revision"]), ("CreatedAt", p["createdAt"]), ("UpdatedAt", p["updatedAt"]),
         ("CreatedBy", p["createdBy"]), ("UpdatedBy", p["updatedBy"]),
     ]
@@ -135,7 +135,7 @@ def _page_from(r: Record) -> Record:
         "position": _n(r["Position"]), "layout": str(r["Layout"]), "document": _json(r["Document"], {"version": 1, "blocks": []}),
         "seoTitle": str(r["SeoTitle"] or ""), "seoDescription": str(r["SeoDescription"] or ""), "seoOgImageMediaId": _s(r["SeoOgImageMediaId"]),
         "seoCanonicalUrl": str(r["SeoCanonicalUrl"] or ""), "seoNoindex": _flag(r["SeoNoindex"]), "inSitemap": _flag(r["InSitemap"]),
-        "status": str(r["Status"]), "publishedRevision": _n_or_none(r["PublishedRevision"]), "publishedAt": to_iso(r["PublishedAt"]),
+        "kind": "item" if r.get("Kind") == "item" else "page", "itemCollection": str(r.get("ItemCollection") or ""), "status": str(r["Status"]), "publishedRevision": _n_or_none(r["PublishedRevision"]), "publishedAt": to_iso(r["PublishedAt"]),
         "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or "",
         "createdBy": _s(r["CreatedBy"]), "updatedBy": _s(r["UpdatedBy"]),
     }
@@ -154,7 +154,8 @@ def _form_values(f: Record) -> list[tuple[str, Any]]:
     return [
         ("SiteId", f["siteId"]), ("Name", f["name"]), ("Fields", _dump(f["fields"])), ("SubmitLabel", f["submitLabel"]),
         ("SuccessMessage", f["successMessage"]), ("ErrorMessage", f["errorMessage"]), ("ConsentLabel", f["consentLabel"]),
-        ("Notify", 1 if f["notify"] else 0), ("RetentionDays", f["retentionDays"]), ("UpdatedAt", f["updatedAt"]),
+        ("Notify", 1 if f["notify"] else 0), ("RetentionDays", f["retentionDays"]), ("PublicFields", _dump(f["publicFields"])),
+        ("UpdatedAt", f["updatedAt"]),
     ]
 
 
@@ -162,7 +163,7 @@ def _form_from(r: Record) -> Record:
     return {
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "name": str(r["Name"]), "fields": _json(r["Fields"], []), "submitLabel": str(r["SubmitLabel"]),
         "successMessage": str(r["SuccessMessage"]), "errorMessage": str(r["ErrorMessage"]), "consentLabel": _s(r["ConsentLabel"]),
-        "notify": _flag(r["Notify"]), "retentionDays": _n(r["RetentionDays"]), "updatedAt": to_iso(r["UpdatedAt"]) or "",
+        "notify": _flag(r["Notify"]), "retentionDays": _n(r["RetentionDays"]), "publicFields": _json(r.get("PublicFields"), []), "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
 
@@ -206,6 +207,16 @@ def _redirect_values(r: Record) -> list[tuple[str, Any]]:
 def _redirect_from(r: Record) -> Record:
     return {"id": str(r["Id"]), "siteId": str(r["SiteId"]), "fromPath": str(r["FromPath"]), "toPath": str(r["ToPath"]), "auto": _flag(r["Auto"]),
             "createdAt": to_iso(r["CreatedAt"]) or ""}
+
+
+def _dataset_values(d: Record) -> list[tuple[str, Any]]:
+    return [("Name", d["name"]), ("Source", d["source"]), ("Query", d["query"]), ("KeyField", d["keyField"]), ("Fields", _dump(d["fields"])),
+            ("CreatedAt", d["createdAt"]), ("UpdatedAt", d["updatedAt"])]
+
+
+def _dataset_from(r: Record) -> Record:
+    return {"id": str(r["Id"]), "name": str(r["Name"]), "source": str(r["Source"]), "query": str(r["Query"]), "keyField": _s(r["KeyField"]),
+            "fields": _json(r["Fields"], []), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or ""}
 
 
 class SqlSiteStore(SiteStore):
@@ -398,6 +409,7 @@ class SqlSiteStore(SiteStore):
         return await self._one("SitePages", [("Id", page_id)], _page_from)
 
     async def list_pages(self, site_id: str) -> list[Record]:
+        # not limited by the query: creating a page is refused at LIMITS.MAX_PAGES_PER_SITE (2000), which bounds it
         async def run(c: _Ctx) -> list[Record]:
             q = c.q
             rows = await c.db.query(
@@ -437,6 +449,9 @@ class SqlSiteStore(SiteStore):
             await self._tx(run)
         except Exception as exc:  # noqa: BLE001
             if is_unique_violation(exc):
+                # a create on a unique index: the id taken ('page') or the slug ('page slug'), told apart after the rollback
+                if create and await self.get_page(page["id"]):
+                    raise StoreConflictError("page") from exc
                 raise StoreConflictError("page slug") from exc
             raise
 
@@ -448,6 +463,8 @@ class SqlSiteStore(SiteStore):
                     values += [("UpdatedAt", updated_at), ("UpdatedBy", updated_by)]
                 await self._update(c, "SitePages", values, [("Id", m["id"])])
 
+        # a move that leaves two pages of one parent with one slug breaks the unique index (site, parent, slug): the transaction
+        # is rolled back, nothing moved
         try:
             await self._tx(run)
         except Exception as exc:  # noqa: BLE001
@@ -571,13 +588,33 @@ class SqlSiteStore(SiteStore):
     async def purge_submissions(self, form_id: str, before: str) -> int:
         async def run(c: _Ctx) -> int:
             q = c.q
-            where = f"WHERE {q('FormId')} = ? AND {q('CreatedAt')} < ?"
+            where = f"WHERE {q('FormId')} = ? AND {q('CreatedAt')} < ? AND {q('Status')} <> 'approved'"
             n = _n((await c.db.query(f"SELECT COUNT(*) AS {q('N')} FROM {c.t('SiteSubmissions')} {where}", [form_id, before]))[0]["N"])
             if n > 0:
                 await c.db.query(f"DELETE FROM {c.t('SiteSubmissions')} {where}", [form_id, before])
             return n
 
         return await self._tx(run)
+
+    # -- data sets --------------------------------------------------------------------------------------------------
+
+    async def get_dataset(self, dataset_id: str) -> Optional[Record]:
+        return await self._one("SiteDatasets", [("Id", dataset_id)], _dataset_from)
+
+    async def list_datasets(self, skip: int, take: int) -> dict:
+        return await self._paged("SiteDatasets", lambda c: "1 = 1", [], lambda c: f"{c.q('Name')}, {c.q('Id')}", skip, take, _dataset_from)
+
+    async def all_datasets(self) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            return [_dataset_from(r) for r in await c.db.query(f"SELECT * FROM {c.t('SiteDatasets')} ORDER BY {c.q('Name')}, {c.q('Id')}")]
+
+        return await self._session(run)
+
+    async def save_dataset(self, dataset: Record, *, create: bool) -> None:
+        await self._create_or_update("SiteDatasets", dataset["id"], _dataset_values(dataset), create, "dataset")
+
+    async def delete_dataset(self, dataset_id: str) -> None:
+        await self._tx(lambda c: self._remove(c, "SiteDatasets", [("Id", dataset_id)]))
 
     # -- media ------------------------------------------------------------------------------------------------------
 
@@ -675,7 +712,8 @@ class SqlSiteStore(SiteStore):
             return await self._tx(run)
         except Exception as exc:  # noqa: BLE001
             if is_unique_violation(exc):
-                raise StoreConflictError("version number") from exc
+                taken = await self._one("SiteVersions", [("SiteId", commit["siteId"]), ("Number", commit["version"]["number"])], lambda r: r)
+                raise StoreConflictError("version number" if taken else "version file") from exc
             raise
 
     # -- redirects --------------------------------------------------------------------------------------------------

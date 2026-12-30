@@ -32,7 +32,7 @@ def site(id_="S1", **kw):
     base = {
         "id": id_, "name": "Site " + id_, "pathPrefix": "/" + id_.lower(), "hosts": ["a.example.com"], "baseUrl": "https://a.example.com",
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
-        "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "",
+        "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
         "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)
@@ -44,7 +44,7 @@ def page(id_="P1", site_id="S1", slug=None, parent="", position=0, **kw):
         "id": id_, "siteId": site_id, "parentId": parent, "slug": id_.lower() if slug is None else slug, "title": "Ünïcode " + id_,
         "position": position, "layout": "default", "document": {"version": 1, "blocks": [{"type": "text", "text": "héllo"}]},
         "seoTitle": "", "seoDescription": "", "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
-        "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
         "createdBy": "u1", "updatedBy": None,
     }
     base.update(kw)
@@ -77,7 +77,7 @@ def redirect(id_, site_id="S1", from_path="/old", to="/new"):
 
 def form(id_="F1", site_id="S1", name="Contact"):
     return {"id": id_, "siteId": site_id, "name": name, "fields": [{"name": "email", "type": "email"}], "submitLabel": "Send",
-            "successMessage": "ok", "errorMessage": "err", "consentLabel": None, "notify": True, "retentionDays": 30, "updatedAt": t(1)}
+            "successMessage": "ok", "errorMessage": "err", "consentLabel": None, "notify": True, "retentionDays": 30, "publicFields": [], "updatedAt": t(1)}
 
 
 def submission(id_, form_id="F1", created=1, status="new", ip="ip1", site_id="S1"):
@@ -259,15 +259,14 @@ async def test_move_pages_with_and_without_touch(store):
 
 
 async def test_move_pages_conflict_rolls_everything_back(store):
-    if store.kind == "memory":
-        pytest.skip("the memory store does not enforce unique slugs on a move (as in the Node plugin)")
     await store.save_site(site(), create=True)
     await store.save_page(page("A", slug="x", position=0), create=True, keep_revisions=5)
     await store.save_page(page("B", slug="y", position=1), create=True, keep_revisions=5)
     await store.save_page(page("C", slug="x", parent="B", position=2), create=True, keep_revisions=5)
-    with pytest.raises(StoreConflictError):
+    with pytest.raises(StoreConflictError) as err:
         await store.move_pages([{"id": "B", "parentId": "", "position": 9, "touch": False},
                                 {"id": "C", "parentId": "", "position": 3, "touch": False}], t(2), None)
+    assert err.value.what == "page slug"
     assert (await store.get_page("B"))["position"] == 1  # the first move was rolled back too
     assert (await store.get_page("C"))["parentId"] == "B"
 
@@ -502,3 +501,176 @@ async def test_sql_schema_tables_and_idempotent_ready():
     assert {f"Zz{b}" for b in SITE_TABLES} <= names
     assert table_names()["SitePages"] == "QdSitePages" and set(table_names()) == set(SITE_TABLES)
     assert s.kind == "database" and MemorySiteStore().kind == "memory"
+
+
+# -- dynamic data (phase 3) -------------------------------------------------------------------------------------------
+
+def dataset(id_="people", name="People", **kw):
+    base = {"id": id_, "name": name, "source": "db", "query": "select id, name from people", "keyField": "id",
+            "fields": [{"name": "id", "label": "Id", "type": "number"}, {"name": "name", "label": "Name", "type": "text"}],
+            "createdAt": t(1), "updatedAt": t(2)}
+    base.update(kw)
+    return base
+
+
+async def test_new_fields_roundtrip_site_page_form(store):
+    await store.save_site(site(dataCollections=["db/people", "forms/F1"]), create=True)
+    await store.save_page(page("P1", kind="item", itemCollection="db/people"), create=True, keep_revisions=5)
+    await store.save_form({**form(), "publicFields": ["email"]}, create=True)
+    assert (await store.get_site("S1"))["dataCollections"] == ["db/people", "forms/F1"]
+    p = await store.get_page("P1")
+    assert (p["kind"], p["itemCollection"]) == ("item", "db/people")
+    assert (await store.get_form("F1"))["publicFields"] == ["email"]
+    assert (await store.list_pages("S1"))[0]["kind"] == "item"
+
+
+async def test_datasets_crud_order_paging_and_conflict(store):
+    assert await store.get_dataset("nope") is None
+    assert await store.all_datasets() == []
+    assert await store.list_datasets(0, 10) == {"items": [], "total": 0}
+    await store.save_dataset(dataset("b", "Beta"), create=True)
+    await store.save_dataset(dataset("a", "Beta"), create=True)
+    await store.save_dataset(dataset("c", "Alpha", keyField=None), create=True)
+    assert await store.get_dataset("c") == dataset("c", "Alpha", keyField=None)
+    assert [d["id"] for d in await store.all_datasets()] == ["c", "a", "b"]
+    page_ = await store.list_datasets(1, 1)
+    assert ([d["id"] for d in page_["items"]], page_["total"]) == (["a"], 3)
+    with pytest.raises(StoreConflictError) as err:
+        await store.save_dataset(dataset("a"), create=True)
+    assert err.value.what == "dataset"
+    await store.save_dataset(dataset("a", "Renamed", updatedAt=t(9)), create=False)
+    assert (await store.get_dataset("a"))["name"] == "Renamed"
+    await store.delete_dataset("a")
+    await store.delete_dataset("a")
+    assert await store.get_dataset("a") is None
+    assert (await store.list_datasets(0, 10))["total"] == 2
+
+
+async def test_purge_keeps_approved_submissions(store):
+    await store.save_site(site(), create=True)
+    await store.save_form(form(), create=True)
+    await store.save_submission(submission("U1", created=1, status="new"))
+    await store.save_submission(submission("U2", created=2, status="approved"))
+    await store.save_submission(submission("U3", created=3, status="spam"))
+    await store.save_submission(submission("U4", created=30, status="read"))
+    assert await store.purge_submissions("F1", t(10)) == 2
+    assert sorted(s["id"] for s in await store.all_submissions("F1")) == ["U2", "U4"]
+    assert (await store.get_submission("U2"))["status"] == "approved"
+
+
+async def test_13b_move_that_makes_a_slug_twice_in_a_parent_is_refused_all_or_nothing(store):
+    await store.save_site(site(), create=True)
+    await store.save_page(page("P", slug="p"), create=True, keep_revisions=5)
+    await store.save_page(page("X1", slug="x"), create=True, keep_revisions=5)
+    await store.save_page(page("X2", slug="x", parent="P"), create=True, keep_revisions=5)
+    with pytest.raises(StoreConflictError) as err:
+        await store.move_pages([{"id": "X2", "parentId": "", "position": 5, "touch": False}], t(3), None)
+    assert err.value.what == "page slug"
+    x2 = await store.get_page("X2")
+    assert (x2["parentId"], x2["position"]) == ("P", 0)
+    await store.move_pages([{"id": "X2", "parentId": "P", "position": 3, "touch": False}], t(3), None)
+    assert (await store.get_page("X2"))["position"] == 3
+
+
+async def test_13d_conflicts_name_what_failed(store):
+    await store.save_site(site(), create=True)
+    await store.save_page(page("A", slug="a"), create=True, keep_revisions=5)
+    with pytest.raises(StoreConflictError) as slug_taken:
+        await store.save_page(page("B", slug="a"), create=True, keep_revisions=5)
+    assert slug_taken.value.what == "page slug"
+    with pytest.raises(StoreConflictError) as id_taken:
+        await store.save_page(page("A", slug="other"), create=True, keep_revisions=5)
+    assert id_taken.value.what == "page"
+    await store.commit_publish(commit("S1", version("V1", "S1", 1)))
+    with pytest.raises(StoreConflictError) as number:
+        await store.commit_publish(commit("S1", version("V2", "S1", 1)))
+    assert number.value.what == "version number"
+    with pytest.raises(StoreConflictError) as twice:
+        await store.commit_publish(commit("S1", version("V3", "S1", 2), files=[vfile("/"), vfile("/b"), vfile("/")]))
+    assert twice.value.what == "version file"
+    assert await store.get_version("V3") is None and await store.last_version_number("S1") == 1
+
+
+# -- migration step 2 and widths ---------------------------------------------------------------------------------------
+
+class _FakeSession:
+    """Records the DDL of a migration for a dialect (nothing exists)."""
+
+    def __init__(self, dialect):
+        self.dialect = dialect
+        self.sql = []
+
+    async def query(self, *_a, **_k):
+        return []
+
+    async def exec(self, sql, *_a, **_k):
+        self.sql.append(sql)
+
+
+async def test_13c_column_widths_on_every_dialect():
+    import re
+    from qodalis_server_site.migrations import site_migrations
+
+    for dialect in ("postgres", "mysql", "mssql"):
+        db = _FakeSession(dialect)
+        for step in await site_migrations(table_names()).load():
+            await step.up(db)
+        ddl = "\n".join(db.sql)
+        width = "nvarchar(100)" if dialect == "mssql" else "varchar(100)"
+        for column in ("ContentType", "ETag", "Language"):
+            found = re.findall(r'["`\[]?' + column + r'["`\]]? ([a-z]+\(\d+\))', ddl)
+            assert found and all(f == width for f in found), (dialect, column, found)
+        assert re.search(r'Id["`\]]? (n?varchar)\(32\)', ddl)
+        assert "SiteDatasets" in ddl and "DataCollections" in ddl and "ItemCollection" in ddl and "PublicFields" in ddl
+
+
+async def test_migration_step_2_adds_columns_once_reruns_and_goes_down():
+    conn = sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False))
+    from qodalis_server_site.migrations import site_migrations
+
+    names = table_names()
+    steps = {m.id: m for m in await site_migrations(names).load()}
+    assert list(steps) == ["1", "2"]
+
+    def columns(raw, base):
+        return {r[1] for r in raw.execute(f'PRAGMA table_info("{names[base]}")')}
+
+    raw = conn  # the sqlite_connection wraps a sqlite3 connection; open the same database through its session
+    async with raw.session() as db:
+        await steps["1"].up(db)
+        assert await db.query(f'PRAGMA table_info("{names["SitePages"]}")') != []
+        tables = {r["name"] for r in await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert names["SiteDatasets"] not in tables
+        await db.exec(f'INSERT INTO "{names["SiteSites"]}" ("Id","Name","PathPrefix","Hosts","BaseUrl","Language","Title","Description","FooterText","Indexable","Theme","HomePageId","Revision","CreatedAt","UpdatedAt") '
+                      "VALUES ('S1','n','/s1','[]','','en','','','',1,'{}','',1,'2026-12-14T10:00:00.000Z','2026-12-14T10:00:00.000Z')")
+        await steps["2"].up(db)
+        await steps["2"].up(db)  # re-runnable: columns that are there stay
+        cols = {r["name"] for r in await db.query(f'PRAGMA table_info("{names["SitePages"]}")')}
+        assert {"Kind", "ItemCollection"} <= cols
+        tables = {r["name"] for r in await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert names["SiteDatasets"] in tables
+        assert (await db.query(f'SELECT "DataCollections" AS d FROM "{names["SiteSites"]}"'))[0]["d"] is None
+        await steps["2"].down(db)
+        await steps["2"].down(db)
+        cols = {r["name"] for r in await db.query(f'PRAGMA table_info("{names["SitePages"]}")')}
+        assert not ({"Kind", "ItemCollection"} & cols)
+        tables = {r["name"] for r in await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert names["SiteDatasets"] not in tables
+
+
+async def test_a_row_of_the_first_release_reads_as_an_ordinary_page():
+    raw = sqlite3.connect(":memory:", check_same_thread=False)
+    conn = sqlite_connection(raw)
+    from qodalis_server_site.migrations import site_migrations
+
+    names = table_names()
+    steps = {m.id: m for m in await site_migrations(names).load()}
+    async with conn.session() as db:
+        await steps["1"].up(db)
+        await db.exec(f'INSERT INTO "{names["SitePages"]}" ("Id","SiteId","ParentId","Slug","Title","Position","Layout","Document","SeoTitle","SeoDescription","SeoCanonicalUrl","SeoNoindex","InSitemap","Status","Revision","CreatedAt","UpdatedAt") '
+                      "VALUES ('P1','S1','','p','T',0,'default','{\"version\":1,\"blocks\":[]}','','','',0,1,'draft',1,'2026-12-14T10:00:00.000Z','2026-12-14T10:00:00.000Z')")
+    # the store's own start runs both steps over the same database
+    s = SqlSiteStore(conn)
+    await s.ready()
+    p = await s.get_page("P1")
+    assert (p["kind"], p["itemCollection"]) == ("page", "")

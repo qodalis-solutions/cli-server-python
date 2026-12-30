@@ -1,13 +1,13 @@
 """The site plugin's schema as migrations (source ``qd-site``), the same tables in every dialect (the Node plugin's
 ``sql-store.ts``): ``QdSiteSites``, ``...Pages``, ``...Revisions``, ``...Menus``, ``...Forms``, ``...Submissions``,
-``...Media``, ``...Versions``, ``...VersionFiles`` and ``...Redirects`` (prefix, schema and names are options)."""
+``...Media``, ``...Versions``, ``...VersionFiles``, ``...Redirects`` and ``...Datasets`` (step 2) (prefix, schema and names are options)."""
 
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from qodalis_server_abstractions import QdTableNameOptions, qd_table_name
-from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists, column_exists
 from qodalis_server_databases.connection import QdSqlSession
 
 from .model import SITE_MIGRATION_SOURCE
@@ -15,17 +15,17 @@ from .model import SITE_MIGRATION_SOURCE
 #: Base names of the tables; the full name is the prefix (default ``Qd``) + this (``QdSiteSites``, ...).
 SITE_TABLES = (
     "SiteSites", "SitePages", "SiteRevisions", "SiteMenus", "SiteForms", "SiteSubmissions", "SiteMedia", "SiteVersions",
-    "SiteVersionFiles", "SiteRedirects",
+    "SiteVersionFiles", "SiteRedirects", "SiteDatasets",
 )
 
 _TYPES = {
-    "postgres": {"key": "varchar(32)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+    "postgres": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
                  "long": "text", "time": "varchar(30)", "int": "integer"},
-    "mysql": {"key": "varchar(32)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+    "mysql": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
               "long": "longtext", "time": "varchar(30)", "int": "int"},
-    "mssql": {"key": "nvarchar(32)", "short": "nvarchar(200)", "title": "nvarchar(500)", "path": "nvarchar(400)", "url": "nvarchar(700)",
+    "mssql": {"key": "nvarchar(32)", "ctype": "nvarchar(100)", "short": "nvarchar(200)", "title": "nvarchar(500)", "path": "nvarchar(400)", "url": "nvarchar(700)",
               "long": "nvarchar(max)", "time": "varchar(30)", "int": "int"},
-    "sqlite": {"key": "TEXT", "short": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
+    "sqlite": {"key": "TEXT", "ctype": "TEXT", "short": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
 }
 
 
@@ -47,7 +47,7 @@ def _c(name: str, kind: str, nullable: bool = False, cs: bool = False) -> tuple[
 SPECS: dict[str, dict[str, Any]] = {
     "SiteSites": {
         "cols": [
-            _c("Id", "key"), _c("Name", "short"), _c("PathPrefix", "path", False, True), _c("Hosts", "long"), _c("BaseUrl", "url"), _c("Language", "key"),
+            _c("Id", "key"), _c("Name", "short"), _c("PathPrefix", "path", False, True), _c("Hosts", "long"), _c("BaseUrl", "url"), _c("Language", "ctype"),
             _c("Title", "title"), _c("Description", "title"), _c("LogoMediaId", "key", True), _c("FaviconMediaId", "key", True),
             _c("HeaderMenuId", "key", True), _c("FooterMenuId", "key", True), _c("FooterText", "long"), _c("Indexable", "int"), _c("Theme", "long"),
             _c("HomePageId", "key"), _c("ActiveVersionId", "key", True), _c("Revision", "int"), _c("CreatedAt", "time"), _c("UpdatedAt", "time"),
@@ -95,7 +95,7 @@ SPECS: dict[str, dict[str, Any]] = {
     },
     "SiteMedia": {
         "cols": [
-            _c("Id", "key"), _c("SiteId", "key"), _c("FileName", "short"), _c("ContentType", "key"), _c("Size", "int"), _c("Width", "int", True),
+            _c("Id", "key"), _c("SiteId", "key"), _c("FileName", "short"), _c("ContentType", "ctype"), _c("Size", "int"), _c("Width", "int", True),
             _c("Height", "int", True), _c("Alt", "title"), _c("CreatedAt", "time"), _c("CreatedBy", "short", True),
         ],
         "pk": ["Id"],
@@ -110,7 +110,7 @@ SPECS: dict[str, dict[str, Any]] = {
         "indexes": [{"name": "SiteId_Number", "cols": ["SiteId", "Number"], "unique": True}],
     },
     "SiteVersionFiles": {
-        "cols": [_c("VersionId", "key"), _c("Path", "path", False, True), _c("ContentType", "key"), _c("Status", "int"), _c("Content", "long"), _c("ETag", "key")],
+        "cols": [_c("VersionId", "key"), _c("Path", "path", False, True), _c("ContentType", "ctype"), _c("Status", "int"), _c("Content", "long"), _c("ETag", "ctype")],
         "pk": ["VersionId", "Path"],
     },
     "SiteRedirects": {
@@ -118,7 +118,22 @@ SPECS: dict[str, dict[str, Any]] = {
         "pk": ["Id"],
         "indexes": [{"name": "SiteId_FromPath", "cols": ["SiteId", "FromPath"], "unique": True}],
     },
+    "SiteDatasets": {
+        "cols": [_c("Id", "key"), _c("Name", "short"), _c("Source", "short"), _c("Query", "long"), _c("KeyField", "short", True), _c("Fields", "long"),
+                 _c("CreatedAt", "time"), _c("UpdatedAt", "time")],
+        "pk": ["Id"],
+        "since": 2,
+    },
 }
+
+#: Columns the second migration step adds to tables of the first release (all nullable: a row of the first release reads as
+#: an ordinary page, no collections, no public fields).
+STEP2_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
+    ("SiteSites", _c("DataCollections", "long", True)),
+    ("SitePages", _c("Kind", "key", True)),
+    ("SitePages", _c("ItemCollection", "short", True)),
+    ("SiteForms", _c("PublicFields", "long", True)),
+]
 
 
 def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
@@ -130,34 +145,63 @@ def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None
 def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
     """The plugin's tables as migrations (source ``qd-site``)."""
 
-    async def up(db: QdSqlSession) -> None:
+    def column_sql(d: str, col: tuple[str, str, bool, bool]) -> str:
+        name, kind, nullable, cs = col
+        return f"{quote_ident(d, name)} {_case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]} {'NULL' if nullable else 'NOT NULL'}"
+
+    async def create_table(db: QdSqlSession, base: str) -> None:
         d = db.dialect
 
         def q(name: str) -> str:
             return quote_ident(d, name)
 
+        table = names[base]
+        spec = SPECS[base]
+        qt = quote_table(d, table, schema)
+        columns = [column_sql(d, col) for col in spec["cols"]]
+        pk = f"CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({', '.join(q(k) for k in spec['pk'])})"
+        await db.exec(f"CREATE TABLE {qt} ({', '.join(columns + [pk])})")
+        for index in spec.get("indexes", []):
+            unique = index.get("unique", False)
+            await db.exec(
+                f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(('UX' if unique else 'IX') + '_' + table + '_' + index['name'])} "
+                f"ON {qt} ({', '.join(q(c) for c in index['cols'])})"
+            )
+
+    async def up(db: QdSqlSession) -> None:
         for base in SITE_TABLES:
-            table = names[base]
-            if await table_exists(db, table, schema):
+            if SPECS[base].get("since"):
                 continue
-            spec = SPECS[base]
-            qt = quote_table(d, table, schema)
-            columns = [
-                f"{q(name)} {_case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]} {'NULL' if nullable else 'NOT NULL'}"
-                for name, kind, nullable, cs in spec["cols"]
-            ]
-            pk = f"CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({', '.join(q(k) for k in spec['pk'])})"
-            await db.exec(f"CREATE TABLE {qt} ({', '.join(columns + [pk])})")
-            for index in spec.get("indexes", []):
-                unique = index.get("unique", False)
-                await db.exec(
-                    f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(('UX' if unique else 'IX') + '_' + table + '_' + index['name'])} "
-                    f"ON {qt} ({', '.join(q(c) for c in index['cols'])})"
-                )
+            if await table_exists(db, names[base], schema):
+                continue
+            await create_table(db, base)
+
+    async def up2(db: QdSqlSession) -> None:
+        d = db.dialect
+        for base, col in STEP2_COLUMNS:
+            # Safe to run again after a failure part-way (MySQL commits DDL at once): a column that is there stays
+            if await column_exists(db, names[base], col[0], schema):
+                continue
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'COLUMN ' if d in ('postgres', 'mysql') else ''}{column_sql(d, col)}")
+        for base in SITE_TABLES:
+            if SPECS[base].get("since") and not await table_exists(db, names[base], schema):
+                await create_table(db, base)
+
+    async def down2(db: QdSqlSession) -> None:
+        d = db.dialect
+        if await table_exists(db, names["SiteDatasets"], schema):
+            await db.exec(f"DROP TABLE {quote_table(d, names['SiteDatasets'], schema)}")
+        for base, col in reversed(STEP2_COLUMNS):
+            if await column_exists(db, names[base], col[0], schema):
+                await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP COLUMN {quote_ident(d, col[0])}")
 
     async def down(db: QdSqlSession) -> None:
         for base in reversed(SITE_TABLES):
             if await table_exists(db, names[base], schema):
                 await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
 
-    return code_source(SITE_MIGRATION_SOURCE, [QdMigration("1", "site tables", up, down)]).owning(names.values())
+    return code_source(
+        SITE_MIGRATION_SOURCE,
+        [QdMigration("1", "site tables", up, down),
+         QdMigration("2", "site dynamic data: page kinds, collections, public fields, data sets", up2, down2)],
+    ).owning(names.values())

@@ -45,7 +45,8 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def list_pages(self, site_id: str) -> list[Record]:
-        """Every page of the site (at most 2000), ordered by parent, position, slug."""
+        """Every page of the site, ordered by parent, position, slug.  Not limited by the query: creating a page is refused at
+        ``LIMITS.MAX_PAGES_PER_SITE`` (2000), which bounds it."""
 
     @abstractmethod
     async def count_pages(self, site_id: Optional[str] = None) -> int: ...
@@ -55,11 +56,13 @@ class SiteStore(ABC):
                         expected_revision: Optional[int] = None) -> None:
         """Writes the page and, with ``revision``, its revision (older ones beyond ``keep_revisions`` are dropped, the
         published one stays).  With ``expected_revision`` the update only applies when the stored revision is that one
-        (else RevisionConflictError).  A second page with the same (site, parent, slug) raises StoreConflictError."""
+        (else RevisionConflictError).  A second page with the same (site, parent, slug) raises StoreConflictError('page slug'); a
+        create with an id that exists raises StoreConflictError('page')."""
 
     @abstractmethod
     async def move_pages(self, moves: list[Record], updated_at: str, updated_by: Optional[str]) -> None:
-        """``moves``: ``[{id, parentId, position, touch}]`` set in one transaction (a move renumbers the siblings)."""
+        """``moves``: ``[{id, parentId, position, touch}]`` set in one transaction (a move renumbers the siblings).  Two pages of one
+        parent with the same slug afterwards: StoreConflictError('page slug'), nothing moved."""
 
     @abstractmethod
     async def delete_page(self, page_id: str) -> None: ...
@@ -131,7 +134,8 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def purge_submissions(self, form_id: str, before: str) -> int:
-        """Removes the form's submissions created before ``before``; returns how many."""
+        """Removes the form's submissions created before ``before``, except the approved ones (they are published content);
+        returns how many."""
 
     # -- media (the bytes are kept by the service's MediaFiles)
     @abstractmethod
@@ -148,6 +152,24 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def delete_media(self, media_id: str) -> None: ...
+
+    # -- data sets (global, not per site)
+    @abstractmethod
+    async def get_dataset(self, dataset_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_datasets(self, skip: int, take: int) -> dict:
+        """``{items, total}``, by name then id."""
+
+    @abstractmethod
+    async def all_datasets(self) -> list[Record]: ...
+
+    @abstractmethod
+    async def save_dataset(self, dataset: Record, *, create: bool) -> None:
+        """A new data set with an id that exists raises StoreConflictError('dataset')."""
+
+    @abstractmethod
+    async def delete_dataset(self, dataset_id: str) -> None: ...
 
     # -- versions
     @abstractmethod
@@ -175,7 +197,7 @@ class SiteStore(ABC):
     async def commit_publish(self, commit: Record) -> list[str]:
         """The publish transaction.  ``commit``: ``{siteId, version, files, publish: [{pageId, revision, at}],
         unpublish: [pageId], redirectsToSave, redirectIdsToDelete, keepVersions}``.  A version number taken meanwhile
-        raises StoreConflictError.  Returns the ids of the versions it pruned."""
+        raises StoreConflictError('version number'), a path twice in ``files`` StoreConflictError('version file').  Returns the ids of the versions it pruned."""
 
     # -- redirects
     @abstractmethod

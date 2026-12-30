@@ -47,10 +47,18 @@ class LIMITS:
     #: A page path (and a build file path) longer than this is refused: it is the width of the key columns.
     MAX_PATH_LENGTH = 400
     MAX_FORM_BODY_BYTES = 64 * 1024
+    #: Dynamic data: collections a site may use, rows of a preview, data sets, fields of a data set, public fields of a form.
+    MAX_DATA_COLLECTIONS = 100
+    MAX_PREVIEW_ROWS = 50
+    MAX_DATASET_FIELDS = 64
+    MAX_PUBLIC_FIELDS = 30
+    MAX_DATA_MAX_ROWS = 5000
 
 
 PAGE_LAYOUTS = ("default", "narrow", "landing")
-SUBMISSION_STATUSES = ("new", "read", "spam")
+SUBMISSION_STATUSES = ("new", "read", "spam", "approved")
+PAGE_KINDS = ("page", "item")
+DATASET_FIELD_TYPES = ("text", "longtext", "markdown", "number", "boolean", "date", "url", "image", "list")
 RESERVED_ROOT_SLUGS = ("api", "ws", "qd", "assets", "404")
 RESERVED_PREFIX_SEGMENTS = ("api", "ws", "qd")
 SITE_PUBLIC_PREFIX = "/api/qd/site/public"
@@ -87,7 +95,8 @@ class RevisionConflictError(Exception):
 
 class StoreConflictError(Exception):
     """Two sites cannot share an address, a version number cannot be taken twice: the store reports it, the service
-    answers 409."""
+    answers 409.  ``what`` names what failed: ``site``, ``page``, ``page slug``, ``menu``, ``form``, ``media``, ``dataset``,
+    ``redirect``, ``version number`` or ``version file``."""
 
     def __init__(self, what: str) -> None:
         super().__init__(f"{what} already exists")

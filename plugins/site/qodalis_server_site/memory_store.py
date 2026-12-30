@@ -28,6 +28,7 @@ class MemorySiteStore(SiteStore):
         self._versions: dict[str, Record] = {}
         self._version_files: dict[str, dict[str, Record]] = {}
         self._redirects: dict[str, Record] = {}
+        self._datasets: dict[str, Record] = {}
 
     # -- sites
     async def get_site(self, site_id: str) -> Optional[Record]:
@@ -103,6 +104,16 @@ class MemorySiteStore(SiteStore):
                 del self._revisions[(r["pageId"], r["revision"])]
 
     async def move_pages(self, moves: list[Record], updated_at: str, updated_by: Optional[str]) -> None:
+        # as the SQL store's unique index (site, parent, slug): the whole move or nothing, StoreConflictError('page slug')
+        after = {p["id"]: [p["siteId"], p["parentId"], p["slug"]] for p in self._pages.values()}
+        for m in moves:
+            if m["id"] in after:
+                after[m["id"]][1] = m["parentId"]
+        seen: set[tuple[str, str, str]] = set()
+        for key in map(tuple, after.values()):
+            if key in seen:
+                raise StoreConflictError("page slug")
+            seen.add(key)  # type: ignore[arg-type]
         for m in moves:
             p = self._pages.get(m["id"])
             if not p:
@@ -203,7 +214,7 @@ class MemorySiteStore(SiteStore):
         return sum(1 for s in self._submissions.values() if s["formId"] == form_id and s["ipHash"] == ip_hash and s["createdAt"] >= since)
 
     async def purge_submissions(self, form_id: str, before: str) -> int:
-        doomed = [s["id"] for s in self._submissions.values() if s["formId"] == form_id and s["createdAt"] < before]
+        doomed = [s["id"] for s in self._submissions.values() if s["formId"] == form_id and s["createdAt"] < before and s["status"] != "approved"]
         for i in doomed:
             del self._submissions[i]
         return len(doomed)
@@ -230,6 +241,26 @@ class MemorySiteStore(SiteStore):
 
     async def delete_media(self, media_id: str) -> None:
         self._media.pop(media_id, None)
+
+    # -- data sets
+    async def get_dataset(self, dataset_id: str) -> Optional[Record]:
+        d = self._datasets.get(dataset_id)
+        return _copy(d) if d else None
+
+    async def all_datasets(self) -> list[Record]:
+        return [_copy(d) for d in sorted(self._datasets.values(), key=lambda d: (d["name"], d["id"]))]
+
+    async def list_datasets(self, skip: int, take: int) -> dict:
+        all_ = await self.all_datasets()
+        return {"items": all_[skip:skip + take], "total": len(all_)}
+
+    async def save_dataset(self, dataset: Record, *, create: bool) -> None:
+        if create and dataset["id"] in self._datasets:
+            raise StoreConflictError("dataset")
+        self._datasets[dataset["id"]] = _copy(dataset)
+
+    async def delete_dataset(self, dataset_id: str) -> None:
+        self._datasets.pop(dataset_id, None)
 
     # -- versions
     async def get_version(self, version_id: str) -> Optional[Record]:
@@ -267,6 +298,10 @@ class MemorySiteStore(SiteStore):
         version = commit["version"]
         if any(v["siteId"] == commit["siteId"] and v["number"] == version["number"] for v in self._versions.values()):
             raise StoreConflictError("version number")
+        if version["id"] in self._versions:
+            raise StoreConflictError("version file")
+        if len({f["path"] for f in commit["files"]}) != len(commit["files"]):
+            raise StoreConflictError("version file")
         for p in commit["publish"]:
             page = self._pages.get(p["pageId"])
             if page:
