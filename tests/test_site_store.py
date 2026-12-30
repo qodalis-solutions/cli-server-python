@@ -13,15 +13,24 @@ from qodalis_server_site.migrations import SITE_TABLES, table_names
 from qodalis_server_site.model import RevisionConflictError, StoreConflictError
 from qodalis_server_site.sql_store import SqlSiteStore
 
+from .site_helpers import STORES, drop_real_tables, real_lazy_connection, real_prefix
 
-@pytest.fixture(params=["memory", "sqlite"])
+
+@pytest.fixture(params=STORES)
 async def store(request):
+    prefix = None
     if request.param == "memory":
         s = MemorySiteStore()
-    else:
+    elif request.param == "sqlite":
         s = SqlSiteStore(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))
+    else:
+        prefix = real_prefix()
+        s = SqlSiteStore(real_lazy_connection(request.param), table_prefix=prefix)
     await s.ready()
-    return s
+    yield s
+    if prefix is not None:
+        await s.connection.close()
+        await drop_real_tables(request.param, prefix)
 
 
 def t(n: int) -> str:

@@ -4,11 +4,14 @@ client builds and uploads), and shortcuts for the usual calls."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import html
 import json
+import os
 import sqlite3
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -21,8 +24,49 @@ from qodalis_server_site import QdSiteBuilder
 
 ADMIN = "/api/v1/qd/site"
 PUBLIC = "/api/qd/site/public"
-#: The stores the site tests run on: memory and SQLite.
-STORES = ["memory", "sqlite"]
+#: The real engines the site tests also run on when their connection strings are set (see "Testing against real databases" in the plugin's README).
+REAL_ENV = {"postgres": "QD_TEST_POSTGRES", "mysql": "QD_TEST_MYSQL", "mssql": "QD_TEST_MSSQL"}
+REAL_STORES = [kind for kind, name in REAL_ENV.items() if os.environ.get(name)]
+#: The stores the site tests run on: memory and SQLite, and every real engine whose variable is set.
+STORES = ["memory", "sqlite", *REAL_STORES]
+
+
+def real_prefix() -> str:
+    """A table prefix of its own for one test on a real engine."""
+    return "v" + uuid.uuid4().hex[:8]
+
+
+def real_lazy_connection(kind: str) -> Any:
+    """A connection to the real engine that opens at its first session, in the loop of whoever uses it."""
+    from qodalis_server_databases.lazy_connection import LazySqlConnection
+    from qodalis_server_databases.plugin import open_connection
+
+    url = os.environ[REAL_ENV[kind]]
+    return LazySqlConnection(kind, lambda: open_connection(kind, url, ""), None)
+
+
+async def drop_real_tables(kind: str, prefix: str) -> None:
+    """Drops the tables of a prefix on a real engine (a connection of its own)."""
+    from qodalis_server_databases.plugin import open_connection
+
+    conn, close = await open_connection(kind, os.environ[REAL_ENV[kind]], "")
+    try:
+        async with conn.session() as db:
+            if kind == "mssql":
+                rows = await db.query("SELECT name AS t FROM sys.tables WHERE name LIKE ?", [prefix + "%"])
+                quote = lambda n: f"[{n}]"  # noqa: E731
+            elif kind == "mysql":
+                rows = await db.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE ?", [prefix + "%"])
+                quote = lambda n: f"`{n}`"  # noqa: E731
+            else:
+                rows = await db.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE ?", [prefix + "%"])
+                quote = lambda n: f'"{n}"'  # noqa: E731
+            for row in rows:
+                await db.exec(f"DROP TABLE {quote(row['t'])}")
+    finally:
+        result = close()
+        if asyncio.iscoroutine(result):
+            await result
 
 #: A 1x1 transparent PNG.
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
@@ -62,10 +106,17 @@ class Harness:
     audit: list = field(default_factory=list)
     notes: Notes = field(default_factory=Notes)
     events: list = field(default_factory=list)
+    #: What a real engine needs after the test: closes its connection (in the server's loop) and drops the tables.
+    lazy: Any = None
+    real: Optional[tuple] = None
 
     def dispose(self) -> None:
         self.plugin.dispose()
+        if self.lazy is not None:
+            self.client.portal.call(self.lazy.close)
         self.client.__exit__(None, None, None)
+        if self.real is not None:
+            asyncio.run(drop_real_tables(*self.real))
 
 
 def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure: Optional[Callable[[QdSiteBuilder], None]] = None,
@@ -87,6 +138,12 @@ def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure
     if kind == "sqlite":
         databases = QdDatabasesBuilder().add_database("main", QdMigrationDatabaseOptions(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))).build()
         builder.use_database(databases, "main")
+    lazy = real = None
+    if kind in REAL_ENV:
+        prefix = real_prefix()
+        lazy = real_lazy_connection(kind)
+        real = (kind, prefix)
+        builder.use_connection(lazy, table_prefix=prefix)
     if configure:
         configure(builder)
     plugin = builder.build()
@@ -94,7 +151,7 @@ def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure
     cli.mount_plugin(plugin)
     client = TestClient(cli.app, base_url=base_url)
     client.__enter__()
-    return Harness(cli, plugin, client, clock, audit, notes, events)
+    return Harness(cli, plugin, client, clock, audit, notes, events, lazy=lazy, real=real)
 
 
 class Api:

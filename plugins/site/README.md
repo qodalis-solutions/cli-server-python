@@ -249,7 +249,7 @@ implementation: choices where the spec was silent are listed in `CHOICES.md` nex
 
 ## Testing against real databases
 
-`tests/test_site_real_databases.py` runs the store on a real PostgreSQL, MySQL or SQL Server when `QD_TEST_POSTGRES`, `QD_TEST_MYSQL` or `QD_TEST_MSSQL` is set (connection strings as the databases plugin takes them) and is skipped otherwise. Each case gets its own table prefix and drops its tables.
+`tests/test_site_real_databases.py` runs the store on a real PostgreSQL, MySQL or SQL Server when `QD_TEST_POSTGRES`, `QD_TEST_MYSQL` or `QD_TEST_MSSQL` is set (connection strings as the databases plugin takes them) and is skipped otherwise. Each case gets its own table prefix and drops its tables. With the variables set, `STORES` of the test helpers also holds the real engines, so every site test file that runs on memory and SQLite runs on them too (`pytest tests/test_site_*.py -k postgres`, `-k mysql`, `-k mssql`; one engine at a time, SQL Server serially).
 
 ```bash
 docker run -d --name qd-site-verify-py-pg    -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=site -p 127.0.0.1:56432:5432 postgres:17
