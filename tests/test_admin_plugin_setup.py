@@ -451,3 +451,41 @@ def test_refuses_a_permission_the_plugin_does_not_ask_for_one_the_caller_lacks_a
     assert put(h, {"grants": {"probe:read": ["viewers"]}}, user="poor").status_code == 400
     assert put(h, {"grants": {"probe:read": ["ghosts"]}}, user="installer").status_code == 404
     assert group_permissions(h, "viewers") == ["admin:access"]
+
+
+def test_groups_the_host_manages_leave_the_permissions_step_out_and_a_put_with_grants_is_501(start):
+    h = with_users(start)
+    h.users.auth_service.options.read_only_groups = True
+    view = get(h, SETUP, user="installer").json()
+    assert "permissions" not in [s["id"] for s in view["steps"]]
+    assert "permissions" not in view and "groups" not in view
+    res = put(h, {"grants": {"probe:read": ["viewers"]}}, user="installer")
+    assert res.status_code == 501
+    assert group_permissions(h, "viewers") == ["admin:access"]
+    # answers without grants still save
+    assert put(h, {"values": {"region": "eu"}}, user="installer").status_code == 200
+
+
+def test_a_corrupt_or_oversized_manifest_entry_never_fails_the_install(start, monkeypatch):
+    import zipfile
+
+    net = FakeServerNet()
+    net.publish("big", package="acme-server-plugin-big", wheel=lambda v: make_probe_wheel(
+        v, package="acme-server-plugin-big", name="big", manifest_bytes=b'{"x":"' + b"a" * (300 * 1024) + b'"}'))
+    net.publish("bad", package="acme-server-plugin-bad", wheel=lambda v: make_probe_wheel(
+        v, package="acme-server-plugin-bad", name="bad", manifest=probe_manifest()))
+    h = start(net=net)
+    real_open = zipfile.ZipFile.open
+
+    def broken(self: Any, name: Any, *a: Any, **k: Any) -> Any:
+        # only the server's manifest reader fails (pip's unzip in the fake keeps working)
+        if getattr(name, "filename", name).endswith("qodalis.json") and sys._getframe(1).f_globals.get("__name__", "").endswith("plugin_manifest"):
+            raise zipfile.BadZipFile("corrupt entry")
+        return real_open(self, name, *a, **k)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", broken)
+    for name in ("big", "bad"):
+        res = h.install({"name": name})
+        assert res.status_code == 202, res.text
+        assert "setup" not in res.json()
+        assert get(h, f"{BASE}/installed/{name}/setup").status_code == 404

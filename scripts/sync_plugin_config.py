@@ -1,4 +1,4 @@
-"""Writes ``qodalis.json`` of every plugin that declares settings, from the settings its entry (``plugin.py``) asks for: ``config``
+"""Writes ``qodalis.json`` of every plugin that declares settings (or keeps a ``setup`` block), from the settings its entry (``plugin.py``) asks for: ``config``
 (what the Plugin store shows before install and what the setup wizard reads, ``needsConfiguration`` for a required setting without a
 default) and ``order`` (when the entry exports one).  A hand-written ``setup`` block (the wizard's intro and permissions) stays as it is.
 The file ships inside the wheel, in the plugin's import package.  ``python scripts/sync_plugin_config.py``; ``tests/test_plugin_config_manifest.py``
@@ -32,7 +32,7 @@ def plugin_packages() -> list[tuple[str, str, str]]:
 
 
 def expected_manifest(current: Optional[dict[str, Any]], entry: Any) -> Optional[dict[str, Any]]:
-    """The file a package should have: ``None`` when the entry declares no settings (and keeps no ``setup``)."""
+    """The file a package should have: ``None`` when the entry declares no settings and the file has no hand-written ``setup`` block."""
     from qodalis_server_abstractions.plugin_setup import qd_plugin_config_manifest
 
     settings = getattr(entry, "settings", None)
@@ -43,7 +43,7 @@ def expected_manifest(current: Optional[dict[str, Any]], entry: Any) -> Optional
         nxt["order"] = order
     if config["entries"]:
         nxt["config"] = config
-    if "config" not in nxt:
+    if "config" not in nxt and "setup" not in nxt:
         return None
     return _ordered(nxt)
 
@@ -80,7 +80,7 @@ def main() -> int:
             continue
         with open(path, "w", encoding="utf-8") as f:
             f.write(render(manifest))
-        config = manifest["config"]
+        config = manifest.get("config", {"entries": []})
         print(f"{name}: {len(config['entries'])} settings{', needs configuration' if config.get('needsConfiguration') else ''}")
     return 0
 
