@@ -284,6 +284,8 @@ from .server_health import *  # noqa: F401,F403 (app info, outside services, nee
 from .server_health import __all__ as _server_health_all
 from .plugin_dependencies import *  # noqa: F401,F403 (plugin dependencies: ranges and the load order)
 from .plugin_dependencies import __all__ as _plugin_dependencies_all
+from .plugin_setup import *  # noqa: F401,F403 (the setup wizard of a plugin: manifest, plan)
+from .plugin_setup import __all__ as _plugin_setup_all
 
 __all__ = [
     "MAX_PARAMETERS",
@@ -328,6 +330,7 @@ __all__ = [
     *_redact_url_all,
     *_server_health_all,
     *_plugin_dependencies_all,
+    *_plugin_setup_all,
     *_permission_names_all,
     "DEFAULT_TABLE_PREFIX",
     "OLD_DEFAULT_TABLE_PREFIX",
