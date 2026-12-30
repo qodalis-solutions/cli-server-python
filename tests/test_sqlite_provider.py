@@ -407,7 +407,7 @@ async def test_new_database_uses_qd_files_with_pascal_case_columns(tmp_path):
     conn = sqlite3.connect(path)
     columns = [r[1] for r in conn.execute('PRAGMA table_info("QdFiles")')]
     conn.close()
-    assert columns == ["Id", "Path", "Name", "Type", "Content", "Size", "Permissions", "CreatedAt", "ModifiedAt", "ParentPath"]
+    assert columns == ["Id", "Path", "Name", "Type", "Content", "Size", "Permissions", "CreatedAt", "ModifiedAt", "ParentPath", "Revision"]
     stat = await provider.stat("/a/b.txt")
     assert stat.size == 2 and stat.created
 
@@ -421,7 +421,7 @@ async def test_upgrade_renames_the_previous_files_table_keeping_the_data(tmp_pat
     assert [e.name for e in await provider.list("/")] == ["old.txt"]
     assert _tables(path) == ["IX_QdFiles_ParentPath", "QdFiles", "QdMigrationRuns", "QdMigrations"]
     states = await provider._runner.status()
-    assert [(s.source, s.id, s.status) for s in states] == [("qd-filesystem", "1", "applied"), ("qd-filesystem", "2", "applied")]
+    assert [(s.source, s.id, s.status) for s in states] == [("qd-filesystem", "1", "applied"), ("qd-filesystem", "2", "applied"), ("qd-filesystem", "3", "applied")]
     # a second start has nothing to do
     again = SqliteFileStorageProvider(SqliteProviderOptions(db_path=path))
     assert await again.read_file("/old.txt") == "kept"

@@ -12,12 +12,14 @@ from typing import AsyncIterator
 from qodalis_server_filesystem import (
     FileEntry,
     FileStat,
+    FileStorageConflictError,
     FileStorageExistsError,
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     FileStoragePermissionError,
     IFileStorageProvider,
+    WriteCondition,
 )
 from qodalis_server_databases import (
     QdMigration,
@@ -28,6 +30,7 @@ from qodalis_server_databases import (
     QdSqlSession,
     CodeSource,
     adopt_legacy_table,
+    column_exists,
     code_source,
     sqlite_connection,
     table_exists,
@@ -81,9 +84,16 @@ def filesystem_sqlite_migrations(table: str, legacy: bool = False) -> CodeSource
         await db.exec('DROP INDEX IF EXISTS "idx_files_parent"')
         await db.exec(f'CREATE INDEX IF NOT EXISTS "IX_{table}_ParentPath" ON "{table}" ("ParentPath")')
 
+    async def revision(db: QdSqlSession) -> None:
+        # A change counter per file: the etag is `<id hex>-<revision hex>`, so it changes with every write without reading the content
+        column = "revision" if legacy else "Revision"
+        if not await column_exists(db, table, column):
+            await db.exec(f'ALTER TABLE "{table}" ADD COLUMN "{column}" INTEGER NOT NULL DEFAULT 0')
+
     return code_source("qd-filesystem", [
         QdMigration("1", "files table", files_table),
         QdMigration("2", "index on the parent path", parent_index),
+        QdMigration("3", "revision counter (etags)", revision),
     ]).owning([] if legacy else [table])
 
 
@@ -120,6 +130,23 @@ def _normalize_path(path: str) -> str:
         else:
             parts.append(segment)
     return "/" + "/".join(parts) if parts else "/"
+
+
+def _etag_of(row: sqlite3.Row) -> str:
+    """The etag of a file row: its id (never reused, AUTOINCREMENT) and its change counter, which every write raises."""
+    return f"{row['id']:x}-{(row['revision'] or 0):x}"
+
+
+def _text_of(content: str | bytes | None) -> str:
+    if content is None:
+        return ""
+    return content if isinstance(content, str) else bytes(content).decode("utf-8", errors="replace")
+
+
+def _bytes_of(content: str | bytes | None) -> bytes:
+    if content is None:
+        return b""
+    return content.encode("utf-8") if isinstance(content, str) else bytes(content)
 
 
 def _parent_path(path: str) -> str | None:
@@ -172,12 +199,14 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         created, modified, parent = (
             ("created_at", "modified_at", "parent_path") if legacy else ("CreatedAt", "ModifiedAt", "ParentPath")
         )
+        revision = "revision" if legacy else "Revision"
         self._created, self._modified, self._parent = f'"{created}"', f'"{modified}"', f'"{parent}"'
+        self._revision = f'"{revision}"'
         #: Every column, aliased to the names the provider reads.
         self._row = (
             f"id AS id, path AS path, name AS name, type AS type, content AS content, size AS size, "
             f"permissions AS permissions, {self._created} AS created_at, {self._modified} AS modified_at, "
-            f"{self._parent} AS parent_path"
+            f"{self._parent} AS parent_path, {self._revision} AS revision"
         )
         self._insert = (
             f"INSERT INTO {self._t} (path, name, type, content, size, permissions, {self._created}, "
@@ -244,6 +273,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
                 size=r["size"],
                 modified=r["modified_at"],
                 permissions=r["permissions"],
+                etag=_etag_of(r) if r["type"] == "file" else None,
             )
             for r in rows
         ]
@@ -256,23 +286,39 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             raise FileStorageNotFoundError(path)
         if row["type"] == "directory":
             raise FileStorageIsADirectoryError(path)
-        return row["content"] or ""
+        return _text_of(row["content"])
 
     async def write_file(self, path: str, content: str | bytes) -> None:
         await self._ensure_ready()
+        try:
+            self._write_sync(path, content)
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+
+    def _write_sync(self, path: str, content: str | bytes) -> None:
+        """Writes the file without committing (the caller does)."""
         norm = _normalize_path(path)
         if norm == "/":
             raise FileStorageIsADirectoryError(path)
 
-        text = content.decode("utf-8", errors="replace") if isinstance(content, bytes) else content
-        size = len(text.encode("utf-8"))
+        # Text is stored as text; bytes that are not UTF-8 (a picture, an archive) as a BLOB, so they come back unchanged
+        data = _bytes_of(content)
+        stored: str | bytes = content if isinstance(content, str) else data
+        if isinstance(content, (bytes, bytearray)):
+            try:
+                stored = data.decode("utf-8")
+            except UnicodeDecodeError:
+                stored = data
+        size = len(data)
         now = _now_iso()
         file_name = norm.rsplit("/", 1)[-1]
         parent = _parent_path(norm)
 
         # Ensure parent directories exist
         if parent and parent != "/":
-            await self._ensure_parents(parent)
+            self._ensure_parents_sync(parent)
 
         # Check if it already exists
         existing = self._get(norm)
@@ -281,12 +327,63 @@ class SqliteFileStorageProvider(IFileStorageProvider):
 
         if existing is not None:
             self._conn.execute(
-                f"UPDATE {self._t} SET content = ?, size = ?, {self._modified} = ? WHERE path = ?",
-                (text, size, now, norm),
+                f"UPDATE {self._t} SET content = ?, size = ?, {self._modified} = ?, {self._revision} = {self._revision} + 1 "
+                f"WHERE path = ?",
+                (stored, size, now, norm),
             )
         else:
-            self._conn.execute(self._insert, (norm, file_name, "file", text, size, "-rw-r--r--", now, now, parent))
-        self._conn.commit()
+            self._conn.execute(self._insert, (norm, file_name, "file", stored, size, "-rw-r--r--", now, now, parent))
+
+    async def etag(self, path: str) -> str:
+        """``<row id hex>-<revision hex>``; no content is read."""
+        await self._ensure_ready()
+        row = self._get(_normalize_path(path))
+        if row is None:
+            raise FileStorageNotFoundError(path)
+        if row["type"] == "directory":
+            raise FileStorageIsADirectoryError(path)
+        return _etag_of(row)
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        """Checks the condition and writes in one immediate transaction; returns the new etag."""
+        await self._ensure_ready()
+        norm = _normalize_path(path)
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._get(norm)
+            if row is not None and row["type"] == "directory":
+                raise FileStorageIsADirectoryError(path)
+            current = _etag_of(row) if row is not None else None
+            if condition.if_none_match == "*" and current is not None:
+                raise FileStorageExistsError(path)
+            if condition.if_match is not None and (current is None or current != condition.if_match):
+                raise FileStorageConflictError(path, current)
+            self._write_sync(path, content)
+            written = self._get(norm)
+            assert written is not None
+            etag = _etag_of(written)
+            self._conn.commit()
+            return etag
+        except BaseException:
+            self._conn.rollback()
+            raise
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        """At most ``max_bytes`` from the start of the file."""
+        return (await self._content(path))[:max_bytes]
+
+    async def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        """The bytes ``start`` to ``end`` (both inclusive)."""
+        yield (await self._content(path))[start : end + 1]
+
+    async def _content(self, path: str) -> bytes:
+        await self._ensure_ready()
+        row = self._get(_normalize_path(path))
+        if row is None:
+            raise FileStorageNotFoundError(path)
+        if row["type"] == "directory":
+            raise FileStorageIsADirectoryError(path)
+        return _bytes_of(row["content"])
 
     async def stat(self, path: str) -> FileStat:
         await self._ensure_ready()
@@ -301,6 +398,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             created=row["created_at"],
             modified=row["modified_at"],
             permissions=row["permissions"],
+            etag=_etag_of(row) if row["type"] == "file" else None,
         )
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:
@@ -435,7 +533,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         if row["type"] == "directory":
             raise FileStorageIsADirectoryError(path)
 
-        content = (row["content"] or "").encode("utf-8")
+        content = _bytes_of(row["content"])
 
         async def _stream() -> AsyncIterator[bytes]:
             yield content
@@ -447,6 +545,11 @@ class SqliteFileStorageProvider(IFileStorageProvider):
 
     async def _ensure_parents(self, path: str) -> None:
         """Ensure all ancestor directories exist up to and including *path*."""
+        self._ensure_parents_sync(path)
+        self._conn.commit()
+
+    def _ensure_parents_sync(self, path: str) -> None:
+        """As ``_ensure_parents``, without committing."""
         norm = _normalize_path(path)
         if norm == "/":
             return
@@ -463,4 +566,3 @@ class SqliteFileStorageProvider(IFileStorageProvider):
                 continue
             now = _now_iso()
             self._conn.execute(self._insert, (current, part, "directory", None, 0, "drwxr-xr-x", now, now, _parent_path(current)))
-        self._conn.commit()
