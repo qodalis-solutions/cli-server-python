@@ -100,7 +100,7 @@ async def test_refuses_a_model_whose_capabilities_have_tools_false_naming_tools_
         assert "reasoning" in str(getattr(bad_effort.value, "errors", {}).get("effort", ""))
 
 
-def test_a_configured_plugin_runs_its_turns_and_lease_declares_ai_stop_internal_and_stops_in_a_shutdown_hook(tmp_path: Any) -> None:
+def test_a_configured_plugin_runs_its_turns_and_lease_declares_ai_stop_internal_and_stops_in_a_stopping_hook(tmp_path: Any) -> None:
     """Ownership and restart (A6): the plugin is loaded, its lease and scan run, the events ``ai:stop`` and ``ai:decided`` are internal, and the shutdown
     hook runs the lease's shutdown, the runner's dispose and the store's close without error."""
 
@@ -115,9 +115,14 @@ def test_a_configured_plugin_runs_its_turns_and_lease_declares_ai_stop_internal_
         for event_type in ("ai:stop", "ai:decided"):
             declared = result.event_catalog.find(event_type)
             assert declared is not None and declared.audience == "internal"
-        hooks = [fn for name, fn in result.builder.restart._hooks if name == "ai"]
+        hooks = [fn for name, fn in result.builder.restart._stopping_hooks if name == "ai"]
         assert len(hooks) == 1
         assert client.portal.call(hooks[0]) is None
+        # the plugin's own drain (run by the server's lifespan on every shutdown) closes what is left, and is safe to run twice
+        drains = [p.drain for p in result.mounted_plugins if getattr(p, "drain", None) and getattr(p, "prefix", "") == "/api/v1/qd/ai"]
+        assert len(drains) == 1
+        assert client.portal.call(drains[0]) is None
+        assert client.portal.call(drains[0]) is None
 
 
 def test_a_deleted_account_takes_its_conversations_with_it_through_the_real_event_bus(tmp_path: Any) -> None:

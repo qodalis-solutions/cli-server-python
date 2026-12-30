@@ -3,10 +3,13 @@ the end of a stream with its client and with the plugin.  Ported from Node ``ai-
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 from typing import Any
 
 import httpx
+import pytest
 
 from .ai_api_helpers import api_world
 from .ai_helpers import END_CALLS, END_STOP, call, text
@@ -160,9 +163,12 @@ async def _pending_stream_tasks() -> int:
     return len([t for t in asyncio.all_tasks() if "serve" in repr(t.get_coro()) and "AiStreams" in repr(t.get_coro())])
 
 
-def test_a_graceful_shutdown_writes_restarting_to_the_stream_and_ends_it() -> None:
+@pytest.mark.parametrize("how", ["plain", "restart"])
+def test_a_shutdown_writes_restarting_to_an_open_stream_and_ends_it_without_waiting_for_the_client(how: str) -> None:
+    """The real shutdown path (uvicorn asked to exit by a signal, or a restart asked): the open stream gets ``restarting`` and ends, so the server stops."""
     script = [[call("c1", "t_slow"), END_CALLS], [text("never"), END_STOP]]
-    with api_world(script=script, sse=FAST) as s:
+    # the turn's running tool gets the shutdown grace (10 s) before the conversation is left ``restarting``: comments keep the read alive meanwhile
+    with api_world(script=script, sse={"pollMs": 20, "commentMs": 500}) as s:
         id_ = s.conversation("ann")
         assert s.send("post", "ann", f"/conversations/{id_}/messages", {"text": "go"}).status_code == 202
         s.wait_slow()
@@ -170,8 +176,8 @@ def test_a_graceful_shutdown_writes_restarting_to_the_stream_and_ends_it() -> No
         seen = []
         while not any(e["event"] == "tool-call" for e in seen):
             seen.append(stream.event())
-        hooks = [fn for name, fn in s.cli.builder.restart._hooks if name == "ai"]
-        s.run(hooks[0]())
+        stopper = threading.Thread(target=lambda: s.stop(how))
+        stopper.start()
         tail = []
         while True:
             e = stream.event()
@@ -179,6 +185,7 @@ def test_a_graceful_shutdown_writes_restarting_to_the_stream_and_ends_it() -> No
                 break
             tail.append(e)
         stream.close()
-        assert "restarting" in [e["event"] for e in tail]
-        assert s.run(s.store.conversations.get(id_))["status"] == "restarting"
-        assert httpx is not None
+        stopper.join(30)
+        assert [e["event"] for e in tail].count("restarting") == 1
+        assert [e for e in tail if e["event"] == "restarting"][0]["data"] == {}
+        assert not s.thread.is_alive()

@@ -559,3 +559,59 @@ def test_admin_restart_says_when_restarting_is_not_supported(admin_host):
     h = admin_host(FakeRuntime())
     assert "Error: restart not supported: no supervisor detected; set restart.mode" in h.run("admin restart --yes").text
     assert "Mode: not supported (no supervisor detected; set restart.mode)" in h.run("admin restart status").plain
+
+
+@pytest.mark.parametrize("how", ["plain stop", "restart"])
+def test_stopping_hooks_run_when_the_shutdown_begins_before_open_connections_are_drained(how: str) -> None:
+    """``on_stopping`` hooks fire as soon as uvicorn is asked to stop (a signal) or a restart is asked, while a streaming response is still open: the hook
+    can end it, which is what lets uvicorn finish.  Without them the open stream would hold the server until the drain timeout."""
+    from fastapi.responses import StreamingResponse
+
+    fake = FakeRuntime()
+    cli = start(fake, mode="exit", allow_anonymous=True)
+    stopping = asyncio.Event() if False else threading.Event()
+    seen: list[str] = []
+
+    @cli.app.get("/open")
+    async def open_stream() -> StreamingResponse:
+        async def gen() -> Any:
+            yield "first\n"
+            while not stopping.is_set():
+                await asyncio.sleep(0.02)
+            yield "bye\n"
+
+        return StreamingResponse(gen(), media_type="text/plain")
+
+    async def hook() -> None:
+        seen.append("stopping")
+        stopping.set()
+
+    cli.restart.on_stopping("test", hook)
+    server = uvicorn.Server(uvicorn.Config(cli.app, host="127.0.0.1", port=0, log_level="warning", lifespan="on"))
+    cli.restart.attach_server(server)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert server.started
+        base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        got: dict[str, Any] = {}
+        reader = threading.Thread(target=lambda: got.update(text=httpx.get(f"{base}/open", timeout=20).text))
+        reader.start()
+        time.sleep(0.2)
+        started = time.monotonic()
+        if how == "restart":
+            assert httpx.post(f"{base}{URL}", timeout=10).status_code == 202
+        else:
+            server.should_exit = True
+        reader.join(8)
+        assert not reader.is_alive(), "the open stream was not ended by the stopping hook"
+        thread.join(8)
+        assert not thread.is_alive()
+        assert got["text"] == "first\nbye\n" and seen == ["stopping"]
+        assert time.monotonic() - started < 5
+    finally:
+        server.should_exit = True
+        thread.join(10)

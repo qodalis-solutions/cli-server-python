@@ -17,7 +17,7 @@ from typing import Any, Iterator, Optional
 import httpx
 import uvicorn
 
-from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server import QdServerOptions, QdServerRestartOptions, create_qd_server
 from qodalis_server_abstractions import register_secret_redaction
 from qodalis_server_abstractions.connections import QdConnectionTypeDescriptor
 from qodalis_server_abstractions.audit import AuditEntry
@@ -102,6 +102,16 @@ class ApiWorld:
         """The built plugin (the ``expose`` knob of its entry)."""
         return self.exposed["plugin"]
 
+    def stop(self, how: str) -> None:
+        """Stops the server the way a deployment does: ``plain`` is what a signal does (uvicorn is asked to exit), ``restart`` asks for a restart (the process
+        never exits: the runtime of the restart service is a fake); returns when the server thread has ended."""
+        if how == "restart":
+            assert self.http.post(f"{V1}/server/restart", headers=self.as_("root")).status_code == 202
+        else:
+            self.uvicorn.should_exit = True
+        self.thread.join(30)
+        assert not self.thread.is_alive(), "the server did not stop"
+
     def run(self, coro: Any, timeout: float = 30) -> Any:
         """Runs a coroutine on the loop of the server."""
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
@@ -173,7 +183,7 @@ def api_world(script: Optional[list[Any]] = None, *, config: Optional[dict[str, 
                                 **({"stream": sse} if sse else {}), **({"now": now} if now else {}), **(config or {})})
 
     with tempfile.TemporaryDirectory(prefix="qd-ai-api-") as data_dir:
-        cli = create_qd_server(QdServerOptions(data_dir=data_dir, allow_anonymous_admin=allow_anonymous_admin, configure=configure))
+        cli = create_qd_server(QdServerOptions(data_dir=data_dir, allow_anonymous_admin=allow_anonymous_admin, configure=configure, restart=QdServerRestartOptions(mode="exit", runtime=_fake_runtime())))
 
         async def audited(entry: dict[str, Any]) -> None:
             await cli.builder.audit_sink(AuditEntry(**entry))
@@ -196,6 +206,8 @@ def api_world(script: Optional[list[Any]] = None, *, config: Optional[dict[str, 
         port = server.servers[0].sockets[0].getsockname()[1]
         world = ApiWorld(cli, f"http://127.0.0.1:{port}", holder["loop"], store, prov, log, audit, {})
         world.exposed = exposed
+        world.uvicorn, world.thread = server, thread
+        cli.restart.attach_server(server)
         try:
             if not no_provider:
                 world.run(_register(world.service, prov))
@@ -206,6 +218,11 @@ def api_world(script: Optional[list[Any]] = None, *, config: Optional[dict[str, 
             world.http.close()
             server.should_exit = True
             thread.join(30)
+
+
+def _fake_runtime() -> dict[str, Any]:
+    """The process never exits or execs in a test."""
+    return {"env": {}, "exists": lambda _p: False, "read_file": lambda _p: None, "exit": lambda _c: None, "exec": lambda *_a: None, "find_server": lambda: None}
 
 
 async def _announce(server: uvicorn.Server, ready: threading.Event) -> None:
