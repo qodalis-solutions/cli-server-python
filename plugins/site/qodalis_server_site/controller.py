@@ -1,0 +1,367 @@
+"""The admin API — ``/api/v1/qd/site`` (CLI authentication).  A protected server's route permissions need ``site:read``
+for every route (reads and writes alike); the service then checks the finer permission of each action."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
+
+from qodalis_server.utils.body_limit import RequestBodyTooLarge, read_capped
+
+from .http import VERSIONS_LIMIT, caller_of, guarded, json_body
+from .model import SiteError, SitePermissions
+from .service import SiteService
+
+SITE_PREFIX = "/api/v1/qd/site"
+
+SITE_PERMISSION_ENTRIES = [
+    {"name": SitePermissions.READ, "description": "See sites, pages, menus, forms, media, versions and redirects (not submissions); open the Site page of the Console", "group": "Site"},
+    {"name": SitePermissions.EDIT, "description": "Create, edit, move and delete pages, restore revisions; edit menus and form definitions; upload and delete media", "group": "Site"},
+    {"name": SitePermissions.PUBLISH, "description": "Publish and unpublish pages, activate versions, manage redirects", "group": "Site"},
+    {"name": SitePermissions.DESIGN, "description": "Change a site's name, texts, logo, favicon, header and footer menus and theme", "group": "Site"},
+    {"name": SitePermissions.FORMS, "description": "Read, mark, delete and export form submissions", "group": "Site"},
+    {"name": SitePermissions.ADMIN, "description": "Create and delete sites, set their address, delete versions, export a version", "group": "Site"},
+]
+
+
+def _revision_number(value: str) -> int:
+    if not re.fullmatch(r"\d+", value, re.ASCII):
+        raise SiteError("revision must be a whole number", 400, "revision")
+    return int(value)
+
+
+def not_found() -> JSONResponse:
+    return JSONResponse({"error": "not found", "code": "not_found"}, status_code=404)
+
+
+async def _read_upload(request: Request, service: SiteService) -> tuple[Optional[dict], dict]:
+    """The multipart upload: ``(file, fields)`` with ``file = {buffer, originalname}`` or None (one file, at most 10 fields)."""
+    from starlette.requests import Request as StarletteRequest
+
+    limit = service.max_upload_bytes + 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        raise SiteError("the file is too large", 413, "file", "too_large")
+    if "multipart/form-data" not in request.headers.get("content-type", "").lower():
+        return None, {}
+    try:
+        raw = await read_capped(request, limit)
+    except RequestBodyTooLarge:
+        raise SiteError("the file is too large", 413, "file", "too_large") from None
+    sent = False
+
+    async def receive() -> dict:
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    try:
+        form = await StarletteRequest(request.scope, receive).form()
+    except Exception as err:  # noqa: BLE001
+        raise SiteError(f"the upload is not valid: {err}", 400, None, "invalid") from None
+    file: Optional[dict] = None
+    fields: dict[str, Any] = {}
+    for key, value in form.multi_items():
+        if hasattr(value, "filename") and hasattr(value, "read"):
+            if key != "file" or file is not None:
+                raise SiteError("the upload is not valid: unexpected file", 400, key, "invalid")
+            data = await value.read()
+            if len(data) > service.max_upload_bytes:
+                raise SiteError("the file is too large", 413, "file", "too_large")
+            file = {"buffer": data, "originalname": value.filename or ""}
+        else:
+            fields[key] = value
+    if len(fields) > 10:
+        raise SiteError("the upload is not valid: too many fields", 400, None, "invalid")
+    return file, fields
+
+
+def create_site_router(service: SiteService) -> APIRouter:
+    router = APIRouter()
+
+    def ok(value: Any, status: int = 200) -> JSONResponse:
+        return JSONResponse(value, status_code=status)
+
+    def no_content() -> Response:
+        return Response(status_code=204)
+
+    def q(request: Request) -> Any:
+        return request.query_params
+
+    # A build upload is larger than any other body
+    @router.post("/sites/{site_id}/versions")
+    @guarded
+    async def create_version(site_id: str, request: Request) -> Any:
+        return ok(await service.create_version(site_id, await json_body(request, VERSIONS_LIMIT), caller_of(request)), 201)
+
+    @router.get("/info")
+    @guarded
+    async def info() -> Any:
+        return ok(service.info())
+
+    @router.get("/catalog")
+    @guarded
+    async def catalog() -> Any:
+        return ok(service.catalog())
+
+    @router.get("/stats")
+    @guarded
+    async def stats() -> Any:
+        return ok(await service.stats())
+
+    # Sites
+    @router.get("/sites")
+    @guarded
+    async def list_sites(request: Request) -> Any:
+        return ok(await service.list_sites(q(request)))
+
+    @router.post("/sites")
+    @guarded
+    async def create_site(request: Request) -> Any:
+        return ok(await service.create_site(await json_body(request), caller_of(request)), 201)
+
+    @router.get("/sites/{site_id}")
+    @guarded
+    async def get_site(site_id: str) -> Any:
+        return ok(await service.get_site(site_id))
+
+    @router.put("/sites/{site_id}")
+    @guarded
+    async def update_site(site_id: str, request: Request) -> Any:
+        return ok(await service.update_site(site_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/sites/{site_id}")
+    @guarded
+    async def delete_site(site_id: str, request: Request) -> Any:
+        await service.delete_site(site_id, caller_of(request))
+        return no_content()
+
+    # Pages and revisions
+    @router.get("/sites/{site_id}/pages")
+    @guarded
+    async def list_pages(site_id: str, request: Request) -> Any:
+        return ok(await service.list_pages(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/pages")
+    @guarded
+    async def create_page(site_id: str, request: Request) -> Any:
+        return ok(await service.create_page(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/pages/{page_id}")
+    @guarded
+    async def get_page(page_id: str) -> Any:
+        return ok(await service.get_page(page_id))
+
+    @router.put("/pages/{page_id}")
+    @guarded
+    async def update_page(page_id: str, request: Request) -> Any:
+        return ok(await service.update_page(page_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/pages/{page_id}")
+    @guarded
+    async def delete_page(page_id: str, request: Request) -> Any:
+        await service.delete_page(page_id, caller_of(request))
+        return no_content()
+
+    @router.post("/pages/{page_id}/move")
+    @guarded
+    async def move_page(page_id: str, request: Request) -> Any:
+        return ok(await service.move_page(page_id, await json_body(request), caller_of(request)))
+
+    @router.post("/pages/{page_id}/duplicate")
+    @guarded
+    async def duplicate_page(page_id: str, request: Request) -> Any:
+        return ok(await service.duplicate_page(page_id, caller_of(request)), 201)
+
+    @router.get("/pages/{page_id}/revisions")
+    @guarded
+    async def list_revisions(page_id: str, request: Request) -> Any:
+        return ok(await service.list_revisions(page_id, q(request)))
+
+    @router.get("/pages/{page_id}/revisions/{rev}")
+    @guarded
+    async def get_revision(page_id: str, rev: str) -> Any:
+        return ok(await service.get_revision(page_id, _revision_number(rev)))
+
+    @router.post("/pages/{page_id}/revisions/{rev}/restore")
+    @guarded
+    async def restore_revision(page_id: str, rev: str, request: Request) -> Any:
+        return ok(await service.restore_revision(page_id, _revision_number(rev), caller_of(request)))
+
+    # Publishing and versions
+    @router.post("/sites/{site_id}/bundle")
+    @guarded
+    async def bundle(site_id: str, request: Request) -> Any:
+        return ok(await service.bundle(site_id, await json_body(request), caller_of(request)))
+
+    @router.post("/sites/{site_id}/publish")
+    @guarded
+    async def publish(site_id: str, request: Request) -> Any:
+        return ok(await service.publish(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/sites/{site_id}/versions")
+    @guarded
+    async def list_versions(site_id: str, request: Request) -> Any:
+        return ok(await service.list_versions(site_id, q(request)))
+
+    @router.get("/versions/{version_id}")
+    @guarded
+    async def get_version(version_id: str) -> Any:
+        return ok(await service.get_version(version_id))
+
+    @router.delete("/versions/{version_id}")
+    @guarded
+    async def delete_version(version_id: str, request: Request) -> Any:
+        await service.delete_version(version_id, caller_of(request))
+        return no_content()
+
+    @router.post("/versions/{version_id}/activate")
+    @guarded
+    async def activate_version(version_id: str, request: Request) -> Any:
+        return ok(await service.activate_version(version_id, caller_of(request)))
+
+    @router.get("/versions/{version_id}/export")
+    @guarded
+    async def export_version(version_id: str, request: Request) -> Any:
+        found = await service.export_version(version_id, caller_of(request))
+        file_name, data = found["fileName"], found["bytes"]
+        return Response(content=data, status_code=200, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Content-Length": str(len(data))})
+
+    # Menus
+    @router.get("/sites/{site_id}/menus")
+    @guarded
+    async def list_menus(site_id: str, request: Request) -> Any:
+        return ok(await service.list_menus(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/menus")
+    @guarded
+    async def create_menu(site_id: str, request: Request) -> Any:
+        return ok(await service.create_menu(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/menus/{menu_id}")
+    @guarded
+    async def get_menu(menu_id: str) -> Any:
+        return ok(await service.get_menu(menu_id))
+
+    @router.put("/menus/{menu_id}")
+    @guarded
+    async def update_menu(menu_id: str, request: Request) -> Any:
+        return ok(await service.update_menu(menu_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/menus/{menu_id}")
+    @guarded
+    async def delete_menu(menu_id: str, request: Request) -> Any:
+        await service.delete_menu(menu_id, caller_of(request))
+        return no_content()
+
+    # Forms and submissions
+    @router.get("/sites/{site_id}/forms")
+    @guarded
+    async def list_forms(site_id: str, request: Request) -> Any:
+        return ok(await service.list_forms(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/forms")
+    @guarded
+    async def create_form(site_id: str, request: Request) -> Any:
+        return ok(await service.create_form(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/forms/{form_id}")
+    @guarded
+    async def get_form(form_id: str) -> Any:
+        return ok(await service.get_form(form_id))
+
+    @router.put("/forms/{form_id}")
+    @guarded
+    async def update_form(form_id: str, request: Request) -> Any:
+        return ok(await service.update_form(form_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/forms/{form_id}")
+    @guarded
+    async def delete_form(form_id: str, request: Request) -> Any:
+        await service.delete_form(form_id, caller_of(request))
+        return no_content()
+
+    @router.get("/forms/{form_id}/submissions/export")
+    @guarded
+    async def export_submissions(form_id: str, request: Request) -> Any:
+        csv = await service.export_submissions(form_id, caller_of(request))
+        return Response(content=csv.encode("utf-8"), status_code=200, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="submissions-{form_id}.csv"'})
+
+    @router.get("/forms/{form_id}/submissions")
+    @guarded
+    async def list_submissions(form_id: str, request: Request) -> Any:
+        return ok(await service.list_submissions(form_id, q(request), caller_of(request)))
+
+    @router.patch("/submissions/{submission_id}")
+    @guarded
+    async def update_submission(submission_id: str, request: Request) -> Any:
+        return ok(await service.update_submission(submission_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/submissions/{submission_id}")
+    @guarded
+    async def delete_submission(submission_id: str, request: Request) -> Any:
+        await service.delete_submission(submission_id, caller_of(request))
+        return no_content()
+
+    # Media
+    @router.get("/sites/{site_id}/media")
+    @guarded
+    async def list_media(site_id: str, request: Request) -> Any:
+        return ok(await service.list_media(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/media")
+    @guarded
+    async def upload_media(site_id: str, request: Request) -> Any:
+        file, fields = await _read_upload(request, service)
+        return ok(await service.upload_media(site_id, file, fields, caller_of(request)), 201)
+
+    @router.get("/media/{media_id}/usage")
+    @guarded
+    async def media_usage(media_id: str) -> Any:
+        return ok(await service.media_usage(media_id))
+
+    @router.get("/media/{media_id}")
+    @guarded
+    async def get_media(media_id: str) -> Any:
+        return ok(await service.get_media(media_id))
+
+    @router.put("/media/{media_id}")
+    @guarded
+    async def update_media(media_id: str, request: Request) -> Any:
+        return ok(await service.update_media(media_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/media/{media_id}")
+    @guarded
+    async def delete_media(media_id: str, request: Request) -> Any:
+        await service.delete_media(media_id, caller_of(request))
+        return no_content()
+
+    # Redirects
+    @router.get("/sites/{site_id}/redirects")
+    @guarded
+    async def list_redirects(site_id: str, request: Request) -> Any:
+        return ok(await service.list_redirects(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/redirects")
+    @guarded
+    async def create_redirect(site_id: str, request: Request) -> Any:
+        return ok(await service.create_redirect(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.delete("/redirects/{redirect_id}")
+    @guarded
+    async def delete_redirect(redirect_id: str, request: Request) -> Any:
+        await service.delete_redirect(redirect_id, caller_of(request))
+        return no_content()
+
+    @router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    async def unknown(rest: str) -> Any:  # noqa: ARG001
+        return not_found()
+
+    return router
