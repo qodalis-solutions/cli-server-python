@@ -257,6 +257,63 @@ def qd_plugin_setup_secret_prefix(plugin: str) -> str:
     return f"setup:{plugin}:"
 
 
+def qd_plugin_config_manifest(settings: Any) -> dict[str, Any]:
+    """The ``config`` block of a plugin's ``qodalis.json`` from the settings its entry asks for (one section): what the Plugin store shows
+    before install, and what the setup wizard of a server reads (``needsConfiguration`` for a required setting without a default).  The same
+    output as ``qdPluginConfigManifest`` of the Node server for the same settings."""
+    from .config.stored_config_provider import QdConfigSettingDefinition
+
+    entries: list[dict[str, Any]] = []
+    for raw in settings or []:
+        s = QdConfigSettingDefinition.of(raw)
+        sensitive = s.type == "secret" or s.sensitive is True
+        e: dict[str, Any] = {"key": s.key}
+        if s.label is not None:
+            e["label"] = s.label
+        if s.description is not None:
+            e["description"] = s.description
+        e["type"] = s.type
+        e["default"] = None if sensitive else _json_copy(s.default)
+        if s.validation is not None:
+            e["validation"] = s.validation.to_dict()
+        if s.required or (s.validation is not None and s.validation.required):
+            e["required"] = True
+        if s.requires_restart:
+            e["requiresRestart"] = True
+        if sensitive:
+            e["sensitive"] = True
+        if s.editor:
+            e["editor"] = s.editor
+        if s.choices is not None:
+            e["choices"] = s.choices.to_dict()
+        if s.connection is not None:
+            e["connection"] = s.connection.to_dict()
+        for name, value in (("placeholder", s.placeholder), ("unit", s.unit), ("group", s.group)):
+            if value is not None:
+                e[name] = value
+        if s.advanced:
+            e["advanced"] = True
+        if s.visible_when is not None:
+            e["visibleWhen"] = s.visible_when.to_dict()
+        if s.items is not None:
+            e["items"] = s.items.to_dict()
+        entries.append(e)
+
+    def empty(v: Any) -> bool:
+        return v is None or (isinstance(v, str) and not v.strip()) or (isinstance(v, list) and len(v) == 0)
+
+    out: dict[str, Any] = {"entries": entries}
+    if any(e.get("required") is True and empty(e["default"]) for e in entries):
+        out["needsConfiguration"] = True
+    return out
+
+
+def _json_copy(value: Any) -> Any:
+    import json
+
+    return None if value is None else json.loads(json.dumps(value))
+
+
 __all__ = [
     "IQdPluginSetupAnswers",
     "QD_PLUGIN_MANIFEST_FILE",
@@ -274,6 +331,7 @@ __all__ = [
     "is_secret_entry",
     "parse_plugin_setup_manifest",
     "plugin_setup_plan",
+    "qd_plugin_config_manifest",
     "qd_plugin_setup_secret_name",
     "qd_plugin_setup_secret_prefix",
 ]
