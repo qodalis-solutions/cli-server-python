@@ -42,6 +42,7 @@ from .paths import (
     base_name_of,
     is_same_or_inside,
     join_paths,
+    clean_path,
     normalize_path,
     numbered_name,
     parent_of,
@@ -282,11 +283,12 @@ class FileService:
         self, path: str, query: ListQuery | None = None, hidden_default: bool = True, order: bool = False,
     ) -> list[FileEntry]:
         """The entries of a folder, with ``mime`` and ``etag``, filtered and ordered by ``query``."""
-        entries = [enrich(e) for e in await self.provider.list(path)]
+        entries = [enrich(e) for e in await self.provider.list(clean_path(path))]
         return apply_list_query(entries, query or ListQuery(), hidden_default, order)
 
     async def stat(self, path: str) -> FileStat:
         """The metadata of a file or folder; files get ``etag`` and ``mime``."""
+        path = clean_path(path)
         stat = await self.provider.stat(path)
         if stat.type != "file":
             return stat
@@ -294,6 +296,7 @@ class FileService:
 
     async def stat_file(self, path: str) -> FileStat:
         """A file's stat, refusing a folder (400 ``is_a_directory``)."""
+        path = clean_path(path)
         stat = await self.stat(path)
         if stat.type == "directory":
             raise FileStorageIsADirectoryError(path)
@@ -302,6 +305,7 @@ class FileService:
     async def cat(self, path: str) -> tuple[str, str]:
         """A text file as ``(content, etag)``: 413 ``too_large`` over ``max_text_bytes`` (before reading it), 415 ``not_text``
         when it is not valid UTF-8."""
+        path = clean_path(path)
         stat = await self.stat_file(path)
         limit = self.max_text_bytes
         if stat.size > limit:
@@ -316,12 +320,14 @@ class FileService:
 
     async def read_bytes(self, path: str, max_bytes: int) -> bytes:
         """The up to ``max_bytes`` first bytes of a file."""
+        path = clean_path(path)
         return await self.ops.read_bytes(path, max_bytes)
 
     # ----- writing
     async def mkdir(self, path: str) -> None:
         """Creates folders (and missing parents); every segment follows the name rules."""
-        for segment in [s for s in normalize_path(path).split("/") if s != ""]:
+        path = clean_path(path)
+        for segment in [s for s in path.split("/") if s != ""]:
             assert_valid_name(segment)
         await self.provider.mkdir(path, True)
 
@@ -334,6 +340,7 @@ class FileService:
         """Writes a file.  ``If-Match`` (an etag): 412 ``conflict`` (with the current ``etag``, ``None`` when the file is gone) when it
         differs; ``If-None-Match: *``: 409 ``exists`` when the file is there; neither (and not ``unconditional``): 428
         ``precondition_required``."""
+        path = clean_path(path)
         assert_valid_name(base_name_of(path))
         self._check_size(len(content))
         existed = True
@@ -364,7 +371,7 @@ class FileService:
     async def rename(self, path: str, name: Any) -> dict[str, Any]:
         """A new name in the same folder (409 ``exists``); a used file's links follow it."""
         assert_valid_name(name)
-        source = normalize_path(path)
+        source = clean_path(path)
         dest = join_paths(parent_of(source), name)
         if dest == source:
             return {"path": dest}
@@ -379,7 +386,7 @@ class FileService:
         folder = await self._target_folder(to)
 
         async def one(source: str) -> dict[str, Any]:
-            src = normalize_path(source)
+            src = clean_path(source)
             dest = join_paths(folder, base_name_of(src))
             if src == "/":
                 raise FsApiError(400, "invalid_target", "The root cannot be moved")
@@ -388,12 +395,12 @@ class FileService:
             stat = await self.provider.stat(src)
             if stat.type == "directory" and is_same_or_inside(src, folder):
                 raise FsApiError(400, "invalid_target", "A folder cannot be moved into itself")
+            overwritten: str | None = None
             if await self.provider.exists(dest):
                 if not overwrite:
                     raise FsApiError(409, "exists", f"Path already exists: {dest}")
-                await self.provider.remove(dest, True)
-                await self._notify([dest], "on_changed")
-            warning = await self._relocate(src, dest)
+                overwritten = await self._remove_for_overwrite(src, dest)
+            warning = await self._relocate(src, dest) or overwritten
             return {"path": dest, **({"warning": warning} if warning else {})}
 
         return await self._batch(items, one)
@@ -405,7 +412,7 @@ class FileService:
         folder = await self._target_folder(to)
 
         async def one(source: str) -> dict[str, Any]:
-            src = normalize_path(source)
+            src = clean_path(source)
             if src == "/":
                 raise FsApiError(400, "invalid_target", "The root cannot be copied")
             stat = await self.provider.stat(src)
@@ -415,9 +422,8 @@ class FileService:
             dest = join_paths(folder, name)
             warning: str | None = None
             if await self.provider.exists(dest):
-                if overwrite and dest != src:
-                    await self.provider.remove(dest, True)
-                    warning = await self._notify([dest], "on_changed")
+                if overwrite:
+                    warning = await self._remove_for_overwrite(src, dest)
                 else:
                     n = 2
                     while True:
@@ -435,7 +441,9 @@ class FileService:
     async def remove(self, path: str, recursive: bool = True, force: bool = False) -> dict[str, Any]:
         """Deletes a file or folder.  A used file, or a folder with a used file inside, is refused (409 ``in_use`` with the usages)
         unless ``force``.  ``recursive`` defaults to true (what ``DELETE /rm`` always did)."""
-        target = normalize_path(path)
+        target = clean_path(path)
+        if target == "/":
+            raise FsApiError(400, "invalid_target", "The root cannot be deleted")
         stat = await self.provider.stat(target)
         warning: str | None = None
         used: list[tuple[Any, UsageMap]] = []
@@ -477,7 +485,7 @@ class FileService:
         """Stores the files of a multipart upload below the folder ``path``: ``conflict`` decides what a name clash does (``fail``:
         that file is an ``exists`` error, ``replace``, ``rename``: `` (2)``...).  Each file's ``relative_path`` is checked segment by
         segment and its folders are created.  Per file results."""
-        base = normalize_path(folder)
+        base = clean_path(folder)
         stat = await self.provider.stat(base)
         if stat.type != "directory":
             raise FileStorageNotADirectoryError(base)
@@ -534,6 +542,7 @@ class FileService:
 
     async def upload_at(self, path: str, size: int, stream: Callable[[], AsyncIterator[bytes]]) -> dict[str, Any]:
         """The upload of before: the file lands exactly at ``path``, replacing what is there."""
+        path = clean_path(path)
         assert_valid_name(base_name_of(path))
         self._check_size(size)
         existed = self.usage.size > 0 and await self.provider.exists(path)
@@ -547,6 +556,7 @@ class FileService:
     ) -> dict[str, Any]:
         """``write`` for a body too large to hold (a spooled file): the condition is checked under the per-path lock of this process,
         then the stream is written.  (Small bodies go through ``write``, which uses a storage's native condition, e.g. S3's.)"""
+        path = clean_path(path)
         assert_valid_name(base_name_of(path))
         self._check_size(size)
         if precondition.if_match is None and precondition.if_none_match is None and not precondition.unconditional:
@@ -576,6 +586,7 @@ class FileService:
     async def search(self, root: str, q: Any) -> tuple[list[dict[str, Any]], bool]:
         """Entries below ``root`` whose name contains ``q`` as ``(items, truncated)``: stops at ``max_visited`` entries or
         ``search_timeout_ms``."""
+        root = clean_path(root)
         if not isinstance(q, str) or q.strip() == "":
             raise FsApiError(400, "invalid_request", "Missing required query parameter: q", {"field": "q"})
         result = await self.ops.search(
@@ -588,7 +599,7 @@ class FileService:
     # ----- usage
     async def usages(self, paths: Any) -> dict[str, Any]:
         """Where each path is used (a folder: what is used below it)."""
-        requested = [normalize_path(p) for p in self._read_sources(paths, "paths")]
+        requested = [clean_path(p) for p in self._read_sources(paths, "paths")]
         items: list[dict[str, Any]] = []
         unknown = False
         for path in requested:
@@ -610,7 +621,7 @@ class FileService:
     async def plan_zip(self, paths: Any, name: Any = None) -> ZipPlan:
         """The entries of a zip of ``paths``, stored relative to their common folder.  Checked here, before any byte is sent: the
         limits ``max_zip_entries`` and ``max_zip_bytes`` (413 ``too_large``).  Symbolic links are skipped, never followed."""
-        selected = list(dict.fromkeys(normalize_path(p) for p in self._read_sources(paths, "paths")))
+        selected = list(dict.fromkeys(clean_path(p) for p in self._read_sources(paths, "paths")))
         if "/" in selected:
             raise FsApiError(400, "invalid_target", "The root cannot be zipped")
         archive = "files.zip"
@@ -631,6 +642,9 @@ class FileService:
 
         def add(zip_name: str, entry: FileEntry, path: str | None = None) -> None:
             nonlocal total
+            zip_name = _safe_zip_name(zip_name)
+            if not zip_name.strip("/"):
+                return
             if zip_name in seen:
                 return
             seen.add(zip_name)
@@ -690,7 +704,7 @@ class FileService:
     async def _target_folder(self, to: Any) -> str:
         if not isinstance(to, str) or to == "":
             raise FsApiError(400, "invalid_request", "Missing required field: to", {"field": "to"})
-        folder = normalize_path(to)
+        folder = clean_path(to)
         stat = await self.provider.stat(folder)
         if stat.type != "directory":
             raise FileStorageNotADirectoryError(folder)
@@ -713,6 +727,15 @@ class FileService:
                     row["usages"] = extra.get("usages")
                 results.append(row)
         return BatchOutcome(200 if not all("error" in r for r in results) else (first_error or 400), results)
+
+    async def _remove_for_overwrite(self, src: str, dest: str) -> str | None:
+        """What an overwrite takes away first.  A destination that is, or holds, the source would delete the source before the copy or
+        move runs (400 ``invalid_target``, nothing removed); a used destination is refused (409 ``in_use``) like any delete, and its
+        usage providers are told.  Returns the delete's warning (``usage_unknown``)."""
+        if is_same_or_inside(dest, src):
+            raise FsApiError(400, "invalid_target", "The destination is, or contains, the source")
+        result = await self.remove(dest, True, False)
+        return result.get("warning")
 
     async def _relocate(self, source: str, dest: str) -> str | None:
         """Moves ``source`` to ``dest`` and tells the usage providers (the files used below ``source`` follow)."""
@@ -762,7 +785,9 @@ class FileService:
                     mapping = await provider.usages_under(path)
                 else:
                     if below is None:
-                        below = await self._files_below(path)
+                        below, truncated = await self._files_below(path)
+                        # The walk stopped at ``max_visited``: files beyond it are not checked, which the answer says (``usage_unknown``)
+                        unknown = unknown or truncated
                     mapping = await provider.usages(below) if below else {}
                 filtered = {p: found for p, found in mapping.items() if found}
                 if filtered:
@@ -780,18 +805,22 @@ class FileService:
                 by_path.setdefault(path, []).extend(_usage_dict(u) for u in found)
         return [{"path": path, "usages": usages} for path, usages in by_path.items()]
 
-    async def _files_below(self, folder: str) -> list[str]:
-        """Every file below a folder (bounded by ``max_visited``; symbolic links are not followed)."""
+    async def _files_below(self, folder: str) -> tuple[list[str], bool]:
+        """Every file below a folder and whether the walk was cut short (bounded by ``max_visited``; symbolic links are not followed)."""
         files: list[str] = []
         queue = [folder]
         visited = 0
-        while queue and visited < self.max_visited:
+        truncated = False
+        while queue and not truncated:
             current = queue.pop(0)
             try:
                 entries = await self.provider.list(current)
             except (FileStoragePermissionError, FileStorageNotFoundError):
                 continue
             for entry in entries:
+                if visited >= self.max_visited:
+                    truncated = True
+                    break
                 visited += 1
                 if entry.symlink:
                     continue
@@ -800,7 +829,14 @@ class FileService:
                     queue.append(path)
                 else:
                     files.append(path)
-        return files
+        return files, truncated
+
+
+def _safe_zip_name(name: str) -> str:
+    """An entry name that unpacks inside the target folder: ``\\`` becomes ``_`` (a Linux name may hold one) and ``.`` and ``..``
+    segments are dropped (an S3 key made outside the API may hold them)."""
+    segments = [seg for seg in name.replace("\\", "_").split("/") if seg not in ("", ".", "..")]
+    return "/".join(segments) + ("/" if name.endswith("/") and segments else "")
 
 
 def _usage_dict(usage: Any) -> dict[str, Any]:

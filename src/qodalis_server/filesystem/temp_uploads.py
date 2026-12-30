@@ -21,7 +21,7 @@ from .fs_errors import FsApiError
 
 _CHUNK = 64 * 1024
 #: The longest text field (``path``, ``conflict``, ``relativePath``) of an upload.
-_MAX_FIELD_BYTES = 64 * 1024
+_MAX_FIELD_BYTES = 8 * 1024
 
 
 class TempUpload:
@@ -152,6 +152,10 @@ async def parse_upload(
         filename = _filename_of(params)
         state["name"] = name
         if filename is None:
+            # Text fields (conflict, relativePath, path) are held in memory: few and short
+            state["fields"] = state.get("fields", 0) + 1
+            if state["fields"] > max_files * 2 + 10:
+                raise FsApiError(400, "invalid_request", "Too many fields in one upload")
             state["current"] = ("field", name)
             return
         if _has_control(filename):

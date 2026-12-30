@@ -114,6 +114,17 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+#: A subtree is matched on the exact prefix (``LIKE`` ignores case and reads ``%`` and ``_`` of a name as wildcards, so ``/Docs`` would
+#: also match ``/docs/..`` and a folder named ``%`` everything).
+_BELOW = "substr(path, 1, ?) = ?"
+
+
+def _below(norm: str) -> tuple[int, str]:
+    """The parameters of ``_BELOW`` for the entries below the folder ``norm``."""
+    prefix = norm if norm.endswith("/") else norm + "/"
+    return len(prefix), prefix
+
+
 def _normalize_path(path: str) -> str:
     """Normalize *path* to a canonical form with leading slash."""
     path = path.strip()
@@ -450,7 +461,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
 
         if recursive:
             # Delete the entry and all descendants (path starts with norm/)
-            self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR path LIKE ?", (norm, norm + "/%"))
+            self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR {_BELOW}", (norm, *_below(norm)))
         else:
             self._conn.execute(f"DELETE FROM {self._t} WHERE path = ?", (norm,))
         self._conn.commit()
@@ -486,7 +497,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         # If directory, copy all descendants
         if src_row["type"] == "directory":
             descendants = self._conn.execute(
-                f"SELECT {self._row} FROM {self._t} WHERE path LIKE ?", (src_norm + "/%",)
+                f"SELECT {self._row} FROM {self._t} WHERE {_BELOW}", _below(src_norm)
             ).fetchall()
             for desc in descendants:
                 new_path = dest_norm + desc["path"][len(src_norm):]
@@ -517,7 +528,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         await self.copy(src, dest)
 
         # Remove source and its descendants
-        self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR path LIKE ?", (src_norm, src_norm + "/%"))
+        self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR {_BELOW}", (src_norm, *_below(src_norm)))
         self._conn.commit()
 
     async def exists(self, path: str) -> bool:
