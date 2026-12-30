@@ -9,6 +9,7 @@ import re
 from decimal import Decimal
 from typing import Any, Sequence
 
+from .results import redact_deep
 from .tool_list import matches_list
 
 #: The shell tools that always ask and can never be granted for a conversation (``shell_read`` only reads).
@@ -29,6 +30,18 @@ def decide_approval(*, tool: str, cls: str, always_ask: Sequence[str], grants: S
     if cls == "change" and tool in grants:
         return {"action": "run", "canGrant": False}
     return {"action": "ask", "canGrant": True}
+
+
+def can_grant_approval(tool: str, cls: str, always_ask: Sequence[str]) -> bool:
+    """Whether the person may approve this tool for the rest of the conversation: the one expression the decision, the ``approval`` event and the
+    conversation view all use."""
+    return bool(decide_approval(tool=tool, cls=cls, always_ask=always_ask, grants=[])["canGrant"])
+
+
+def approval_view(approval: dict[str, Any], can_grant: bool) -> dict[str, Any]:
+    """An approval as a client sees it, in the stream's ``approval`` event and in the conversation view: the arguments redacted, never the hash or the owner."""
+    return {"id": approval["id"], "callId": approval["callId"], "tool": approval["tool"], "args": redact_deep(approval["args"]), "class": approval["class"],
+            **({"preview": approval["preview"]} if approval.get("preview") else {}), "canGrant": can_grant, "status": approval["status"]}
 
 
 def _js_number(value: float) -> str:

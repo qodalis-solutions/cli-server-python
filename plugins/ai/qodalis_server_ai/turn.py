@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable, Optional
 from .safe_json import json_safe  # noqa: F401
 from qodalis_server_abstractions.secrets import redact_secret_values  # noqa: F401  (re-exported for the tests)
 
-from .approvals import args_hash, decide_approval
+from .approvals import approval_view, args_hash, decide_approval
 from .budget import budget_problem, iso, used_today_by
 from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, run_builtin
 from .errors import AiError
@@ -243,6 +243,16 @@ class AiTurnRunner:
         task = asyncio.ensure_future(quiet())
         self._background.add(task)
         task.add_done_callback(self._background.discard)
+
+    def track(self, coro: Awaitable[Any], what: str) -> None:
+        """Runs work nobody waits for, that ``idle`` and ``dispose`` do wait for; a failure is logged."""
+        async def logged() -> None:
+            try:
+                await coro
+            except Exception as error:  # noqa: BLE001
+                self._error(f"ai: {what} failed: {error}")
+
+        self._track(logged())
 
     def _shutting_down(self) -> bool:
         return self.halting or (self.deps.lease is not None and self.deps.lease.closing)
@@ -1188,8 +1198,7 @@ class AiTurnRunner:
         approval: dict[str, Any] = {"id": str(uuid.uuid4()), "conversationId": run.conversation_id, "callId": call["callId"], "tool": call["name"], "args": args,
                                     "argsHash": args_hash(args), "class": cls, **({"preview": redact_deep(json_safe(preview))} if preview else {}), "status": "pending"}
         await self.deps.store.approvals.create(approval)
-        await self.emit(run.conversation_id, "approval", {"id": approval["id"], "callId": approval["callId"], "tool": approval["tool"], "args": redact_deep(args), "class": cls,
-                                                          **({"preview": approval["preview"]} if approval.get("preview") else {}), "canGrant": can_grant, "status": "pending"})
+        await self.emit(run.conversation_id, "approval", approval_view(approval, can_grant))
 
     async def execute(self, run: Run, name: str, args: dict[str, Any], visible: list[AiToolInfo]) -> dict[str, Any]:
         """Runs a tool: a built-in in process, a server tool through the tool service as the person, marked with the origin of the assistant."""

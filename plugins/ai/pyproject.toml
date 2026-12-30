@@ -48,3 +48,6 @@ packages = ["qodalis_server_ai"]
 [tool.hatch.build.targets.sdist]
 include = ["qodalis_server_ai/**"]
 
+
+[tool.hatch.build]
+artifacts = ["qodalis_server_ai/console/**"]

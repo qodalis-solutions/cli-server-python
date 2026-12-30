@@ -1400,7 +1400,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
 
     builder.attention.register(_CopiesAttention())
     builder.anonymous_admin_allowed = lambda: bool(opts.allow_anonymous_admin) or (
-        _requires_authentication(server_ref[0]) if server_ref else False
+        _requires_login(server_ref[0]) if server_ref else False
     )
     if opts.config is not None and opts.config.store is not None:
         builder.set_config_store(opts.config.store)
@@ -1561,7 +1561,8 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
 
     mcp_tools = McpToolRegistry(mcp_options)
     # The tool service: what the MCP endpoint and in-process callers (the assistant) list and call; it works with the endpoint off
-    qd_tools = QdTools(mcp_tools, lambda: _requires_authentication(server_ref[0]) if server_ref else False)
+    # Protected means the users plugin's ``protectServer`` (Node: ``serverAuth.protectServer``): an unprotected server's tools are called with no caller
+    qd_tools = QdTools(mcp_tools, lambda: _requires_login(server_ref[0]) if server_ref else False)
     builder.plugin_services.set(QD_TOOLS_SERVICE, qd_tools)
     package_version = _package_version()
 
@@ -2559,6 +2560,12 @@ def _configure_config_providers(
 
 def _requires_authentication(result: QdServerResult) -> bool:
     check = getattr(result.event_socket_manager, "_requires_authentication", None)
+    return bool(check()) if callable(check) else False
+
+
+def _requires_login(result: QdServerResult) -> bool:
+    """True when every route and socket needs a sign-in (``protectServer`` of the users plugin), unlike ``_requires_authentication``, which a users plugin turns on even when it protects nothing (scoped events)."""
+    check = getattr(result.event_socket_manager, "_requires_login", None)
     return bool(check()) if callable(check) else False
 
 
