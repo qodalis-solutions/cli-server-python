@@ -55,6 +55,7 @@ jobs:
           pip install -e plugins/docker/
           pip install -e plugins/jobs/
           pip install -e plugins/content/
+          pip install -e plugins/site/
           pip install -e plugins/reports/
           pip install -e plugins/reports-xlsx/
           pip install -e plugins/reports-pdf/

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qodalis-server-plugin-site"
+version = "3.1.0"
+description = "Site builder for Qodalis CLI servers: block-based pages, menus, forms and media, validated and published as static files"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Nicolae Lupei", email = "nicolae.lupei@qodalis.com" },
+]
+keywords = ["cli", "qodalis", "site", "site-builder", "pages", "blocks", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "qodalis-server-abstractions>=3.1.0",
+    "fastapi>=0.100.0",
+    # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
+    "opentelemetry-api<1.46",
+]
+
+# The entry point (`site = "qodalis_server_site.plugin:create_plugin"` under [project.entry-points."qodalis_server.plugins"])
+# comes with the plugin itself.
+
+[project.urls]
+Homepage = "https://github.com/qodalis-solutions/server-python"
+Repository = "https://github.com/qodalis-solutions/server-python"
+Issues = "https://github.com/qodalis-solutions/server-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["qodalis_server_site"]
+
+[tool.hatch.build.targets.sdist]
+include = ["qodalis_server_site/**"]
+
+# catalog.json and engine_version.txt are committed (scripts/sync-site-engine.py), not git-ignored, so hatch ships them as
+# package data without further configuration.

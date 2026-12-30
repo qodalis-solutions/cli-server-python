@@ -1,0 +1,494 @@
+[
+  {
+    "name": "a valid document is unchanged",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "unknown settings keys are dropped",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small",
+            "bogus": 1,
+            "other": {
+              "x": 1
+            }
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "unknown keys of list rows are dropped, known ones kept",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "title": "T",
+            "items": [
+              {
+                "title": "x",
+                "evil": true,
+                "link": {
+                  "type": "url",
+                  "url": "/a",
+                  "extra": 1
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "title": "T",
+            "items": [
+              {
+                "title": "x",
+                "link": {
+                  "type": "url",
+                  "url": "/a",
+                  "extra": 1
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "NUL characters are removed from every string, then the document validates",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a\u0000b",
+          "type": "heading",
+          "settings": {
+            "text": "He\u0000llo\u0000",
+            "level": "2"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "ab",
+          "type": "heading",
+          "settings": {
+            "text": "Hello",
+            "level": "2"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "NUL is removed before the checks: a select value with NUL becomes valid",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "sma\u0000ll"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "NUL inside a list row and a link",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "title": "x\u0000",
+                "link": {
+                  "type": "url",
+                  "url": "/a\u0000b"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "title": "x",
+                "link": {
+                  "type": "url",
+                  "url": "/ab"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a string made only of NUL becomes empty, which counts as absent",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "\u0000\u0000"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": ""
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.title",
+        "code": "required"
+      }
+    ]
+  },
+  {
+    "name": "nothing else is applied: invalid values stay for the validator",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "huge",
+            "divider": "yes"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "huge",
+            "divider": "yes"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.size",
+        "code": "invalid_option"
+      },
+      {
+        "path": "blocks[0].settings.divider",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "children and hideOn are kept, nested settings are normalized",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s",
+          "type": "section",
+          "settings": {
+            "zzz": 1
+          },
+          "hideOn": [
+            "mobile"
+          ],
+          "children": [
+            {
+              "id": "b",
+              "type": "spacer",
+              "settings": {
+                "q": 1,
+                "size": "small"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s",
+          "type": "section",
+          "settings": {},
+          "hideOn": [
+            "mobile"
+          ],
+          "children": [
+            {
+              "id": "b",
+              "type": "spacer",
+              "settings": {
+                "size": "small"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "an unknown block type keeps its settings (NUL removed) and is reported by the validator",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "x": "a\u0000b"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "x": "ab"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "unknown_block"
+      }
+    ]
+  },
+  {
+    "name": "__proto__, constructor and prototype are never copied (settings)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small",
+            "__proto__": {
+              "polluted": true
+            },
+            "constructor": {
+              "x": 1
+            },
+            "prototype": {
+              "y": 2
+            }
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {
+            "size": "small"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "__proto__, constructor and prototype are never copied (block, document, list row, link, unknown block)",
+    "document": {
+      "version": 1,
+      "__proto__": {
+        "a": 1
+      },
+      "constructor": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "__proto__": {
+            "b": 1
+          },
+          "prototype": 2,
+          "settings": {
+            "items": [
+              {
+                "title": "x",
+                "__proto__": {
+                  "c": 1
+                },
+                "constructor": 3,
+                "link": {
+                  "type": "url",
+                  "url": "/a",
+                  "__proto__": {
+                    "d": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "b",
+          "type": "nope",
+          "settings": {
+            "__proto__": {
+              "e": 1
+            },
+            "deep": {
+              "constructor": {
+                "f": 1
+              },
+              "keep": 1
+            }
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "title": "x",
+                "link": {
+                  "type": "url",
+                  "url": "/a"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "b",
+          "type": "nope",
+          "settings": {
+            "deep": {
+              "keep": 1
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].type",
+        "code": "unknown_block"
+      }
+    ]
+  }
+]

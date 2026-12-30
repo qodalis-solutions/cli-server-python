@@ -1,0 +1,1111 @@
+{
+  "version": 1,
+  "blocks": [
+    {
+      "type": "section",
+      "title": "Section",
+      "category": "layout",
+      "container": true,
+      "fields": [
+        {
+          "name": "background",
+          "label": "Background",
+          "type": "select",
+          "options": [
+            {
+              "value": "none",
+              "label": "None"
+            },
+            {
+              "value": "surface",
+              "label": "Surface"
+            },
+            {
+              "value": "primary",
+              "label": "Primary"
+            }
+          ],
+          "default": "none"
+        },
+        {
+          "name": "width",
+          "label": "Width",
+          "type": "select",
+          "options": [
+            {
+              "value": "normal",
+              "label": "Normal"
+            },
+            {
+              "value": "wide",
+              "label": "Wide"
+            },
+            {
+              "value": "full",
+              "label": "Full"
+            }
+          ],
+          "default": "normal"
+        },
+        {
+          "name": "padding",
+          "label": "Padding",
+          "type": "select",
+          "options": [
+            {
+              "value": "none",
+              "label": "None"
+            },
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "name": "anchor",
+          "label": "Anchor",
+          "type": "anchor"
+        }
+      ]
+    },
+    {
+      "type": "columns",
+      "title": "Columns",
+      "category": "layout",
+      "container": true,
+      "fields": [
+        {
+          "name": "count",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "2"
+        },
+        {
+          "name": "gap",
+          "label": "Gap",
+          "type": "select",
+          "options": [
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "name": "align",
+          "label": "Vertical alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "top",
+              "label": "Top"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            }
+          ],
+          "default": "top"
+        },
+        {
+          "name": "stackOn",
+          "label": "Stack on",
+          "type": "select",
+          "options": [
+            {
+              "value": "mobile",
+              "label": "Mobile"
+            },
+            {
+              "value": "tablet",
+              "label": "Tablet"
+            }
+          ],
+          "default": "mobile"
+        }
+      ]
+    },
+    {
+      "type": "spacer",
+      "title": "Spacer",
+      "category": "layout",
+      "fields": [
+        {
+          "name": "size",
+          "label": "Size",
+          "type": "select",
+          "options": [
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "name": "divider",
+          "label": "Show a divider line",
+          "type": "boolean",
+          "default": false
+        }
+      ]
+    },
+    {
+      "type": "hero",
+      "title": "Hero",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "eyebrow",
+          "label": "Eyebrow",
+          "type": "string",
+          "maxLength": 100
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string",
+          "required": true,
+          "maxLength": 200
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "markdown",
+          "maxLength": 2000
+        },
+        {
+          "name": "image",
+          "label": "Image",
+          "type": "media"
+        },
+        {
+          "name": "layout",
+          "label": "Layout",
+          "type": "select",
+          "options": [
+            {
+              "value": "centered",
+              "label": "Centered"
+            },
+            {
+              "value": "split",
+              "label": "Split"
+            },
+            {
+              "value": "image-background",
+              "label": "Image background"
+            }
+          ],
+          "default": "centered"
+        },
+        {
+          "name": "primaryLabel",
+          "label": "Primary button label",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "primaryLink",
+          "label": "Primary button link",
+          "type": "link"
+        },
+        {
+          "name": "secondaryLabel",
+          "label": "Secondary button label",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "secondaryLink",
+          "label": "Secondary button link",
+          "type": "link"
+        }
+      ]
+    },
+    {
+      "type": "richText",
+      "title": "Rich text",
+      "category": "content",
+      "fields": [
+        {
+          "name": "body",
+          "label": "Body",
+          "type": "markdown",
+          "required": true
+        },
+        {
+          "name": "align",
+          "label": "Alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "left",
+              "label": "Left"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "width",
+          "label": "Width",
+          "type": "select",
+          "options": [
+            {
+              "value": "narrow",
+              "label": "Narrow"
+            },
+            {
+              "value": "normal",
+              "label": "Normal"
+            }
+          ],
+          "default": "normal"
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "title": "Image",
+      "category": "media",
+      "fields": [
+        {
+          "name": "image",
+          "label": "Image",
+          "type": "media",
+          "required": true
+        },
+        {
+          "name": "caption",
+          "label": "Caption",
+          "type": "string"
+        },
+        {
+          "name": "link",
+          "label": "Link",
+          "type": "link"
+        },
+        {
+          "name": "width",
+          "label": "Width",
+          "type": "select",
+          "options": [
+            {
+              "value": "normal",
+              "label": "Normal"
+            },
+            {
+              "value": "wide",
+              "label": "Wide"
+            },
+            {
+              "value": "full",
+              "label": "Full"
+            }
+          ],
+          "default": "normal"
+        },
+        {
+          "name": "rounded",
+          "label": "Rounded corners",
+          "type": "boolean",
+          "default": false
+        }
+      ]
+    },
+    {
+      "type": "gallery",
+      "title": "Gallery",
+      "category": "media",
+      "fields": [
+        {
+          "name": "images",
+          "label": "Images",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "image",
+              "label": "Image",
+              "type": "media",
+              "required": true
+            },
+            {
+              "name": "caption",
+              "label": "Caption",
+              "type": "string"
+            }
+          ],
+          "itemLabel": "caption"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "3"
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "title": "Video",
+      "category": "media",
+      "fields": [
+        {
+          "name": "url",
+          "label": "Video address (YouTube or Vimeo)",
+          "type": "string",
+          "required": true,
+          "maxLength": 500
+        },
+        {
+          "name": "title",
+          "label": "Title (for screen readers)",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "caption",
+          "label": "Caption",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "type": "cards",
+      "title": "Cards",
+      "category": "content",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Cards",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "text",
+              "label": "Text",
+              "type": "text"
+            },
+            {
+              "name": "image",
+              "label": "Image",
+              "type": "media"
+            },
+            {
+              "name": "linkLabel",
+              "label": "Link label",
+              "type": "string",
+              "maxLength": 60
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link"
+            }
+          ],
+          "itemLabel": "title"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "3"
+        },
+        {
+          "name": "style",
+          "label": "Style",
+          "type": "select",
+          "options": [
+            {
+              "value": "outlined",
+              "label": "Outlined"
+            },
+            {
+              "value": "elevated",
+              "label": "Elevated"
+            },
+            {
+              "value": "plain",
+              "label": "Plain"
+            }
+          ],
+          "default": "outlined"
+        }
+      ]
+    },
+    {
+      "type": "features",
+      "title": "Features",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        },
+        {
+          "name": "items",
+          "label": "Features",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "icon",
+              "label": "Icon",
+              "type": "select",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "check",
+                  "label": "Check"
+                },
+                {
+                  "value": "star",
+                  "label": "Star"
+                },
+                {
+                  "value": "heart",
+                  "label": "Heart"
+                },
+                {
+                  "value": "bolt",
+                  "label": "Bolt"
+                },
+                {
+                  "value": "shield",
+                  "label": "Shield"
+                },
+                {
+                  "value": "lock",
+                  "label": "Lock"
+                },
+                {
+                  "value": "key",
+                  "label": "Key"
+                },
+                {
+                  "value": "clock",
+                  "label": "Clock"
+                },
+                {
+                  "value": "calendar",
+                  "label": "Calendar"
+                },
+                {
+                  "value": "mail",
+                  "label": "Mail"
+                },
+                {
+                  "value": "phone",
+                  "label": "Phone"
+                },
+                {
+                  "value": "chat",
+                  "label": "Chat"
+                },
+                {
+                  "value": "user",
+                  "label": "User"
+                },
+                {
+                  "value": "users",
+                  "label": "Users"
+                },
+                {
+                  "value": "home",
+                  "label": "Home"
+                },
+                {
+                  "value": "globe",
+                  "label": "Globe"
+                },
+                {
+                  "value": "pin",
+                  "label": "Pin"
+                },
+                {
+                  "value": "search",
+                  "label": "Search"
+                },
+                {
+                  "value": "settings",
+                  "label": "Settings"
+                },
+                {
+                  "value": "rocket",
+                  "label": "Rocket"
+                },
+                {
+                  "value": "gift",
+                  "label": "Gift"
+                },
+                {
+                  "value": "tag",
+                  "label": "Tag"
+                },
+                {
+                  "value": "cart",
+                  "label": "Cart"
+                },
+                {
+                  "value": "card",
+                  "label": "Card"
+                },
+                {
+                  "value": "chart",
+                  "label": "Chart"
+                },
+                {
+                  "value": "code",
+                  "label": "Code"
+                },
+                {
+                  "value": "cloud",
+                  "label": "Cloud"
+                },
+                {
+                  "value": "camera",
+                  "label": "Camera"
+                },
+                {
+                  "value": "image",
+                  "label": "Image"
+                },
+                {
+                  "value": "book",
+                  "label": "Book"
+                },
+                {
+                  "value": "bell",
+                  "label": "Bell"
+                },
+                {
+                  "value": "thumb",
+                  "label": "Thumb"
+                },
+                {
+                  "value": "sparkle",
+                  "label": "Sparkle"
+                },
+                {
+                  "value": "leaf",
+                  "label": "Leaf"
+                }
+              ],
+              "default": "none"
+            },
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "text",
+              "label": "Text",
+              "type": "text"
+            }
+          ],
+          "itemLabel": "title"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "3"
+        }
+      ]
+    },
+    {
+      "type": "cta",
+      "title": "Call to action",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        },
+        {
+          "name": "primaryLabel",
+          "label": "Primary button label",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "primaryLink",
+          "label": "Primary button link",
+          "type": "link"
+        },
+        {
+          "name": "secondaryLabel",
+          "label": "Secondary button label",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "secondaryLink",
+          "label": "Secondary button link",
+          "type": "link"
+        },
+        {
+          "name": "style",
+          "label": "Style",
+          "type": "select",
+          "options": [
+            {
+              "value": "band",
+              "label": "Band"
+            },
+            {
+              "value": "card",
+              "label": "Card"
+            }
+          ],
+          "default": "band"
+        }
+      ]
+    },
+    {
+      "type": "pricing",
+      "title": "Pricing",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        },
+        {
+          "name": "plans",
+          "label": "Plans",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "type": "string",
+              "required": true,
+              "maxLength": 100
+            },
+            {
+              "name": "price",
+              "label": "Price",
+              "type": "string",
+              "required": true,
+              "maxLength": 40
+            },
+            {
+              "name": "period",
+              "label": "Period",
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "name": "description",
+              "label": "Description",
+              "type": "string"
+            },
+            {
+              "name": "features",
+              "label": "Features (one per line)",
+              "type": "text"
+            },
+            {
+              "name": "buttonLabel",
+              "label": "Button label",
+              "type": "string",
+              "maxLength": 60
+            },
+            {
+              "name": "buttonLink",
+              "label": "Button link",
+              "type": "link"
+            },
+            {
+              "name": "highlighted",
+              "label": "Highlight this plan",
+              "type": "boolean",
+              "default": false
+            }
+          ],
+          "itemLabel": "name"
+        }
+      ]
+    },
+    {
+      "type": "faq",
+      "title": "FAQ",
+      "category": "content",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Questions",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "question",
+              "label": "Question",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "answer",
+              "label": "Answer",
+              "type": "markdown",
+              "required": true
+            }
+          ],
+          "itemLabel": "question"
+        }
+      ]
+    },
+    {
+      "type": "testimonials",
+      "title": "Testimonials",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Testimonials",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "quote",
+              "label": "Quote",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "name",
+              "label": "Name",
+              "type": "string",
+              "required": true,
+              "maxLength": 100
+            },
+            {
+              "name": "role",
+              "label": "Role",
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "name": "photo",
+              "label": "Photo",
+              "type": "media"
+            }
+          ],
+          "itemLabel": "name"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            }
+          ],
+          "default": "2"
+        }
+      ]
+    },
+    {
+      "type": "logos",
+      "title": "Logos",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Logos",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "image",
+              "label": "Logo",
+              "type": "media",
+              "required": true
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link"
+            }
+          ],
+          "itemLabel": "image"
+        },
+        {
+          "name": "grayscale",
+          "label": "Grayscale",
+          "type": "boolean",
+          "default": false
+        }
+      ]
+    },
+    {
+      "type": "stats",
+      "title": "Stats",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "items",
+          "label": "Stats",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "value",
+              "label": "Value",
+              "type": "string",
+              "required": true,
+              "maxLength": 40
+            },
+            {
+              "name": "label",
+              "label": "Label",
+              "type": "string",
+              "required": true,
+              "maxLength": 100
+            }
+          ],
+          "itemLabel": "label"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "3"
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "title": "Heading",
+      "category": "content",
+      "fields": [
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "level",
+          "label": "Level",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "Heading 2"
+            },
+            {
+              "value": "3",
+              "label": "Heading 3"
+            },
+            {
+              "value": "4",
+              "label": "Heading 4"
+            }
+          ],
+          "default": "2"
+        },
+        {
+          "name": "align",
+          "label": "Alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "left",
+              "label": "Left"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "anchor",
+          "label": "Anchor",
+          "type": "anchor"
+        }
+      ]
+    },
+    {
+      "type": "form",
+      "title": "Form",
+      "category": "form",
+      "fields": [
+        {
+          "name": "form",
+          "label": "Form",
+          "type": "form",
+          "required": true
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}
