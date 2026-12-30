@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 from typing import Optional
 
 from qodalis_server_abstractions import CliCommandParameterDescriptor, ICliCommandProcessor, col
@@ -180,7 +181,9 @@ def flows_group(service: SiteService) -> ICliCommandProcessor:
         if flows is None or not hasattr(flows, "list"):
             raise SiteError("the flows plugin is not loaded on this server", 503, None, "flows_unavailable")
         site = await resolve_site(c, need(c, 0, "site flows list <site>"))
-        result = await flows.list(c.caller, {**paging(c)[1], "scope": f"site:{site['id']}"})
+        # the flows plugin judges the caller by `can`, `user_id` and `user_name` (its own caller type is not imported: the plugin is optional)
+        who = SimpleNamespace(can=c.caller.can, user_id=c.caller.user_id, user_name=c.caller.name, permissions=None, groups=None, token=None)
+        result = await flows.list(who, {**paging(c)[1], "scope": f"site:{site['id']}"})
         print_list(c, result, "No flows for this site.", [col.code("Name"), col.text("Title"), col.text("Enabled"), col.text("Published")],
                    lambda f: [f["name"], f["title"], "yes" if f["enabled"] else "no", f.get("publishedVersion") or "-"])
 
