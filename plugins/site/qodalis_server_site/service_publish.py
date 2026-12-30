@@ -506,6 +506,9 @@ class SitePublishMixin:
                        "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
                        "warnings": clean_warnings(warnings), "siteRevision": site["revision"]}
             by_page = {p["id"]: p for p in pages}
+            to_publish = [i for i in publish if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]]
+            path_of = {r["pageId"]: r["path"] for r in routes}
+            published = [{"pageId": i, "title": by_page[i]["title"], "path": path_of.get(i), "revision": by_page[i]["revision"]} for i in to_publish]
             saved_ids = {r["id"] for r in to_save.values()}
             try:
                 await self.store.commit_publish({
@@ -513,8 +516,7 @@ class SitePublishMixin:
                     "version": version,
                     "files": [{"path": f["path"], "contentType": stored_content_type(f["path"], f["contentType"]), "status": f.get("status", 200),
                                "content": f["content"], "etag": f'"{sha256_hex(f["content"])[:32]}"'} for f in files],
-                    "publish": [{"pageId": i, "revision": by_page[i]["revision"], "at": now} for i in publish
-                                if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]],
+                    "publish": [{"pageId": i, "revision": by_page[i]["revision"], "at": now} for i in to_publish],
                     "unpublish": [i for i in unpublish if by_page.get(i, {}).get("status") == "published"],
                     "redirectsToSave": list(to_save.values()),
                     "redirectIdsToDelete": [i for i in to_delete if i not in saved_ids],
@@ -527,14 +529,9 @@ class SitePublishMixin:
         await self.audit("site.publish", caller, f"site:{site_id}",
                          f'Site "{site["name"]}" published as version {version["number"]}',
                          {"siteId": site_id, "versionId": version["id"], "number": version["number"]})
-        try:
-            if self.options.publish_event:
-                result = self.options.publish_event(
-                    "site:published", {"siteId": site_id, "versionId": version["id"], "number": version["number"]})
-                if asyncio.iscoroutine(result):
-                    await result
-        except Exception as err:  # noqa: BLE001
-            self._warn(f"site: publishing the event failed: {err}")
+        await self.emit("site:published", site, {"versionId": version["id"], "number": version["number"], "note": version["note"]})
+        for page in published:
+            await self.emit("site:page-published", site, {**page, "versionId": version["id"]})
         return self._version_json(version, version["id"])
 
     def _version_json(self, version: Record, active_id: Optional[str]) -> Json:

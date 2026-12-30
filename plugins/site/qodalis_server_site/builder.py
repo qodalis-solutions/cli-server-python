@@ -21,6 +21,7 @@ from .public import create_public_router
 from .serve import SiteRootMiddleware, site_not_found_owner
 from .service import SiteService
 from .data import explorer_of, sources_of
+from .flow_steps import create_site_flow_steps
 from .service_base import SiteServiceOptions, change_of
 from .store import SiteStore
 
@@ -28,6 +29,10 @@ PURGE_JOB_ID = "site-purge-submissions"
 SITE_CHANGED_EVENT = "site:changed"
 SITE_PUBLISHED_EVENT = "site:published"
 SITE_FORM_SUBMITTED_EVENT = "site:form-submitted"
+SITE_PAGE_SAVED_EVENT = "site:page-saved"
+SITE_PAGE_PUBLISHED_EVENT = "site:page-published"
+SITE_THEME_APPLIED_EVENT = "site:theme-applied"
+SITE_ADDRESS_CHANGED_EVENT = "site:address-changed"
 
 
 def _package_version() -> str:
@@ -78,13 +83,33 @@ SITE_EVENTS = [
     ),
     QdEventDeclaration(
         SITE_PUBLISHED_EVENT, "A site was published: a new version is live", "Site", audience={"permission": SitePermissions.READ},
-        sample={"siteId": "01H...", "versionId": "01H...", "number": 3},
-        schema=event_fields({"siteId": "string", "versionId": "string", "number": "integer"}),
+        sample={"siteId": "01H...", "siteName": "Company", "versionId": "01H...", "number": 3, "note": ""},
+        schema=event_fields({"siteId": "string", "siteName": "string", "versionId": "string", "number": "integer", "note": "string"}),
     ),
     QdEventDeclaration(
         SITE_FORM_SUBMITTED_EVENT, "A visitor submitted a form of a site (spam is not reported)", "Site", audience={"permission": SitePermissions.FORMS},
-        sample={"siteId": "01H...", "formId": "01H...", "submissionId": "01H..."},
-        schema=event_fields({"siteId": "string", "formId": "string", "submissionId": "string"}),
+        sample={"siteId": "01H...", "siteName": "Company", "formId": "01H...", "formName": "Contact", "submissionId": "01H...", "data": {"email": "ana@example.com"}, "pagePath": "/contact"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "formId": "string", "formName": "string", "submissionId": "string", "data": "object", "pagePath": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_PAGE_SAVED_EVENT, "A page of a site was created, saved or restored (a draft: it is not live until published)", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "pageId": "01H...", "title": "About", "slug": "about", "revision": 4, "action": "update"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "slug": "string", "revision": "integer", "action": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_PAGE_PUBLISHED_EVENT, "A page went live with a publish of its site", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "pageId": "01H...", "title": "About", "path": "/about", "revision": 4, "versionId": "01H..."},
+        schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "path": "string", "revision": "integer", "versionId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_THEME_APPLIED_EVENT, "The look (theme) of a site was changed", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "themeId": "base"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "themeId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_ADDRESS_CHANGED_EVENT, "The address of a site (its path or hosts) was changed", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "pathPrefix": "/shop", "hosts": [], "previousPathPrefix": "", "previousHosts": [], "rebuilt": False},
+        schema=event_fields({"siteId": "string", "siteName": "string", "pathPrefix": "string", "hosts": "array", "previousPathPrefix": "string", "previousHosts": "array", "rebuilt": "boolean"}),
     ),
 ]
 
@@ -110,6 +135,8 @@ class QdSitePlugin:
     public_qd_routes: list[str] = field(default_factory=list)
     #: Shared with other plugins as the plugin service ``site``.
     shared: list[tuple[str, Any]] = field(default_factory=list)
+    #: The steps ``site.publish``, ``site.page.unpublish``, ``site.rebuild`` and ``site.submission.mark`` for the flows plugin (the server shares them as ``flows.steps:site``).
+    flow_steps: Optional[dict[str, Any]] = None
     events: list[Any] = field(default_factory=lambda: list(SITE_EVENTS), repr=False)
     event_bus: Any = field(default=None, repr=False)
     _scheduler: Any = field(default=None, repr=False)
@@ -460,6 +487,7 @@ class QdSiteBuilder:
             data_max_rows=self._data_max_rows, data_cache_seconds=self._data_cache_seconds, services=self._services,
             sources=sources_of(self._services) if self._services is not None else None,
             explorer=explorer_of(self._services) if self._services is not None else None,
+            flows=lambda: services.get("flows") if services is not None and callable(getattr(services, "has", None)) and services.has("flows") else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
         ))
         from .commands import CliSiteCommandProcessor
@@ -477,6 +505,7 @@ class QdSiteBuilder:
             extra_routers=[(SITE_PUBLIC_PREFIX, create_public_router(service))],
             public_qd_routes=[f"{SITE_PUBLIC_PREFIX}/*"],
             shared=[("site", service)],
+            flow_steps={"plugin": "site", "steps": create_site_flow_steps(service)},
             _scheduler=self._scheduler,
             _background=self._background,
         )

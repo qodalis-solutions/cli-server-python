@@ -147,8 +147,9 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.delete("/sites/{site_id}")
     @guarded
     async def delete_site(site_id: str, request: Request) -> Any:
-        await service.delete_site(site_id, caller_of(request))
-        return no_content()
+        # 204, or 200 with how many flows scoped to the site were disabled (only when there were some)
+        disabled = await service.delete_site(site_id, caller_of(request))
+        return ok({"disabledFlows": disabled}) if disabled > 0 else no_content()
 
     # Pages and revisions
     @router.get("/sites/{site_id}/pages")

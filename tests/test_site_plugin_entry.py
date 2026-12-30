@@ -289,6 +289,10 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
         ("site:data-changed", "internal"),
         ("site:published", {"permission": "site:read"}),
         ("site:form-submitted", {"permission": "site:forms"}),
+        ("site:page-saved", {"permission": "site:read"}),
+        ("site:page-published", {"permission": "site:read"}),
+        ("site:theme-applied", {"permission": "site:read"}),
+        ("site:address-changed", {"permission": "site:read"}),
     ]
     assert plugin.shared == [("site", plugin.service)]
     assert [(r.path, r.read, r.write) for r in plugin.route_permissions] == [("/api/v1/qd/site", "site:read", "site:read")]

@@ -563,15 +563,8 @@ class SiteMediaMixin:
                                 "status": "spam" if spam else "new"}
             await self.store.save_submission(submission)
         if not spam:
-            try:
-                if self.options.publish_event:
-                    result = self.options.publish_event(
-                        "site:form-submitted",
-                        {"siteId": site["id"], "formId": form["id"], "submissionId": submission["id"]})
-                    if asyncio.iscoroutine(result):
-                        await result
-            except Exception as err:  # noqa: BLE001
-                self._warn(f"site: publishing the event failed: {err}")
+            await self.emit("site:form-submitted", site, {"formId": form["id"], "formName": form["name"], "submissionId": submission["id"],
+                                                          "data": submission["data"], "pagePath": submission["pagePath"]})
             if form.get("notify"):
                 await self._notify_submission(site, form, submission)
         return {"form": form, "site": site, "pagePath": page_path, "blockId": block_id, "spam": spam}

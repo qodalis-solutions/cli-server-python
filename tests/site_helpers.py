@@ -121,7 +121,7 @@ class Harness:
 
 
 def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure: Optional[Callable[[QdSiteBuilder], None]] = None,
-               base_url: str = "http://testserver", files: Any = True) -> Harness:
+               base_url: str = "http://testserver", files: Any = True, also: Any = ()) -> Harness:
     """A server with the site plugin on the store of ``kind``, a controllable clock, a recording audit and notifications.  The media of a
     site are files of Files: the server gets an in-memory file storage (``files``: a provider of your own, or ``False`` for none)."""
     cli = create_qd_server(QdServerOptions(**(server or {})))
@@ -154,6 +154,8 @@ def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure
     plugin = builder.build()
     cli.event_bus.subscribe("*", collect)
     cli.mount_plugin(plugin)
+    for other in also:  # plugins that mount after the site (the flows plugin reads the site's steps when it mounts)
+        cli.mount_plugin(other)
     client = TestClient(cli.app, base_url=base_url)
     client.__enter__()
     return Harness(cli, plugin, client, clock, audit, notes, events, lazy=lazy, real=real)

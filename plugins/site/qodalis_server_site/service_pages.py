@@ -60,6 +60,19 @@ class SitePagesMixin:
                 raise SiteError(f"the page path {path[:40]}... would be longer than {LIMITS.MAX_PATH_LENGTH} characters",
                                 400, field, "path_too_long")
 
+    async def find_page(self, site_id: str, ref: str) -> Optional[Json]:
+        """A page of a site by its id, else by its path (``/about``), with its path and state; ``None`` when none."""
+        pages = await self.store.list_pages(site_id)  # type: ignore[attr-defined]
+        paths = self._paths_of(pages)
+        page = next((p for p in pages if p["id"] == ref), None) or next((p for p in pages if paths.get(p["id"]) == ref), None)
+        if page is None:
+            return None
+        return {"id": page["id"], "title": page["title"], "path": paths.get(page["id"]) or "/" + page["slug"], "state": state_of(page)}
+
+    async def pages_to_publish(self, site_id: str) -> list[str]:
+        """The pages "Publish the site" takes: those that are not live as they are now (drafts and changed pages), in tree order."""
+        return [p["id"] for p in self._tree_order(await self.store.list_pages(site_id)) if state_of(p) != "published"]  # type: ignore[attr-defined]
+
     def _tree_order(self, pages: list[Record]) -> list[Record]:
         """The pages in tree order (a parent, then its children by position)."""
         children: dict[str, list[Record]] = {}
@@ -360,6 +373,7 @@ class SitePagesMixin:
             "createdBy": actor_name(caller)})
         await self.audit("site.page.create", caller, f"page:{page['id']}", f'Page "{title}" created',  # type: ignore[attr-defined]
                          {"siteId": site_id, "pageId": page["id"]})
+        self.emit_later("site:page-saved", site, {"pageId": page["id"], "title": page["title"], "slug": page["slug"], "revision": page["revision"], "action": "create"})  # type: ignore[attr-defined]
         return await self._page_view(page)
 
     # -- update
@@ -443,6 +457,8 @@ class SitePagesMixin:
         await self.audit(f"site.page.{action}", caller, f"page:{page_id}",  # type: ignore[attr-defined]
                          f'Page "{nxt["title"]}" {verb} (revision {nxt["revision"]})',
                          {"siteId": site["id"], "pageId": page_id, "revision": nxt["revision"]})
+        self.emit_later("site:page-saved", site, {"pageId": page_id, "title": nxt["title"], "slug": nxt["slug"], "revision": nxt["revision"],  # type: ignore[attr-defined]
+                                                  "action": "restore" if action == "restore" else "update"})
         return await self._page_view(nxt)
 
     # -- delete and move
@@ -563,6 +579,7 @@ class SitePagesMixin:
         await self.audit("site.page.create", caller, f"page:{dup['id']}",  # type: ignore[attr-defined]
                          f'Page "{dup["title"]}" created by duplicating "{page["title"]}"',
                          {"siteId": site["id"], "pageId": dup["id"], "from": page_id})
+        self.emit_later("site:page-saved", site, {"pageId": dup["id"], "title": dup["title"], "slug": dup["slug"], "revision": dup["revision"], "action": "create"})  # type: ignore[attr-defined]
         return await self._page_view(dup)
 
     # -- revisions

@@ -143,8 +143,10 @@ class SiteServiceOptions:
     audit: Optional[Callable[[dict], Awaitable[None]]] = None
     #: ``async (event, properties) -> None``, called after every change (an audited action).
     changed: Optional[Callable[[str, dict], Union[None, Awaitable[None]]]] = None
-    #: ``async (type, data) -> None``: publishes ``site:published`` and ``site:form-submitted``.
+    #: ``async (type, data) -> None``: publishes the site's events (``site:published``, ``site:form-submitted``, ...).
     publish_event: Optional[Callable[[str, dict], Union[None, Awaitable[None]]]] = None
+    #: The flows plugin's service when it is mounted (``disable_scope``): flows scoped to a site are disabled when the site is deleted.
+    flows: Optional[Callable[[], Any]] = None
     #: ``() -> notifications service or None`` (holders of site:forms are told about new submissions).
     notifications: Optional[Callable[[], Any]] = None
     now: Optional[Callable[[], datetime]] = None
@@ -167,6 +169,7 @@ class SiteServiceBase:
             now=lambda: self._now().timestamp() * 1000, warn=self._warn))
         self._routing: Optional[tuple[float, list[Record]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
+        self._background_events: set = set()
 
     # -- plumbing
 
@@ -205,6 +208,26 @@ class SiteServiceBase:
                     await result
         except Exception as err:  # noqa: BLE001
             self._warn(f"site: publishing the event failed: {err}")
+
+    async def emit(self, event_type: str, site: Json, data: Optional[Json] = None) -> None:
+        """Raises one of the site's events with ``siteId`` and ``siteName`` (every event carries both, so a flow filters on its site).  Never raises: a
+        failing bus is logged.  Callers inside a lock do not await it (``self.emit_later``): a subscriber must not be able to hold the site's lock."""
+        try:
+            if self.options.publish_event:
+                result = self.options.publish_event(event_type, {"siteId": site["id"], "siteName": site["name"], **(data or {})})
+                if asyncio.iscoroutine(result):
+                    await result
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"site: publishing the event {event_type} failed: {err}")
+
+    def emit_later(self, event_type: str, site: Json, data: Optional[Json] = None) -> None:
+        """:meth:`emit` without waiting for it (for callers that hold a lock)."""
+        try:
+            task = asyncio.get_running_loop().create_task(self.emit(event_type, site, data))
+        except RuntimeError:
+            return
+        self._background_events.add(task)
+        task.add_done_callback(self._background_events.discard)
 
     @asynccontextmanager
     async def locked(self, key: str):
@@ -278,6 +301,14 @@ class SiteServiceBase:
         if not site:
             raise SiteError("site not found", 404)
         return site
+
+    async def find_site(self, ref: str) -> Optional[Record]:
+        """A site by its id, else by its exact name (a flow names the site it works on); ``None`` when none."""
+        if ID_PATTERN.fullmatch(ref or ""):
+            by_id = await self.store.get_site(ref)
+            if by_id:
+                return by_id
+        return next((s for s in await self.store.list_sites() if s["name"] == ref), None)
 
     async def require_page(self, page_id: str) -> tuple[Record, Record]:
         """``(page, site)``."""
@@ -547,11 +578,26 @@ class SiteServiceBase:
                     raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
+        if "theme" in touched:
+            await self.emit("site:theme-applied", nxt, {"themeId": "base"})
+        if "pathPrefix" in touched or "hosts" in touched:
+            await self.emit("site:address-changed", nxt, {"pathPrefix": nxt["pathPrefix"], "hosts": nxt["hosts"], "previousPathPrefix": site["pathPrefix"],
+                                                          "previousHosts": site["hosts"], "rebuilt": False})
         return await self._site_json(nxt)
 
-    async def delete_site(self, site_id: str, caller: SiteCaller) -> None:
+    async def delete_site(self, site_id: str, caller: SiteCaller) -> int:
+        """Deletes a site; answers how many flows scoped to it were disabled (0 without the flows plugin)."""
         self.require(caller, SitePermissions.ADMIN)
         site = await self.require_site(site_id)
         # The links go with the site, never the files
         await self.store.delete_site(site_id)
-        await self.audit("site.site.delete", caller, f"site:{site_id}", f'Site "{site["name"]}" deleted', {"siteId": site_id})
+        disabled = 0
+        try:
+            flows = self.options.flows() if self.options.flows else None
+            if flows is not None:
+                disabled = int(await flows.disable_scope({"plugin": "site", "id": site_id}, getattr(caller, "name", None) or "system") or 0)
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"site: disabling the flows of the deleted site failed: {err}")
+        await self.audit("site.site.delete", caller, f"site:{site_id}", f'Site "{site["name"]}" deleted{f"; {disabled} flow(s) disabled" if disabled else ""}',
+                         {"siteId": site_id, "disabledFlows": disabled})
+        return disabled

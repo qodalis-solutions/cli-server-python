@@ -243,6 +243,16 @@ builder.use_services(services)  # the plugin entry does this; sources are looked
 services.set("site.sources:inventory", inventory_source)  # an object with id, label, async collections() and async rows(collection, limit)
 ```
 
+## Site flows (with the flows plugin)
+
+Every event carries `siteId` and `siteName`: `site:published` (`versionId`, `number`, `note`), `site:page-published` (once per page, `pageId`, `title`, `path`, `revision`, `versionId`),
+`site:page-saved` (`pageId`, `title`, `slug`, `revision`, `action`: `create`, `update` or `restore`), `site:form-submitted` (`formId`, `formName`, `submissionId`, `data`, `pagePath`;
+never for spam), `site:theme-applied` (`themeId`) and `site:address-changed` (`pathPrefix`, `hosts`, `previousPathPrefix`, `previousHosts`, `rebuilt`: always `false` here, this server
+does not build).  The steps (group `Site`, shared as `flows.steps:site`) are `site.publish`, `site.page.unpublish`, `site.rebuild` and `site.submission.mark`.  **Python does not render
+a site**, so the three steps that build a version look up the site and the page, check `site:publish` and then fail with a `step_error` (`render_on_client`, as the publish route
+answers 409); `site.submission.mark` works as on Node.  A flow made for a site has `scope: { plugin: "site", id }`; deleting a site disables its enabled flows and
+`DELETE /sites/{id}` answers `200 { "disabledFlows": n }` when some were disabled, else `204`.
+
 ## Maintenance and the root site's 404
 
 With the server's `server.errorPages` service (the core publishes it), a site answers the server's 503 page (`Retry-After: 120`) while Maintenance is on, and a live site at the root without hosts hands an unmatched address on first (a route of another plugin may serve it) and then answers **its own** 404 page for every address except `/api`, `/ws` and `/qd` (those get the server's page for a browser). A site under a path or host answers its own 404 as before. Without the service the root site answers its 404 directly. Pinned by `tests/test_site_root_not_found.py`.
