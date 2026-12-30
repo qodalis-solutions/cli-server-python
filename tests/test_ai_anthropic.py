@@ -465,3 +465,15 @@ async def test_the_client_the_provider_makes_has_no_timeout_at_all_as_fetch_has_
     assert seen == [None] * len(seen)  # timeout=None: no connect, read, write or pool timeout
 
 
+@pytest.mark.parametrize("base_url", ["http://host:port/", "http://[::1/"])
+async def test_a_malformed_base_url_is_an_unavailable_error_without_the_url_or_the_key(base_url: str) -> None:
+    secret_url = base_url + "SECRET-IN-URL"
+    events, error = await collect(anthropic_provider(http_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200)))).chat(request(), connection(baseUrl=secret_url, apiKey=KEY), new_signal()))
+    assert events == []
+    assert isinstance(error, AiProviderError) and error.code == "unavailable"
+    assert "SECRET-IN-URL" not in str(error) and KEY not in str(error)
+    with pytest.raises(AiProviderError) as listed:
+        await anthropic_provider(http_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200)))).models(connection(baseUrl=secret_url, apiKey=KEY))
+    assert listed.value.code == "unavailable" and "SECRET-IN-URL" not in str(listed.value) and KEY not in str(listed.value)
+
+
