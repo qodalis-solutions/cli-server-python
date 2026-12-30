@@ -727,6 +727,32 @@ Tools are collected from **tool providers** on every request, so registrations, 
 
 Read-only tools carry the MCP annotation `readOnlyHint`, `fs_delete` / `jobs_stop` / `jobs_cancel` / `jobs_delete_runs` carry `destructiveHint`. Feature tools reuse the same services as the HTTP routes (file storage provider and its path whitelist, data-explorer executor and its limits, job scheduler); their errors come back as `isError: true` results. The interactive shell is never a tool.
 
+### Tool classes, previews and blocks
+
+Every tool has a **class**: `read` (changes nothing), `change` or `destructive` (deletes or cannot be undone). The class comes from the tool's own
+`classify(arguments, context)` function when it has one, else from the annotations: `destructiveHint` is `destructive`, `readOnlyHint` is `read`, anything
+else is `change`. A command is `change` unless its processor sets `read_only` (lists, gets, searches, status) or `destructive` (a processor cannot set
+both; a sub-command inherits its parent's mark unless it sets its own). The commands tool provider turns the marks into `readOnlyHint` and
+`destructiveHint`. The MCP endpoint does not use the class itself (it keeps the annotations and `read_only` above); the AI assistant uses it to decide what
+asks for the person's approval. A tool whose class depends on its arguments sets `classify`: `data_query` answers per statement (a read for a `SELECT` or
+a read-only source, `change` for a write, `destructive` for a `DROP`, a `DELETE` without a `WHERE` or several statements at once).
+
+A tool may also set `preview(arguments, context)`: a dry run that changes nothing and answers `{"blocks": [...]}`, output v2 blocks (text, table,
+key-value, code, diff, callout). It is shown to the person in an approval card (the flows, reports, jobs, messaging, config and plugin tools have one).
+**A preview is for the person only: it is never sent to the model.**
+
+`McpToolResult` carries an optional `blocks`, the output v2 blocks behind `text`. The commands provider fills it; the MCP endpoint ignores it, so what a
+client receives is unchanged.
+
+The shell has tools too (`shell_run`, `shell_start`, `shell_read`, `shell_stop`, permission `shell:execute`; `shell_run` takes an optional
+`timeoutSeconds`, default 60 seconds, capped by the shell's maximum duration; a fraction of a second is accepted here). They exist when the shell is on in
+the `users` or `anonymous` access mode, and the MCP endpoint hides them unless `QdMcpOptions(shell=True)` (default `False`). The tool service the AI assistant
+uses has them whenever the shell allows them.
+
+**Command tools that hold only sub-commands.** A parent command that only prints its sub-commands (`value_required = None`) is not a tool of its own, as on
+the Node server. Eight tools that earlier versions offered are gone from the endpoint: `content`, `content_articles`, `content_comments`,
+`content_sources`, `reports_blocks`, `reports_datasets`, `reports_params` and `reports_schedule`. Call their sub-commands instead (for example `content_articles_list`).
+
 **Command tools.** Every root processor and its sub-processors are walked; a node becomes a tool when it has no sub-processors, declares `parameters`, or takes a value (`value_required` is `True` — required — or `False` — optional). The name is the command path joined with `_` (`weather`, `weather_current`), lower-cased, characters outside `[a-z0-9_-]` replaced by `-`, at most 64 characters. The input schema has one property per parameter (`string`/`number`/`boolean`, `array` → array of strings, anything else → string; with `description`, `default` and `required`) plus `value` (the positional input) when the command takes a value, and `additionalProperties: false`. A call is validated against the schema, then runs through the same executor as `/execute`; the result is `{ content: [{ type: "text", text }], isError }` with the outputs rendered as text (tables as `a | b` rows, followed by a line such as `(rows 51-100 of 120; next: skip=100)` when paged or cut, lists one item per line, JSON pretty-printed, key-value as `key: value`) and `isError` = `exitCode != 0`. A single JSON-object output is also returned as `structuredContent`.
 
 Name collisions: built-in feature tools (server, filesystem, data explorer, jobs) win, then plugin/host providers in registration order, then command tools (a warning is logged for each skipped tool).

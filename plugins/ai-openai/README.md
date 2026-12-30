@@ -60,3 +60,13 @@ Behind an endpoint without a listing the table is offered.
 
 Errors map to the contract (`auth`, `rate_limited` with `retry-after-ms` or `retry-after`, `overloaded`, `context_too_long`, `bad_request`, `unavailable`);
 an exhausted balance is `auth`, a spend limit `bad_request`. The key is removed from every message. A stop of the turn ends the call at once, also while it waits for the server.
+
+## What leaves the server
+
+Every request goes from the server to the base URL of the connection (`https://api.openai.com/v1` by default) and nowhere else:
+
+- `POST {baseUrl}/chat/completions`: the conversation (the person's messages, the assistant's, the **results of the tools**, attachments), the assistant's instructions (which name the server, its version and installed plugins, the person's name and language and the page they are on) and the definitions of the tools the person may use.
+- `GET {baseUrl}/models`: nothing but the key.
+- The key goes only in the `Authorization: Bearer` header (the `api-key` header with an `apiVersion`) of those requests, and the optional `organization` in `OpenAI-Organization`. Secret values are redacted from tool results before they are sent.
+
+The person never talks to the provider directly: the Console and the terminal talk to the Qodalis server only. With the default address the data goes to OpenAI; with Azure OpenAI, a gateway or a local server (LM Studio, vLLM, Ollama's `/v1`) it goes to the address you set, and to nowhere else.
