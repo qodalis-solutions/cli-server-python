@@ -1,0 +1,101 @@
+{
+  "order": 30,
+  "config": {
+    "entries": [
+      {
+        "key": "forceReadOnly",
+        "label": "Read-only for all",
+        "description": "Every source may only read, whatever its own setting",
+        "type": "boolean",
+        "default": false,
+        "requiresRestart": true
+      },
+      {
+        "key": "maxRows",
+        "label": "Rows at most",
+        "description": "The most rows any source returns; 0: each source its own",
+        "type": "number",
+        "default": 0,
+        "validation": {
+          "min": 0,
+          "max": 1000000
+        },
+        "requiresRestart": true,
+        "unit": "rows"
+      },
+      {
+        "key": "rateLimitQueries",
+        "label": "Queries per window",
+        "description": "Per caller and source, for sources without their own limit; 0: none",
+        "type": "number",
+        "default": 0,
+        "validation": {
+          "min": 0
+        },
+        "requiresRestart": true,
+        "unit": "queries"
+      },
+      {
+        "key": "rateLimitWindowSeconds",
+        "label": "Window (seconds)",
+        "type": "number",
+        "default": 60,
+        "validation": {
+          "min": 1,
+          "max": 86400
+        },
+        "requiresRestart": true,
+        "unit": "seconds"
+      },
+      {
+        "key": "confirmationSecret",
+        "label": "Confirmation secret",
+        "description": "Signs the tokens that confirm a write. Several server instances behind a load balancer must all have the same value; empty: a key made when the process starts (a restart means confirming again)",
+        "type": "secret",
+        "default": null,
+        "requiresRestart": true,
+        "sensitive": true
+      },
+      {
+        "key": "savedQueries",
+        "label": "Saved queries",
+        "description": "Where saved queries are kept: auto (the database when one is named, else a file in the plugin data directory), memory, json, database, or off (no saved queries)",
+        "type": "enum",
+        "default": "auto",
+        "validation": {
+          "options": [
+            "auto",
+            "memory",
+            "json",
+            "database",
+            "off"
+          ]
+        },
+        "requiresRestart": true
+      },
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps the saved queries (savedQueries: auto or database); empty: the default SQL connection; None: a file in the plugin data directory",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (saved queries in a file)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        },
+        "visibleWhen": {
+          "key": "savedQueries",
+          "in": [
+            "auto",
+            "database"
+          ]
+        }
+      }
+    ]
+  }
+}

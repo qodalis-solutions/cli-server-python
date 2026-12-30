@@ -1,0 +1,21 @@
+{
+  "setup": {
+    "intro": "Weather shows the current weather and a forecast. Pick the place it uses when a command names none; it needs no account or API key."
+  },
+  "config": {
+    "entries": [
+      {
+        "key": "defaultLocation",
+        "label": "Default location",
+        "description": "The place when a command or the Weather page names none",
+        "type": "string",
+        "default": "London",
+        "validation": {
+          "max": 100,
+          "required": true
+        },
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "order": 65,
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps projects and tasks; empty: the default SQL connection. Without a database the tasks are kept in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        },
+        "group": "Storage"
+      },
+      {
+        "key": "timeZone",
+        "label": "Time zone",
+        "description": "The IANA time zone (Europe/Chisinau) whose calendar days decide what is overdue, due today or this week, My work and the daily reminders (08:00 in this zone); empty: the time zone of the server",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 64
+        },
+        "requiresRestart": true,
+        "choices": {
+          "provider": "time-zones",
+          "allowCustom": true
+        },
+        "placeholder": "Europe/Chisinau",
+        "group": "General"
+      },
+      {
+        "key": "allowProjectCreation",
+        "label": "Who may create projects",
+        "description": "everyone: every account with tasks:use; admins: only tasks:admin",
+        "type": "enum",
+        "default": "everyone",
+        "validation": {
+          "options": [
+            "everyone",
+            "admins"
+          ]
+        },
+        "group": "General"
+      },
+      {
+        "key": "deletedTaskDays",
+        "label": "Deleted task days",
+        "description": "A deleted task is kept this many days, then removed for good by the daily cleanup",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 1,
+          "max": 3650
+        },
+        "unit": "days",
+        "group": "General"
+      },
+      {
+        "key": "defaultStatuses",
+        "label": "Default statuses",
+        "description": "The statuses of a new project, in order: a list of { name, category (todo, active, done), color? }; it keeps at least one todo and one done status and at most 20",
+        "type": "json",
+        "default": [
+          {
+            "name": "Backlog",
+            "category": "todo",
+            "color": "#94a3b8"
+          },
+          {
+            "name": "To do",
+            "category": "todo",
+            "color": "#64748b"
+          },
+          {
+            "name": "In progress",
+            "category": "active",
+            "color": "#3b82f6"
+          },
+          {
+            "name": "Review",
+            "category": "active",
+            "color": "#a855f7"
+          },
+          {
+            "name": "Done",
+            "category": "done",
+            "color": "#22c55e"
+          },
+          {
+            "name": "Cancelled",
+            "category": "done",
+            "color": "#ef4444"
+          }
+        ],
+        "group": "Projects",
+        "items": {
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "type": "string",
+              "validation": {
+                "max": 60
+              },
+              "required": true,
+              "placeholder": "In review"
+            },
+            {
+              "key": "category",
+              "label": "Category",
+              "type": "enum",
+              "validation": {
+                "options": [
+                  "todo",
+                  "active",
+                  "done"
+                ]
+              },
+              "required": true
+            },
+            {
+              "key": "color",
+              "label": "Color",
+              "type": "string",
+              "validation": {
+                "max": 20
+              },
+              "placeholder": "#3b82f6"
+            }
+          ]
+        }
+      },
+      {
+        "key": "flowTasksPerRun",
+        "label": "Tasks a flow creates per run",
+        "description": "The most tasks the steps of one run of a flow create; the next one fails with limit_reached. 0: no limit",
+        "type": "number",
+        "default": 100,
+        "validation": {
+          "min": 0,
+          "max": 100000
+        },
+        "unit": "tasks",
+        "group": "Flows"
+      },
+      {
+        "key": "flowTasksPerHour",
+        "label": "Tasks a flow creates per hour",
+        "description": "The most tasks the steps of one flow create in an hour, over all its runs; the next one fails with limit_reached. 0: no limit",
+        "type": "number",
+        "default": 1000,
+        "validation": {
+          "min": 0,
+          "max": 1000000
+        },
+        "unit": "tasks",
+        "group": "Flows"
+      },
+      {
+        "key": "notifyAssigned",
+        "label": "Notify: assigned to you",
+        "description": "Tell a person when a task is assigned to them",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      },
+      {
+        "key": "notifyMentioned",
+        "label": "Notify: mentioned",
+        "description": "Tell a person when a task or comment mentions them",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      },
+      {
+        "key": "notifyComments",
+        "label": "Notify: comments",
+        "description": "Tell the assignees and watchers of a task about a new comment",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      },
+      {
+        "key": "notifyStatus",
+        "label": "Notify: status changed",
+        "description": "Tell the watchers of a task when its status changes",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      },
+      {
+        "key": "notifyDue",
+        "label": "Notify: due tomorrow",
+        "description": "Put the tasks due tomorrow in the daily digest of their assignees (needs the jobs plugin)",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      },
+      {
+        "key": "notifyOverdue",
+        "label": "Notify: overdue",
+        "description": "Put the tasks that became overdue (the last 7 days) in the daily digest of their assignees (needs the jobs plugin)",
+        "type": "boolean",
+        "default": true,
+        "group": "Notifications"
+      }
+    ]
+  }
+}

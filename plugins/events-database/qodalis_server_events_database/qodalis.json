@@ -1,0 +1,51 @@
+{
+  "order": 40,
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps the events, groups and deliveries; empty: the default SQL connection",
+        "type": "connection",
+        "default": null,
+        "required": true,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (needs a database)",
+          "legacy": {
+            "emptyMeans": "main"
+          }
+        }
+      },
+      {
+        "key": "pollMs",
+        "label": "Poll interval (ms)",
+        "description": "How often a copy looks for events to deliver (a publish in the same process is delivered at once)",
+        "type": "number",
+        "default": 1000,
+        "validation": {
+          "min": 50,
+          "max": 60000
+        },
+        "requiresRestart": true,
+        "unit": "ms"
+      },
+      {
+        "key": "retentionHours",
+        "label": "Retention (hours)",
+        "description": "Events older than this that no group still has to deliver are deleted hourly",
+        "type": "number",
+        "default": 72,
+        "validation": {
+          "min": 1,
+          "max": 8760
+        },
+        "requiresRestart": true,
+        "unit": "hours"
+      }
+    ],
+    "needsConfiguration": true
+  }
+}

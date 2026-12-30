@@ -1,0 +1,59 @@
+{
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps the definitions of jobs defined at runtime; empty: the default SQL connection; None: a JSON file in the server data directory",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        },
+        "group": "Storage"
+      },
+      {
+        "key": "definitionFiles",
+        "label": "Definition files",
+        "description": "Paths or globs (*, **) of *.job.yaml files, relative to the server data directory; jobs are reloaded when the files change",
+        "type": "string[]",
+        "default": [],
+        "validation": {
+          "max": 100
+        },
+        "placeholder": "jobs/*.job.yaml",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionDirectory",
+        "label": "Definition directory",
+        "description": "A directory whose *.job.yaml files are jobs (relative to the server data directory); empty: none",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "jobs",
+        "group": "Definitions"
+      },
+      {
+        "key": "httpAllowedHosts",
+        "label": "HTTP allowed hosts",
+        "description": "Host names an HTTP job may call (entries may start with *.); empty: any public host",
+        "type": "string[]",
+        "default": [],
+        "validation": {
+          "max": 100
+        },
+        "placeholder": "*.example.com",
+        "group": "Limits"
+      }
+    ]
+  }
+}

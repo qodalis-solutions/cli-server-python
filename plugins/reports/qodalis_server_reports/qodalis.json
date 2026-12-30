@@ -1,0 +1,162 @@
+{
+  "order": 70,
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps definitions, runs, schedules and favorites; empty: the default SQL connection; None: in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        },
+        "group": "Storage"
+      },
+      {
+        "key": "maxRows",
+        "label": "Max rows",
+        "description": "Rows per dataset; more and the dataset is marked truncated",
+        "type": "number",
+        "default": 50000,
+        "validation": {
+          "min": 1,
+          "max": 1000000
+        },
+        "unit": "rows",
+        "group": "Storage"
+      },
+      {
+        "key": "timeoutSeconds",
+        "label": "Timeout seconds",
+        "description": "Time limit of one run (every dataset shares it)",
+        "type": "number",
+        "default": 60,
+        "validation": {
+          "min": 1,
+          "max": 3600
+        },
+        "unit": "seconds",
+        "group": "Storage"
+      },
+      {
+        "key": "runRetentionDays",
+        "label": "Run retention days",
+        "description": "Stored runs and their files are deleted after this many days",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 1,
+          "max": 3650
+        },
+        "unit": "days",
+        "group": "Storage"
+      },
+      {
+        "key": "filesDir",
+        "label": "Files directory",
+        "description": "Where export files are kept; empty: <dataDir>/reports/files",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "requiresRestart": true,
+        "placeholder": "/var/data/reports",
+        "group": "Storage"
+      },
+      {
+        "key": "definitionFiles",
+        "label": "Definition files",
+        "description": "Files or globs (*, **) of report definitions (JSON), watched; relative to the server's data directory",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "reports/*.json",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionDirectory",
+        "label": "Definition directory",
+        "description": "A directory whose *.json files are report definitions, watched; relative to the server's data directory",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "reports",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionUrls",
+        "label": "Definition URLs",
+        "description": "https addresses of a report definition or a list of them, refreshed every 15 minutes",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "https://example.com/reports/sales.json",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionUrlToken",
+        "label": "Definition URL token",
+        "description": "Sent as Authorization: Bearer to the definition URLs",
+        "type": "secret",
+        "default": null,
+        "sensitive": true,
+        "group": "Definitions",
+        "visibleWhen": {
+          "key": "definitionUrls",
+          "notEmpty": true
+        }
+      },
+      {
+        "key": "definitionMode",
+        "label": "Definition mode",
+        "description": "code: the reports of these sources are read-only code reports; seed: each is imported once as an editable report",
+        "type": "enum",
+        "default": "code",
+        "validation": {
+          "options": [
+            "code",
+            "seed"
+          ]
+        },
+        "group": "Definitions",
+        "visibleWhen": {
+          "key": "definitionFiles",
+          "anyOf": [
+            {
+              "key": "definitionFiles",
+              "notEmpty": true
+            },
+            {
+              "key": "definitionDirectory",
+              "notEmpty": true
+            },
+            {
+              "key": "definitionUrls",
+              "notEmpty": true
+            }
+          ]
+        }
+      },
+      {
+        "key": "linkSecret",
+        "label": "Link secret",
+        "description": "HMAC key of download links; empty: generated once and kept in the reports database (shared by an API and its workers), or in the plugin state with the in-memory store",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 200
+        },
+        "sensitive": true,
+        "group": "Links"
+      }
+    ]
+  }
+}
