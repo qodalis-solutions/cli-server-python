@@ -89,8 +89,8 @@ The class of a call comes from the tool: its `classify` function when it has one
 classified per statement: a read when the statement only reads, a change or a destructive call otherwise.
 
 An approval is bound to the exact arguments (`argsHash`, a SHA-256 of the canonical JSON). The person may edit the arguments; the call then runs with the
-edited ones and the model is told. "Run, don't ask again for this in this conversation" adds the tool to the conversation's grants; it is offered
-for cases 3 and 6 above and never for `destructive` calls or the shell. A tool in `alwaysAsk` asks every time: "don't ask again" does not apply to it. A tool tells how a call would act with a **preview** (output
+edited ones and the model is told. "Run, don't ask again for this in this conversation" adds the tool to the conversation's grants; it is never offered
+for `destructive` calls or the shell. A tool in `alwaysAsk` asks every time: "don't ask again" does not apply to it. A tool tells how a call would act with a **preview** (output
 blocks: text, table, key-value, code, diff, callout) that the person sees in the approval card. A preview is for the person only: it is never sent to the
 model. Approving and denying are audited (`ai.approval.approved`, `ai.approval.denied`); the action itself is audited by its feature, marked with
 `metadata.via: 'ai'` and the conversation id in `metadata.viaId`.
