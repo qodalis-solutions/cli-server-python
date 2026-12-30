@@ -334,7 +334,7 @@ async def test_s3_cp_mb_presign() -> None:
     assert code == 0
     assert blocks == [progress("Copying s3://a/x to s3://b/y ..."),
                       {"type": "text", "value": "Copied s3://a/x to s3://b/y", "style": "success"}]
-    assert client.calls[0] == ("copy_object", {"Bucket": "b", "Key": "y", "CopySource": "a/x"})
+    assert client.calls[0] == ("copy_object", {"Bucket": "b", "Key": "y", "CopySource": {"Bucket": "a", "Key": "x"}})
     code, blocks = await run(_S3CpProcessor(manager), cmd("s3://a/x"))  # type: ignore[arg-type]
     assert (code, blocks[0]["value"]) == (1, "Error: Destination is required. Use --dest <s3://bucket/key>.")
 

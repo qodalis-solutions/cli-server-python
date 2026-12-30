@@ -173,7 +173,7 @@ class _S3CpProcessor(CliCommandProcessor):
         client = self._credential_manager.get_client("s3", region=region_of(command))
         try:
             with_progress(out, command, f"Copying {source} to {dest} ...", lambda: client.copy_object(
-                Bucket=dst_parsed[0], Key=dst_parsed[1], CopySource=f"{src_parsed[0]}/{src_parsed[1]}",
+                Bucket=dst_parsed[0], Key=dst_parsed[1], CopySource={"Bucket": src_parsed[0], "Key": src_parsed[1]},
             ))
         except Exception as exc:
             return write_error(out, f"Failed to copy object: {exc}")
