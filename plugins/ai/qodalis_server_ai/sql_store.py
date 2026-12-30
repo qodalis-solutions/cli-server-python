@@ -15,6 +15,7 @@ from qodalis_server_databases.connection import QdSqlConnection, QdSqlSession
 from qodalis_server_databases.dialects import TRANSACTION
 from qodalis_server_databases.runner import QdMigrationDatabaseOptions, QdMigrationRunner, QdMigrationRunOptions
 
+from .safe_json import dumps as safe_dumps
 from .model import billable_tokens
 from .store import (
     AiApprovalStore, AiConversationStore, AiEventStore, AiMessageStore, AiStore, AiUsageStore, PageRequest, Record,
@@ -132,7 +133,7 @@ def _n(v: Any) -> int:
 
 
 def _text(v: Any) -> Optional[str]:
-    return None if v is None else json.dumps(v, separators=(",", ":"), ensure_ascii=False)
+    return None if v is None else safe_dumps(v)
 
 
 def _parse(v: Any, fallback: Any) -> Any:

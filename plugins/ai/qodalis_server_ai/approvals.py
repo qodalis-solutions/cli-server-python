@@ -62,6 +62,13 @@ def _js_string(value: str) -> str:
     return _LONE_SURROGATE.sub(lambda m: "\\u%04x" % ord(m.group()), json.dumps(value, ensure_ascii=False))
 
 
+def _to_double(value: int) -> float:
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf
+
+
 def canonical_json(value: Any) -> str:
     """The canonical JSON of a value: object keys sorted at every depth, arrays in order, no whitespace; a key with a ``None``-less missing value does not exist."""
     if isinstance(value, bool):
@@ -71,13 +78,14 @@ def canonical_json(value: Any) -> str:
     if isinstance(value, str):
         return _js_string(value)
     if isinstance(value, int):
-        return str(value)
+        # JavaScript numbers are doubles: what JSON.parse made of an integer above 2^53 is the nearest double, and it prints as one
+        return str(value) if abs(value) < 2**53 else _js_number(_to_double(value))
     if isinstance(value, float):
         return _js_number(value)
     if isinstance(value, (list, tuple)):
         return "[" + ",".join(canonical_json(v) for v in value) + "]"
     if isinstance(value, dict):
-        return "{" + ",".join(f"{_js_string(str(k))}:{canonical_json(value[k])}" for k in sorted(value, key=str)) + "}"
+        return "{" + ",".join(f"{_js_string(str(k))}:{canonical_json(value[k])}" for k in sorted(value, key=lambda k: str(k).encode('utf-16-be', 'surrogatepass'))) + "}"
     return "null"
 
 

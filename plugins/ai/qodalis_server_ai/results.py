@@ -1,5 +1,4 @@
 """Tool results and the closing of calls: what is stored for a call, what the person and the model get of it (spec 4.3)."""
-
 from __future__ import annotations
 
 import json
@@ -8,6 +7,7 @@ from typing import Any, Callable, Optional, Union
 
 from qodalis_server_abstractions.secrets import redact_secret_values
 
+from .safe_json import dumps as safe_dumps
 from .truncate import truncate_middle
 
 #: The characters of a tool result the model gets, the bytes kept in the stored message, and the characters in a ``tool-result`` event.
@@ -54,7 +54,7 @@ def redact_deep(value: Any) -> Any:
 
 
 def compact(value: Any) -> str:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    return safe_dumps(value)
 
 
 async def store_result(runner: Any, run: Any, call_id: str, raw: dict[str, Any]) -> None:
@@ -63,8 +63,8 @@ async def store_result(runner: Any, run: Any, call_id: str, raw: dict[str, Any])
     if await runner.not_ours(run):
         return
     truncated = False
-    blocks_text = compact(redact_deep(raw["blocks"])) if raw.get("blocks") else None
-    structured_text = compact(redact_deep(raw["structured"])) if raw.get("structured") else None
+    blocks_text = compact(redact_deep(raw["blocks"])) if raw.get("blocks") is not None else None
+    structured_text = compact(redact_deep(raw["structured"])) if raw.get("structured") is not None else None
     redacted = redact_secret_values(raw["text"])
 
     def size() -> int:

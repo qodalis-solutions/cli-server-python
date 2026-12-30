@@ -259,9 +259,12 @@ async def create_plugin(context: Any) -> Any:
     def text(key: str) -> str:
         return str(provider.value("settings", key) or "")
 
-    def number(key: str) -> float:
+    def number(key: str) -> Any:
+        """A number setting; a whole number is an ``int`` (so the events write ``2000000``, not ``2000000.0``, as Node does)."""
         value = provider.value("settings", key)
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0
+        return int(value) if float(value).is_integer() else value
 
     def listed(key: str) -> list[str]:
         value = provider.value("settings", key)
