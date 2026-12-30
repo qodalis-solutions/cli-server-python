@@ -41,3 +41,13 @@ class FileStorageIsADirectoryError(Exception):
     def __init__(self, path: str) -> None:
         super().__init__(f"Is a directory: {path}")
         self.path = path
+
+
+class FileStorageConflictError(Exception):
+    """Raised by ``write_file_if`` when ``if_match`` differs from the current etag or the file is gone (412 ``conflict``)."""
+
+    def __init__(self, path: str, etag: str | None) -> None:
+        super().__init__(f"The file changed or is gone: {path}")
+        self.path = path
+        #: The current etag, ``None`` when the file is gone.
+        self.etag = etag

@@ -12,6 +12,21 @@ class IFileStorageProvider(ABC):
     """Abstract base class for file storage providers.
 
     All methods are async to support both local and remote backends.
+
+    The abstract methods are the original members and are required.  The members below are **optional**: a provider without
+    them works, the filesystem API uses the defaults of :func:`storage_ops` (``provider_defaults.py``); a built-in provider
+    implements the ones it can do cheaper.  Streams are async iterators of ``bytes``.
+
+    * ``async roots() -> list[FileRoot]``: the top-level folders (default: one root ``/``, writable).
+    * ``async etag(path) -> str``: changes whenever the file's content changes (default: ``stat.etag``, else
+      ``default_etag(size, modified)``, first 32 hex characters of SHA-256 of ``"<size>:<modified ISO>"``; a folder is
+      ``FileStorageIsADirectoryError``).  The value ``list``/``stat`` put in ``etag`` must be the same.
+    * ``read_range(path, start, end) -> AsyncIterator[bytes]``: the bytes ``start`` to ``end``, both inclusive, ``end < size``.
+    * ``async read_bytes(path, max_bytes) -> bytes``: at most ``max_bytes`` from the start of the file.
+    * ``async write_file_if(path, content, condition) -> str``: writes when the :class:`WriteCondition` holds, else raises
+      ``FileStorageConflictError`` or ``FileStorageExistsError``; returns the new etag (atomic per path).
+    * ``async write_stream(path, content, size) -> None``: writes ``size`` bytes from an async iterator without holding them.
+    * ``async search(root, q, options) -> SearchResult``: entries below ``root`` whose name contains ``q`` (case-insensitive).
     """
 
     @property

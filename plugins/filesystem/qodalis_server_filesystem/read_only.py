@@ -7,14 +7,16 @@ from typing import AsyncIterator
 
 from .errors import FileStoragePermissionError
 from .i_file_storage_provider import IFileStorageProvider
-from .models import FileEntry, FileStat
+from .models import FileEntry, FileRoot, FileStat, SearchOptions, SearchResult, WriteCondition
+from .provider_defaults import storage_ops
 
 
 class ReadOnlyFileStorage(IFileStorageProvider):
-    """``ReadOnlyFileStorage(storage)``: the storage's reads, its writes refused."""
+    """``ReadOnlyFileStorage(storage)``: the storage's reads, its writes refused.  Its roots say ``writable: False``."""
 
     def __init__(self, inner: IFileStorageProvider) -> None:
         self.inner = inner
+        self._ops = storage_ops(inner)
 
     @property
     def name(self) -> str:
@@ -36,7 +38,28 @@ class ReadOnlyFileStorage(IFileStorageProvider):
         async for chunk in self.inner.get_download_stream(path):
             yield chunk
 
+    async def roots(self) -> list[FileRoot]:
+        return [FileRoot(path=r.path, name=r.name, writable=False) for r in await self._ops.roots()]
+
+    async def etag(self, path: str) -> str:
+        return await self._ops.etag(path)
+
+    def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        return self._ops.read_range(path, start, end)
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        return await self._ops.read_bytes(path, max_bytes)
+
+    async def search(self, root: str, q: str, options: SearchOptions) -> SearchResult:
+        return await self._ops.search(root, q, options)
+
     async def write_file(self, path: str, content: str | bytes) -> None:
+        raise FileStoragePermissionError(f"{path} (read-only storage)")
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        raise FileStoragePermissionError(f"{path} (read-only storage)")
+
+    async def write_stream(self, path: str, content: AsyncIterator[bytes], size: int) -> None:
         raise FileStoragePermissionError(f"{path} (read-only storage)")
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:
