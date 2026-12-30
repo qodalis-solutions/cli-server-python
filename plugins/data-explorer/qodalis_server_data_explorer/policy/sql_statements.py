@@ -359,6 +359,60 @@ def sql_statement_kind(statement: str, dialect: str | None = None) -> DataExplor
     return kind
 
 
+def sql_irreversible(statement: str, dialect: str | None = None) -> bool:
+    """Whether one SQL statement cannot be undone, or cannot be told to: ``DROP``, ``TRUNCATE``, ``ALTER`` with a ``DROP`` clause, and ``DELETE`` or
+    ``UPDATE`` with no ``WHERE`` of its own at the top level (a ``WHERE`` inside parentheses is a subquery's).  Read under every reading
+    (:data:`SQL_READINGS`) as the other checks are, after a ``WITH`` prefix: a reading that sees no condition, a character no database reads the same way, or
+    text that does not start with a statement word counts; so does a second statement start with no ``;`` before it where the dialect allows it (SQL Server,
+    unknown).  ``MERGE`` and a MySQL executable comment (slash, star, bang) are not told apart: they count too."""
+    if "/*!" in statement or "/*M!" in statement:
+        return True
+    for reading in SQL_READINGS:
+        tokens = tokenize_sql(statement, reading)
+        if tokens.unclassified is not None:
+            return True
+        parts = sql_parts(tokens)
+        if len(parts) != 1:
+            return True
+        part = parts[0]
+        lead = leading_word_index(part)
+        at = skip_ctes(part) if lead == 0 and is_word(part[lead] if lead < len(part) else None, "WITH") else lead
+        first = part[at] if 0 <= at < len(part) else None
+        if first is None or first.kind != "word":
+            return True
+        if first.value in ("DROP", "TRUNCATE", "MERGE"):
+            return True
+        # SQL Server (and an unknown dialect) runs a statement that follows another with no `;`: a second statement start inside the text is several statements
+        if is_transact_sql(dialect) and is_tsql_tokens(part):
+            nest = 0
+            for i in range(at + 1, len(part)):
+                t = part[i]
+                if is_punct_token(t, "("):
+                    nest += 1
+                elif is_punct_token(t, ")"):
+                    nest -= 1
+                elif (nest == 0 and t.kind == "word" and t.value not in ("SELECT", "WITH") and not (t.value == "SET" and first.value == "UPDATE")
+                      and t.value in SQL_STATEMENT_START_WORDS and (not is_name_use(part, i, dialect) or t.value in SQL_TSQL_RESERVED_WORDS)):
+                    return True
+        if first.value == "ALTER":
+            if any(is_word(t, "DROP") for t in part):
+                return True
+            continue
+        if first.value in ("DELETE", "UPDATE"):
+            depth = 0
+            where = False
+            for i in range(at + 1, len(part)):
+                if is_punct_token(part[i], "("):
+                    depth += 1
+                elif is_punct_token(part[i], ")"):
+                    depth -= 1
+                elif depth == 0 and is_word(part[i], "WHERE"):
+                    where = True
+            if not where or depth != 0:
+                return True
+    return False
+
+
 def sql_estimate_as(statement: str, reading: SqlReading, dialect: str | None = None) -> DataExplorerWriteEstimate | None:
     """The count of one reading of a ``DELETE FROM <table> [WHERE ...]`` or ``UPDATE <table> SET ...``, or ``None``."""
     tokens = tokenize_sql(statement, reading)

@@ -79,6 +79,7 @@ from .policy.checks import (
     query_text_function_error,
     read_only_error,
     restricted_query_error,
+    statement_irreversible,
     statement_kind,
     write_estimate_query,
 )
@@ -136,7 +137,7 @@ from .policy.sql_lists import (
 )
 from .policy.sql_objects import sql_objects
 from .policy.sql_restricted import identifier_name_error, parse_restricted, restricted_mask_check, restricted_objects_check
-from .policy.sql_statements import split_sql_statements
+from .policy.sql_statements import split_sql_statements, sql_irreversible
 
 __all__ = [
     "MASK",
@@ -206,8 +207,10 @@ __all__ = [
     "restricted_query_error",
     "rule_columns",
     "split_sql_statements",
+    "sql_irreversible",
     "sql_objects",
     "sql_reading_for",
+    "statement_irreversible",
     "statement_kind",
     "tokenize_sql",
     "whole_row_message",

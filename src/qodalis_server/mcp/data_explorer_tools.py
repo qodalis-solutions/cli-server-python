@@ -27,6 +27,15 @@ from qodalis_server_data_explorer import (
     DataExplorerFacadeOptions,
 )
 from qodalis_server_data_explorer.data_explorer_export import DATA_EXPLORER_EXPORT_FORMATS
+from qodalis_server_data_explorer.data_explorer_policy import (
+    outside_access_error,
+    query_parse_error,
+    read_only_error,
+    split_sql_statements,
+    statement_irreversible,
+    statement_kind,
+)
+from qodalis_server_data_explorer.policy.limits import is_read_only, language_name
 from qodalis_server_abstractions import scrub_secrets
 from .core import TIER_BUILTIN, McpCallContext, McpTool, McpToolResult, object_schema
 
@@ -157,6 +166,49 @@ class DataExplorerMcpToolProvider:
     def _call_of(self, ctx: McpCallContext) -> DataCall:
         """Who calls, and the signal a client that goes away sets (it stops the query)."""
         return DataCall(caller=self.caller(ctx), signal=getattr(ctx, "signal", None))
+
+    def classify_statement(self, source: Any, query: Any) -> str:
+        """The class of running ``query`` on ``source``, from the statement (spec 5.1), read by the data explorer's own lexer and policy:
+
+        - ``read`` when the source itself only reads (it refuses a write whatever the text), or the read-only guard says the text only reads;
+        - ``change`` for one statement that inserts, updates, deletes or changes the schema;
+        - ``destructive`` for anything that cannot be told apart from the worst: no source or text, an unknown source, several statements (a script), a text
+          the policy cannot read, a routine call (``exec``, ``call``), what cannot be undone (``drop``, ``truncate``, ``alter ... drop``, a ``delete`` or
+          ``update`` with no condition, a Mongo ``deleteMany`` / ``updateMany`` with an empty filter) and every other write.
+
+        It never answers ``read`` for a statement it could not check."""
+        if not isinstance(source, str) or not isinstance(query, str) or not query.strip():
+            return "destructive"
+        entry = self.registry.get(source)
+        if entry is None:
+            return "destructive"
+        options = entry.options
+        if is_read_only(options):
+            return "read"
+        language = options.language
+        dialect = getattr(options, "dialect", None)
+        dialect = getattr(dialect, "value", dialect)
+        refusal = (outside_access_error(language, query, dialect) if getattr(entry.provider, "read_only_queries", False)
+                   else read_only_error(language, query, dialect))
+        parse_error = query_parse_error(language, query)
+        if not refusal and not parse_error:
+            return "read"
+        # A script: one of its statements may be a write whatever the others are
+        if language_name(language) == "sql" and len(split_sql_statements(query, dialect)) != 1:
+            return "destructive"
+        # Text the reader cannot parse is never less than the worst
+        if parse_error:
+            return "destructive"
+        if statement_kind(language, query, dialect) in ("insert", "update", "delete", "ddl"):
+            # What cannot be undone, or cannot be told to, is destructive
+            return "destructive" if statement_irreversible(language, query, dialect) else "change"
+        # Including a text the kind calls a read that the read-only guard refuses: it cannot be understood
+        return "destructive"
+
+    async def classify_saved_run(self, args: dict[str, Any], ctx: McpCallContext) -> str:
+        """From the saved statement, found as the run finds it; a query that cannot be found or is not tied to a source is the worst case."""
+        saved = await self.facade.saved_statement(args, self._call_of(ctx))
+        return self.classify_statement(saved[0], saved[1]) if saved else "destructive"
 
     # ── The tools ───────────────────────────────────────────────────
 
@@ -306,6 +358,8 @@ class DataExplorerMcpToolProvider:
                     "confirmed": confirmed,
                 }, ["source", "query"]),
                 _guard(data_query), ["data:query"], dict(DESTRUCTIVE),
+                # The class follows the statement; the annotation stays the worst case for clients that read only that
+                classify=lambda args, _ctx: self.classify_statement(args.get("source"), args.get("query")),
             ),
             McpTool(
                 "data_objects",
@@ -475,6 +529,7 @@ class DataExplorerMcpToolProvider:
                         "confirmed": confirmed,
                     }),
                     _guard(data_saved_run), ["data:query"], dict(DESTRUCTIVE),
+                    classify=self.classify_saved_run,
                 ),
             ]
         return tools
