@@ -1,0 +1,462 @@
+{
+  "templates": [
+    {
+      "id": "blank",
+      "name": "Blank",
+      "description": "An empty page.",
+      "document": {
+        "version": 1,
+        "blocks": []
+      }
+    },
+    {
+      "id": "landing",
+      "name": "Landing page",
+      "description": "A hero, the main features, numbers, a testimonial and a call to action.",
+      "document": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "hero",
+            "type": "hero",
+            "settings": {
+              "eyebrow": "Welcome",
+              "title": "A clear promise for your visitors",
+              "text": "Say in one or two sentences what you offer and who it is for.",
+              "layout": "centered",
+              "primaryLabel": "See how it works",
+              "primaryLink": {
+                "type": "url",
+                "url": "#features"
+              }
+            }
+          },
+          {
+            "id": "features-section",
+            "type": "section",
+            "settings": {
+              "background": "none",
+              "width": "normal",
+              "padding": "medium",
+              "anchor": "features"
+            },
+            "children": [
+              {
+                "id": "features",
+                "type": "features",
+                "settings": {
+                  "title": "Why people choose us",
+                  "text": "Three short reasons.",
+                  "columns": "3",
+                  "items": [
+                    {
+                      "icon": "bolt",
+                      "title": "Fast",
+                      "text": "Explain the first benefit in a sentence or two."
+                    },
+                    {
+                      "icon": "shield",
+                      "title": "Reliable",
+                      "text": "Explain the second benefit in a sentence or two."
+                    },
+                    {
+                      "icon": "heart",
+                      "title": "Friendly",
+                      "text": "Explain the third benefit in a sentence or two."
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "stats-section",
+            "type": "section",
+            "settings": {
+              "background": "surface",
+              "width": "normal",
+              "padding": "medium"
+            },
+            "children": [
+              {
+                "id": "stats",
+                "type": "stats",
+                "settings": {
+                  "columns": "3",
+                  "items": [
+                    {
+                      "value": "10k+",
+                      "label": "Happy customers"
+                    },
+                    {
+                      "value": "99.9%",
+                      "label": "Uptime"
+                    },
+                    {
+                      "value": "24/7",
+                      "label": "Support"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "testimonials",
+            "type": "testimonials",
+            "settings": {
+              "title": "What customers say",
+              "columns": "2",
+              "items": [
+                {
+                  "quote": "A short, honest quote from a customer.",
+                  "name": "Alex Morgan",
+                  "role": "Customer"
+                },
+                {
+                  "quote": "Another quote that shows the result they got.",
+                  "name": "Sam Rivera",
+                  "role": "Customer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "cta",
+            "type": "cta",
+            "settings": {
+              "title": "Ready to start?",
+              "text": "Tell visitors what to do next.",
+              "primaryLabel": "Contact us",
+              "primaryLink": {
+                "type": "url",
+                "url": "/contact"
+              },
+              "style": "band"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "about",
+      "name": "About us",
+      "description": "Who you are, what you stand for and the numbers behind it.",
+      "document": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "hero",
+            "type": "hero",
+            "settings": {
+              "title": "About us",
+              "text": "A sentence about why you do what you do.",
+              "layout": "centered"
+            }
+          },
+          {
+            "id": "story",
+            "type": "richText",
+            "settings": {
+              "body": "## Our story\n\nTell how it started, what you believe in and who you work for.\n\nA second paragraph can describe how you work.",
+              "align": "left",
+              "width": "narrow"
+            }
+          },
+          {
+            "id": "values-section",
+            "type": "section",
+            "settings": {
+              "background": "surface",
+              "width": "normal",
+              "padding": "medium"
+            },
+            "children": [
+              {
+                "id": "values",
+                "type": "features",
+                "settings": {
+                  "title": "What we value",
+                  "columns": "3",
+                  "items": [
+                    {
+                      "icon": "check",
+                      "title": "Quality",
+                      "text": "What quality means for you."
+                    },
+                    {
+                      "icon": "users",
+                      "title": "People",
+                      "text": "How you treat customers and colleagues."
+                    },
+                    {
+                      "icon": "leaf",
+                      "title": "Care",
+                      "text": "How you take care of the long term."
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "stats",
+            "type": "stats",
+            "settings": {
+              "columns": "3",
+              "items": [
+                {
+                  "value": "2015",
+                  "label": "Founded"
+                },
+                {
+                  "value": "25",
+                  "label": "People"
+                },
+                {
+                  "value": "12",
+                  "label": "Countries"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "pricing",
+      "name": "Pricing",
+      "description": "Three plans and the questions people ask before buying.",
+      "document": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "hero",
+            "type": "hero",
+            "settings": {
+              "title": "Simple, transparent pricing",
+              "text": "Pick a plan. Change or cancel it whenever you like.",
+              "layout": "centered"
+            }
+          },
+          {
+            "id": "plans",
+            "type": "pricing",
+            "settings": {
+              "plans": [
+                {
+                  "name": "Starter",
+                  "price": "$9",
+                  "period": "per month",
+                  "description": "For trying things out.",
+                  "features": "One project\nEmail support",
+                  "buttonLabel": "Choose Starter",
+                  "buttonLink": {
+                    "type": "url",
+                    "url": "/contact"
+                  },
+                  "highlighted": false
+                },
+                {
+                  "name": "Pro",
+                  "price": "$29",
+                  "period": "per month",
+                  "description": "For growing teams.",
+                  "features": "Ten projects\nPriority support\nAll features",
+                  "buttonLabel": "Choose Pro",
+                  "buttonLink": {
+                    "type": "url",
+                    "url": "/contact"
+                  },
+                  "highlighted": true
+                },
+                {
+                  "name": "Business",
+                  "price": "$99",
+                  "period": "per month",
+                  "description": "For larger organisations.",
+                  "features": "Unlimited projects\nDedicated support",
+                  "buttonLabel": "Choose Business",
+                  "buttonLink": {
+                    "type": "url",
+                    "url": "/contact"
+                  },
+                  "highlighted": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "faq",
+            "type": "faq",
+            "settings": {
+              "title": "Questions about pricing",
+              "items": [
+                {
+                  "question": "Can I change plans later?",
+                  "answer": "Yes, at any time. The change applies to your next bill."
+                },
+                {
+                  "question": "Is there a free trial?",
+                  "answer": "Describe your trial or say that there is none."
+                },
+                {
+                  "question": "How do I cancel?",
+                  "answer": "Describe how a customer cancels."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "contact",
+      "name": "Contact",
+      "description": "How to reach you. Add a form block after you create a form.",
+      "document": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "hero",
+            "type": "hero",
+            "settings": {
+              "title": "Contact us",
+              "text": "We usually answer within one working day.",
+              "layout": "centered"
+            }
+          },
+          {
+            "id": "details-section",
+            "type": "section",
+            "settings": {
+              "background": "none",
+              "width": "normal",
+              "padding": "medium"
+            },
+            "children": [
+              {
+                "id": "details-columns",
+                "type": "columns",
+                "settings": {
+                  "count": "2",
+                  "gap": "large",
+                  "align": "top",
+                  "stackOn": "mobile"
+                },
+                "children": [
+                  {
+                    "id": "address",
+                    "type": "richText",
+                    "settings": {
+                      "body": "### Visit us\n\nStreet and number  \nPostal code and city  \nCountry",
+                      "align": "left",
+                      "width": "normal"
+                    }
+                  },
+                  {
+                    "id": "reach",
+                    "type": "richText",
+                    "settings": {
+                      "body": "### Get in touch\n\n[hello@example.com](mailto:hello@example.com)  \n[+00 000 000 000](tel:+00000000000)\n\nOpen Monday to Friday, 9:00 to 17:00.",
+                      "align": "left",
+                      "width": "normal"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "faq",
+      "name": "FAQ",
+      "description": "Frequently asked questions with a call to action.",
+      "document": {
+        "version": 1,
+        "blocks": [
+          {
+            "id": "hero",
+            "type": "hero",
+            "settings": {
+              "title": "Frequently asked questions",
+              "text": "Quick answers to what people ask most.",
+              "layout": "centered"
+            }
+          },
+          {
+            "id": "faq",
+            "type": "faq",
+            "settings": {
+              "items": [
+                {
+                  "question": "What is this?",
+                  "answer": "Answer in a few sentences. You can use **bold** text and [links](/contact)."
+                },
+                {
+                  "question": "Who is it for?",
+                  "answer": "Describe your audience."
+                },
+                {
+                  "question": "How much does it cost?",
+                  "answer": "Give a price or point to the pricing page."
+                },
+                {
+                  "question": "How do I get started?",
+                  "answer": "Describe the first step."
+                },
+                {
+                  "question": "Where can I get help?",
+                  "answer": "Say how to reach you."
+                }
+              ]
+            }
+          },
+          {
+            "id": "cta",
+            "type": "cta",
+            "settings": {
+              "title": "Still have a question?",
+              "text": "We are happy to help.",
+              "primaryLabel": "Contact us",
+              "primaryLink": {
+                "type": "url",
+                "url": "/contact"
+              },
+              "style": "card"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "defaultTheme": {
+    "colors": {
+      "background": "#ffffff",
+      "surface": "#f6f7f9",
+      "text": "#14171f",
+      "muted": "#5b6472",
+      "primary": "#2f5bea",
+      "primaryText": "#ffffff",
+      "border": "#e3e6ec"
+    },
+    "darkMode": "auto",
+    "darkColors": {
+      "background": "#0f1218",
+      "surface": "#171b24",
+      "text": "#eceff5",
+      "muted": "#9aa4b5",
+      "primary": "#7b9bff",
+      "primaryText": "#0b1020",
+      "border": "#272d3a"
+    },
+    "fontBody": "system-sans",
+    "fontHeading": "system-sans",
+    "scale": "regular",
+    "radius": 10,
+    "containerWidth": 1120,
+    "buttonStyle": "solid"
+  }
+}

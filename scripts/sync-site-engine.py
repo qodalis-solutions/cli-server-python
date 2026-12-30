@@ -3,6 +3,7 @@
 
     python scripts/sync-site-engine.py [path-to-site-engine]     (default: ../site-engine next to this repo)
 
+dist/index.js (node)         -> plugins/site/qodalis_server_site/engine_data.json   (the page templates and the default theme)
 dist/catalog.json            -> plugins/site/qodalis_server_site/catalog.json   (shipped in the wheel)
 package.json "version"       -> plugins/site/qodalis_server_site/engine_version.txt
 vectors/validation.json,
@@ -11,6 +12,7 @@ vectors/normalize.json       -> tests/fixtures/site/
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -31,6 +33,14 @@ if missing:
 
 with open(os.path.join(engine, 'package.json'), encoding='utf-8') as f:
     version = json.load(f)['version']
+
+engine_data = subprocess.run(
+    ['node', '-e', "const e=require(process.argv[1]);process.stdout.write(JSON.stringify({templates:e.templates,defaultTheme:e.defaultTheme},null,2)+'\\n')",
+     os.path.join(engine, 'dist', 'index.js')],
+    check=True, capture_output=True, text=True).stdout
+with open(os.path.join(package_dir, 'engine_data.json'), 'w', encoding='utf-8', newline='\n') as f:
+    f.write(engine_data)
+print('templates and default theme -> ' + os.path.relpath(os.path.join(package_dir, 'engine_data.json'), root))
 
 os.makedirs(fixtures_dir, exist_ok=True)
 for src, dest in copies:
