@@ -42,6 +42,7 @@ jobs:
           pip install ./plugins/flows
           pip install ./plugins/tasks
           pip install ./plugins/ai
+          pip install ./plugins/ai-ollama
           pip install ./plugins/ai-openai
           pip install ./plugins/ai-anthropic
           pip install ./plugins/audit
@@ -516,6 +517,20 @@ jobs:
           verbose: true
           attestations: false
 
+      - name: Build ai-ollama plugin
+        run: python -m build plugins/ai-ollama/ --outdir dist-plugin-ai-ollama/
+
+      - name: Publish ai-ollama plugin to PyPI
+        id: publish-ai-ollama
+        continue-on-error: true
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-ai-ollama/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
       - name: Build ai-openai plugin
         run: python -m build plugins/ai-openai/ --outdir dist-plugin-ai-openai/
 
@@ -626,7 +641,7 @@ jobs:
           attestations: false
 
       - name: Fail if PyPI refused a new package
-        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure' || steps.publish-flows.outcome == 'failure' || steps.publish-tasks.outcome == 'failure' || steps.publish-ai.outcome == 'failure' || steps.publish-ai-openai.outcome == 'failure' || steps.publish-ai-anthropic.outcome == 'failure' || steps.publish-plugins.outcome == 'failure'
+        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure' || steps.publish-flows.outcome == 'failure' || steps.publish-tasks.outcome == 'failure' || steps.publish-ai.outcome == 'failure' || steps.publish-ai-ollama.outcome == 'failure' || steps.publish-ai-openai.outcome == 'failure' || steps.publish-ai-anthropic.outcome == 'failure' || steps.publish-plugins.outcome == 'failure'
         run: |
           echo "::error::PyPI refused a new package (messaging-fcm, messaging-telegram, flows, tasks, ai, events-database, events-rabbitmq, cache-redis or logs-seq; often 429: too many new projects); re-run the failed job later"
           exit 1

@@ -68,6 +68,7 @@ jobs:
           pip install -e plugins/flows/
           pip install -e plugins/tasks/
           pip install -e plugins/ai/
+          pip install -e plugins/ai-ollama/
           pip install -e plugins/ai-openai/
           pip install -e plugins/ai-anthropic/
           pip install -e plugins/messaging/
