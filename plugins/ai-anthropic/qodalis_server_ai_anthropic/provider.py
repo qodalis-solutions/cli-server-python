@@ -21,7 +21,7 @@ from qodalis_server_abstractions import QdResolvedConnection
 from qodalis_server_ai.model import AiCapabilityError, AiProviderError
 
 from .models import anthropic_capabilities, model_from_api
-from .transport import Aborted, close, failure_code, or_abort, read_lines
+from .transport import CLIENT_TIMEOUT, Aborted, close, failure_code, or_abort, read_lines
 
 AiChatEvent = dict[str, Any]
 AiChatRequest = dict[str, Any]
@@ -479,13 +479,13 @@ async def list_anthropic_models(connection: QdResolvedConnection, client: Option
     models: list[AiModelInfo] = []
     after: Optional[str] = None
     owned = client is None
-    http = client or httpx.AsyncClient()
+    http = client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
     try:
         for _ in range(MODELS_MAX_PAGES):
             cursor = f"&after_id={quote(after, safe=URI_COMPONENT_SAFE)}" if after else ""
             url = f"{_url_of(connection, '/models')}?limit={MODELS_PAGE_SIZE}{cursor}"
             try:
-                response = await http.get(url, headers=_headers(key, False), timeout=MODELS_TIMEOUT_S)
+                response = await http.get(url, headers=_headers(key, False), timeout=httpx.Timeout(MODELS_TIMEOUT_S, connect=10))
             except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
                 raise _network_error(error, url, key) from None
             if response.status_code >= 300 or response.status_code < 200:
@@ -531,7 +531,7 @@ class AnthropicProvider:
         url = _url_of(connection, "/messages")
         body = json.dumps(to_anthropic_body(request), ensure_ascii=False, separators=(",", ":"))
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=None)
+        http = self._client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
         response: Optional[httpx.Response] = None
         try:
             # At most one retry, and only before anything was yielded: the rejection comes as the HTTP answer, ahead of the stream

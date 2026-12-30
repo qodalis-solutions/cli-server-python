@@ -578,7 +578,7 @@ def test_without_the_ai_plugin_it_does_not_load(tmp_path: Any) -> None:
 
 # --- fix round 1: the client's timeouts, a malformed base URL, a response that is not left open ----------------------------------------------------------
 
-async def test_the_client_the_provider_makes_has_no_timeout_at_all_as_fetch_has_none(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_clients_the_provider_makes_use_the_timeouts_of_fetch_10_s_to_connect_300_s_for_the_headers_and_between_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[Any] = []
     real = httpx.AsyncClient
 
@@ -588,9 +588,28 @@ async def test_the_client_the_provider_makes_has_no_timeout_at_all_as_fetch_has_
             super().__init__(*args, transport=httpx.MockTransport(lambda _r: httpx.Response(200)), **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", Spy)
-    await collect(openai_provider().chat(request(), connection(apiKey=KEY), new_signal()))
-    assert seen, "the provider made no client of its own"
-    assert seen == [None] * len(seen)  # timeout=None: no connect, read, write or pool timeout
+    provider = openai_provider()
+    await collect(provider.chat(request(), connection(apiKey=KEY), new_signal()))
+    with pytest.raises(AiProviderError):
+        await provider.models(connection(apiKey=KEY))
+    assert len(seen) >= 2
+    assert seen == [httpx.Timeout(connect=10, read=300, write=None, pool=None)] * len(seen)
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout, httpx.ConnectTimeout])
+async def test_a_read_or_connect_timeout_is_the_scrubbed_unavailable_error(failure: Any) -> None:
+    secret = f"https://secret-host.example/{KEY}"
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        raise failure(f"timed out talking to {secret}")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    events, error = await collect(openai_provider(http_client=client).chat(request(), connection(baseUrl="http://api.example.test", apiKey=KEY), new_signal()))
+    assert events == [] and isinstance(error, AiProviderError) and error.code == "unavailable"
+    assert "secret-host" not in str(error) and KEY not in str(error)
+    with pytest.raises(AiProviderError) as listed:
+        await openai_provider(http_client=client).models(connection(baseUrl="http://api.example.test", apiKey=KEY))
+    assert listed.value.code == "unavailable" and "secret-host" not in str(listed.value) and KEY not in str(listed.value)
 
 
 @pytest.mark.parametrize("base_url", ["http://host:port/", "http://[::1/"])
