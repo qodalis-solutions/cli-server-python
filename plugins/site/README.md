@@ -45,7 +45,7 @@ or from the plugin loader, next to the databases and jobs plugins (load order 60
 | `mediaDir` | empty | Where uploaded files are kept, one file per media id; empty: `<data dir>/site/media` |
 | `maxUploadMb` | 10 | The largest upload |
 | `cacheSeconds` | 60 | `Cache-Control: public, max-age` of the served pages |
-| `submissionsPerHour` | 10 | Form posts from one address to one form per hour |
+| `submissionsPerHour` | 10 | Form posts from one address to one form per hour (exact within one process; with several workers on one SQL store approximate: at most workers x the limit) |
 | `keepVersions` | 20 | Versions kept per site, newest first (the live one is never deleted) |
 
 Code options of the same names (`.max_upload_mb(...)`, `.cache_seconds(...)`, ...) are the defaults of the settings; `.background(False)`

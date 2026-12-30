@@ -189,3 +189,56 @@ def test_a_site_is_chosen_by_the_forwarded_host_behind_a_trusted_proxy_and_by_ho
             assert own.status_code == 200
         finally:
             h.dispose()
+
+
+# ------------------------------------------------------------------ contract 11a
+
+
+def _reference_unsafe_html(html):
+    """The first implementation (regular expressions, ASCII classes): the reference of the verdicts."""
+    import re
+
+    ws = r"[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
+    flags = re.I | re.A
+    hosts = ("https://www.youtube-nocookie.com/", "https://player.vimeo.com/")
+    if re.search(rf"<script(?:{ws}|[>/]|$)", html, flags):
+        return "<script>"
+    if re.search(r"<meta\b[^>]*\bhttp-equiv", html, flags):
+        return "http-equiv"
+    if re.search(rf"<base(?:{ws}|[>/])", html, flags):
+        return "<base>"
+    if re.search(rf"\b[\w:-]+{ws}*={ws}*[\"']?{ws}*javascript:", html, flags):
+        return "a javascript: address"
+    for m in re.finditer(r"<iframe\b[^>]*>", html, flags):
+        src = re.search(rf"\bsrc{ws}*={ws}*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", m.group(0), flags)
+        value = next((g for g in (src.groups() if src else ()) if g is not None), "").strip().lower()
+        if not value.startswith(hosts):
+            return "an <iframe> outside the video hosts"
+    return None
+
+
+def test_11a_a_2_mb_adversarial_page_is_judged_quickly_and_the_verdicts_are_the_first_implementations():
+    big = 2 * 1024 * 1024
+    pages = {
+        "a-a-a-": "a-" * (big // 2), "a:a:a: =": "a:" * (big // 2) + " =", "words and spaces then =": "a " * (big // 2) + "=",
+        "<meta without >": "<meta " * (big // 6), "<meta http-equiv without >": "<meta http-equiv" * (big // 16),
+        "<iframe without >": "<iframe " * (big // 8), "<iframe src= many": "<iframe src=" * (big // 12) + ">",
+        "javascript: many": "javascript:" * (big // 11), "javascript: after spaces": ("x=" + " " * (big // 2) + "javascript:") * 2,
+        "= and quotes": "=\"' " * (big // 4) + "javascript:", "<scrip<scrip": "<scrip" * (big // 6),
+    }
+    for label, html in pages.items():
+        started = time.monotonic()
+        unsafe_html(html)
+        assert (label, time.monotonic() - started < 1.5) == (label, True)
+    import random
+
+    pieces = ["<meta ", "http-equiv", "=", "\"", "'", " ", ">", "<base", "<base ", "<script", "<iframe ", "src=", "https://player.vimeo.com/v",
+              "https://evil.example/", "javascript:", "JavaScript:", "a", "x-y", ":", "-", "\n", "<", "href", "onclick"]
+    rng = random.Random(12345)
+    unsafe = 0
+    for _ in range(1000):
+        html = "".join(rng.choice(pieces) for _ in range(rng.randint(1, 14)))
+        expected = _reference_unsafe_html(html)
+        unsafe += expected is not None
+        assert (html, unsafe_html(html)) == (html, expected)
+    assert unsafe > 100
