@@ -209,7 +209,7 @@ class _ArticlesRm(_Change):
 
 
 class _Group(CliCommandProcessor):
-    value_required = False
+    value_required = None  # only holds sub-commands (it prints them): not a tool of its own
     required_permissions: list[str] = []
 
     def __init__(self, subs: list[ICliCommandProcessor]) -> None:
@@ -231,6 +231,7 @@ class _ArticlesGroup(_Group):
 
 class _SourcesList(_Sub):
     command = "list"
+    read_only = True
     description = "Lists the feed sources: id, name, enabled, interval, last fetch, last error"
     required_permissions = [CONTENT_SOURCES]
     parameters = [_JSON, *QdPaging.parameters(20)]
@@ -277,7 +278,6 @@ class _SourcesFetch(_Sub):
 
 class _SourcesGroup(_Group):
     command = "sources"
-    read_only = True
     description = "Feed sources: list, fetch"
 
 
@@ -374,7 +374,7 @@ class CliContentCommandProcessor(CliCommandProcessor):
     description = "Content: articles, feed sources, comment moderation"
     module = "content"
     icon = "📰"
-    value_required = False
+    value_required = None  # only holds sub-commands (it prints them): not a tool of its own
     required_permissions: list[str] = []
 
     @property
