@@ -61,7 +61,7 @@
                 "title": "Everything in one page",
                 "text": "A **bold** claim with a [link](/about) and a [page](https://example.org).",
                 "image": "M1",
-                "layout": "split",
+                "variant": "image-right",
                 "primaryLabel": "About us",
                 "primaryLink": {
                   "type": "page",
@@ -147,7 +147,7 @@
                 "title": "A hero on an image",
                 "text": "Text over the picture.",
                 "image": "M1",
-                "layout": "image-background",
+                "variant": "image-behind",
                 "primaryLabel": "Go",
                 "primaryLink": {
                   "type": "url",
@@ -412,6 +412,251 @@
               }
             },
             {
+              "id": "container1",
+              "type": "container",
+              "settings": {
+                "direction": "row",
+                "align": "center",
+                "justify": "between",
+                "wrap": true,
+                "anchor": "tools"
+              },
+              "children": [
+                {
+                  "id": "container1-b",
+                  "type": "buttons",
+                  "settings": {
+                    "align": "left",
+                    "items": [
+                      {
+                        "label": "Start",
+                        "link": {
+                          "type": "url",
+                          "url": "/start"
+                        },
+                        "style": "primary"
+                      },
+                      {
+                        "label": "Docs",
+                        "link": {
+                          "type": "page",
+                          "pageId": "P2"
+                        },
+                        "style": "link"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "container1-s",
+                  "type": "social",
+                  "settings": {
+                    "align": "right",
+                    "items": [
+                      {
+                        "network": "github",
+                        "link": {
+                          "type": "url",
+                          "url": "https://github.com/acme"
+                        }
+                      },
+                      {
+                        "network": "email",
+                        "link": {
+                          "type": "url",
+                          "url": "mailto:hello@example.org"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "grid1",
+              "type": "grid",
+              "settings": {
+                "columns": "3",
+                "columnsTablet": "2",
+                "columnsMobile": "1"
+              },
+              "children": [
+                {
+                  "id": "grid1-q",
+                  "type": "quote",
+                  "settings": {
+                    "text": "Simple and fast.",
+                    "author": "Ana",
+                    "role": "CEO",
+                    "image": "M4",
+                    "variant": "bar"
+                  }
+                },
+                {
+                  "id": "grid1-i",
+                  "type": "iconList",
+                  "settings": {
+                    "title": "Included",
+                    "columns": "1",
+                    "items": [
+                      {
+                        "icon": "check",
+                        "text": "Hosting",
+                        "description": "On our servers"
+                      },
+                      {
+                        "icon": "bolt",
+                        "text": "Speed"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "grid1-d",
+                  "type": "divider",
+                  "settings": {
+                    "style": "dashed",
+                    "label": "or"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "table1",
+              "type": "table",
+              "settings": {
+                "caption": "Plans",
+                "body": "| Plan | Price |\n|---|---|\n| Free | $0 |\n| Pro | $20 |",
+                "striped": true
+              }
+            },
+            {
+              "id": "tabs1",
+              "type": "tabs",
+              "settings": {
+                "variant": "underline",
+                "items": [
+                  {
+                    "label": "One",
+                    "body": "First **tab**"
+                  },
+                  {
+                    "label": "Two",
+                    "body": "Second tab"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "carousel1",
+              "type": "carousel",
+              "settings": {
+                "perView": "2",
+                "aspect": "wide",
+                "items": [
+                  {
+                    "image": "M1",
+                    "title": "Slide one",
+                    "text": "Hello",
+                    "link": {
+                      "type": "url",
+                      "url": "/one"
+                    }
+                  },
+                  {
+                    "image": "M2"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "steps1",
+              "type": "steps",
+              "settings": {
+                "variant": "vertical",
+                "title": "How it works",
+                "numbered": true,
+                "items": [
+                  {
+                    "title": "Sign up",
+                    "text": "Free."
+                  },
+                  {
+                    "title": "Publish"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "team1",
+              "type": "team",
+              "settings": {
+                "variant": "cards",
+                "title": "Team",
+                "columns": "3",
+                "items": [
+                  {
+                    "name": "Ana Pop",
+                    "role": "Founder",
+                    "image": "M4",
+                    "text": "Builds things.",
+                    "link": {
+                      "type": "url",
+                      "url": "/ana"
+                    }
+                  },
+                  {
+                    "name": "Ion Rus"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "banner1",
+              "type": "banner",
+              "settings": {
+                "tone": "warning",
+                "text": "Maintenance on Friday.",
+                "linkLabel": "Details",
+                "link": {
+                  "type": "url",
+                  "url": "/status"
+                }
+              }
+            },
+            {
+              "id": "crumbs1",
+              "type": "breadcrumbs",
+              "settings": {
+                "separator": "chevron",
+                "showHome": true
+              }
+            },
+            {
+              "id": "menu1",
+              "type": "menu",
+              "settings": {
+                "menu": "MENU2",
+                "layout": "inline",
+                "align": "center"
+              }
+            },
+            {
+              "id": "logo1",
+              "type": "logo",
+              "settings": {
+                "size": "small",
+                "text": "Acme"
+              }
+            },
+            {
+              "id": "shared1",
+              "type": "shared",
+              "settings": {
+                "part": "SH1"
+              }
+            },
+            {
               "id": "form1",
               "type": "form",
               "settings": {
@@ -667,15 +912,50 @@
         "height": null,
         "contentType": "image/gif"
       }
-    }
+    },
+    "parts": [
+      {
+        "id": "SH1",
+        "kind": "shared",
+        "name": "Contact strip",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "sh-t",
+              "type": "richText",
+              "settings": {
+                "body": "Call **us**: 0123"
+              }
+            },
+            {
+              "id": "sh-b",
+              "type": "buttons",
+              "settings": {
+                "items": [
+                  {
+                    "label": "Write",
+                    "link": {
+                      "type": "url",
+                      "url": "/contact"
+                    },
+                    "style": "primary"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
   },
   "files": {
-    "/": "89becb6bd7fd964cdda86e9aecdf640b034754fcbd75a38cacb05c05424124c3",
-    "/about": "1f40ca225928562b357b6545baf47f76efb7f5e3784bf035419d4a6f3f8ad99a",
-    "/about/team": "81fb6f72a19dbc80b2c0ae9dd11ef6e23b88aadda6efa9fa01a3c81413f2bd05",
-    "/404": "fe03d31c85cd1cbf48af7616f056d4c16cdf54a993d0210b4f84bd3c6b98ab37",
+    "/": "70968e9464bd5fc7c1c7a21ab864923d7a65ab280905f4395b30084d2fc0030e",
+    "/about": "bcbe1c9e58a1e0626f48c24ea4e58a96941bcde573f7fd9c09e58595ff8ae741",
+    "/about/team": "ede2c0591293a062dbd101ca74c868920bbf114218fedf2bcafef489212fffed",
+    "/404": "ee752beda438f0116df15ebc9fd9696e83dd06c3b1555ff55ca6fddb59ccb45a",
     "/sitemap.xml": "36d2744401a0d47b830a65eb92957abfbde79b22801c9c40c79bf09d82f5efb8",
     "/robots.txt": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2",
-    "/assets/site.d5bd86e43918.css": "d5bd86e43918f899e4beb31f73ff0cd849ae11a4cf5fe49c42ccda5ace67e179"
+    "/assets/site.808d350c9052.css": "808d350c90527979be1b5656c8c508e229cbfbe57668c7b56a08c34179f4e02b"
   }
 }

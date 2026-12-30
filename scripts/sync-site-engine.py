@@ -8,7 +8,7 @@ dist/catalog.json            -> plugins/site/qodalis_server_site/catalog.json   
 package.json "version"       -> plugins/site/qodalis_server_site/engine_version.txt
 vectors/validation.json,
 vectors/normalize.json,
-vectors/markdown-lite.json,
+vectors/markdown-lite.json, theme.json, parts.json, warnings.json,
 vectors/data/*, vectors/template/*, vectors/render/*   -> tests/fixtures/site/ (the same folders)
 """
 import json
@@ -45,7 +45,8 @@ with open(os.path.join(package_dir, 'engine_data.json'), 'w', encoding='utf-8', 
 print('templates and default theme -> ' + os.path.relpath(os.path.join(package_dir, 'engine_data.json'), root))
 
 os.makedirs(fixtures_dir, exist_ok=True)
-copies.append((os.path.join(engine, 'vectors', 'markdown-lite.json'), os.path.join(fixtures_dir, 'markdown-lite.json')))
+for name in ('markdown-lite.json', 'theme.json', 'parts.json', 'warnings.json'):
+    copies.append((os.path.join(engine, 'vectors', name), os.path.join(fixtures_dir, name)))
 for folder in ('data', 'template', 'render'):
     os.makedirs(os.path.join(fixtures_dir, folder), exist_ok=True)
     for name in sorted(os.listdir(os.path.join(engine, 'vectors', folder))):

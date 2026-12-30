@@ -1,0 +1,999 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "en",
+      "baseUrl": "https://example.com",
+      "basePath": "",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": null,
+      "faviconMediaId": null,
+      "headerMenuId": null,
+      "footerMenuId": null,
+      "footerText": "",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid",
+        "shadow": "lg",
+        "density": "airy",
+        "headingWeight": 800,
+        "buttons": "pill",
+        "palette": [
+          {
+            "id": "brand",
+            "name": "Brand",
+            "light": "#fde8d8",
+            "dark": "#3a1a08"
+          }
+        ]
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Home",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "h1",
+              "type": "hero",
+              "settings": {
+                "variant": "centered",
+                "eyebrow": "centered",
+                "title": "Hero centered",
+                "text": "Some text.",
+                "image": "M1",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                }
+              }
+            },
+            {
+              "id": "h2",
+              "type": "hero",
+              "settings": {
+                "variant": "image-left",
+                "eyebrow": "image-left",
+                "title": "Hero image-left",
+                "text": "Some text.",
+                "image": "M1",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                }
+              }
+            },
+            {
+              "id": "h3",
+              "type": "hero",
+              "settings": {
+                "variant": "image-right",
+                "eyebrow": "image-right",
+                "title": "Hero image-right",
+                "text": "Some text.",
+                "image": "M1",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                }
+              }
+            },
+            {
+              "id": "h4",
+              "type": "hero",
+              "settings": {
+                "variant": "image-behind",
+                "eyebrow": "image-behind",
+                "title": "Hero image-behind",
+                "text": "Some text.",
+                "image": "M1",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                }
+              }
+            },
+            {
+              "id": "h5",
+              "type": "hero",
+              "settings": {
+                "variant": "minimal",
+                "eyebrow": "minimal",
+                "title": "Hero minimal",
+                "text": "Some text.",
+                "image": "M1",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                }
+              }
+            },
+            {
+              "id": "cards-grid",
+              "type": "cards",
+              "settings": {
+                "variant": "grid",
+                "title": "grid",
+                "columns": "3",
+                "items": [
+                  {
+                    "title": "A",
+                    "text": "Text",
+                    "image": "M2",
+                    "link": {
+                      "type": "url",
+                      "url": "/a"
+                    },
+                    "linkLabel": "Open"
+                  },
+                  {
+                    "title": "B"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "cards-horizontal",
+              "type": "cards",
+              "settings": {
+                "variant": "horizontal",
+                "title": "horizontal",
+                "columns": "3",
+                "items": [
+                  {
+                    "title": "A",
+                    "text": "Text",
+                    "image": "M2",
+                    "link": {
+                      "type": "url",
+                      "url": "/a"
+                    },
+                    "linkLabel": "Open"
+                  },
+                  {
+                    "title": "B"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "cards-overlay",
+              "type": "cards",
+              "settings": {
+                "variant": "overlay",
+                "title": "overlay",
+                "columns": "3",
+                "items": [
+                  {
+                    "title": "A",
+                    "text": "Text",
+                    "image": "M2",
+                    "link": {
+                      "type": "url",
+                      "url": "/a"
+                    },
+                    "linkLabel": "Open"
+                  },
+                  {
+                    "title": "B"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "feat-grid",
+              "type": "features",
+              "settings": {
+                "variant": "grid",
+                "title": "grid",
+                "items": [
+                  {
+                    "icon": "bolt",
+                    "title": "Fast",
+                    "text": "Very."
+                  },
+                  {
+                    "icon": "star",
+                    "title": "Great"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "feat-list",
+              "type": "features",
+              "settings": {
+                "variant": "list",
+                "title": "list",
+                "items": [
+                  {
+                    "icon": "bolt",
+                    "title": "Fast",
+                    "text": "Very."
+                  },
+                  {
+                    "icon": "star",
+                    "title": "Great"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "feat-boxed",
+              "type": "features",
+              "settings": {
+                "variant": "boxed",
+                "title": "boxed",
+                "items": [
+                  {
+                    "icon": "bolt",
+                    "title": "Fast",
+                    "text": "Very."
+                  },
+                  {
+                    "icon": "star",
+                    "title": "Great"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "cta-centered",
+              "type": "cta",
+              "settings": {
+                "variant": "centered",
+                "title": "centered",
+                "text": "Join.",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                },
+                "style": "band"
+              }
+            },
+            {
+              "id": "cta-split",
+              "type": "cta",
+              "settings": {
+                "variant": "split",
+                "title": "split",
+                "text": "Join.",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                },
+                "style": "card"
+              }
+            },
+            {
+              "id": "cta-minimal",
+              "type": "cta",
+              "settings": {
+                "variant": "minimal",
+                "title": "minimal",
+                "text": "Join.",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/go"
+                },
+                "style": "band"
+              }
+            },
+            {
+              "id": "pr-cards",
+              "type": "pricing",
+              "settings": {
+                "variant": "cards",
+                "plans": [
+                  {
+                    "name": "Free",
+                    "price": "$0",
+                    "features": "One\nTwo",
+                    "buttonLabel": "Go",
+                    "buttonLink": {
+                      "type": "url",
+                      "url": "/go"
+                    }
+                  },
+                  {
+                    "name": "Pro",
+                    "price": "$9",
+                    "highlighted": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "pr-minimal",
+              "type": "pricing",
+              "settings": {
+                "variant": "minimal",
+                "plans": [
+                  {
+                    "name": "Free",
+                    "price": "$0",
+                    "features": "One\nTwo",
+                    "buttonLabel": "Go",
+                    "buttonLink": {
+                      "type": "url",
+                      "url": "/go"
+                    }
+                  },
+                  {
+                    "name": "Pro",
+                    "price": "$9",
+                    "highlighted": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "pr-compact",
+              "type": "pricing",
+              "settings": {
+                "variant": "compact",
+                "plans": [
+                  {
+                    "name": "Free",
+                    "price": "$0",
+                    "features": "One\nTwo",
+                    "buttonLabel": "Go",
+                    "buttonLink": {
+                      "type": "url",
+                      "url": "/go"
+                    }
+                  },
+                  {
+                    "name": "Pro",
+                    "price": "$9",
+                    "highlighted": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tm-cards",
+              "type": "testimonials",
+              "settings": {
+                "variant": "cards",
+                "columns": "2",
+                "items": [
+                  {
+                    "quote": "Great.",
+                    "name": "Ana",
+                    "role": "CEO"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tm-quote",
+              "type": "testimonials",
+              "settings": {
+                "variant": "quote",
+                "columns": "2",
+                "items": [
+                  {
+                    "quote": "Great.",
+                    "name": "Ana",
+                    "role": "CEO"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tm-minimal",
+              "type": "testimonials",
+              "settings": {
+                "variant": "minimal",
+                "columns": "2",
+                "items": [
+                  {
+                    "quote": "Great.",
+                    "name": "Ana",
+                    "role": "CEO"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "lg-row",
+              "type": "logos",
+              "settings": {
+                "variant": "row",
+                "items": [
+                  {
+                    "image": "M3"
+                  },
+                  {
+                    "image": "M3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "lg-grid",
+              "type": "logos",
+              "settings": {
+                "variant": "grid",
+                "items": [
+                  {
+                    "image": "M3"
+                  },
+                  {
+                    "image": "M3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "lg-boxed",
+              "type": "logos",
+              "settings": {
+                "variant": "boxed",
+                "items": [
+                  {
+                    "image": "M3"
+                  },
+                  {
+                    "image": "M3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "st-row",
+              "type": "stats",
+              "settings": {
+                "variant": "row",
+                "columns": "3",
+                "items": [
+                  {
+                    "value": "1",
+                    "label": "One"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Two"
+                  },
+                  {
+                    "value": "3",
+                    "label": "Three"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "st-cards",
+              "type": "stats",
+              "settings": {
+                "variant": "cards",
+                "columns": "3",
+                "items": [
+                  {
+                    "value": "1",
+                    "label": "One"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Two"
+                  },
+                  {
+                    "value": "3",
+                    "label": "Three"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "st-divided",
+              "type": "stats",
+              "settings": {
+                "variant": "divided",
+                "columns": "3",
+                "items": [
+                  {
+                    "value": "1",
+                    "label": "One"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Two"
+                  },
+                  {
+                    "value": "3",
+                    "label": "Three"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "fq-accordion",
+              "type": "faq",
+              "settings": {
+                "variant": "accordion",
+                "items": [
+                  {
+                    "question": "Q?",
+                    "answer": "A."
+                  },
+                  {
+                    "question": "R?",
+                    "answer": "B."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "fq-plain",
+              "type": "faq",
+              "settings": {
+                "variant": "plain",
+                "items": [
+                  {
+                    "question": "Q?",
+                    "answer": "A."
+                  },
+                  {
+                    "question": "R?",
+                    "answer": "B."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "fq-columns",
+              "type": "faq",
+              "settings": {
+                "variant": "columns",
+                "items": [
+                  {
+                    "question": "Q?",
+                    "answer": "A."
+                  },
+                  {
+                    "question": "R?",
+                    "answer": "B."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "gl-grid",
+              "type": "gallery",
+              "settings": {
+                "variant": "grid",
+                "columns": "3",
+                "images": [
+                  {
+                    "image": "M1"
+                  },
+                  {
+                    "image": "M2"
+                  },
+                  {
+                    "image": "M6"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "gl-masonry",
+              "type": "gallery",
+              "settings": {
+                "variant": "masonry",
+                "columns": "3",
+                "images": [
+                  {
+                    "image": "M1"
+                  },
+                  {
+                    "image": "M2"
+                  },
+                  {
+                    "image": "M6"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "gl-rows",
+              "type": "gallery",
+              "settings": {
+                "variant": "rows",
+                "columns": "3",
+                "images": [
+                  {
+                    "image": "M1"
+                  },
+                  {
+                    "image": "M2"
+                  },
+                  {
+                    "image": "M6"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "qt-plain",
+              "type": "quote",
+              "settings": {
+                "variant": "plain",
+                "text": "Quote",
+                "author": "Ana"
+              }
+            },
+            {
+              "id": "qt-bar",
+              "type": "quote",
+              "settings": {
+                "variant": "bar",
+                "text": "Quote",
+                "author": "Ana"
+              }
+            },
+            {
+              "id": "qt-large",
+              "type": "quote",
+              "settings": {
+                "variant": "large",
+                "text": "Quote",
+                "author": "Ana"
+              }
+            },
+            {
+              "id": "tb-underline",
+              "type": "tabs",
+              "settings": {
+                "variant": "underline",
+                "items": [
+                  {
+                    "label": "A",
+                    "body": "a"
+                  },
+                  {
+                    "label": "B",
+                    "body": "b"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tb-pills",
+              "type": "tabs",
+              "settings": {
+                "variant": "pills",
+                "items": [
+                  {
+                    "label": "A",
+                    "body": "a"
+                  },
+                  {
+                    "label": "B",
+                    "body": "b"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "sp-vertical",
+              "type": "steps",
+              "settings": {
+                "variant": "vertical",
+                "numbered": true,
+                "items": [
+                  {
+                    "title": "One"
+                  },
+                  {
+                    "title": "Two"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "sp-horizontal",
+              "type": "steps",
+              "settings": {
+                "variant": "horizontal",
+                "numbered": true,
+                "items": [
+                  {
+                    "title": "One"
+                  },
+                  {
+                    "title": "Two"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tt-cards",
+              "type": "team",
+              "settings": {
+                "variant": "cards",
+                "items": [
+                  {
+                    "name": "Ana",
+                    "role": "Founder",
+                    "image": "M4"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tt-minimal",
+              "type": "team",
+              "settings": {
+                "variant": "minimal",
+                "items": [
+                  {
+                    "name": "Ana",
+                    "role": "Founder",
+                    "image": "M4"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "styled1",
+              "type": "richText",
+              "settings": {
+                "body": "Styled **text**."
+              },
+              "style": {
+                "base": {
+                  "paddingTop": "xl",
+                  "paddingBottom": "lg",
+                  "background": "surface",
+                  "align": "center",
+                  "radius": "lg",
+                  "shadow": "md",
+                  "width": "narrow"
+                },
+                "tablet": {
+                  "paddingTop": "lg"
+                },
+                "mobile": {
+                  "paddingTop": "sm",
+                  "textSize": "sm",
+                  "hidden": false
+                }
+              }
+            },
+            {
+              "id": "styled2",
+              "type": "section",
+              "settings": {},
+              "children": [
+                {
+                  "id": "styled2-t",
+                  "type": "richText",
+                  "settings": {
+                    "body": "In a section."
+                  }
+                }
+              ],
+              "style": {
+                "base": {
+                  "background": "primary",
+                  "paddingX": "lg",
+                  "minHeight": "md"
+                },
+                "mobile": {
+                  "paddingX": "none"
+                }
+              }
+            },
+            {
+              "id": "styled3",
+              "type": "richText",
+              "settings": {
+                "body": "Hidden on mobile."
+              },
+              "style": {
+                "mobile": {
+                  "hidden": true
+                }
+              }
+            },
+            {
+              "id": "styled4",
+              "type": "container",
+              "settings": {
+                "direction": "column"
+              },
+              "children": [
+                {
+                  "id": "styled4-t",
+                  "type": "richText",
+                  "settings": {
+                    "body": "Gap and palette."
+                  }
+                }
+              ],
+              "style": {
+                "base": {
+                  "gap": "xl",
+                  "background": "palette:brand",
+                  "textColor": "default",
+                  "border": "thin",
+                  "borderColor": "primary",
+                  "backgroundImage": "M1",
+                  "overlay": "dark"
+                }
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/docs/guide",
+        "title": "Guide",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "c",
+              "type": "breadcrumbs",
+              "settings": {
+                "separator": "slash",
+                "showHome": true
+              }
+            },
+            {
+              "id": "t",
+              "type": "richText",
+              "settings": {
+                "body": "Guide."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P3",
+        "path": "/docs",
+        "title": "Docs",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "t",
+              "type": "richText",
+              "settings": {
+                "body": "Docs."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [],
+    "forms": [],
+    "media": {
+      "M1": {
+        "url": "/api/qd/site/public/media/M1/hero.jpg",
+        "alt": "A bright office",
+        "width": 1600,
+        "height": 900,
+        "contentType": "image/jpeg"
+      },
+      "M2": {
+        "url": "/api/qd/site/public/media/M2/team.webp",
+        "alt": "The team",
+        "width": 1200,
+        "height": 800,
+        "contentType": "image/webp"
+      },
+      "M3": {
+        "url": "/api/qd/site/public/media/M3/logo.png",
+        "alt": "Acme logo",
+        "width": 240,
+        "height": 80,
+        "contentType": "image/png"
+      },
+      "M4": {
+        "url": "/api/qd/site/public/media/M4/photo.avif",
+        "alt": "Portrait of Ana",
+        "width": 400,
+        "height": 400,
+        "contentType": "image/avif"
+      },
+      "M5": {
+        "url": "/api/qd/site/public/media/M5/fav.png",
+        "alt": "",
+        "width": 64,
+        "height": 64,
+        "contentType": "image/png"
+      },
+      "M6": {
+        "url": "/api/qd/site/public/media/M6/nosize.gif",
+        "alt": "No size known",
+        "width": null,
+        "height": null,
+        "contentType": "image/gif"
+      }
+    }
+  },
+  "files": {
+    "/": "335f89486a7fd767e803575055981b0b3ec8b9a2696f3adc0587b2d59f432dff",
+    "/docs": "3920a42f83598e5a24a590ff80c446422d121be6dd530b9cd6e3b7090ddc80b2",
+    "/docs/guide": "de7cead65fbae295df2a4b1121235826dcfe3b38c3deb9f97a0bb39ff13195fb",
+    "/404": "f7a9dbacae5e05751afeef38a26fec0356b88b2e8b76b089da9b34d7d82520a8",
+    "/sitemap.xml": "679528a04a74fe3c7ffcf64a2f338c9e296021655a33529f265cb8e70857bf2f",
+    "/robots.txt": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2",
+    "/assets/site.701e4350a6b7.css": "701e4350a6b7232b24f989ad09d6b0f06e253a732d18b4e2c0e6ae2f8878613e"
+  }
+}

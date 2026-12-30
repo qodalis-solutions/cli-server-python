@@ -76,6 +76,27 @@
           "label": "Anchor",
           "type": "anchor"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "gap",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -156,6 +177,27 @@
           ],
           "default": "mobile"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "gap",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -189,6 +231,11 @@
           "type": "boolean",
           "default": false
         }
+      ],
+      "styles": [
+        "marginTop",
+        "marginBottom",
+        "hidden"
       ]
     },
     {
@@ -196,6 +243,34 @@
       "title": "Hero",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "centered",
+              "label": "Centered"
+            },
+            {
+              "value": "image-left",
+              "label": "Image left"
+            },
+            {
+              "value": "image-right",
+              "label": "Image right"
+            },
+            {
+              "value": "image-behind",
+              "label": "Image behind"
+            },
+            {
+              "value": "minimal",
+              "label": "Minimal"
+            }
+          ],
+          "default": "centered"
+        },
         {
           "name": "eyebrow",
           "label": "Eyebrow",
@@ -222,7 +297,7 @@
         },
         {
           "name": "layout",
-          "label": "Layout",
+          "label": "Layout (replaced by Design)",
           "type": "select",
           "options": [
             {
@@ -238,7 +313,8 @@
               "label": "Image background"
             }
           ],
-          "default": "centered"
+          "default": "centered",
+          "deprecated": true
         },
         {
           "name": "primaryLabel",
@@ -262,6 +338,26 @@
           "label": "Secondary button link",
           "type": "link"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -307,6 +403,26 @@
           ],
           "default": "normal"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -356,6 +472,26 @@
           "type": "boolean",
           "default": false
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -363,6 +499,26 @@
       "title": "Gallery",
       "category": "media",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "grid",
+              "label": "Grid"
+            },
+            {
+              "value": "masonry",
+              "label": "Masonry"
+            },
+            {
+              "value": "rows",
+              "label": "Rows"
+            }
+          ],
+          "default": "grid"
+        },
         {
           "name": "images",
           "label": "Images",
@@ -402,6 +558,26 @@
           ],
           "default": "3"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -428,6 +604,26 @@
           "label": "Caption",
           "type": "string"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -435,6 +631,26 @@
       "title": "Cards",
       "category": "content",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "grid",
+              "label": "Grid"
+            },
+            {
+              "value": "horizontal",
+              "label": "Horizontal"
+            },
+            {
+              "value": "overlay",
+              "label": "Overlay"
+            }
+          ],
+          "default": "grid"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -515,6 +731,26 @@
           ],
           "default": "outlined"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -522,6 +758,26 @@
       "title": "Features",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "grid",
+              "label": "Grid"
+            },
+            {
+              "value": "list",
+              "label": "List"
+            },
+            {
+              "value": "boxed",
+              "label": "Boxed"
+            }
+          ],
+          "default": "grid"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -719,6 +975,26 @@
           ],
           "default": "3"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -726,6 +1002,26 @@
       "title": "Call to action",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "centered",
+              "label": "Centered"
+            },
+            {
+              "value": "split",
+              "label": "Split"
+            },
+            {
+              "value": "minimal",
+              "label": "Minimal"
+            }
+          ],
+          "default": "centered"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -775,6 +1071,26 @@
           ],
           "default": "band"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -782,6 +1098,26 @@
       "title": "Pricing",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "cards",
+              "label": "Cards"
+            },
+            {
+              "value": "minimal",
+              "label": "Minimal"
+            },
+            {
+              "value": "compact",
+              "label": "Compact"
+            }
+          ],
+          "default": "cards"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -847,6 +1183,26 @@
           ],
           "itemLabel": "name"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -854,6 +1210,26 @@
       "title": "FAQ",
       "category": "content",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "accordion",
+              "label": "Accordion"
+            },
+            {
+              "value": "plain",
+              "label": "Plain"
+            },
+            {
+              "value": "columns",
+              "label": "Columns"
+            }
+          ],
+          "default": "accordion"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -879,6 +1255,26 @@
           ],
           "itemLabel": "question"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -886,6 +1282,26 @@
       "title": "Testimonials",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "cards",
+              "label": "Cards"
+            },
+            {
+              "value": "quote",
+              "label": "Quote"
+            },
+            {
+              "value": "minimal",
+              "label": "Minimal"
+            }
+          ],
+          "default": "cards"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -943,6 +1359,26 @@
           ],
           "default": "2"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -950,6 +1386,26 @@
       "title": "Logos",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "row",
+              "label": "Row"
+            },
+            {
+              "value": "grid",
+              "label": "Grid"
+            },
+            {
+              "value": "boxed",
+              "label": "Boxed"
+            }
+          ],
+          "default": "row"
+        },
         {
           "name": "title",
           "label": "Title",
@@ -980,6 +1436,26 @@
           "type": "boolean",
           "default": false
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -987,6 +1463,26 @@
       "title": "Stats",
       "category": "marketing",
       "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "row",
+              "label": "Row"
+            },
+            {
+              "value": "cards",
+              "label": "Cards"
+            },
+            {
+              "value": "divided",
+              "label": "Divided"
+            }
+          ],
+          "default": "row"
+        },
         {
           "name": "items",
           "label": "Stats",
@@ -1029,6 +1525,26 @@
           ],
           "default": "3"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -1083,6 +1599,1422 @@
           "label": "Anchor",
           "type": "anchor"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "container",
+      "title": "Container",
+      "category": "layout",
+      "container": true,
+      "fields": [
+        {
+          "name": "direction",
+          "label": "Direction",
+          "type": "select",
+          "options": [
+            {
+              "value": "column",
+              "label": "Column"
+            },
+            {
+              "value": "row",
+              "label": "Row"
+            }
+          ],
+          "default": "column"
+        },
+        {
+          "name": "align",
+          "label": "Align items",
+          "type": "select",
+          "options": [
+            {
+              "value": "start",
+              "label": "Start"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "end",
+              "label": "End"
+            },
+            {
+              "value": "stretch",
+              "label": "Stretch"
+            }
+          ],
+          "default": "stretch"
+        },
+        {
+          "name": "justify",
+          "label": "Distribute",
+          "type": "select",
+          "options": [
+            {
+              "value": "start",
+              "label": "Start"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "between",
+              "label": "Space between"
+            },
+            {
+              "value": "end",
+              "label": "End"
+            }
+          ],
+          "default": "start"
+        },
+        {
+          "name": "wrap",
+          "label": "Wrap onto new lines",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "anchor",
+          "label": "Anchor",
+          "type": "anchor"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "gap",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "grid",
+      "title": "Grid",
+      "category": "layout",
+      "container": true,
+      "fields": [
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            },
+            {
+              "value": "5",
+              "label": "5"
+            },
+            {
+              "value": "6",
+              "label": "6"
+            }
+          ],
+          "default": "3"
+        },
+        {
+          "name": "columnsTablet",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "2"
+        },
+        {
+          "name": "columnsMobile",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            }
+          ],
+          "default": "1"
+        },
+        {
+          "name": "anchor",
+          "label": "Anchor",
+          "type": "anchor"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "gap",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "buttons",
+      "title": "Buttons",
+      "category": "content",
+      "fields": [
+        {
+          "name": "items",
+          "label": "Buttons",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "label",
+              "label": "Label",
+              "type": "string",
+              "required": true,
+              "maxLength": 60
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link",
+              "required": true
+            },
+            {
+              "name": "style",
+              "label": "Style",
+              "type": "select",
+              "options": [
+                {
+                  "value": "primary",
+                  "label": "Primary"
+                },
+                {
+                  "value": "secondary",
+                  "label": "Secondary"
+                },
+                {
+                  "value": "link",
+                  "label": "Link"
+                }
+              ],
+              "default": "primary"
+            }
+          ],
+          "itemLabel": "label",
+          "maxItems": 6
+        },
+        {
+          "name": "align",
+          "label": "Alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "left",
+              "label": "Left"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "right",
+              "label": "Right"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "divider",
+      "title": "Divider",
+      "category": "layout",
+      "fields": [
+        {
+          "name": "style",
+          "label": "Style",
+          "type": "select",
+          "options": [
+            {
+              "value": "line",
+              "label": "Line"
+            },
+            {
+              "value": "dashed",
+              "label": "Dashed"
+            },
+            {
+              "value": "dots",
+              "label": "Dots"
+            }
+          ],
+          "default": "line"
+        },
+        {
+          "name": "label",
+          "label": "Label",
+          "type": "string",
+          "maxLength": 100
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "iconList",
+      "title": "Icon list",
+      "category": "content",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Items",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "icon",
+              "label": "Icon",
+              "type": "select",
+              "options": [
+                {
+                  "value": "check",
+                  "label": "Check"
+                },
+                {
+                  "value": "star",
+                  "label": "Star"
+                },
+                {
+                  "value": "heart",
+                  "label": "Heart"
+                },
+                {
+                  "value": "bolt",
+                  "label": "Bolt"
+                },
+                {
+                  "value": "shield",
+                  "label": "Shield"
+                },
+                {
+                  "value": "lock",
+                  "label": "Lock"
+                },
+                {
+                  "value": "key",
+                  "label": "Key"
+                },
+                {
+                  "value": "clock",
+                  "label": "Clock"
+                },
+                {
+                  "value": "calendar",
+                  "label": "Calendar"
+                },
+                {
+                  "value": "mail",
+                  "label": "Mail"
+                },
+                {
+                  "value": "phone",
+                  "label": "Phone"
+                },
+                {
+                  "value": "chat",
+                  "label": "Chat"
+                },
+                {
+                  "value": "user",
+                  "label": "User"
+                },
+                {
+                  "value": "users",
+                  "label": "Users"
+                },
+                {
+                  "value": "home",
+                  "label": "Home"
+                },
+                {
+                  "value": "globe",
+                  "label": "Globe"
+                },
+                {
+                  "value": "pin",
+                  "label": "Pin"
+                },
+                {
+                  "value": "search",
+                  "label": "Search"
+                },
+                {
+                  "value": "settings",
+                  "label": "Settings"
+                },
+                {
+                  "value": "rocket",
+                  "label": "Rocket"
+                },
+                {
+                  "value": "gift",
+                  "label": "Gift"
+                },
+                {
+                  "value": "tag",
+                  "label": "Tag"
+                },
+                {
+                  "value": "cart",
+                  "label": "Cart"
+                },
+                {
+                  "value": "card",
+                  "label": "Card"
+                },
+                {
+                  "value": "chart",
+                  "label": "Chart"
+                },
+                {
+                  "value": "code",
+                  "label": "Code"
+                },
+                {
+                  "value": "cloud",
+                  "label": "Cloud"
+                },
+                {
+                  "value": "camera",
+                  "label": "Camera"
+                },
+                {
+                  "value": "image",
+                  "label": "Image"
+                },
+                {
+                  "value": "book",
+                  "label": "Book"
+                },
+                {
+                  "value": "bell",
+                  "label": "Bell"
+                },
+                {
+                  "value": "thumb",
+                  "label": "Thumb"
+                },
+                {
+                  "value": "sparkle",
+                  "label": "Sparkle"
+                },
+                {
+                  "value": "leaf",
+                  "label": "Leaf"
+                }
+              ],
+              "default": "check"
+            },
+            {
+              "name": "text",
+              "label": "Text",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "description",
+              "label": "Description",
+              "type": "string"
+            }
+          ],
+          "itemLabel": "text"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            }
+          ],
+          "default": "1"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "quote",
+      "title": "Quote",
+      "category": "content",
+      "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "plain",
+              "label": "Plain"
+            },
+            {
+              "value": "bar",
+              "label": "Bar"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            }
+          ],
+          "default": "plain"
+        },
+        {
+          "name": "text",
+          "label": "Quote",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "author",
+          "label": "Author",
+          "type": "string",
+          "maxLength": 100
+        },
+        {
+          "name": "role",
+          "label": "Role",
+          "type": "string",
+          "maxLength": 100
+        },
+        {
+          "name": "image",
+          "label": "Photo",
+          "type": "media"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Table",
+      "category": "content",
+      "fields": [
+        {
+          "name": "caption",
+          "label": "Caption",
+          "type": "string"
+        },
+        {
+          "name": "body",
+          "label": "Table (a Markdown table)",
+          "type": "markdown",
+          "required": true,
+          "table": true
+        },
+        {
+          "name": "striped",
+          "label": "Striped rows",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "stickyHeader",
+          "label": "Keep the header row visible",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "tabs",
+      "title": "Tabs",
+      "category": "content",
+      "fields": [
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "text"
+        },
+        {
+          "name": "items",
+          "label": "Tabs",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "label",
+              "label": "Label",
+              "type": "string",
+              "required": true,
+              "maxLength": 60
+            },
+            {
+              "name": "body",
+              "label": "Content",
+              "type": "markdown",
+              "required": true
+            }
+          ],
+          "itemLabel": "label",
+          "maxItems": 8,
+          "required": true
+        },
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "underline",
+              "label": "Underline"
+            },
+            {
+              "value": "pills",
+              "label": "Pills"
+            }
+          ],
+          "default": "underline"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "carousel",
+      "title": "Carousel",
+      "category": "media",
+      "fields": [
+        {
+          "name": "items",
+          "label": "Slides",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "image",
+              "label": "Image",
+              "type": "media",
+              "required": true
+            },
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            },
+            {
+              "name": "text",
+              "label": "Text",
+              "type": "text"
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link"
+            }
+          ],
+          "itemLabel": "title",
+          "required": true
+        },
+        {
+          "name": "perView",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "1",
+              "label": "1"
+            },
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            }
+          ],
+          "default": "1"
+        },
+        {
+          "name": "aspect",
+          "label": "Image shape",
+          "type": "select",
+          "options": [
+            {
+              "value": "wide",
+              "label": "Wide"
+            },
+            {
+              "value": "square",
+              "label": "Square"
+            },
+            {
+              "value": "tall",
+              "label": "Tall"
+            }
+          ],
+          "default": "wide"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "steps",
+      "title": "Steps",
+      "category": "content",
+      "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "vertical",
+              "label": "Vertical"
+            },
+            {
+              "value": "horizontal",
+              "label": "Horizontal"
+            }
+          ],
+          "default": "vertical"
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "Steps",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "text",
+              "label": "Text",
+              "type": "text"
+            }
+          ],
+          "itemLabel": "title",
+          "required": true
+        },
+        {
+          "name": "numbered",
+          "label": "Show step numbers",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "team",
+      "title": "Team",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "variant",
+          "label": "Design",
+          "type": "select",
+          "options": [
+            {
+              "value": "cards",
+              "label": "Cards"
+            },
+            {
+              "value": "minimal",
+              "label": "Minimal"
+            }
+          ],
+          "default": "cards"
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "label": "People",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "type": "string",
+              "required": true,
+              "maxLength": 100
+            },
+            {
+              "name": "role",
+              "label": "Role",
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "name": "image",
+              "label": "Photo",
+              "type": "media"
+            },
+            {
+              "name": "text",
+              "label": "About",
+              "type": "text"
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link"
+            }
+          ],
+          "itemLabel": "name"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "select",
+          "options": [
+            {
+              "value": "2",
+              "label": "2"
+            },
+            {
+              "value": "3",
+              "label": "3"
+            },
+            {
+              "value": "4",
+              "label": "4"
+            }
+          ],
+          "default": "3"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "banner",
+      "title": "Banner",
+      "category": "marketing",
+      "fields": [
+        {
+          "name": "tone",
+          "label": "Tone",
+          "type": "select",
+          "options": [
+            {
+              "value": "info",
+              "label": "Info"
+            },
+            {
+              "value": "success",
+              "label": "Success"
+            },
+            {
+              "value": "warning",
+              "label": "Warning"
+            },
+            {
+              "value": "primary",
+              "label": "Primary"
+            }
+          ],
+          "default": "info"
+        },
+        {
+          "name": "text",
+          "label": "Text",
+          "type": "string",
+          "required": true,
+          "maxLength": 300
+        },
+        {
+          "name": "linkLabel",
+          "label": "Link label",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "link",
+          "label": "Link",
+          "type": "link"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "breadcrumbs",
+      "title": "Breadcrumbs",
+      "category": "content",
+      "fields": [
+        {
+          "name": "separator",
+          "label": "Separator",
+          "type": "select",
+          "options": [
+            {
+              "value": "slash",
+              "label": "Slash"
+            },
+            {
+              "value": "chevron",
+              "label": "Chevron"
+            },
+            {
+              "value": "dot",
+              "label": "Dot"
+            }
+          ],
+          "default": "chevron"
+        },
+        {
+          "name": "showHome",
+          "label": "Start with the home page",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "social",
+      "title": "Social links",
+      "category": "content",
+      "fields": [
+        {
+          "name": "items",
+          "label": "Links",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "network",
+              "label": "Network",
+              "type": "select",
+              "options": [
+                {
+                  "value": "github",
+                  "label": "Github"
+                },
+                {
+                  "value": "linkedin",
+                  "label": "Linkedin"
+                },
+                {
+                  "value": "facebook",
+                  "label": "Facebook"
+                },
+                {
+                  "value": "instagram",
+                  "label": "Instagram"
+                },
+                {
+                  "value": "youtube",
+                  "label": "Youtube"
+                },
+                {
+                  "value": "x",
+                  "label": "X"
+                },
+                {
+                  "value": "mastodon",
+                  "label": "Mastodon"
+                },
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "rss",
+                  "label": "Rss"
+                },
+                {
+                  "value": "website",
+                  "label": "Website"
+                }
+              ],
+              "default": "website"
+            },
+            {
+              "name": "link",
+              "label": "Link",
+              "type": "link",
+              "required": true
+            }
+          ],
+          "itemLabel": "network",
+          "maxItems": 12,
+          "required": true
+        },
+        {
+          "name": "align",
+          "label": "Alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "left",
+              "label": "Left"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "right",
+              "label": "Right"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
+      ]
+    },
+    {
+      "type": "menu",
+      "title": "Menu",
+      "category": "content",
+      "fields": [
+        {
+          "name": "menu",
+          "label": "Menu",
+          "type": "menu",
+          "required": true
+        },
+        {
+          "name": "layout",
+          "label": "Layout",
+          "type": "select",
+          "options": [
+            {
+              "value": "bar",
+              "label": "Bar (collapses to a button on a phone)"
+            },
+            {
+              "value": "vertical",
+              "label": "Vertical list"
+            },
+            {
+              "value": "inline",
+              "label": "Inline links"
+            }
+          ],
+          "default": "bar"
+        },
+        {
+          "name": "align",
+          "label": "Alignment",
+          "type": "select",
+          "options": [
+            {
+              "value": "left",
+              "label": "Left"
+            },
+            {
+              "value": "center",
+              "label": "Center"
+            },
+            {
+              "value": "right",
+              "label": "Right"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "styles": [
+        "marginTop",
+        "marginBottom",
+        "align",
+        "textSize",
+        "textColor",
+        "hidden"
+      ]
+    },
+    {
+      "type": "logo",
+      "title": "Logo",
+      "category": "media",
+      "fields": [
+        {
+          "name": "image",
+          "label": "Logo (default: the site logo)",
+          "type": "media"
+        },
+        {
+          "name": "text",
+          "label": "Text (default: the site title)",
+          "type": "string",
+          "maxLength": 100
+        },
+        {
+          "name": "size",
+          "label": "Size",
+          "type": "select",
+          "options": [
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            }
+          ],
+          "default": "medium"
+        }
+      ],
+      "styles": [
+        "marginTop",
+        "marginBottom",
+        "paddingTop",
+        "paddingBottom",
+        "hidden"
+      ]
+    },
+    {
+      "type": "shared",
+      "title": "Shared block",
+      "category": "layout",
+      "fields": [
+        {
+          "name": "part",
+          "label": "Shared part",
+          "type": "part",
+          "required": true
+        }
+      ],
+      "styles": [
+        "marginTop",
+        "marginBottom",
+        "hidden"
       ]
     },
     {
@@ -1347,6 +3279,26 @@
           "maxLength": 200,
           "tokens": false
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -1365,6 +3317,26 @@
           ],
           "required": true
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -1391,6 +3363,26 @@
             "longtext"
           ]
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     },
     {
@@ -1414,7 +3406,240 @@
           "label": "Text",
           "type": "text"
         }
+      ],
+      "styles": [
+        "paddingTop",
+        "paddingBottom",
+        "paddingX",
+        "marginTop",
+        "marginBottom",
+        "width",
+        "align",
+        "background",
+        "textColor",
+        "textSize",
+        "radius",
+        "border",
+        "borderColor",
+        "shadow",
+        "minHeight",
+        "overlay",
+        "backgroundImage",
+        "hidden"
       ]
     }
-  ]
+  ],
+  "styles": {
+    "breakpoints": [
+      "base",
+      "tablet",
+      "mobile"
+    ],
+    "keys": {
+      "paddingTop": {
+        "abbr": "pt",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "paddingBottom": {
+        "abbr": "pb",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "paddingX": {
+        "abbr": "px",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "marginTop": {
+        "abbr": "mt",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "marginBottom": {
+        "abbr": "mb",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "gap": {
+        "abbr": "gp",
+        "kind": "enum",
+        "values": [
+          "none",
+          "xs",
+          "sm",
+          "md",
+          "lg",
+          "xl",
+          "2xl"
+        ]
+      },
+      "width": {
+        "abbr": "sw",
+        "kind": "enum",
+        "values": [
+          "narrow",
+          "normal",
+          "wide",
+          "full"
+        ]
+      },
+      "align": {
+        "abbr": "al",
+        "kind": "enum",
+        "values": [
+          "left",
+          "center",
+          "right"
+        ]
+      },
+      "background": {
+        "abbr": "bg",
+        "kind": "color",
+        "values": [
+          "none",
+          "default",
+          "surface",
+          "muted",
+          "primary",
+          "dark",
+          "gradient"
+        ],
+        "paletteRef": "^palette:[a-z0-9-]{1,32}$"
+      },
+      "textColor": {
+        "abbr": "tc",
+        "kind": "color",
+        "values": [
+          "default",
+          "muted",
+          "primary",
+          "onPrimary",
+          "light",
+          "dark"
+        ],
+        "paletteRef": "^palette:[a-z0-9-]{1,32}$"
+      },
+      "textSize": {
+        "abbr": "ts",
+        "kind": "enum",
+        "values": [
+          "sm",
+          "md",
+          "lg",
+          "xl"
+        ]
+      },
+      "radius": {
+        "abbr": "rd",
+        "kind": "enum",
+        "values": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "full"
+        ]
+      },
+      "border": {
+        "abbr": "bd",
+        "kind": "enum",
+        "values": [
+          "none",
+          "thin",
+          "thick"
+        ]
+      },
+      "borderColor": {
+        "abbr": "bc",
+        "kind": "color",
+        "values": [
+          "default",
+          "muted",
+          "primary"
+        ],
+        "paletteRef": "^palette:[a-z0-9-]{1,32}$"
+      },
+      "shadow": {
+        "abbr": "sh",
+        "kind": "enum",
+        "values": [
+          "none",
+          "sm",
+          "md",
+          "lg"
+        ]
+      },
+      "minHeight": {
+        "abbr": "mh",
+        "kind": "enum",
+        "values": [
+          "none",
+          "sm",
+          "md",
+          "lg",
+          "screen"
+        ]
+      },
+      "overlay": {
+        "abbr": "ov",
+        "kind": "enum",
+        "values": [
+          "none",
+          "light",
+          "dark"
+        ]
+      },
+      "backgroundImage": {
+        "abbr": "bgi",
+        "kind": "media",
+        "maxLength": 64,
+        "baseOnly": true
+      },
+      "hidden": {
+        "abbr": "hide",
+        "kind": "boolean"
+      }
+    }
+  }
 }

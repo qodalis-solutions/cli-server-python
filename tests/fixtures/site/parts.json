@@ -1,0 +1,624 @@
+[
+  {
+    "name": "page: nothing set",
+    "fn": "page",
+    "input": {},
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "page: default and none",
+    "fn": "page",
+    "input": {
+      "header": "default",
+      "footer": "none"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "page: a header and a footer part",
+    "fn": "page",
+    "input": {
+      "header": "H1",
+      "footer": "F1"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "page: null and the empty string are absent",
+    "fn": "page",
+    "input": {
+      "header": null,
+      "footer": ""
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "page: unknown parts",
+    "fn": "page",
+    "input": {
+      "header": "NOPE",
+      "footer": "NOPE"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "unknown_part"
+      },
+      {
+        "path": "footer",
+        "code": "unknown_part"
+      }
+    ]
+  },
+  {
+    "name": "page: a footer used as a header, a header as a footer, a shared part as both",
+    "fn": "page",
+    "input": {
+      "header": "F1",
+      "footer": "H1"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "wrong_part_kind"
+      },
+      {
+        "path": "footer",
+        "code": "wrong_part_kind"
+      }
+    ]
+  },
+  {
+    "name": "page: a shared part is neither",
+    "fn": "page",
+    "input": {
+      "header": "S1",
+      "footer": "S1"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "wrong_part_kind"
+      },
+      {
+        "path": "footer",
+        "code": "wrong_part_kind"
+      }
+    ]
+  },
+  {
+    "name": "page: not text",
+    "fn": "page",
+    "input": {
+      "header": 5,
+      "footer": true
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "invalid_type"
+      },
+      {
+        "path": "footer",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "page: longer than 64 characters",
+    "fn": "page",
+    "input": {
+      "header": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "too_long"
+      }
+    ]
+  },
+  {
+    "name": "page: without the parts of the site nothing is looked up",
+    "fn": "page",
+    "input": {
+      "header": "NOPE",
+      "footer": "ALSO-NOPE"
+    },
+    "errors": []
+  },
+  {
+    "name": "page: an inherited name is not a part",
+    "fn": "page",
+    "input": {
+      "header": "constructor",
+      "footer": "__proto__"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "unknown_part"
+      },
+      {
+        "path": "footer",
+        "code": "unknown_part"
+      }
+    ]
+  },
+  {
+    "name": "page: default is a word of the page only",
+    "fn": "page",
+    "input": {
+      "header": "default"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "site: a header and a footer part",
+    "fn": "site",
+    "input": {
+      "header": "H2",
+      "footer": "F1"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "site: null is the built-in one",
+    "fn": "site",
+    "input": {
+      "header": null,
+      "footer": null
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "site: default and none are not parts of a site",
+    "fn": "site",
+    "input": {
+      "header": "default",
+      "footer": "none"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "unknown_part"
+      },
+      {
+        "path": "footer",
+        "code": "unknown_part"
+      }
+    ]
+  },
+  {
+    "name": "site: wrong kinds",
+    "fn": "site",
+    "input": {
+      "header": "F1",
+      "footer": "S1"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "wrong_part_kind"
+      },
+      {
+        "path": "footer",
+        "code": "wrong_part_kind"
+      }
+    ]
+  },
+  {
+    "name": "site: unknown",
+    "fn": "site",
+    "input": {
+      "header": "NOPE"
+    },
+    "parts": {
+      "H1": {
+        "kind": "header"
+      },
+      "H2": {
+        "kind": "header"
+      },
+      "F1": {
+        "kind": "footer"
+      },
+      "S1": {
+        "kind": "shared"
+      }
+    },
+    "errors": [
+      {
+        "path": "header",
+        "code": "unknown_part"
+      }
+    ]
+  },
+  {
+    "name": "parts: absent is fine",
+    "fn": "parts",
+    "errors": []
+  },
+  {
+    "name": "parts: an empty list",
+    "fn": "parts",
+    "input": [],
+    "errors": []
+  },
+  {
+    "name": "parts: good parts",
+    "fn": "parts",
+    "input": [
+      {
+        "id": "H1",
+        "kind": "header"
+      },
+      {
+        "id": "F_1",
+        "kind": "footer"
+      },
+      {
+        "id": "shared-2",
+        "kind": "shared",
+        "name": "x",
+        "document": {
+          "version": 1,
+          "blocks": []
+        }
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "parts: not a list",
+    "fn": "parts",
+    "input": {},
+    "errors": [
+      {
+        "path": "parts",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "parts: an entry that is not an object",
+    "fn": "parts",
+    "input": [
+      null,
+      "x"
+    ],
+    "errors": [
+      {
+        "path": "parts[0]",
+        "code": "invalid_type"
+      },
+      {
+        "path": "parts[1]",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "parts: id: required, text, pattern, duplicate",
+    "fn": "parts",
+    "input": [
+      {
+        "kind": "header"
+      },
+      {
+        "id": 5,
+        "kind": "header"
+      },
+      {
+        "id": "bad id",
+        "kind": "header"
+      },
+      {
+        "id": "A",
+        "kind": "header"
+      },
+      {
+        "id": "A",
+        "kind": "footer"
+      }
+    ],
+    "errors": [
+      {
+        "path": "parts[0].id",
+        "code": "required"
+      },
+      {
+        "path": "parts[1].id",
+        "code": "invalid_type"
+      },
+      {
+        "path": "parts[2].id",
+        "code": "invalid_id"
+      },
+      {
+        "path": "parts[4].id",
+        "code": "duplicate_id"
+      }
+    ]
+  },
+  {
+    "name": "parts: id: 64 characters",
+    "fn": "parts",
+    "input": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "shared"
+      },
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "shared"
+      }
+    ],
+    "errors": [
+      {
+        "path": "parts[1].id",
+        "code": "invalid_id"
+      }
+    ]
+  },
+  {
+    "name": "parts: kind: required, option",
+    "fn": "parts",
+    "input": [
+      {
+        "id": "A"
+      },
+      {
+        "id": "B",
+        "kind": "sidebar"
+      },
+      {
+        "id": "C",
+        "kind": 7
+      }
+    ],
+    "errors": [
+      {
+        "path": "parts[0].kind",
+        "code": "required"
+      },
+      {
+        "path": "parts[1].kind",
+        "code": "invalid_option"
+      },
+      {
+        "path": "parts[2].kind",
+        "code": "invalid_option"
+      }
+    ]
+  },
+  {
+    "name": "parts: errors of the id come before the kind",
+    "fn": "parts",
+    "input": [
+      {
+        "id": "",
+        "kind": "x"
+      }
+    ],
+    "errors": [
+      {
+        "path": "parts[0].id",
+        "code": "required"
+      },
+      {
+        "path": "parts[0].kind",
+        "code": "invalid_option"
+      }
+    ]
+  }
+]
