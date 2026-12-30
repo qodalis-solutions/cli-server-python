@@ -202,7 +202,6 @@ def test_bytes_on_disk_under_media_dir(start):
 
 def test_audits_media(start):
     a, site = start()
-    start_audit = None
     m = upload(a, site["id"], PNG).json()
     a.put(f"/media/{m['id']}", {"alt": "new"})
     a.delete(f"/media/{m['id']}")
