@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
+from .safe_json import json_safe  # noqa: F401
 from qodalis_server_abstractions.secrets import redact_secret_values  # noqa: F401  (re-exported for the tests)
 
 from .approvals import args_hash, decide_approval
@@ -42,6 +44,8 @@ MAX_CONTEXT_BYTES = 2048
 DEFAULT_IDLE_TIMEOUT_MS = 120_000
 MODEL_TRIES = 3
 MAX_OUTPUT_TOKENS = 16_384
+#: The longest a shutdown waits for the turns it told to stop (they stop at once; this is for a tool that ignores its signal).
+HALT_FORCE_S = 10.0
 RETRYABLE = {"rate_limited", "overloaded", "unavailable"}
 NO_SERVER = {"name": "Qodalis server", "version": "", "plugins": []}
 
@@ -54,8 +58,9 @@ class ProviderTimeout(Exception):
     """The provider said nothing for ``idleTimeoutMs``."""
 
 
-def json_safe(value: Any) -> Any:
-    return value if value is None else json.loads(json.dumps(value))
+def _price(prices: dict[str, Any], key: str) -> Any:
+    """A price, or the input price when it is missing or null (``??`` in Node)."""
+    return prices[key] if prices.get(key) is not None else prices["input"]
 
 
 def title_of(description: str) -> str:
@@ -203,7 +208,8 @@ class AiTurnRunner:
             run.controller.set()
         rest_tasks = [r.task for r in rest if r.task is not None]
         if rest_tasks:
-            await asyncio.wait(rest_tasks)
+            # A tool that ignores its signal cannot hold the shutdown for ever
+            await asyncio.wait(rest_tasks, timeout=HALT_FORCE_S)
 
     def _on_stop_event(self, event: Any) -> Any:
         cid = (getattr(event, "data", None) or {}).get("conversationId")
@@ -421,7 +427,7 @@ class AiTurnRunner:
         settings = self.deps.settings()
         approving = d["decision"] == "approve"
         edited: Optional[dict[str, Any]] = None
-        if approving and d.get("args") is not None:
+        if approving and "args" in d:
             args = d["args"]
             if not is_plain_object(args):
                 raise AiError("bad_request", SENTENCES["notAnObject"], 400)
@@ -956,17 +962,28 @@ class AiTurnRunner:
             signal.set()
             close = getattr(iterator, "aclose", None)
             if close is not None:
-                asyncio.ensure_future(_quiet_close(close()))
+                self._track(_quiet_close(close()))
 
     async def next_within(self, iterator: Any, signal: asyncio.Event) -> Any:
         """The next event of the provider, or a ``ProviderTimeout`` when none comes in time.  Raises ``StopAsyncIteration`` at the end."""
         pending = asyncio.ensure_future(iterator.__anext__())
-        done, _ = await asyncio.wait({pending}, timeout=self.idle_timeout_ms / 1000)
-        if not done:
-            signal.set()
+        stopped = asyncio.ensure_future(signal.wait())
+        try:
+            done, _ = await asyncio.wait({pending, stopped}, timeout=self.idle_timeout_ms / 1000, return_when=asyncio.FIRST_COMPLETED)
+        except BaseException:
             pending.cancel()
-            raise ProviderTimeout()
-        return pending.result()
+            stopped.cancel()
+            raise
+        if pending in done:
+            stopped.cancel()
+            return pending.result()
+        # The stop (or the shutdown) won the race, or the provider said nothing in time: cancel the read, the counterpart of aborting the fetch
+        pending.cancel()
+        stopped.cancel()
+        if stopped in done:
+            raise StopAsyncIteration
+        signal.set()
+        raise ProviderTimeout()
 
     async def take(self, run: Run, state: StreamState, event: dict[str, Any], used_before: int) -> None:
         if run.lost:
@@ -1006,8 +1023,8 @@ class AiTurnRunner:
         prices = (model["capabilities"] or {}).get("prices")
         await self.deps.store.usage.add({
             "userId": run.user_id, "conversationId": run.conversation_id, "purpose": "assistant", "providerType": model["provider"].type, "model": self.deps.settings()["model"], **u,
-            **({"cost": (u["input"] * prices["input"] + u["output"] * prices["output"] + u["cacheRead"] * prices.get("cacheRead", prices["input"])
-                         + u["cacheWrite"] * prices.get("cacheWrite", prices["input"])) / 1_000_000} if prices else {}),
+            **({"cost": (u["input"] * prices["input"] + u["output"] * prices["output"] + u["cacheRead"] * _price(prices, "cacheRead")
+                         + u["cacheWrite"] * _price(prices, "cacheWrite")) / 1_000_000} if prices else {}),
             "at": self.stamp(),
         })
         conversation = await self.deps.store.conversations.get(run.conversation_id)
