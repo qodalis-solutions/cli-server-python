@@ -7,12 +7,13 @@ import json
 from typing import Any, Awaitable, Callable, Optional
 from urllib.parse import parse_qs
 
+from qodalis_server.shell_security import forwarded_client_ip
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 from qodalis_server.utils.body_limit import RequestBodyTooLarge, declares_json, read_capped
 
-from .model import SiteError
+from .model import StoreConflictError, SiteError
 from .service_base import SYSTEM_CALLER, SiteCaller
 
 #: Key under ``scope["state"]`` where an auth plugin stores the caller (shared with ``qodalis_server.security``).
@@ -31,6 +32,12 @@ def auth_context(request: Request) -> Any:
 
 
 def client_ip(request: Request) -> Optional[str]:
+    """The visitor's address as the server resolves it everywhere (``X-Forwarded-For`` behind the trusted proxy hop of the
+    ``trust_proxy`` setting, else the socket peer), the way Node uses ``req.ip``."""
+    trusted = bool(getattr(getattr(request.app, "state", None), "qd_trust_proxy", False))
+    forwarded = forwarded_client_ip(request.headers, trusted)
+    if forwarded:
+        return forwarded
     return request.client.host if request.client else None
 
 
@@ -83,6 +90,8 @@ def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
             return too_large()
         except _Refused as refused:
             return refused.response
+        except StoreConflictError:
+            return JSONResponse({"error": "the same record exists already; try again", "code": "conflict"}, status_code=409)
         except Exception as err:  # noqa: BLE001
             from .db_errors import is_deadlock, is_unique_violation
 
@@ -113,7 +122,11 @@ async def json_body(request: Request, limit: int = JSON_LIMIT) -> Any:
 
 
 async def form_body(request: Request, limit: int, parameter_limit: int = 200) -> dict[str, Any]:
-    """An ``application/x-www-form-urlencoded`` body as ``{name: str | [str]}`` (``{}`` for any other type)."""
+    """An ``application/x-www-form-urlencoded`` body as ``{name: str | [str]}``; a JSON object is taken as it is (the server's JSON
+    parser does the same for Node); ``{}`` for any other type."""
+    if declares_json(request):
+        value = await json_body(request, limit)
+        return value if isinstance(value, dict) else {}
     if str(request.headers.get("content-type", "")).split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         return {}
     raw = await read_capped(request, limit)

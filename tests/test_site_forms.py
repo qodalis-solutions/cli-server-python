@@ -310,3 +310,28 @@ def test_deleting_a_form_or_site_deletes_submissions(start):
     c.post(VALID)
     a.delete(f"/sites/{c.site['id']}")
     assert a.get("/stats").json()["newSubmissions"] == 0
+
+
+def test_the_rate_limit_counts_the_forwarded_address_behind_a_trusted_proxy_and_the_peer_otherwise():
+    from qodalis_server.services.qd_shell_session_manager import QdShellOptions
+
+    from tests.site_helpers import Api, PUBLIC, start_site
+
+    def run(server, header_for):
+        h = start_site("memory", server=server)
+        try:
+            a = Api(h)
+            site = a.site()
+            form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+            codes = []
+            for i in range(12):
+                codes.append(h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"a": "x"},
+                                           headers={"accept": "application/json", "x-forwarded-for": header_for(i)}).status_code)
+            return codes
+        finally:
+            h.dispose()
+
+    # trusted: twelve different forwarded addresses are twelve visitors
+    assert run({"shell": QdShellOptions(trust_proxy=True)}, lambda i: f"10.0.0.{i}") == [201] * 12
+    # not trusted: the header is ignored, one peer, the eleventh post is refused
+    assert run({}, lambda i: f"10.0.0.{i}").count(429) == 2

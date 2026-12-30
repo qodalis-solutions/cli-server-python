@@ -533,6 +533,156 @@ def test_9e_a_form_export_has_the_consent_column_only_when_the_form_asks_for_it(
     assert results.count(201) == 9 and results.count(429) == 16
 
 
+# ------------------------------------------------------------------ 6e. porter findings
+
+
+def test_10a_the_audit_entry_of_a_move_records_the_position_the_page_really_has(started):
+    a, h = started
+    site = a.site()
+    p1, p2, p3, p4 = [a.page(site["id"], title=t) for t in "ABCD"]
+
+    def position(body, page_id):
+        assert a.post(f"/pages/{page_id}/move", body).status_code == 200
+        entry = [e for e in h.audit if e["event"] == "site.page.move"][-1]
+        return entry["properties"]["position"]
+
+    assert position({"parentId": None, "position": 0}, p4["id"]) == 0
+    assert position({"parentId": None, "position": 2}, p4["id"]) == 2
+    assert position({"parentId": None}, p1["id"]) == 4
+    assert position({"parentId": None, "position": 100}, p2["id"]) == 4
+    assert position({"parentId": p3["id"]}, p1["id"]) == 0
+    assert position({"parentId": p3["id"], "position": 0}, p2["id"]) == 0
+
+
+def test_10b_a_move_or_a_rename_that_gives_a_path_over_400_characters_is_refused(a):
+    site = a.site()
+    sid = site["id"]
+
+    def slug(c, n=100):
+        return c * n
+
+    m = a.page(sid, title="M", slug=slug("m"))
+    x = a.page(sid, title="X", slug=slug("x"))
+    y = a.page(sid, title="Y", slug=slug("y"), parentId=x["id"])
+    a.page(sid, title="Z", slug=slug("z"), parentId=y["id"])
+    move = a.post(f"/pages/{x['id']}/move", {"parentId": m["id"]})
+    assert [move.status_code, move.json()["code"], move.json()["field"]] == [400, "path_too_long", "parentId"]
+    assert a.get(f"/pages/{x['id']}").json()["parentId"] is None
+    a1 = a.page(sid, title="A", slug="a")
+    b = a.page(sid, title="B", slug=slug("b"), parentId=a1["id"])
+    c = a.page(sid, title="C", slug=slug("c"), parentId=b["id"])
+    a.page(sid, title="D", slug=slug("d"), parentId=c["id"])
+    rename = a.put(f"/pages/{a1['id']}", {"revision": a1["revision"], "slug": slug("a")})
+    assert [rename.status_code, rename.json()["code"], rename.json()["field"]] == [400, "path_too_long", "slug"]
+    assert a.get(f"/pages/{a1['id']}").json()["slug"] == "a"
+    assert a.put(f"/pages/{a1['id']}", {"revision": a1["revision"], "slug": slug("a", 90)}).status_code == 200
+
+
+def test_10c_restoring_a_revision_whose_media_or_form_was_deleted_is_refused(a):
+    from tests.site_helpers import image_block
+
+    site = a.site()
+    sid = site["id"]
+    media = upload(a, sid, PNG).json()
+    form = a.post(f"/sites/{sid}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    page = a.page(sid, title="P", document={"version": 1, "blocks": [image_block("i1", media["id"]), form_block("f1", form["id"])]})
+    saved = a.put(f"/pages/{page['id']}", {"revision": page["revision"], "document": doc(("t1", "Plain"))})
+    assert saved.status_code == 200
+    assert a.delete(f"/media/{media['id']}").status_code == 204
+    assert a.delete(f"/forms/{form['id']}").status_code == 204
+    restore = a.post(f"/pages/{page['id']}/revisions/{page['revision']}/restore")
+    assert [restore.status_code, restore.json()["code"]] == [400, "invalid_document"]
+    assert sorted(e["code"] for e in restore.json()["errors"]) == ["unknown_form", "unknown_media"]
+    assert a.get(f"/pages/{page['id']}").json()["revision"] == saved.json()["revision"]
+    ok_page = a.page(sid, title="Q", document=doc(("t1", "One")))
+    a.put(f"/pages/{ok_page['id']}", {"revision": ok_page["revision"], "document": doc(("t1", "Two"))})
+    assert a.post(f"/pages/{ok_page['id']}/revisions/1/restore").status_code == 200
+
+
+def test_10d_publishing_a_site_that_does_not_exist_is_404(a):
+    for path, body in [(f"/sites/{MISSING}/publish", {"publish": []}), (f"/sites/{MISSING}/bundle", {"publish": []}),
+                       (f"/sites/{MISSING}/versions", {"stamp": "x", "files": [], "routes": []})]:
+        res = a.post(path, body)
+        assert (path, res.status_code, res.json()["code"]) == (path, 404, "not_found")
+    assert a.post("/sites/not-an-id/publish", {"publish": []}).status_code == 404
+
+
+def test_10e_an_uploaded_build_with_a_route_twice_is_refused(a):
+    site = a.site()
+    page = a.page(site["id"], title="About", slug="about")
+    ids = [site["homePageId"], page["id"]]
+    made = a.post(f"/sites/{site['id']}/bundle", {"publish": ids}).json()
+    built = fake_build_site(made["bundle"])
+
+    def send(routes):
+        return a.post(f"/sites/{site['id']}/versions", {"stamp": made["stamp"], "publish": ids, "files": built["files"], "routes": routes})
+
+    for routes in [[*built["routes"], built["routes"][0]], [*built["routes"], {"pageId": page["id"], "path": "/"}]]:
+        res = send(routes)
+        assert [res.status_code, res.json()["code"], res.json()["field"]] == [400, "invalid_build", "routes"]
+    assert send(built["routes"]).status_code == 201
+
+
+def test_10f_creating_a_record_with_an_id_that_exists_is_a_store_conflict(started):
+    from qodalis_server_site.model import StoreConflictError
+
+    a, h = started
+    site = a.site()
+    store = h.plugin.service.store
+    menu = a.post(f"/sites/{site['id']}/menus", {"name": "M", "items": []}).json()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    media = upload(a, site["id"], PNG).json()
+
+    async def run():
+        for save, get, rid in [(store.save_site, store.get_site, site["id"]), (store.save_menu, store.get_menu, menu["id"]),
+                               (store.save_form, store.get_form, form["id"]), (store.save_media, store.get_media, media["id"])]:
+            record = await get(rid)
+            with pytest.raises(StoreConflictError):
+                await save(record, create=True)
+
+    h.client.portal.call(run)
+    # the HTTP layer answers it 409 conflict
+    from qodalis_server_site.http import guarded
+
+    @guarded
+    async def raises():
+        raise StoreConflictError("site")
+
+    res = h.client.portal.call(raises)
+    assert [res.status_code, __import__("json").loads(res.body)["code"]] == [409, "conflict"]
+
+
+def test_10g_a_json_null_for_a_form_field_is_empty(started):
+    a, h = started
+    site = a.site()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "name", "label": "Name", "type": "text", "required": True}, {"name": "note", "label": "Note", "type": "text"}]}).json()
+
+    def post(body):
+        return h.client.post(f"{PUBLIC}/forms/{form['id']}", json=body, headers={"accept": "application/json"})
+
+    required = post({"name": None, "note": None})
+    assert [required.status_code, required.json()["code"], required.json()["field"]] == [400, "required", "name"]
+    assert post({"name": "Ann", "note": None}).status_code == 201
+    assert a.get(f"/forms/{form['id']}/submissions").json()["items"][0]["data"] == {"name": "Ann"}
+    not_one = post({"name": ["a", "b"]})
+    assert [not_one.status_code, not_one.json()["field"]] == [400, "name"]
+
+
+def test_10h_a_date_field_takes_a_real_calendar_date(started):
+    a, h = started
+    site = a.site()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "day", "label": "Day", "type": "date"}]}).json()
+
+    def post(day):
+        return h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"day": day}, headers={"accept": "application/json"})
+
+    for day in ["2026-02-31", "2026-13-01", "2026-00-10", "2027-02-29", "2026-04-31", "2026-2-3", "20260203", "2026-02-03T00:00"]:
+        res = post(day)
+        assert (day, res.status_code, res.json()["field"]) == (day, 400, "day")
+    for day in ["2028-02-29", "2026-12-31", "2026-01-01"]:
+        assert (day, post(day).status_code) == (day, 201)
+
+
 # ------------------------------------------------------------------ 7. limits
 
 

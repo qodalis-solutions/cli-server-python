@@ -52,6 +52,13 @@ class SitePagesMixin:
             resolve(p)
         return paths
 
+    def _check_path_lengths(self, pages: list[Record], field: str) -> None:
+        """After a move or a rename no page of the site (the moved one and its descendants) may have a path over the limit."""
+        for path in self._paths_of(pages).values():
+            if len(path) > LIMITS.MAX_PATH_LENGTH:
+                raise SiteError(f"the page path {path[:40]}... would be longer than {LIMITS.MAX_PATH_LENGTH} characters",
+                                400, field, "path_too_long")
+
     def _tree_order(self, pages: list[Record]) -> list[Record]:
         """The pages in tree order (a parent, then its children by position)."""
         children: dict[str, list[Record]] = {}
@@ -311,6 +318,7 @@ class SitePagesMixin:
                 self._check_slug(slug, page["parentId"], parent_path)
                 if any(p["id"] != page["id"] and p["parentId"] == page["parentId"] and p["slug"] == slug for p in pages):
                     raise SiteError("another page in this place has this slug", 409, "slug", "slug_taken")
+                self._check_path_lengths([{**p, "slug": slug} if p["id"] == page["id"] else p for p in pages], "slug")
                 nxt["slug"] = slug
         layout = self._read_layout(body)
         if layout:
@@ -394,6 +402,7 @@ class SitePagesMixin:
         self._check_slug(page["slug"], parent_id, parent_path)
         if any(p["id"] != page["id"] and p["parentId"] == parent_id and p["slug"] == page["slug"] for p in pages):
             raise SiteError("another page in the new place has this slug", 409, "slug", "slug_taken")
+        self._check_path_lengths([{**p, "parentId": parent_id} if p["id"] == page["id"] else p for p in pages], "parentId")
         target = _order([p for p in pages if p["parentId"] == parent_id and p["id"] != page["id"]])
         index = min(position, len(target))
         target.insert(index, page)

@@ -275,7 +275,13 @@ class SitePublishMixin:
         if size > LIMITS.MAX_BUILD_BYTES:
             raise bad("a build is at most 20 MB")
         page_by_id = {p["id"]: p for p in bundle["pages"]}
+        route_pages: set[str] = set()
+        route_paths: set[str] = set()
         for r in routes:
+            if r["pageId"] in route_pages or r["path"] in route_paths:
+                raise bad(f"the routes name the page {r['pageId']} or the path {r['path']} twice", "routes")
+            route_pages.add(r["pageId"])
+            route_paths.add(r["path"])
             page = page_by_id.get(r["pageId"])
             if not page:
                 raise bad(f"the route of {r['pageId']} names a page that is not in the bundle", "routes")
