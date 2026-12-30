@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from dataclasses import dataclass, field
@@ -11,12 +12,14 @@ from typing import Any, AsyncIterator
 from qodalis_server_filesystem import (
     FileEntry,
     FileStat,
+    FileStorageConflictError,
     FileStorageExistsError,
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     FileStoragePermissionError,
     IFileStorageProvider,
+    WriteCondition,
 )
 
 
@@ -39,6 +42,10 @@ class _FileNode:
     modified_at: str = ""
     size: int = 0
     permissions: str | None = None
+    #: ``"base64"`` when ``content`` holds bytes that are not UTF-8 (text is stored as text).
+    encoding: str | None = None
+    #: Files: the change counter this file got when its content last changed (unique in the storage, so it is the etag).
+    rev: int | None = None
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -52,7 +59,7 @@ class _FileNode:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize node to a JSON-compatible dict."""
-        return {
+        out: dict[str, Any] = {
             "name": self.name,
             "type": self.type,
             "content": self.content,
@@ -62,6 +69,11 @@ class _FileNode:
             "size": self.size,
             "permissions": self.permissions,
         }
+        if self.encoding:
+            out["encoding"] = self.encoding
+        if self.rev is not None:
+            out["rev"] = self.rev
+        return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> _FileNode:
@@ -74,6 +86,8 @@ class _FileNode:
             modified_at=data.get("modified_at", ""),
             size=data.get("size", 0),
             permissions=data.get("permissions"),
+            encoding=data.get("encoding"),
+            rev=data.get("rev") if isinstance(data.get("rev"), int) else None,
         )
         node.children = [
             cls.from_dict(child) for child in data.get("children", [])
@@ -100,6 +114,26 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _encode_content(data: bytes) -> tuple[str, str | None]:
+    """The content and encoding to store for these bytes: text as text, anything else as base64."""
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return base64.b64encode(data).decode("ascii"), "base64"
+
+
+def _bytes_of(node: _FileNode) -> bytes:
+    """The bytes of a file node."""
+    if node.encoding == "base64":
+        return base64.b64decode(node.content)
+    return node.content.encode("utf-8")
+
+
+def _etag_of(node: _FileNode) -> str:
+    """The etag of a file node: its change counter in hex, raised by every write."""
+    return format(node.rev or 0, "x")
+
+
 def _normalize_path(path: str) -> str:
     """Normalize *path* to a canonical form (strip leading/trailing slashes)."""
     path = path.strip("/").strip()
@@ -122,11 +156,37 @@ class JsonFileStorageProvider(IFileStorageProvider):
 
     Uses the same tree structure as ``InMemoryFileStorageProvider`` but
     persists all data to a JSON file after every write mutation.
+
+    The file is ``{"counter": n, "root": ...}``: one change counter for the whole tree, saved with it, so an etag
+    (a file's counter in hex) is never used twice.  A file saved before counters existed (the bare root node) is
+    read and its files are numbered when it is loaded.
     """
 
     def __init__(self, options: JsonFileProviderOptions) -> None:
         self._file_path = options.file_path
+        #: The last change counter handed out.
+        self._counter = 0
         self._root = self._load()
+        if self._number_files(self._root):
+            self._save()
+
+    def _number_files(self, node: _FileNode) -> bool:
+        """Gives every file without a counter one (a tree saved before counters existed); True when it did."""
+        changed = False
+        if node.type == "file" and node.rev is None:
+            self._counter += 1
+            node.rev = self._counter
+            changed = True
+        for child in node.children:
+            changed = self._number_files(child) or changed
+        return changed
+
+    def _next_rev(self) -> int:
+        self._counter += 1
+        return self._counter
+
+    def _highest_rev(self, node: _FileNode) -> int:
+        return max([node.rev or 0, *(self._highest_rev(c) for c in node.children)])
 
     def _load(self) -> _FileNode:
         """Read the JSON file and deserialize the tree.
@@ -137,7 +197,15 @@ class JsonFileStorageProvider(IFileStorageProvider):
             return _FileNode(name="", type="directory")
         with open(self._file_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return _FileNode.from_dict(data)
+        if isinstance(data, dict) and "root" in data and "type" not in data:
+            counter = data.get("counter")
+            self._counter = counter if isinstance(counter, int) and not isinstance(counter, bool) else 0
+            root = _FileNode.from_dict(data["root"])
+        else:
+            root = _FileNode.from_dict(data)  # the format before counters
+        # never below the highest counter on a file (a tree edited by hand)
+        self._counter = max(self._counter, self._highest_rev(root))
+        return root
 
     def _save(self) -> None:
         """Serialize the tree to JSON and write it to disk.
@@ -148,7 +216,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
         if parent_dir:
             os.makedirs(parent_dir, exist_ok=True)
         with open(self._file_path, "w", encoding="utf-8") as f:
-            json.dump(self._root.to_dict(), f, indent=2)
+            json.dump({"counter": self._counter, "root": self._root.to_dict()}, f, indent=2, ensure_ascii=False)
 
     @property
     def name(self) -> str:
@@ -170,6 +238,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
                     size=child.size,
                     modified=child.modified_at,
                     permissions=child.permissions,
+                    etag=_etag_of(child) if child.type == "file" else None,
                 )
             )
         return entries
@@ -180,9 +249,12 @@ class JsonFileStorageProvider(IFileStorageProvider):
             raise FileStorageNotFoundError(path)
         if node.type == "directory":
             raise FileStorageIsADirectoryError(path)
-        return node.content
+        return _bytes_of(node).decode("utf-8", errors="replace")
 
     async def write_file(self, path: str, content: str | bytes) -> None:
+        self._write_sync(path, content)
+
+    def _write_sync(self, path: str, content: str | bytes) -> None:
         norm = _normalize_path(path)
         if not norm:
             raise FileStorageIsADirectoryError(path)
@@ -191,7 +263,8 @@ class JsonFileStorageProvider(IFileStorageProvider):
         parent = self._ensure_parents(parts[:-1], path)
         file_name = parts[-1]
 
-        text = content.decode("utf-8", errors="replace") if isinstance(content, bytes) else content
+        data = content.encode("utf-8") if isinstance(content, str) else bytes(content)
+        stored, encoding = _encode_content(data)
         now = _now_iso()
 
         existing = parent.get_child(file_name)
@@ -199,21 +272,67 @@ class JsonFileStorageProvider(IFileStorageProvider):
             raise FileStorageIsADirectoryError(path)
 
         if existing is not None:
-            existing.content = text
-            existing.size = len(text.encode("utf-8"))
+            existing.content = stored
+            existing.encoding = encoding
+            existing.size = len(data)
             existing.modified_at = now
+            existing.rev = self._next_rev()
         else:
             parent.add_child(
                 _FileNode(
                     name=file_name,
                     type="file",
-                    content=text,
+                    content=stored,
+                    encoding=encoding,
                     created_at=now,
                     modified_at=now,
-                    size=len(text.encode("utf-8")),
+                    size=len(data),
+                    rev=self._next_rev(),
                 )
             )
         self._save()
+
+    async def etag(self, path: str) -> str:
+        """The change counter of the file in hex; no content is read."""
+        node = self._resolve(_normalize_path(path))
+        if node is None:
+            raise FileStorageNotFoundError(path)
+        if node.type == "directory":
+            raise FileStorageIsADirectoryError(path)
+        return _etag_of(node)
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        """Checks the condition and writes in one step (no await between them); returns the new etag."""
+        norm = _normalize_path(path)
+        node = self._resolve(norm)
+        if node is not None and node.type == "directory":
+            raise FileStorageIsADirectoryError(path)
+        current = _etag_of(node) if node is not None else None
+        if condition.if_none_match == "*" and current is not None:
+            raise FileStorageExistsError(path)
+        if condition.if_match is not None and (current is None or current != condition.if_match):
+            raise FileStorageConflictError(path, current)
+        self._write_sync(path, content)
+        written = self._resolve(norm)
+        assert written is not None
+        return _etag_of(written)
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        """At most ``max_bytes`` from the start of the file."""
+        return _bytes_of(self._file(path))[:max_bytes]
+
+    async def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        """The bytes ``start`` to ``end`` (both inclusive)."""
+        data = _bytes_of(self._file(path))
+        yield data[start : end + 1]
+
+    def _file(self, path: str) -> _FileNode:
+        node = self._resolve(_normalize_path(path))
+        if node is None:
+            raise FileStorageNotFoundError(path)
+        if node.type == "directory":
+            raise FileStorageIsADirectoryError(path)
+        return node
 
     async def stat(self, path: str) -> FileStat:
         node = self._resolve(_normalize_path(path))
@@ -226,6 +345,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
             created=node.created_at,
             modified=node.modified_at,
             permissions=node.permissions,
+            etag=_etag_of(node) if node.type == "file" else None,
         )
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:
@@ -318,7 +438,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
             raise FileStorageIsADirectoryError(path)
 
         async def _stream() -> AsyncIterator[bytes]:
-            yield node.content.encode("utf-8")
+            yield _bytes_of(node)
 
         return _stream()
 
@@ -366,10 +486,12 @@ class JsonFileStorageProvider(IFileStorageProvider):
             name=new_name,
             type=node.type,
             content=node.content,
+            encoding=node.encoding,
             created_at=now,
             modified_at=now,
             size=node.size,
             permissions=node.permissions,
+            rev=self._next_rev() if node.type == "file" else None,
         )
         for child in node.children:
             copy.add_child(self._deep_copy(child, child.name))
