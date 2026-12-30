@@ -104,7 +104,7 @@ def _site_values(s: Record) -> list[tuple[str, Any]]:
         ("Title", s["title"]), ("Description", s["description"]), ("LogoMediaId", s["logoMediaId"]), ("FaviconMediaId", s["faviconMediaId"]),
         ("HeaderMenuId", s["headerMenuId"]), ("FooterMenuId", s["footerMenuId"]), ("FooterText", s["footerText"]),
         ("Indexable", 1 if s["indexable"] else 0), ("Theme", _dump(s["theme"])), ("HomePageId", s["homePageId"]),
-        ("DataCollections", _dump(s["dataCollections"])), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
+        ("DataCollections", _dump(s["dataCollections"])), ("Header", s["header"]), ("Footer", s["footer"]), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
     ]
 
 
@@ -114,7 +114,7 @@ def _site_from(r: Record) -> Record:
         "language": str(r["Language"]), "title": str(r["Title"]), "description": str(r["Description"]), "logoMediaId": _s(r["LogoMediaId"]),
         "faviconMediaId": _s(r["FaviconMediaId"]), "headerMenuId": _s(r["HeaderMenuId"]), "footerMenuId": _s(r["FooterMenuId"]),
         "footerText": str(r["FooterText"] or ""), "indexable": _flag(r["Indexable"]), "theme": _json(r["Theme"], {}), "homePageId": str(r["HomePageId"]),
-        "dataCollections": _json(r.get("DataCollections"), []), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
+        "dataCollections": _json(r.get("DataCollections"), []), "header": _s(r.get("Header")), "footer": _s(r.get("Footer")), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
         "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
@@ -124,7 +124,7 @@ def _page_values(p: Record) -> list[tuple[str, Any]]:
         ("SiteId", p["siteId"]), ("ParentId", p["parentId"]), ("Slug", p["slug"]), ("Title", p["title"]), ("Position", p["position"]),
         ("Layout", p["layout"]), ("Document", _dump(p["document"])), ("SeoTitle", p["seoTitle"]), ("SeoDescription", p["seoDescription"]),
         ("SeoOgImageMediaId", p["seoOgImageMediaId"]), ("SeoCanonicalUrl", p["seoCanonicalUrl"]), ("SeoNoindex", 1 if p["seoNoindex"] else 0),
-        ("InSitemap", 1 if p["inSitemap"] else 0), ("Kind", p["kind"]), ("ItemCollection", p["itemCollection"]), ("Status", p["status"]), ("PublishedRevision", p["publishedRevision"]),
+        ("InSitemap", 1 if p["inSitemap"] else 0), ("Header", p["header"]), ("Footer", p["footer"]), ("Kind", p["kind"]), ("ItemCollection", p["itemCollection"]), ("Status", p["status"]), ("PublishedRevision", p["publishedRevision"]),
         ("PublishedAt", p["publishedAt"]), ("Revision", p["revision"]), ("CreatedAt", p["createdAt"]), ("UpdatedAt", p["updatedAt"]),
         ("CreatedBy", p["createdBy"]), ("UpdatedBy", p["updatedBy"]),
     ]
@@ -136,6 +136,7 @@ def _page_from(r: Record) -> Record:
         "position": _n(r["Position"]), "layout": str(r["Layout"]), "document": _json(r["Document"], {"version": 1, "blocks": []}),
         "seoTitle": str(r["SeoTitle"] or ""), "seoDescription": str(r["SeoDescription"] or ""), "seoOgImageMediaId": _s(r["SeoOgImageMediaId"]),
         "seoCanonicalUrl": str(r["SeoCanonicalUrl"] or ""), "seoNoindex": _flag(r["SeoNoindex"]), "inSitemap": _flag(r["InSitemap"]),
+        "header": _s(r.get("Header")) or "default", "footer": _s(r.get("Footer")) or "default",
         "kind": "item" if r.get("Kind") == "item" else "page", "itemCollection": str(r.get("ItemCollection") or ""), "status": str(r["Status"]), "publishedRevision": _n_or_none(r["PublishedRevision"]), "publishedAt": to_iso(r["PublishedAt"]),
         "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or "",
         "createdBy": _s(r["CreatedBy"]), "updatedBy": _s(r["UpdatedBy"]),
@@ -149,6 +150,14 @@ def _revision_from(r: Record) -> Record:
 
 def _menu_from(r: Record) -> Record:
     return {"id": str(r["Id"]), "siteId": str(r["SiteId"]), "name": str(r["Name"]), "items": _json(r["Items"], []), "updatedAt": to_iso(r["UpdatedAt"]) or ""}
+
+
+def _part_from(r: Record) -> Record:
+    return {
+        "id": str(r["Id"]), "siteId": str(r["SiteId"]), "kind": str(r["Kind"]), "name": str(r["Name"]), "document": _json(r["Document"], {"version": 1, "blocks": []}),
+        "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or "",
+        "createdBy": _s(r["CreatedBy"]), "updatedBy": _s(r["UpdatedBy"]),
+    }
 
 
 def _form_values(f: Record) -> list[tuple[str, Any]]:
@@ -194,6 +203,7 @@ def _version_from(r: Record) -> Record:
     return {
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "number": _n(r["Number"]), "createdAt": to_iso(r["CreatedAt"]) or "", "createdBy": _s(r["CreatedBy"]),
         "engineVersion": str(r["EngineVersion"]), "routes": _json(r["Routes"], []), "fileCount": _n(r["FileCount"]), "note": str(r["Note"] or ""),
+        "warnings": _json(r.get("Warnings"), []),
     }
 
 
@@ -384,7 +394,7 @@ class SqlSiteStore(SiteStore):
             version_ids = f"SELECT {q('Id')} FROM {t('SiteVersions')} WHERE {q('SiteId')} = ?"
             await db.query(f"DELETE FROM {t('SiteRevisions')} WHERE {q('PageId')} IN ({page_ids})", [site_id])
             await db.query(f"DELETE FROM {t('SiteVersionFiles')} WHERE {q('VersionId')} IN ({version_ids})", [site_id])
-            for base in ("SiteSubmissions", "SiteRedirects", "SiteVersions", "SiteMedia", "SiteForms", "SiteMenus", "SitePages"):
+            for base in ("SiteSubmissions", "SiteRedirects", "SiteVersions", "SiteMedia", "SiteForms", "SiteMenus", "SiteParts", "SitePages"):
                 await db.query(f"DELETE FROM {t(base)} WHERE {q('SiteId')} = ?", [site_id])
             await db.query(f"DELETE FROM {t('SiteSites')} WHERE {q('Id')} = ?", [site_id])
 
@@ -496,6 +506,19 @@ class SqlSiteStore(SiteStore):
     async def get_revision(self, page_id: str, revision: int) -> Optional[Record]:
         return await self._one("SiteRevisions", [("PageId", page_id), ("Revision", revision)], _revision_from)
 
+    async def get_revisions(self, keys: list[Record]) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            out: list[Record] = []
+            step = _CHUNK // 2
+            for i in range(0, len(keys), step):
+                part = keys[i:i + step]
+                where = " OR ".join(f"({c.q('PageId')} = ? AND {c.q('Revision')} = ?)" for _ in part)
+                rows = await c.db.query(f"SELECT * FROM {c.t('SiteRevisions')} WHERE {where}", [v for k in part for v in (k["pageId"], k["revision"])])
+                out.extend(_revision_from(r) for r in rows)
+            return out
+
+        return await self._session(run)
+
     # -- menus ------------------------------------------------------------------------------------------------------
 
     async def list_menus(self, site_id: str) -> list[Record]:
@@ -510,6 +533,38 @@ class SqlSiteStore(SiteStore):
 
     async def delete_menu(self, menu_id: str) -> None:
         await self._tx(lambda c: self._remove(c, "SiteMenus", [("Id", menu_id)]))
+
+    # -- parts ------------------------------------------------------------------------------------------------------
+
+    async def list_parts(self, site_id: str) -> list[Record]:
+        return await self._many("SiteParts", [("SiteId", site_id)], ["Kind", "Name", "Id"], _part_from)
+
+    async def get_part(self, part_id: str) -> Optional[Record]:
+        return await self._one("SiteParts", [("Id", part_id)], _part_from)
+
+    async def save_part(self, part: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+        values = [
+            ("SiteId", part["siteId"]), ("Kind", part["kind"]), ("Name", part["name"]), ("Document", _dump(part["document"])), ("Revision", part["revision"]),
+            ("CreatedAt", part["createdAt"]), ("UpdatedAt", part["updatedAt"]), ("CreatedBy", part["createdBy"]), ("UpdatedBy", part["updatedBy"]),
+        ]
+
+        async def run(c: _Ctx) -> None:
+            if create:
+                await self._insert(c, "SiteParts", [("Id", part["id"]), *values])
+                return
+            if expected_revision is not None:
+                await self._check_revision(c, "SiteParts", part["id"], expected_revision)
+            await self._update(c, "SiteParts", values, [("Id", part["id"])])
+
+        try:
+            await self._tx(run)
+        except Exception as exc:  # noqa: BLE001
+            if create and is_unique_violation(exc):
+                raise StoreConflictError("part") from exc
+            raise
+
+    async def delete_part(self, part_id: str) -> None:
+        await self._tx(lambda c: self._remove(c, "SiteParts", [("Id", part_id)]))
 
     # -- forms and submissions --------------------------------------------------------------------------------------
 
@@ -686,7 +741,8 @@ class SqlSiteStore(SiteStore):
             v = commit["version"]
             await self._insert(c, "SiteVersions", [
                 ("Id", v["id"]), ("SiteId", v["siteId"]), ("Number", v["number"]), ("CreatedAt", v["createdAt"]), ("CreatedBy", v["createdBy"]),
-                ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"])])
+                ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
+                ("Warnings", _dump(v["warnings"]))])
             files = commit["files"]
             for i in range(0, len(files), _ROWS_PER_INSERT):
                 part = files[i:i + _ROWS_PER_INSERT]

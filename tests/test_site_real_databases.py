@@ -141,11 +141,11 @@ def _stripped(prefix: str, columns: dict) -> dict:
 
 async def test_migrations_from_nothing_and_step_by_step_each_step_run_twice_leave_the_same_tables(real):
     steps = await real.steps()
-    assert [s.id for s in steps] == ["1", "2", "3"]
+    assert [s.id for s in steps] == ["1", "2", "3", "4"]
     other = Real(real.kind)
     try:
-        await real.up([0, 1, 2], times=1)
-        await other.up([0, 1, 2], times=2)
+        await real.up([0, 1, 2, 3], times=1)
+        await other.up([0, 1, 2, 3], times=2)
         first = _stripped(real.prefix, await real.sql(real.columns))
         second = _stripped(other.prefix, await other.sql(other.columns))
         assert len(first) > 100
@@ -155,6 +155,13 @@ async def test_migrations_from_nothing_and_step_by_step_each_step_run_twice_leav
         await real.sql(lambda db: steps[1].down(db))
         assert "SiteDatasets.Id" not in _stripped(real.prefix, await real.sql(real.columns))
         await real.sql(lambda db: steps[1].up(db))
+        assert _stripped(real.prefix, await real.sql(real.columns)) == first
+        # step 4 down and up again
+        assert "SiteParts.Id" in first and "SiteVersions.Warnings" in first
+        await real.sql(lambda db: steps[3].down(db))
+        after_down = _stripped(real.prefix, await real.sql(real.columns))
+        assert "SiteParts.Id" not in after_down and "SiteVersions.Warnings" not in after_down and "SiteSites.Header" not in after_down
+        await real.sql(lambda db: steps[3].up(db))
         assert _stripped(real.prefix, await real.sql(real.columns)) == first
     finally:
         await other.drop()

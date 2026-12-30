@@ -22,6 +22,7 @@ class MemorySiteStore(SiteStore):
         self._pages: dict[str, Record] = {}
         self._revisions: dict[tuple[str, int], Record] = {}
         self._menus: dict[str, Record] = {}
+        self._parts: dict[str, Record] = {}
         self._forms: dict[str, Record] = {}
         self._submissions: dict[str, Record] = {}
         self._media: dict[str, Record] = {}
@@ -52,6 +53,8 @@ class MemorySiteStore(SiteStore):
             await self.delete_page(p["id"])
         for m in [m for m in self._menus.values() if m["siteId"] == site_id]:
             del self._menus[m["id"]]
+        for m in [m for m in self._parts.values() if m["siteId"] == site_id]:
+            del self._parts[m["id"]]
         for f in [f for f in self._forms.values() if f["siteId"] == site_id]:
             await self.delete_form(f["id"])
         for m in [m for m in self._media.values() if m["siteId"] == site_id]:
@@ -143,6 +146,9 @@ class MemorySiteStore(SiteStore):
         r = self._revisions.get((page_id, revision))
         return _copy(r) if r else None
 
+    async def get_revisions(self, keys: list[Record]) -> list[Record]:
+        return [_copy(r) for r in (self._revisions.get((k["pageId"], k["revision"])) for k in keys) if r]
+
     # -- menus
     async def list_menus(self, site_id: str) -> list[Record]:
         return [_copy(m) for m in sorted((m for m in self._menus.values() if m["siteId"] == site_id), key=lambda m: (m["name"], m["id"]))]
@@ -158,6 +164,26 @@ class MemorySiteStore(SiteStore):
 
     async def delete_menu(self, menu_id: str) -> None:
         self._menus.pop(menu_id, None)
+
+    # -- parts
+    async def list_parts(self, site_id: str) -> list[Record]:
+        mine = (p for p in self._parts.values() if p["siteId"] == site_id)
+        return [_copy(p) for p in sorted(mine, key=lambda p: (p["kind"], p["name"], p["id"]))]
+
+    async def get_part(self, part_id: str) -> Optional[Record]:
+        p = self._parts.get(part_id)
+        return _copy(p) if p else None
+
+    async def save_part(self, part: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+        current = self._parts.get(part["id"])
+        if create and current:
+            raise StoreConflictError("part")
+        if not create and expected_revision is not None and (current is None or current["revision"] != expected_revision):
+            raise RevisionConflictError()
+        self._parts[part["id"]] = _copy(part)
+
+    async def delete_part(self, part_id: str) -> None:
+        self._parts.pop(part_id, None)
 
     # -- forms and submissions
     async def list_forms(self, site_id: str) -> list[Record]:

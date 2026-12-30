@@ -42,7 +42,7 @@ def site(id_="S1", **kw):
         "id": id_, "name": "Site " + id_, "pathPrefix": "/" + id_.lower(), "hosts": ["a.example.com"], "baseUrl": "https://a.example.com",
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
         "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
-        "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "header": None, "footer": None, "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)
     return base
@@ -53,7 +53,7 @@ def page(id_="P1", site_id="S1", slug=None, parent="", position=0, **kw):
         "id": id_, "siteId": site_id, "parentId": parent, "slug": id_.lower() if slug is None else slug, "title": "Ünïcode " + id_,
         "position": position, "layout": "default", "document": {"version": 1, "blocks": [{"type": "text", "text": "héllo"}]},
         "seoTitle": "", "seoDescription": "", "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
-        "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "header": "default", "footer": "default", "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
         "createdBy": "u1", "updatedBy": None,
     }
     base.update(kw)
@@ -66,7 +66,7 @@ def rev(page_id, n, by="u1"):
 
 def version(id_, site_id, number, **kw):
     base = {"id": id_, "siteId": site_id, "number": number, "createdAt": t(number), "createdBy": "u1", "engineVersion": "1.0.0",
-            "routes": [{"pageId": "P1", "path": "/"}], "fileCount": 1, "note": ""}
+            "routes": [{"pageId": "P1", "path": "/"}], "fileCount": 1, "note": "", "warnings": []}
     base.update(kw)
     return base
 
@@ -640,7 +640,7 @@ async def test_migration_step_2_adds_columns_once_reruns_and_goes_down():
 
     names = table_names()
     steps = {m.id: m for m in await site_migrations(names).load()}
-    assert list(steps) == ["1", "2", "3"]
+    assert list(steps) == ["1", "2", "3", "4"]
 
     def columns(raw, base):
         return {r[1] for r in raw.execute(f'PRAGMA table_info("{names[base]}")')}
@@ -684,3 +684,185 @@ async def test_a_row_of_the_first_release_reads_as_an_ordinary_page():
     await s.ready()
     p = await s.get_page("P1")
     assert (p["kind"], p["itemCollection"]) == ("page", "")
+
+
+# -- parts, header and footer, warnings, batched revisions (Phase 4) ---------------------------------------------------
+
+def part(id_="PT1", site_id="S1", kind="header", name="Main", **kw):
+    base = {"id": id_, "siteId": site_id, "kind": kind, "name": name, "document": {"version": 1, "blocks": [{"type": "text", "text": "héllo"}]},
+            "revision": 1, "createdAt": t(1), "updatedAt": t(1), "createdBy": "u1", "updatedBy": None}
+    base.update(kw)
+    return base
+
+
+async def test_parts_order_revision_check_conflicts_and_delete(store):
+    await store.save_part(part("PT3", kind="shared", name="B"), create=True)
+    await store.save_part(part("PT2", kind="header", name="B"), create=True)
+    await store.save_part(part("PT1", kind="header", name="A"), create=True)
+    await store.save_part(part("PT9", "S2"), create=True)
+    assert [p["id"] for p in await store.list_parts("S1")] == ["PT1", "PT2", "PT3"]
+    assert await store.get_part("PT1") == part("PT1", name="A")
+    assert await store.get_part("nope") is None
+    with pytest.raises(StoreConflictError) as dup:
+        await store.save_part(part("PT1"), create=True)
+    assert dup.value.what == "part"
+    await store.save_part({**part("PT1", name="A2"), "revision": 2, "updatedBy": "u2"}, create=False, expected_revision=1)
+    assert (await store.get_part("PT1"))["name"] == "A2" and (await store.get_part("PT1"))["revision"] == 2
+    with pytest.raises(RevisionConflictError):
+        await store.save_part({**part("PT1", name="A3"), "revision": 3}, create=False, expected_revision=1)
+    with pytest.raises(RevisionConflictError):
+        await store.save_part(part("ghost"), create=False, expected_revision=1)
+    assert (await store.get_part("PT1"))["name"] == "A2"
+    await store.save_part({**part("PT1", name="A4"), "revision": 9}, create=False)  # no expected revision: no check
+    assert (await store.get_part("PT1"))["revision"] == 9
+    await store.delete_part("PT1")
+    await store.delete_part("PT1")
+    assert await store.get_part("PT1") is None
+
+
+async def test_deleting_a_site_deletes_its_parts(store):
+    await store.save_site(site("S1"), create=True)
+    await store.save_site(site("S2"), create=True)
+    await store.save_part(part("PT1"), create=True)
+    await store.save_part(part("PT2", "S2"), create=True)
+    await store.delete_site("S1")
+    assert await store.list_parts("S1") == [] and await store.get_part("PT1") is None
+    assert [p["id"] for p in await store.list_parts("S2")] == ["PT2"]
+
+
+async def test_header_and_footer_of_sites_and_pages_and_warnings_of_versions_roundtrip(store):
+    await store.save_site(site("S1", header="PT1", footer=None), create=True)
+    assert (await store.get_site("S1"))["header"] == "PT1" and (await store.get_site("S1"))["footer"] is None
+    await store.save_site(site("S1", header=None, footer="PT2"), create=False)
+    got = await store.get_site("S1")
+    assert (got["header"], got["footer"]) == (None, "PT2")
+    await store.save_page(page("P1", header="none", footer="PT2"), create=True, keep_revisions=5)
+    p = await store.get_page("P1")
+    assert (p["header"], p["footer"]) == ("none", "PT2")
+    await store.save_page(page("P2"), create=True, keep_revisions=5)
+    assert ((await store.get_page("P2"))["header"], (await store.get_page("P2"))["footer"]) == ("default", "default")
+    await store.commit_publish(commit("S1", version("V1", "S1", 1, warnings=["a \u00fc", "b"])))
+    await store.commit_publish(commit("S1", version("V2", "S1", 2)))
+    assert (await store.get_version("V1"))["warnings"] == ["a \u00fc", "b"]
+    assert (await store.get_version("V2"))["warnings"] == []
+    assert [v["warnings"] for v in (await store.list_versions("S1", 0, 10))["items"]] == [[], ["a \u00fc", "b"]]
+
+
+def test_snapshot_of_keeps_the_page_header_and_footer():
+    from qodalis_server_site.model import snapshot_of
+
+    snap = snapshot_of(page("P1", header="none", footer="PT1"))
+    assert (snap["header"], snap["footer"]) == ("none", "PT1")
+
+
+async def test_get_revisions_returns_the_ones_that_exist_in_batches(store):
+    for pid in ("A", "B"):
+        await store.save_page(page(pid), create=True, keep_revisions=1000, revision=rev(pid, 1))
+    for n in range(2, 6):
+        await store.save_page(page("A", revision=n), create=False, keep_revisions=1000, revision=rev("A", n))
+    assert await store.get_revisions([]) == []
+    got = await store.get_revisions([{"pageId": "A", "revision": 3}, {"pageId": "B", "revision": 1}, {"pageId": "B", "revision": 7}, {"pageId": "Z", "revision": 1}])
+    assert sorted((r["pageId"], r["revision"]) for r in got) == [("A", 3), ("B", 1)]
+    assert got[0]["snapshot"] and got[0]["createdBy"] == "u1"
+    # more keys than one chunk (200) on SQL: all the same
+    keys = [{"pageId": f"X{i}", "revision": 1} for i in range(530)] + [{"pageId": "A", "revision": n} for n in range(1, 6)]
+    assert sorted(r["revision"] for r in await store.get_revisions(keys)) == [1, 2, 3, 4, 5]
+
+
+async def test_get_revisions_is_one_query_per_chunk_of_at_most_200_keys():
+    s = SqlSiteStore(sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False)))
+    await s.ready()
+    seen = []
+    orig = s.connection.session
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        async def __aenter__(self):
+            db = await self.inner.__aenter__()
+            original = db.query
+
+            async def query(sql, params=None, *a, **k):
+                seen.append(len(params or []))
+                return await original(sql, params, *a, **k)
+
+            db.query = query
+            return db
+
+        async def __aexit__(self, *a):
+            return await self.inner.__aexit__(*a)
+
+    s.connection.session = lambda: Spy(orig())
+    await s.get_revisions([{"pageId": f"P{i}", "revision": 1} for i in range(450)])
+    assert seen == [400, 400, 100]  # 200 + 200 + 50 keys, two parameters each
+
+
+# -- migration step 4 ----------------------------------------------------------------------------------------------------
+
+async def test_migration_step_4_adds_parts_and_columns_reruns_and_goes_down_in_order():
+    from qodalis_server_site.migrations import site_migrations
+
+    conn = sqlite_connection(sqlite3.connect(":memory:", check_same_thread=False))
+    names = table_names()
+    steps = {m.id: m for m in await site_migrations(names).load()}
+    assert steps["4"].name == "site parts, header and footer choices, warnings of a version"
+
+    async def cols(db, base):
+        return [r["name"] for r in await db.query(f'PRAGMA table_info("{names[base]}")')]
+
+    async def tables(db):
+        return {r["name"] for r in await db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    async with conn.session() as db:
+        for i in ("1", "2", "3"):
+            await steps[i].up(db)
+        assert names["SiteParts"] not in await tables(db)
+        assert "Header" not in await cols(db, "SiteSites")
+        await steps["4"].up(db)
+        await steps["4"].up(db)  # re-runnable
+        assert names["SiteParts"] in await tables(db)
+        assert await cols(db, "SiteParts") == ["Id", "SiteId", "Kind", "Name", "Document", "Revision", "CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy"]
+        for base in ("SiteSites", "SitePages"):
+            assert {"Header", "Footer"} <= set(await cols(db, base))
+        assert "Warnings" in await cols(db, "SiteVersions")
+        index = await db.query("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?", [names["SiteParts"]])
+        assert f"IX_{names['SiteParts']}_SiteId_Kind" in {r["name"] for r in index}
+        pk = [r["name"] for r in await db.query(f'PRAGMA table_info("{names["SiteParts"]}")') if r["pk"]]
+        assert pk == ["Id"]
+        await steps["4"].down(db)
+        await steps["4"].down(db)
+        assert names["SiteParts"] not in await tables(db)
+        for base, cs in (("SiteSites", ("Header", "Footer")), ("SitePages", ("Header", "Footer")), ("SiteVersions", ("Warnings",))):
+            assert not (set(cs) & set(await cols(db, base)))
+        await steps["4"].up(db)
+        assert names["SiteParts"] in await tables(db)
+
+
+async def test_migration_step_4_ddl_on_every_dialect_and_down_order():
+    import re
+    from qodalis_server_site.migrations import site_migrations
+
+    names = table_names()
+    steps = {m.id: m for m in await site_migrations(names).load()}
+    for dialect in ("postgres", "mysql", "mssql"):
+        db = _FakeSession(dialect)
+        await steps["4"].up(db)
+        ddl = "\n".join(db.sql)
+        assert [bool(re.search(c, ddl)) for c in ("Header", "Footer", "Warnings", "CREATE TABLE", f"IX_{names['SiteParts']}_SiteId_Kind", f"PK_{names['SiteParts']}")] == [True] * 6
+        name_width = {"postgres": "varchar(200)", "mysql": "varchar(200)", "mssql": "nvarchar(400)"}[dialect]
+        create = next(s for s in db.sql if s.startswith("CREATE TABLE"))
+        assert re.search(r'Name["`\]] ' + re.escape(name_width), create)
+        assert "ADD COLUMN" in ddl if dialect != "mssql" else "ADD COLUMN" not in ddl
+
+    class Existing(_FakeSession):
+        async def query(self, *_a, **_k):
+            return [{"x": 1}]
+
+    db = Existing("postgres")
+    await steps["4"].down(db)
+    drops = db.sql
+    assert "SiteParts" in drops[0] and drops[0].startswith("DROP TABLE")
+    dropped = [re.search(r'DROP COLUMN "(\w+)"', s).group(1) for s in drops[1:]]
+    assert dropped == ["Warnings", "Footer", "Header", "Footer", "Header"]
+    assert [names[b] in s for b, s in zip(("SiteVersions", "SitePages", "SitePages", "SiteSites", "SiteSites"), drops[1:])] == [True] * 5

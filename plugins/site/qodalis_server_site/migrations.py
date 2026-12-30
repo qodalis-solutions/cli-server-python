@@ -1,6 +1,6 @@
 """The site plugin's schema as migrations (source ``qd-site``), the same tables in every dialect (the Node plugin's
 ``sql-store.ts``): ``QdSiteSites``, ``...Pages``, ``...Revisions``, ``...Menus``, ``...Forms``, ``...Submissions``,
-``...Media``, ``...Versions``, ``...VersionFiles``, ``...Redirects`` and ``...Datasets`` (step 2) (prefix, schema and names are options)."""
+``...Media``, ``...Versions``, ``...VersionFiles``, ``...Redirects``, ``...Datasets`` (step 2) and ``...Parts`` (step 4) (prefix, schema and names are options)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .model import SITE_MIGRATION_SOURCE
 #: Base names of the tables; the full name is the prefix (default ``Qd``) + this (``QdSiteSites``, ...).
 SITE_TABLES = (
     "SiteSites", "SitePages", "SiteRevisions", "SiteMenus", "SiteForms", "SiteSubmissions", "SiteMedia", "SiteVersions",
-    "SiteVersionFiles", "SiteRedirects", "SiteDatasets",
+    "SiteVersionFiles", "SiteRedirects", "SiteDatasets", "SiteParts",
 )
 
 _TYPES = {
@@ -126,6 +126,13 @@ SPECS: dict[str, dict[str, Any]] = {
         "pk": ["Id"],
         "since": 2,
     },
+    "SiteParts": {
+        "cols": [_c("Id", "key"), _c("SiteId", "key"), _c("Kind", "key"), _c("Name", "short"), _c("Document", "long"), _c("Revision", "int"), _c("CreatedAt", "time"),
+                 _c("UpdatedAt", "time"), _c("CreatedBy", "short", True), _c("UpdatedBy", "short", True)],
+        "pk": ["Id"],
+        "since": 4,
+        "indexes": [{"name": "SiteId_Kind", "cols": ["SiteId", "Kind"]}],
+    },
 }
 
 #: Columns the second migration step adds to tables of the first release (all nullable: a row of the first release reads as
@@ -135,6 +142,16 @@ STEP2_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
     ("SitePages", _c("Kind", "key", True)),
     ("SitePages", _c("ItemCollection", "short", True)),
     ("SiteForms", _c("PublicFields", "long", True)),
+]
+
+#: Columns the fourth migration step adds (Phase 4): the site's and the pages' header and footer, the warnings of a version.  All
+#: nullable: a row of before reads as ``default`` / none / no warnings.
+STEP4_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
+    ("SiteSites", _c("Header", "key", True)),
+    ("SiteSites", _c("Footer", "key", True)),
+    ("SitePages", _c("Header", "key", True)),
+    ("SitePages", _c("Footer", "key", True)),
+    ("SiteVersions", _c("Warnings", "long", True)),
 ]
 
 
@@ -186,7 +203,7 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
                 continue
             await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'COLUMN ' if d in ('postgres', 'mysql') else ''}{column_sql(d, col)}")
         for base in SITE_TABLES:
-            if SPECS[base].get("since") and not await table_exists(db, names[base], schema):
+            if SPECS[base].get("since") == 2 and not await table_exists(db, names[base], schema):
                 await create_table(db, base)
 
     async def up3(db: QdSqlSession) -> None:
@@ -202,6 +219,25 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
                 continue
             type_ = _case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]
             await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ALTER COLUMN {quote_ident(d, name)} {type_} {'NULL' if nullable else 'NOT NULL'}")
+
+    async def up4(db: QdSqlSession) -> None:
+        d = db.dialect
+        # Re-runnable after a failure part-way (MySQL commits DDL at once): a column or table that is there stays
+        for base, col in STEP4_COLUMNS:
+            if await column_exists(db, names[base], col[0], schema):
+                continue
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'COLUMN ' if d in ('postgres', 'mysql') else ''}{column_sql(d, col)}")
+        for base in SITE_TABLES:
+            if SPECS[base].get("since") == 4 and not await table_exists(db, names[base], schema):
+                await create_table(db, base)
+
+    async def down4(db: QdSqlSession) -> None:
+        d = db.dialect
+        if await table_exists(db, names["SiteParts"], schema):
+            await db.exec(f"DROP TABLE {quote_table(d, names['SiteParts'], schema)}")
+        for base, col in reversed(STEP4_COLUMNS):
+            if await column_exists(db, names[base], col[0], schema):
+                await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP COLUMN {quote_ident(d, col[0])}")
 
     async def down3(db: QdSqlSession) -> None:
         return None
@@ -223,5 +259,6 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
         SITE_MIGRATION_SOURCE,
         [QdMigration("1", "site tables", up, down),
          QdMigration("2", "site dynamic data: page kinds, collections, public fields, data sets", up2, down2),
-         QdMigration("3", "sql server text columns hold the validated length in UTF-16 units", up3, down3)],
+         QdMigration("3", "sql server text columns hold the validated length in UTF-16 units", up3, down3),
+         QdMigration("4", "site parts, header and footer choices, warnings of a version", up4, down4)],
     ).owning(names.values())

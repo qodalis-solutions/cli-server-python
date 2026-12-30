@@ -75,6 +75,11 @@ class SiteStore(ABC):
     @abstractmethod
     async def get_revision(self, page_id: str, revision: int) -> Optional[Record]: ...
 
+    @abstractmethod
+    async def get_revisions(self, keys: list[Record]) -> list[Record]:
+        """Several revisions at once (``keys``: ``[{pageId, revision}]``; one query per chunk of at most 200 keys on SQL, never one per
+        page): the ones that exist, in no set order."""
+
     # -- menus
     @abstractmethod
     async def list_menus(self, site_id: str) -> list[Record]: ...
@@ -87,6 +92,22 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def delete_menu(self, menu_id: str) -> None: ...
+
+    # -- parts
+    @abstractmethod
+    async def list_parts(self, site_id: str) -> list[Record]:
+        """The site's parts ordered by kind, name, id."""
+
+    @abstractmethod
+    async def get_part(self, part_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def save_part(self, part: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+        """Inserts (``create``; an id that exists raises StoreConflictError('part')) or updates; an update with ``expected_revision``
+        only applies when the stored revision is that one, else raises RevisionConflictError."""
+
+    @abstractmethod
+    async def delete_part(self, part_id: str) -> None: ...
 
     # -- forms and submissions
     @abstractmethod

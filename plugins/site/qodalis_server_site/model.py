@@ -53,8 +53,18 @@ class LIMITS:
     MAX_DATASET_FIELDS = 64
     MAX_PUBLIC_FIELDS = 30
     MAX_DATA_MAX_ROWS = 5000
+    #: Parts (headers, footers, shared sections, snippets, templates) a site may have.
+    MAX_PARTS = 100
+    #: Warnings kept on a version (and accepted from a client that built it), each at most 500 code points.
+    MAX_WARNINGS = 100
 
 
+PART_KINDS = ("header", "footer", "shared", "snippet", "template")
+#: The kinds the engine renders (in the bundle); ``snippet`` and ``template`` are library items for the editor.
+BUNDLE_PART_KINDS = ("header", "footer", "shared")
+#: A part id never starts with this: the engine's own built-in header and footer use ``builtin-header`` and ``builtin-footer``.
+BUILTIN_PART_PREFIX = "builtin-"
+PAGE_CHROME = ("default", "none")
 PAGE_LAYOUTS = ("default", "narrow", "landing")
 SUBMISSION_STATUSES = ("new", "read", "spam", "approved")
 PAGE_KINDS = ("page", "item")
@@ -96,7 +106,7 @@ class RevisionConflictError(Exception):
 class StoreConflictError(Exception):
     """Two sites cannot share an address, a version number cannot be taken twice: the store reports it, the service
     answers 409.  ``what`` names what failed: ``site``, ``page``, ``page slug``, ``menu``, ``form``, ``media``, ``dataset``,
-    ``redirect``, ``version number`` or ``version file``."""
+    ``redirect``, ``part``, ``version number`` or ``version file``."""
 
     def __init__(self, what: str) -> None:
         super().__init__(f"{what} already exists")
@@ -170,6 +180,7 @@ def snapshot_of(p: Record) -> Record:
         "seo": {"title": p["seoTitle"], "description": p["seoDescription"], "ogImageMediaId": p["seoOgImageMediaId"],
                 "canonicalUrl": p["seoCanonicalUrl"], "noindex": p["seoNoindex"]},
         "inSitemap": p["inSitemap"],
+        "header": p["header"], "footer": p["footer"],
     }
 
 
