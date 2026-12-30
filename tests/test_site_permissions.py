@@ -42,7 +42,7 @@ def different(current: dict, key: str, extra: dict) -> Any:
     if key == "pathPrefix":
         return f"/p{_counter}"
     if key == "theme":
-        return {**current["theme"], "radius": 4 + (_counter % 20)}
+        return {**current["theme"], "radius": (current["theme"]["radius"] % 20) + 4 + (_counter % 3)}
     if key in ("logoMediaId", "faviconMediaId"):
         return None if current.get(key) else extra["mediaId"]
     if key in ("headerMenuId", "footerMenuId"):
@@ -265,13 +265,19 @@ def test_terminal_commands_carry_the_permissions_of_their_actions(prot):
     def perms(name: str) -> dict:
         return {x.command: x.required_permissions for x in next(x for x in site.processors if x.command == name).processors}
 
-    assert perms("sites") == {"list": ["site:read"]}
-    assert perms("pages") == {"list": ["site:read"], "publish": ["site:publish"], "unpublish": ["site:publish"], "rm": ["site:edit"]}
-    assert perms("parts") == {"list": ["site:read"], "show": ["site:read"], "rm": ["site:edit"]}
-    assert perms("versions") == {"list": ["site:read"], "activate": ["site:publish"]}
+    assert perms("sites") == {"list": ["site:read"], "show": ["site:read"], "create": ["site:admin"], "set": ["site:read"], "rm": ["site:admin"], "check-address": ["site:read"]}
+    pages = perms("pages")
+    assert pages["list"] == pages["show"] == pages["revisions"] == ["site:read"]
+    assert pages["publish"] == pages["unpublish"] == ["site:publish"]
+    assert pages["create"] == pages["set"] == pages["mv"] == pages["cp"] == pages["rm"] == pages["restore"] == ["site:edit"]
+    parts = perms("parts")
+    assert parts["list"] == parts["show"] == parts["usage"] == ["site:read"] and parts["rm"] == ["site:edit"]
+    assert perms("versions") == {"list": ["site:read"], "show": ["site:read"], "activate": ["site:publish"], "rm": ["site:admin"], "export": ["site:admin"]}
     assert perms("redirects") == {"list": ["site:read"], "add": ["site:publish"], "rm": ["site:publish"]}
-    assert perms("forms") == {"list": ["site:read"], "submissions": ["site:forms"]}
-    assert perms("media") == {"list": ["site:read"], "rm": ["site:edit"]}
+    forms = perms("forms")
+    assert forms["list"] == ["site:read"] and forms["submissions"] == forms["export"] == ["site:forms"] and forms["rm"] == ["site:edit"]
+    media = perms("media")
+    assert media["list"] == ["site:read"] and media["link"] == media["rm"] == ["site:edit"]
     sub = sub_permissions(cli, "site")
     assert sub["publish"] == ["site:publish"] and sub["export"] == ["site:admin"]
     assert run_command(p.client, cli, "site sites list", p.tokens["none"]).status == 403

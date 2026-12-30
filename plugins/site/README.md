@@ -205,12 +205,50 @@ submissionId }`), the last two usable as flow triggers. Audit events: `site.site
 
 ## Terminal commands
 
-`site sites list`, `site pages list <site> [--state]`, `site pages publish|unpublish <page>...`, `site pages rm <page>...`,
-`site parts list <site> [--kind] [--q]`, `site parts show <part>`, `site parts rm <part>...`,
-`site publish <site>`, `site versions list <site>`, `site versions activate <version>`, `site redirects list <site>` /
-`add <site> <from> <to>` / `rm <id>`, `site forms list <site>`, `site forms submissions <form> [--status]`,
-`site media list <site> [--q]`, `site media rm <id>...`, `site data collections <site>`, `site data sets`, `site export <site>` (prints the export address). Lists take
-`--json` and the paging parameters. The publishing commands end with 1 and say to publish from the Console or with `site-engine publish`.
+Everything the Console does to a site, the `site` command does too, with the same permissions, validation and errors as the routes (a command calls the
+service with the calling user, never the store). `site` alone lists the groups, `help site <group>` the commands (each has its parameters and one example).
+
+Conventions: every list is paged (`--page`/`--size` of 1 to 100, or `--skip`/`--take`, default 20) and prints the total; `--json` prints the route's JSON.
+A site is named by its id, its name or its address (path prefix, host or base URL), a page as `<site>:<path>` (or its id), a part, menu or form as
+`<site>:<name>` (or its id), a file as `<site>:<path in Files>`, a version as `<site>:<number>`; a name that fits several is an error that lists the
+candidates. Simple values are `key=value` words (`site sites set shop name="Shop" language=de`; an unknown key says the allowed ones). Structured values
+(a page document, menu items, form fields, a theme) come as `--json '<text>'` or `--file <path in Files>` (read with the caller's `files:read`), and
+`show --json` prints what `set --json` accepts, so a round trip changes nothing. A command that deletes or replaces live content asks for `--yes`;
+without it, it prints what it would do and ends with 1. `--revision <n>` makes a change fail when the item changed meanwhile (without it the last writer
+wins). On a server that does not render, the publishing commands end with 1 and say to publish from the Console or with `site-engine publish`.
+
+| Command | What it does | Permission |
+|---|---|---|
+| `site info`, `site stats` | the engine and render mode; the counts | `site:read` |
+| `site sites list [--q]` / `show <site>` | sites; one site (its `--json` is what `set` takes) | `site:read` |
+| `site sites create <name> [key=value] [--json/--file]` | creates a site with its home page | `site:admin` |
+| `site sites set <site> key=value... [--json/--file] [--revision]` | name, title, description, language, `path=`, `hosts=`, `base-url=`, `indexable=`, `logo=`, `favicon=`, `header=`, `footer=`, `header-menu=`, `footer-menu=`, `footer-text=`, `media-folder=`, `data-collections=`; moving a live site needs `--yes` and says whether it was rebuilt | `site:design`, `site:admin` (by field) |
+| `site sites rm <site> --yes`, `site sites check-address path= hosts= [site=]` | deletes a site; checks an address | `site:admin`; `site:read` |
+| `site pages list <site> [--state] [--q]` / `show <page>` | pages in tree order; one page | `site:read` |
+| `site pages create <site> <title> [key=value] [--json/--file]`, `set`, `mv <page> parent= position=`, `cp`, `rm --yes` | creates, changes (title, slug, layout, kind, collection, in-sitemap, header, footer, seo-*), moves, duplicates, deletes pages | `site:edit` |
+| `site pages publish <page>... [--note]`, `unpublish <page>... --yes` | publishes or takes pages off (a new version) | `site:publish` |
+| `site pages revisions <page> [<n>]`, `restore <page> <n>`, `doc get <page>`, `doc set <page> --json/--file` | revisions; the document of a page | `site:read`; `site:edit` |
+| `site parts list <site> [--kind] [--q]`, `show`, `usage` | parts and where they are used | `site:read` |
+| `site parts create <site> <kind> <name> [--json/--file]`, `set`, `cp`, `rm --yes`, `doc get`, `doc set` | headers and footers need `site:design` | `site:edit` |
+| `site menus list <site>`, `show <menu>` | menus | `site:read` |
+| `site menus create <site> <name> [--json/--file]`, `set`, `rm --yes`, `items get`, `items set --json/--file` | a menu of the site's design needs `site:design` | `site:edit` |
+| `site media list <site> [--q]`, `show`, `usage` | files of Files linked to the site | `site:read` |
+| `site media link <site> <path in Files> alt=`, `set <file> alt=`, `rm <file>... --yes` | a terminal cannot upload: put the file in Files, then link it | `site:edit` (+ `files:read` to link) |
+| `site forms list <site>`, `show <form>` | forms | `site:read` |
+| `site forms create <site> <name> --json/--file`, `set <form> key=value`, `rm --yes` | `submit-label=`, `success-message=`, `error-message=`, `consent-label=`, `notify=`, `retention-days=`, `public-fields=`, fields by `--json` | `site:edit` |
+| `site forms submissions <form> [--status]`, `submission show <form> <id>`, `submission mark <status> <id>...`, `submission rm <id>... --yes`, `export <form>` | submissions and their CSV | `site:forms` |
+| `site data collections <site>`, `site data rows <site> <collection> [--limit]` | what a site may show; sample rows | `site:read` |
+| `site data sets list`, `show <id>`, `create <id> name= source= query= key= --json fields`, `set`, `rm --yes`, `test source= query=` | data sets (need the data explorer) | `site:admin` |
+| `site theme show <site>`, `presets` | the theme as JSON; the ready-made themes | `site:read` |
+| `site theme set <site> --json/--file`, `apply-preset <site> <preset>` | replaces the theme | `site:design` |
+| `site publish <site> [--pages] [--unpublish --yes] [--all] [--note]` | a new version (the pages named, every draft with `--all`) | `site:publish` |
+| `site versions list <site>`, `show <version>` | versions, newest first | `site:read` |
+| `site versions activate <version> --yes`, `site redirects add <site> <from> <to>`, `site redirects rm <id> --yes` | rollback; redirects | `site:publish` |
+| `site redirects list <site>` | redirects | `site:read` |
+| `site versions rm <version> --yes`, `site versions export <version>`, `site export <site>` | deletes a version; prints the address of the zip | `site:admin` |
+| `site flows list <site>` | the flows scoped to the site (only with the flows plugin) | `site:read` (+ `flows:read`) |
+
+The themes of `site theme presets` are the engine's (`engine_data.json`, from `themePresets`). `admin maintenance status|on|off` and `admin error-pages show|set|reset` are commands of the admin plugin.
 
 ## MCP tools
 
