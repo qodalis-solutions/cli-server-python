@@ -341,6 +341,9 @@ def install_final_handlers(app: Any, pages: ServerErrorPagesService) -> None:
                         return answer
             if request_wants_html(request):
                 return await pages.render(request, 404)
+        if exc.status_code == 404 and is_api_path(request.url.path) and exc.detail == "Not Found":
+            # An unknown path under /api or /ws is JSON for every method (a route that raised 404 with its own detail keeps it)
+            return JSONResponse({"error": "Not found", "code": "not_found"}, status_code=404)
         return await http_exception_handler(request, exc)
 
     async def on_server_error(request: Request, exc: Exception) -> Response:

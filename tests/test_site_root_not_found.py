@@ -51,8 +51,8 @@ def test_qd_api_and_ws_are_not_the_sites_the_server_page_for_a_browser_the_frame
     assert qd.status_code == 404 and "Page not found" in qd.text
     assert "form-action 'none'" in qd.headers["content-security-policy"]
     api = a.client.get("/api/nope", headers={"Accept": HTML})
-    assert (api.status_code, api.json()) == (404, {"detail": "Not Found"})
-    assert a.client.get("/ws/nope", headers={"Accept": HTML}).json() == {"detail": "Not Found"}
+    assert (api.status_code, api.json()) == (404, {"error": "Not found", "code": "not_found"})
+    assert a.client.get("/ws/nope", headers={"Accept": HTML}).json() == {"error": "Not found", "code": "not_found"}
 
 
 def test_without_a_live_site_the_server_page_answers(start):

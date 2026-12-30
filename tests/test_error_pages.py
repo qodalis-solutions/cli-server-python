@@ -77,14 +77,23 @@ def test_head_has_the_headers_and_no_body():
         assert res.headers["content-security-policy"] == PAGE_CSP
 
 
-@pytest.mark.parametrize("path,accept", [("/nope", None), ("/nope", "application/json"), ("/nope", "*/*"), ("/api/nope", HTML), ("/api/v1/qd/nope", HTML), ("/ws/nope", HTML)])
-def test_a_request_that_does_not_accept_html_and_api_and_ws_keep_the_framework_answer(path, accept):
+@pytest.mark.parametrize("path,accept", [("/nope", None), ("/nope", "application/json"), ("/nope", "*/*")])
+def test_a_request_that_does_not_accept_html_keeps_the_framework_answer(path, accept):
     with setup() as h:
         res = h.get(path, accept)
         assert res.status_code == 404
         assert res.headers.get("content-security-policy") != PAGE_CSP
         assert res.json() == {"detail": "Not Found"}
         assert h.client.post("/nope", headers={"Accept": HTML}).json() == {"detail": "Not Found"}  # not a GET: also the framework's
+
+
+@pytest.mark.parametrize("path", ["/api/nope", "/api/v1/qd/nope", "/ws/nope"])
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
+def test_an_unknown_path_under_api_and_ws_is_json_not_found_for_every_method(path, method):
+    with setup() as h:
+        res = h.client.request(method, path, headers={"Accept": HTML})
+        assert (res.status_code, res.json()) == (404, {"error": "Not found", "code": "not_found"})
+        assert res.headers.get("content-security-policy") != PAGE_CSP
 
 
 def test_qd_nope_answers_the_page_too():
