@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-ai-openai"
-version = "3.2.0"
+version = "3.3.0"
 description = "The OpenAI-compatible model provider for the Qodalis CLI server AI assistant: Chat Completions (OpenAI, Azure OpenAI, local servers, gateways) over plain httpx"
 readme = "README.md"
 license = "MIT"
