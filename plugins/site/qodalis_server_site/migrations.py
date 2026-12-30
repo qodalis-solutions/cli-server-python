@@ -1,0 +1,163 @@
+"""The site plugin's schema as migrations (source ``qd-site``), the same tables in every dialect (the Node plugin's
+``sql-store.ts``): ``QdSiteSites``, ``...Pages``, ``...Revisions``, ``...Menus``, ``...Forms``, ``...Submissions``,
+``...Media``, ``...Versions``, ``...VersionFiles`` and ``...Redirects`` (prefix, schema and names are options)."""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from qodalis_server_abstractions import QdTableNameOptions, qd_table_name
+from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_server_databases.connection import QdSqlSession
+
+from .model import SITE_MIGRATION_SOURCE
+
+#: Base names of the tables; the full name is the prefix (default ``Qd``) + this (``QdSiteSites``, ...).
+SITE_TABLES = (
+    "SiteSites", "SitePages", "SiteRevisions", "SiteMenus", "SiteForms", "SiteSubmissions", "SiteMedia", "SiteVersions",
+    "SiteVersionFiles", "SiteRedirects",
+)
+
+_TYPES = {
+    "postgres": {"key": "varchar(32)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+                 "long": "text", "time": "varchar(30)", "int": "integer"},
+    "mysql": {"key": "varchar(32)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+              "long": "longtext", "time": "varchar(30)", "int": "int"},
+    "mssql": {"key": "nvarchar(32)", "short": "nvarchar(200)", "title": "nvarchar(500)", "path": "nvarchar(400)", "url": "nvarchar(700)",
+              "long": "nvarchar(max)", "time": "varchar(30)", "int": "int"},
+    "sqlite": {"key": "TEXT", "short": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
+}
+
+
+def _case_sensitive(dialect: str, type_: str) -> str:
+    """Case-sensitive comparison where the database's default is not (MySQL, SQL Server): slugs and paths differing in case
+    are different."""
+    if dialect == "mysql":
+        return f"{type_} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+    if dialect == "mssql":
+        return f"{type_} COLLATE Latin1_General_100_BIN2_UTF8"
+    return type_
+
+
+def _c(name: str, kind: str, nullable: bool = False, cs: bool = False) -> tuple[str, str, bool, bool]:
+    """A column: name, kind, nullable, case sensitive."""
+    return (name, kind, nullable, cs)
+
+
+SPECS: dict[str, dict[str, Any]] = {
+    "SiteSites": {
+        "cols": [
+            _c("Id", "key"), _c("Name", "short"), _c("PathPrefix", "path", False, True), _c("Hosts", "long"), _c("BaseUrl", "url"), _c("Language", "key"),
+            _c("Title", "title"), _c("Description", "title"), _c("LogoMediaId", "key", True), _c("FaviconMediaId", "key", True),
+            _c("HeaderMenuId", "key", True), _c("FooterMenuId", "key", True), _c("FooterText", "long"), _c("Indexable", "int"), _c("Theme", "long"),
+            _c("HomePageId", "key"), _c("ActiveVersionId", "key", True), _c("Revision", "int"), _c("CreatedAt", "time"), _c("UpdatedAt", "time"),
+        ],
+        "pk": ["Id"],
+    },
+    "SitePages": {
+        "cols": [
+            _c("Id", "key"), _c("SiteId", "key"), _c("ParentId", "key"), _c("Slug", "short", False, True), _c("Title", "short"), _c("Position", "int"),
+            _c("Layout", "key"), _c("Document", "long"), _c("SeoTitle", "short"), _c("SeoDescription", "title"), _c("SeoOgImageMediaId", "key", True),
+            _c("SeoCanonicalUrl", "url"), _c("SeoNoindex", "int"), _c("InSitemap", "int"), _c("Status", "key"), _c("PublishedRevision", "int", True),
+            _c("PublishedAt", "time", True), _c("Revision", "int"), _c("CreatedAt", "time"), _c("UpdatedAt", "time"), _c("CreatedBy", "short", True),
+            _c("UpdatedBy", "short", True),
+        ],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId_ParentId_Slug", "cols": ["SiteId", "ParentId", "Slug"], "unique": True}],
+    },
+    "SiteRevisions": {
+        "cols": [_c("PageId", "key"), _c("Revision", "int"), _c("Snapshot", "long"), _c("CreatedAt", "time"), _c("CreatedBy", "short", True)],
+        "pk": ["PageId", "Revision"],
+    },
+    "SiteMenus": {
+        "cols": [_c("Id", "key"), _c("SiteId", "key"), _c("Name", "short"), _c("Items", "long"), _c("UpdatedAt", "time")],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId", "cols": ["SiteId"]}],
+    },
+    "SiteForms": {
+        "cols": [
+            _c("Id", "key"), _c("SiteId", "key"), _c("Name", "short"), _c("Fields", "long"), _c("SubmitLabel", "short"), _c("SuccessMessage", "title"),
+            _c("ErrorMessage", "title"), _c("ConsentLabel", "title", True), _c("Notify", "int"), _c("RetentionDays", "int"), _c("UpdatedAt", "time"),
+        ],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId", "cols": ["SiteId"]}],
+    },
+    "SiteSubmissions": {
+        "cols": [
+            _c("Id", "key"), _c("FormId", "key"), _c("SiteId", "key"), _c("CreatedAt", "time"), _c("Data", "long"), _c("PagePath", "path"),
+            _c("IpHash", "key"), _c("Status", "key"),
+        ],
+        "pk": ["Id"],
+        "indexes": [
+            {"name": "FormId_Status_CreatedAt", "cols": ["FormId", "Status", "CreatedAt"]},
+            {"name": "FormId_IpHash_CreatedAt", "cols": ["FormId", "IpHash", "CreatedAt"]},
+        ],
+    },
+    "SiteMedia": {
+        "cols": [
+            _c("Id", "key"), _c("SiteId", "key"), _c("FileName", "short"), _c("ContentType", "key"), _c("Size", "int"), _c("Width", "int", True),
+            _c("Height", "int", True), _c("Alt", "title"), _c("CreatedAt", "time"), _c("CreatedBy", "short", True),
+        ],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId_CreatedAt", "cols": ["SiteId", "CreatedAt"]}],
+    },
+    "SiteVersions": {
+        "cols": [
+            _c("Id", "key"), _c("SiteId", "key"), _c("Number", "int"), _c("CreatedAt", "time"), _c("CreatedBy", "short", True),
+            _c("EngineVersion", "key"), _c("Routes", "long"), _c("FileCount", "int"), _c("Note", "title"),
+        ],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId_Number", "cols": ["SiteId", "Number"], "unique": True}],
+    },
+    "SiteVersionFiles": {
+        "cols": [_c("VersionId", "key"), _c("Path", "path", False, True), _c("ContentType", "key"), _c("Status", "int"), _c("Content", "long"), _c("ETag", "key")],
+        "pk": ["VersionId", "Path"],
+    },
+    "SiteRedirects": {
+        "cols": [_c("Id", "key"), _c("SiteId", "key"), _c("FromPath", "path", False, True), _c("ToPath", "url"), _c("Auto", "int"), _c("CreatedAt", "time")],
+        "pk": ["Id"],
+        "indexes": [{"name": "SiteId_FromPath", "cols": ["SiteId", "FromPath"], "unique": True}],
+    },
+}
+
+
+def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
+    """``{base: table name}`` for every table of the plugin."""
+    options = QdTableNameOptions(table_prefix=table_prefix, tables=dict(tables or {}), schema=schema)
+    return {base: qd_table_name(base, options) for base in SITE_TABLES}
+
+
+def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> CodeSource:
+    """The plugin's tables as migrations (source ``qd-site``)."""
+
+    async def up(db: QdSqlSession) -> None:
+        d = db.dialect
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        for base in SITE_TABLES:
+            table = names[base]
+            if await table_exists(db, table, schema):
+                continue
+            spec = SPECS[base]
+            qt = quote_table(d, table, schema)
+            columns = [
+                f"{q(name)} {_case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]} {'NULL' if nullable else 'NOT NULL'}"
+                for name, kind, nullable, cs in spec["cols"]
+            ]
+            pk = f"CONSTRAINT {q('PK_' + table)} PRIMARY KEY ({', '.join(q(k) for k in spec['pk'])})"
+            await db.exec(f"CREATE TABLE {qt} ({', '.join(columns + [pk])})")
+            for index in spec.get("indexes", []):
+                unique = index.get("unique", False)
+                await db.exec(
+                    f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(('UX' if unique else 'IX') + '_' + table + '_' + index['name'])} "
+                    f"ON {qt} ({', '.join(q(c) for c in index['cols'])})"
+                )
+
+    async def down(db: QdSqlSession) -> None:
+        for base in reversed(SITE_TABLES):
+            if await table_exists(db, names[base], schema):
+                await db.exec(f"DROP TABLE {quote_table(db.dialect, names[base], schema)}")
+
+    return code_source(SITE_MIGRATION_SOURCE, [QdMigration("1", "site tables", up, down)]).owning(names.values())
