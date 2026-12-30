@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-cache-redis"
-version = "3.1.1"
+version = "3.2.0"
 description = "Redis as the cache of Qodalis CLI servers: every copy sees the same entries, with a two-level mode (memory in front, Redis behind)"
 readme = "README.md"
 license = "MIT"
