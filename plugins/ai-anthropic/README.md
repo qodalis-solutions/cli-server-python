@@ -47,7 +47,7 @@ removed from every message. A stop of the turn ends the call at once, also while
 Every request goes from the server to the base URL of the connection (`https://api.anthropic.com` when empty) and nowhere else:
 
 - `POST /v1/messages`: the conversation (the person's messages, the assistant's, the **results of the tools**, attachments), the assistant's instructions (which name the server, its version and installed plugins, the person's name and language and the page they are on) and the definitions of the tools the person may use.
-- `GET /v1/models`: nothing but the key.
+- `GET /v1/models`: no conversation data, only the key and the `anthropic-version` header.
 - The key goes only in the `x-api-key` header of those requests. Secret values are redacted from tool results before they are sent.
 
 The person never talks to Anthropic directly: the Console and the terminal talk to the Qodalis server only. With a `baseUrl` of a gateway or proxy, that gateway sees the same data.

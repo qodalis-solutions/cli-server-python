@@ -89,8 +89,8 @@ The class of a call comes from the tool: its `classify` function when it has one
 classified per statement: a read when the statement only reads, a change or a destructive call otherwise.
 
 An approval is bound to the exact arguments (`argsHash`, a SHA-256 of the canonical JSON). The person may edit the arguments; the call then runs with the
-edited ones and the model is told. "Run, don't ask again for this in this conversation" adds the tool to the conversation's grants; it is offered only
-for cases 3 and 6 above (never for `destructive` calls, `alwaysAsk` tools or the shell). A tool tells how a call would act with a **preview** (output
+edited ones and the model is told. "Run, don't ask again for this in this conversation" adds the tool to the conversation's grants; it is offered
+for cases 3 and 6 above and never for `destructive` calls or the shell. A tool in `alwaysAsk` asks every time: "don't ask again" does not apply to it. A tool tells how a call would act with a **preview** (output
 blocks: text, table, key-value, code, diff, callout) that the person sees in the approval card. A preview is for the person only: it is never sent to the
 model. Approving and denying are audited (`ai.approval.approved`, `ai.approval.denied`); the action itself is audited by its feature, marked with
 `metadata.via: 'ai'` and the conversation id in `metadata.viaId`.
@@ -104,7 +104,7 @@ Built-in tools (all `read`): `tools_search`, `guide_search`, `guide_read` (the o
 
 **Shell.** The shell tools (`shell_run`, `shell_start`, `shell_read`, `shell_stop`) reach the assistant only when all three hold: the server has the shell
 on (`enableShell`, in the `users` or `anonymous` access mode), the person has `shell:execute`, and the setting `shell` is on. They are not on the MCP
-endpoint unless `mcp.shell` is set. `shell_run` takes an optional `timeoutSeconds` (any number above 0; default 60 seconds, capped by the shell's maximum duration).
+endpoint unless `QdMcpOptions(shell=True)` is set. `shell_run` takes an optional whole number `timeoutSeconds` (default 60 seconds, also when it is 0 or less; capped by the shell's maximum duration).
 
 ## What leaves the server
 
@@ -153,7 +153,7 @@ ai.register_provider(my_provider)  # type, title, connection_type, models(connec
 ```
 
 A provider only translates: it keeps no state, stores nothing and never calls a tool. The types (`AiChatRequest`, `AiChatEvent`, `AiModelInfo`,
-`AiProviderError`, ...) are exported by this package. `scripted_provider` (type `test`, connection type `ai-test`) answers from a script, for tests.
+`AiProviderError`, ...) are in `qodalis_server_ai.model`. `scripted_provider` (type `test`, connection type `ai-test`) in `qodalis_server_ai.testing` answers from a script, for tests.
 
 The data of a conversation is the same as the Node server's: both read each other's rows.
 

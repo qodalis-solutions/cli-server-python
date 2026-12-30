@@ -745,7 +745,7 @@ key-value, code, diff, callout). It is shown to the person in an approval card (
 client receives is unchanged.
 
 The shell has tools too (`shell_run`, `shell_start`, `shell_read`, `shell_stop`, permission `shell:execute`; `shell_run` takes an optional
-`timeoutSeconds`, default 60 seconds, capped by the shell's maximum duration; a fraction of a second is accepted here). They exist when the shell is on in
+`timeoutSeconds`, default 60 seconds, capped by the shell's maximum duration; a whole number). They exist when the shell is on in
 the `users` or `anonymous` access mode, and the MCP endpoint hides them unless `QdMcpOptions(shell=True)` (default `False`). The tool service the AI assistant
 uses has them whenever the shell allows them.
 
