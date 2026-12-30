@@ -15,6 +15,7 @@ import pytest
 from qodalis_server import QdServerOptions, create_qd_server
 from qodalis_server_cache_redis import plugin as cache_redis_entry
 from qodalis_server_content import plugin as content_entry
+from qodalis_server_site import plugin as site_entry
 from qodalis_server_data_explorer import plugin as data_explorer_entry
 from qodalis_server_databases import plugin as databases_entry
 from qodalis_server_events_database import plugin as events_database_entry
@@ -115,6 +116,7 @@ def status(cli: Any, name: str) -> str | None:
 SQL = [
     # id, provider, entry, optional, what an empty setting meant, the plugins that come first
     ("content", "content", content_entry, True, "none", [databases_entry, jobs_entry]),
+    ("site", "site", site_entry, True, "none", [databases_entry, jobs_entry]),
     ("messaging", "messaging", messaging_entry, True, "none", [databases_entry, jobs_entry]),
     ("jobs", "jobs-definitions", jobs_entry, True, "none", [databases_entry]),
     ("flows", "flows", flows_entry, True, "none", [databases_entry, jobs_entry]),

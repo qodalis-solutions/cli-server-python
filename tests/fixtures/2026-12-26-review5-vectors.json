@@ -44,6 +44,7 @@
       "secrets-aws",
       "secrets-azure",
       "secrets-hashicorp",
+      "site",
       "tasks",
       "users",
       "users-postgres",

@@ -35,6 +35,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/docker \
     && pip install --no-cache-dir ./plugins/jobs \
     && pip install --no-cache-dir ./plugins/content \
+    && pip install --no-cache-dir ./plugins/site \
     && pip install --no-cache-dir ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf \
     && pip install --no-cache-dir httpx \
     && pip install --no-cache-dir ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram \

@@ -475,6 +475,15 @@ def create_demo_server():  # noqa: ANN201
     )
     result.mount_plugin(content_plugin)
 
+    # Site plugin: a site builder (the Console's Site page, `site` commands, MCP tools); published sites are served by the server
+    # itself.  One site is seeded and published at /site.  In memory here: with a database use `.use_database(databases_plugin, "main")`.
+    # Python does not render pages: the Console builds with the site engine and uploads the files (the seed builds a tiny site itself).
+    from qodalis_server_site import QdSiteBuilder
+    from demo_site import seed_demo_site
+
+    site_plugin = QdSiteBuilder().use_jobs(jobs_plugin.scheduler).set_audit(users_plugin.audit_store).set_notifications(lambda: result.builder.notifications).build()
+    result.mount_plugin(site_plugin)
+
     # Messaging plugin: email, push and chat through providers (smtp, resend, fcm, telegram are separate packages, found by
     # themselves); here the development provider keeps every message in the capture inbox (Console: Messaging).  In memory:
     # with a database use `.use_database(databases_plugin, "main")`.
@@ -601,6 +610,8 @@ def create_demo_server():  # noqa: ANN201
         await seed_demo_tasks(tasks_plugin, SYSTEM_CALLER)
         await seed_demo_flow(flows_plugin, tasks_plugin, users_plugin)
         await content_plugin.start()
+        await site_plugin.start()
+        await seed_demo_site(site_plugin.service)
         await messaging_plugin.start()
         await reports_plugin.start()
         try:

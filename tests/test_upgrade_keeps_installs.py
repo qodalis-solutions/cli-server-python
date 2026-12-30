@@ -26,6 +26,7 @@ from qodalis_server.secrets.secret_stores import JsonFileSecretStore
 from qodalis_server.server_plugins.qd_server_plugins import server_existed_before
 from qodalis_server_cache_redis import plugin as cache_redis_entry
 from qodalis_server_content import plugin as content_entry
+from qodalis_server_site import plugin as site_entry
 from qodalis_server_data_explorer import plugin as data_explorer_entry
 from qodalis_server_data_explorer_sql import plugin as data_explorer_sql_entry
 from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
@@ -161,6 +162,7 @@ class Broker:
 # id, provider, key, entry, the plugins that come first, what nothing configured meant ("none" or "main")
 SQL = [
     ("content", "content", "database", content_entry, [databases_entry, jobs_entry], "none"),
+    ("site", "site", "database", site_entry, [databases_entry, jobs_entry], "none"),
     ("messaging", "messaging", "database", messaging_entry, [databases_entry, jobs_entry], "none"),
     ("jobs", "jobs-definitions", "database", jobs_entry, [databases_entry], "none"),
     ("flows", "flows", "database", flows_entry, [databases_entry, jobs_entry], "none"),
@@ -530,7 +532,7 @@ async def test_the_connections_choice_provider_offers_none_with_the_label_of_the
 
 
 def test_every_plugin_that_takes_a_connection_offers_none_with_its_own_wording():
-    for entry in (content_entry, messaging_entry, flows_entry, jobs_entry, reports_entry, tasks_entry, events_database_entry, data_explorer_entry,
+    for entry in (content_entry, site_entry, messaging_entry, flows_entry, jobs_entry, reports_entry, tasks_entry, events_database_entry, data_explorer_entry,
                   events_rabbitmq_entry, cache_redis_entry, databases_entry):
         connection_settings = [s for s in entry.settings() if s.type == "connection"]
         assert connection_settings

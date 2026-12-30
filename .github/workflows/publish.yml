@@ -29,6 +29,7 @@ jobs:
           pip install ./plugins/docker
           pip install ./plugins/jobs
           pip install ./plugins/content
+          pip install ./plugins/site
           pip install ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf
           pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
           pip install ./plugins/flows
@@ -153,6 +154,24 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           packages-dir: dist-plugin-content/
+          skip-existing: true
+          verbose: true
+          attestations: false
+
+      # The wheel embeds the Console's Site page from the npm package @qodalis/console-module-site
+      - name: Build site plugin
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/site @qodalis/console-module-site
+          python plugins/site/scripts/copy_console.py
+          test -f plugins/site/qodalis_server_site/console/extension.js
+          python -m build plugins/site/ --outdir dist-plugin-site/
+          python -m zipfile -l dist-plugin-site/*.whl | grep -q "qodalis_server_site/console/extension.js"
+
+      - name: Publish site plugin to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_TOKEN }}
+          packages-dir: dist-plugin-site/
           skip-existing: true
           verbose: true
           attestations: false
