@@ -18,7 +18,7 @@ from .regions import scan_regions
 from .service import SiteService
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
-SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; style-src 'self'; "
+SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; "
             "frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'")
 
 _SURROGATES = re.compile("[\ud800-\udfff]")

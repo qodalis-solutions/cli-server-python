@@ -21,7 +21,7 @@ from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
 from .bundle import canonical_json
 from .data import SiteData, SiteDataOptions, explorer_of, sources_of
 from .documents import load_catalog
-from .engine import ENGINE, default_theme, engine_version, template_document, validate_theme
+from .engine import ENGINE, default_theme, engine_version, template_document
 from .media_files import MediaFiles
 from .media_type import MEDIA_TYPES
 from .model import (
@@ -29,13 +29,15 @@ from .model import (
     new_id, snapshot_of,
 )
 from .store import SiteStore
+from .theme import validate_theme
+from .documents import validate_chrome
 
 Json = dict[str, Any]
 
 ROUTING_TTL_SECONDS = 5.0
 ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections")
 DESIGN_FIELDS = ("name", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId",
-                 "footerMenuId", "footerText", "theme")
+                 "footerMenuId", "footerText", "theme", "header", "footer")
 #: FROZEN (never rename): the prefix of the hash that identifies a visitor's address in stored submissions; a changed
 #: byte makes every stored hash unmatched.
 SITE_IP_HASH_PREFIX = "qd-site:"
@@ -222,6 +224,11 @@ class SiteServiceBase:
             if entry[1] == 0 and self._locks.get(key) is entry:
                 del self._locks[key]  # the last holder is done: no entry per form and address forever
 
+    def _lock_site(self, site_id: str):
+        """The lock of every write that can break a reference of the site's documents (pages, parts, the theme, header and
+        footer, menus, media delete, form delete): ``async with self._lock_site(id):``.  In process, not re-entrant."""
+        return self.locked(f"pages:{site_id}")
+
     def invalidate_routing(self) -> None:
         """Forgets the routing table (every write, and the event of another copy)."""
         self._routing = None
@@ -308,7 +315,8 @@ class SiteServiceBase:
             "language": s["language"], "title": s["title"], "description": s["description"],
             "logoMediaId": s["logoMediaId"], "faviconMediaId": s["faviconMediaId"], "headerMenuId": s["headerMenuId"],
             "footerMenuId": s["footerMenuId"], "footerText": s["footerText"], "indexable": s["indexable"],
-            "theme": s["theme"], "homePageId": s["homePageId"], "dataCollections": s["dataCollections"],
+            "theme": s["theme"], "homePageId": s["homePageId"], "header": s["header"], "footer": s["footer"],
+            "dataCollections": s["dataCollections"],
             "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
@@ -375,10 +383,13 @@ class SiteServiceBase:
             if not other["hosts"] or not hosts or any(h in hosts for h in other["hosts"]):
                 raise SiteError("another site already has this address (path prefix and hosts)", 409, "pathPrefix", "address_taken")
 
-    def _read_theme(self, body: Json) -> Optional[Json]:
+    async def _read_theme(self, body: Json, site_id: Optional[str] = None) -> Optional[Json]:
+        """The theme of a request, validated with the engine; a custom font must be a ``font/woff2`` upload of the site
+        (``unknown_media`` otherwise)."""
         if body.get("theme") is None:
             return None
-        errors = validate_theme(body["theme"])
+        fonts = [m["id"] for m in await self.store.all_media(site_id) if m["contentType"] == "font/woff2"] if site_id else []
+        errors = validate_theme(body["theme"], fonts)
         if errors:
             raise SiteError("the theme is not valid", 400, "theme", "invalid_theme", {"errors": errors})
         return body["theme"]
@@ -408,7 +419,7 @@ class SiteServiceBase:
         description = v.text(body, "description", 500) or ""
         indexable = v.boolean(body, "indexable")
         indexable = True if indexable is None else indexable
-        theme = self._read_theme(body) or default_theme()
+        theme = await self._read_theme(body) or default_theme()
         now = self.iso()
         async with self.locked("addresses"):
             await self._check_address(None, path_prefix, hosts)
@@ -417,14 +428,14 @@ class SiteServiceBase:
                 "id": home_id, "siteId": site_id, "parentId": "", "slug": "", "title": name, "position": 0,
                 "layout": "default", "document": template_document("blank"), "seoTitle": "", "seoDescription": "",
                 "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
-                "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
+                "header": "default", "footer": "default", "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
                 "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
             }
             site = {
                 "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
                 "language": language, "title": title, "description": description, "logoMediaId": None,
                 "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
-                "indexable": indexable, "theme": theme, "homePageId": home_id, "dataCollections": [], "activeVersionId": None, "revision": 1,
+                "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "activeVersionId": None, "revision": 1,
                 "createdAt": now, "updatedAt": now,
             }
             await self.store.save_site(site, create=True)
@@ -437,69 +448,101 @@ class SiteServiceBase:
     async def update_site(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
-        site = await self.require_site(site_id)
-        nxt = copy.deepcopy(site)
-        touched: list[str] = []
-
-        def set_(key: str, value: Any) -> None:
-            if value is None:
-                return
-            if canonical_json(value) != canonical_json(site[key]) and key not in touched:
-                touched.append(key)
-            nxt[key] = value
-
-        name = v.text(body, "name", 200, required="name" in body)
-        set_("name", name)
-        set_("pathPrefix", self._read_prefix(body))
-        set_("hosts", self._read_hosts(body))
-        set_("baseUrl", self._read_base_url(body))
-        set_("language", v.language(v.text(body, "language", 35)))
-        set_("title", v.text(body, "title", 200, required="title" in body))
-        set_("description", v.text(body, "description", 500))
-        set_("footerText", v.text(body, "footerText", 2000, keep_whitespace=True))
-        set_("indexable", v.boolean(body, "indexable"))
-        set_("theme", self._read_theme(body))
-        set_("dataCollections", self._read_data_collections(body))
-        for key in ("logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId"):
+        first = await self.require_site(site_id)
+        # The permission of every field the request changes comes first, before anything is parsed or looked up (403 before 400)
+        nullable = ("header", "footer", "logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId")
+        for key in (*ADMIN_FIELDS, *DESIGN_FIELDS):
             if key not in body:
                 continue
-            if body[key] is not None and not isinstance(body[key], str):
-                raise SiteError(f"{key} must be an id or null", 400, key)
-            value = body[key] or None
-            if canonical_json(value) != canonical_json(site[key]) and key not in touched:
-                touched.append(key)
-            nxt[key] = value
-        # The permission is checked per changed field: the address and indexing need site:admin, everything else site:design
-        for key in touched:
-            if key in ADMIN_FIELDS:
-                self.require_field(caller, SitePermissions.ADMIN, key)
-            elif key in DESIGN_FIELDS:
-                self.require_field(caller, SitePermissions.DESIGN, key)
-        if "logoMediaId" in touched or "faviconMediaId" in touched:
-            media = {m["id"]: m for m in await self.store.all_media(site["id"])}
-            for key in ("logoMediaId", "faviconMediaId"):
-                media_id = nxt[key]
-                if media_id and not (media.get(media_id) or {}).get("contentType", "").startswith("image/"):
-                    raise SiteError(f"{key} must be an image of this site", 400, key, "unknown_media")
-        for key in ("headerMenuId", "footerMenuId"):
-            if key in touched and nxt[key]:
-                menu = await self.store.get_menu(nxt[key])
-                if (menu or {}).get("siteId") != site["id"]:
-                    raise SiteError(f"{key} must be a menu of this site", 400, key, "unknown_menu")
-        expected = v.integer(body, "revision", 1, 2_000_000_000) if "revision" in body else None
-        if expected is not None and expected != site["revision"]:
-            raise SiteError("the site was changed by someone else", 409, "revision", "conflict")
-        if not touched:
-            return await self._site_json(site)
-        nxt["revision"] = site["revision"] + 1
-        nxt["updatedAt"] = self.iso()
-        async with self.locked("addresses"):
-            if "pathPrefix" in touched or "hosts" in touched:
-                await self._check_address(site["id"], nxt["pathPrefix"], nxt["hosts"])
-            try:
-                await self.store.save_site(nxt, create=False, expected_revision=site["revision"])
-            except RevisionConflictError:
-                raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
+            raw = body[key]
+            if raw is None and key not in nullable:
+                continue
+            if isinstance(raw, str) and raw == "" and key in nullable:
+                raw = None
+            if canonical_json(raw) == canonical_json(first.get(key)):
+                continue
+            self.require_field(caller, SitePermissions.ADMIN if key in ADMIN_FIELDS else SitePermissions.DESIGN, key)
+        async with self._lock_site(site_id):
+            site = await self.require_site(site_id)
+            nxt = copy.deepcopy(site)
+            touched: list[str] = []
+
+            def put(key: str, value: Any) -> None:
+                if canonical_json(value) != canonical_json(site[key]) and key not in touched:
+                    touched.append(key)
+                nxt[key] = value
+
+            def set_(key: str, value: Any) -> None:
+                if value is not None:
+                    put(key, value)
+
+            set_("name", v.text(body, "name", 200, required="name" in body))
+            set_("pathPrefix", self._read_prefix(body))
+            set_("hosts", self._read_hosts(body))
+            set_("baseUrl", self._read_base_url(body))
+            set_("language", v.language(v.text(body, "language", 35)))
+            set_("title", v.text(body, "title", 200, required="title" in body))
+            set_("description", v.text(body, "description", 500))
+            set_("footerText", v.text(body, "footerText", 2000, keep_whitespace=True))
+            set_("indexable", v.boolean(body, "indexable"))
+            set_("theme", await self._read_theme(body, site["id"]))
+            for key in ("header", "footer"):
+                if key not in body:
+                    continue
+                value = body[key]
+                if value is None or (isinstance(value, str) and value == ""):
+                    put(key, None)
+                elif isinstance(value, str):
+                    put(key, value)
+                else:
+                    raise SiteError(f"{key} must be a part id or null", 400, key, "invalid_type")
+            set_("dataCollections", self._read_data_collections(body))
+            for key in ("logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId"):
+                if key not in body:
+                    continue
+                if body[key] is not None and not isinstance(body[key], str):
+                    raise SiteError(f"{key} must be an id or null", 400, key)
+                put(key, body[key] or None)
+            # The permission again for what the parsed values changed
+            for key in touched:
+                if key in ADMIN_FIELDS:
+                    self.require_field(caller, SitePermissions.ADMIN, key)
+                elif key in DESIGN_FIELDS:
+                    self.require_field(caller, SitePermissions.DESIGN, key)
+            if "logoMediaId" in touched or "faviconMediaId" in touched:
+                media = {m["id"]: m for m in await self.store.all_media(site["id"])}
+                for key in ("logoMediaId", "faviconMediaId"):
+                    media_id = nxt[key]
+                    if media_id and not (media.get(media_id) or {}).get("contentType", "").startswith("image/"):
+                        raise SiteError(f"{key} must be an image of this site", 400, key, "unknown_media")
+            for key in ("header", "footer"):
+                if key not in touched or not nxt[key]:
+                    continue
+                errors = validate_chrome({key: nxt[key]}, await self._parts_map(site["id"]), site=True)
+                if errors:
+                    raise SiteError(errors[0]["message"], 400, key, errors[0]["code"])
+            for key in ("headerMenuId", "footerMenuId"):
+                if key in touched and nxt[key]:
+                    menu = await self.store.get_menu(nxt[key])
+                    if (menu or {}).get("siteId") != site["id"]:
+                        raise SiteError(f"{key} must be a menu of this site", 400, key, "unknown_menu")
+            # The revision is checked before the palette: a stale request is a conflict first
+            expected = v.integer(body, "revision", 1, 2_000_000_000) if "revision" in body else None
+            if expected is not None and expected != site["revision"]:
+                raise SiteError("the site was changed by someone else", 409, "revision", "conflict")
+            if "theme" in touched:
+                await self._check_palette_removal(site, nxt["theme"])
+            if not touched:
+                return await self._site_json(site)
+            nxt["revision"] = site["revision"] + 1
+            nxt["updatedAt"] = self.iso()
+            async with self.locked("addresses"):
+                if "pathPrefix" in touched or "hosts" in touched:
+                    await self._check_address(site["id"], nxt["pathPrefix"], nxt["hosts"])
+                try:
+                    await self.store.save_site(nxt, create=False, expected_revision=site["revision"])
+                except RevisionConflictError:
+                    raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
         return await self._site_json(nxt)

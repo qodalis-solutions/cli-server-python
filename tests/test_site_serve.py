@@ -8,7 +8,7 @@ import pytest
 
 from tests.site_helpers import Api, STORES, doc, fake_build_site, start_site
 
-CSP = ("default-src 'none'; img-src 'self' data: https:; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; "
+CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; "
        "form-action 'self'; base-uri 'none'; frame-ancestors 'self'")
 HOSTS = ["a.example.com", "b.example.com", "c.example.com"]
 

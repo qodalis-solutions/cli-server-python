@@ -5,10 +5,9 @@ plumbing of :class:`SiteServiceBase` and, from the other mixins, ``_paths_of`` (
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from . import inputs as v
-from .bundle import collect_refs
 from .data import FORMS_SOURCE, RESERVED_FORM_COLUMNS
 from .model import LIMITS, SUBMISSION_STATUSES, SiteError, SitePermissions, Record, new_id
 from .service_base import FIELD_NAME, FIELD_TYPES, ID_PATTERN, RESERVED_FIELD_NAMES, SiteCaller
@@ -113,47 +112,57 @@ class SiteMenusFormsMixin:
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)
         await self.require_site(site_id)
-        items = body.get("items")
-        menu = {"id": new_id(), "siteId": site_id, "name": v.text(body, "name", 100, required=True),
-                "items": await self._read_menu_items([] if items is None else items, site_id),
-                "updatedAt": self.iso()}
-        await self.store.save_menu(menu, create=True)
-        await self.audit("site.menu.create", caller, f"menu:{menu['id']}", f'Menu "{menu["name"]}" created',
-                         {"siteId": site_id})
-        return self._menu_json(menu)
+        async with self._lock_site(site_id):
+            items = body.get("items")
+            menu = {"id": new_id(), "siteId": site_id, "name": v.text(body, "name", 100, required=True),
+                    "items": await self._read_menu_items([] if items is None else items, site_id),
+                    "updatedAt": self.iso()}
+            await self.store.save_menu(menu, create=True)
+            await self.audit("site.menu.create", caller, f"menu:{menu['id']}", f'Menu "{menu["name"]}" created',
+                             {"siteId": site_id})
+            return self._menu_json(menu)
 
     async def update_menu(self, menu_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)
-        current = await self._require_menu(menu_id)
-        site = await self.require_site(current["siteId"])
-        # A menu in use is part of the site's design
-        if site["headerMenuId"] == menu_id or site["footerMenuId"] == menu_id:
+        first = await self._require_menu(menu_id)
+        site0 = await self.require_site(first["siteId"])
+        # A menu the site's design uses (header or footer menu, a menu block of a header or footer part) is design
+        if await self._menu_is_design(site0, menu_id):
             self.require(caller, SitePermissions.DESIGN)
-        menu = {
-            **current,
-            "name": v.text(body, "name", 100, required="name" in body) or current["name"],
-            "items": current["items"] if "items" not in body
-            else await self._read_menu_items(body["items"], current["siteId"]),
-            "updatedAt": self.iso(),
-        }
-        await self.store.save_menu(menu, create=False)
-        await self.audit("site.menu.update", caller, f"menu:{menu_id}", f'Menu "{menu["name"]}" changed',
-                         {"siteId": site["id"]})
-        return self._menu_json(menu)
+        async with self._lock_site(site0["id"]):
+            current = await self._require_menu(menu_id)
+            menu = {
+                **current,
+                "name": v.text(body, "name", 100, required="name" in body) or current["name"],
+                "items": current["items"] if "items" not in body
+                else await self._read_menu_items(body["items"], current["siteId"]),
+                "updatedAt": self.iso(),
+            }
+            await self.store.save_menu(menu, create=False)
+            await self.audit("site.menu.update", caller, f"menu:{menu_id}", f'Menu "{menu["name"]}" changed',
+                             {"siteId": site0["id"]})
+            return self._menu_json(menu)
 
     async def delete_menu(self, menu_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.EDIT)
-        menu = await self._require_menu(menu_id)
-        site = await self.require_site(menu["siteId"])
-        fields = [f for f in ("headerMenuId", "footerMenuId") if site[f] == menu_id]
-        if fields:
-            raise SiteError("the menu is in use by the site", 409, None, "in_use",
-                            {"usage": {"pages": [], "siteFields": fields}})
-        await self.store.delete_menu(menu_id)
-        await self.audit("site.menu.delete", caller, f"menu:{menu_id}", f'Menu "{menu["name"]}" deleted',
-                         {"siteId": site["id"]})
+        first = await self._require_menu(menu_id)
+        site0 = await self.require_site(first["siteId"])
+        if await self._menu_is_design(site0, menu_id):
+            self.require(caller, SitePermissions.DESIGN)
+        async with self._lock_site(site0["id"]):
+            menu = await self._require_menu(menu_id)
+            site = await self.require_site(menu["siteId"])
+            # A ``menu`` block of a page or a part names its menu too
+            usage = await self._usage_of(
+                site["id"], lambda refs, og: menu_id in refs["menus"],
+                [(f, menu_id) for f in ("headerMenuId", "footerMenuId") if site[f] == menu_id])
+            if usage["pages"] or usage["parts"] or usage["siteFields"]:
+                raise SiteError("the menu is in use", 409, None, "in_use", {"usage": usage})
+            await self.store.delete_menu(menu_id)
+            await self.audit("site.menu.delete", caller, f"menu:{menu_id}", f'Menu "{menu["name"]}" deleted',
+                             {"siteId": site["id"]})
 
     # ------------------------------------------------------------ forms
 
@@ -290,41 +299,17 @@ class SiteMenusFormsMixin:
 
     async def delete_form(self, form_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.EDIT)
-        form = await self._require_form(form_id)
-        usage = await self._usage_of(form["siteId"], lambda refs, og: form_id in refs["forms"])
-        if usage["pages"]:
-            raise SiteError("the form is used by a page", 409, None, "in_use", {"usage": usage})
-        await self.store.delete_form(form_id)
-        if form["publicFields"]:
-            await self._data_changed(FORMS_SOURCE)
-        await self.audit("site.form.delete", caller, f"form:{form_id}", f'Form "{form["name"]}" deleted',
-                         {"siteId": form["siteId"]})
-
-    # ------------------------------------------------------------ usage
-
-    async def _usage_of(self, site_id: str, matches: Callable[[dict, Optional[str]], bool],
-                        site_fields: Optional[list[tuple[str, Optional[str]]]] = None) -> Json:
-        """The pages whose current or published revision matches, and (``siteFields``) where the site itself points."""
-        pages = await self.store.list_pages(site_id)
-        paths = self._paths_of(pages)
-        used: list[Json] = []
-        for p in pages:
-            docs = [(p["document"], p["seoOgImageMediaId"])]
-            if p["publishedRevision"] is not None and p["publishedRevision"] != p["revision"]:
-                r = await self.store.get_revision(p["id"], p["publishedRevision"])
-                if r:
-                    docs.append((r["snapshot"]["document"], r["snapshot"]["seo"]["ogImageMediaId"]))
-            if any(matches(collect_refs(document), og) for document, og in docs):
-                used.append({"id": p["id"], "title": p["title"], "path": paths.get(p["id"], "/")})
-        return {"pages": used, "siteFields": [name for name, value in (site_fields or []) if value is not None]}
-
-    async def media_usage(self, media_id: str) -> Json:
-        media = await self._require_media(media_id)
-        site = await self.require_site(media["siteId"])
-        return await self._usage_of(
-            media["siteId"], lambda refs, og: media_id in refs["media"] or og == media_id,
-            [("logoMediaId", media_id if site["logoMediaId"] == media_id else None),
-             ("faviconMediaId", media_id if site["faviconMediaId"] == media_id else None)])
+        first = await self._require_form(form_id)
+        async with self._lock_site(first["siteId"]):
+            form = await self._require_form(form_id)
+            usage = await self._usage_of(form["siteId"], lambda refs, og: form_id in refs["forms"])
+            if usage["pages"] or usage["parts"]:
+                raise SiteError("the form is used by a page or a part", 409, None, "in_use", {"usage": usage})
+            await self.store.delete_form(form_id)
+            if form["publicFields"]:
+                await self._data_changed(FORMS_SOURCE)
+            await self.audit("site.form.delete", caller, f"form:{form_id}", f'Form "{form["name"]}" deleted',
+                             {"siteId": form["siteId"]})
 
     # ------------------------------------------------------------ submissions
 

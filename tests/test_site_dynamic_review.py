@@ -424,7 +424,7 @@ async def test_12k_migration_step_2_can_run_again_after_a_part_way_failure():
     try:
         conn = sqlite_connection(raw)
         names = table_names()
-        one, two, _three = await site_migrations(names).load()
+        one, two, _three, _four = await site_migrations(names).load()
 
         async def columns(db, base="SitePages"):
             return [r["name"] for r in await db.query(f'PRAGMA table_info("{names[base]}")')]
@@ -444,7 +444,7 @@ async def test_12k_migration_step_2_can_run_again_after_a_part_way_failure():
         raw2 = sqlite3.connect(":memory:", check_same_thread=False)
         try:
             conn2 = sqlite_connection(raw2)
-            one2, two2, _three2 = await site_migrations(names).load()
+            one2, two2, _three2, _four2 = await site_migrations(names).load()
             async with conn2.session() as db:
                 await one2.up(db)
                 await db.exec(f'INSERT INTO "{names["SiteSites"]}" ("Id","Name","PathPrefix","Hosts","BaseUrl","Language","Title","Description","FooterText","Indexable","Theme","HomePageId","Revision","CreatedAt","UpdatedAt") '

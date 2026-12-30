@@ -1,7 +1,7 @@
 """The site service's media, redirects and public form posts (the Node plugin's ``service.ts``, sections ``media``,
 ``redirects`` and ``public form posts``).  A mixin of :class:`qodalis_server_site.service.SiteService`.
 
-Cross-mixin: ``media_usage`` (menus and forms mixin).  The rest comes from :class:`SiteServiceBase`."""
+Cross-mixin: ``media_usage`` (parts mixin).  The rest comes from :class:`SiteServiceBase`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from . import inputs as v
-from .media_type import MEDIA_TYPES, safe_file_name, sniff_media_type
+from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, WOFF2, safe_file_name, sniff_media_type
 from .model import LIMITS, SiteError, SitePermissions, SITE_PUBLIC_PREFIX, StoreConflictError, new_id, to_iso
 from .service_base import BLOCK_ID, BUILD_PATH, ID_PATTERN, SITE_IP_HASH_PREFIX, SiteCaller, actor_name
 
@@ -87,6 +87,8 @@ class SiteMediaMixin:
         media_type = sniff_media_type(buffer)
         if not media_type:
             raise SiteError(f"the file is not one of: {', '.join(MEDIA_TYPES)}", 415, "file", "unsupported_type")
+        if media_type is WOFF2 and len(buffer) > MAX_FONT_BYTES:
+            raise SiteError("a font is at most 2 MB", 413, "file", "too_large")
         raw_alt = fields.get("alt")
         alt = raw_alt.replace("\x00", "").strip() if isinstance(raw_alt, str) else ""
         if len(alt) > 500:
@@ -147,17 +149,19 @@ class SiteMediaMixin:
 
     async def delete_media(self, media_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.EDIT)
-        media = await self._require_media(media_id)
-        usage = await self.media_usage(media_id)
-        if usage["pages"] or usage["siteFields"]:
-            raise SiteError("the file is in use", 409, None, "in_use", {"usage": usage})
-        await self.store.delete_media(media_id)
-        try:
-            await self.files.delete(media_id)
-        except Exception:  # noqa: BLE001
-            pass
-        await self.audit("site.media.delete", caller, f"media:{media_id}", f'File "{media["fileName"]}" deleted',
-                         {"siteId": media["siteId"]})
+        first = await self._require_media(media_id)
+        async with self._lock_site(first["siteId"]):
+            media = await self._require_media(media_id)
+            usage = await self.media_usage(media_id)
+            if usage["pages"] or usage["parts"] or usage["siteFields"]:
+                raise SiteError("the file is in use", 409, None, "in_use", {"usage": usage})
+            await self.store.delete_media(media_id)
+            try:
+                await self.files.delete(media_id)
+            except Exception:  # noqa: BLE001
+                pass
+            await self.audit("site.media.delete", caller, f"media:{media_id}", f'File "{media["fileName"]}" deleted',
+                             {"siteId": media["siteId"]})
 
     async def media_file(self, media_id: str) -> Optional[Json]:
         """The record and bytes of an upload for the public route: ``{'media', 'bytes'}`` or None."""

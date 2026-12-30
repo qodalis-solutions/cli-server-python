@@ -269,6 +269,43 @@ def create_site_router(service: SiteService) -> APIRouter:
         await service.delete_menu(menu_id, caller_of(request))
         return no_content()
 
+    # Parts: headers, footers, shared sections, snippets and templates
+    @router.get("/sites/{site_id}/parts")
+    @guarded
+    async def list_parts(site_id: str, request: Request) -> Any:
+        return ok(await service.list_parts(site_id, q(request)))
+
+    @router.post("/sites/{site_id}/parts")
+    @guarded
+    async def create_part(site_id: str, request: Request) -> Any:
+        return ok(await service.create_part(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/parts/{part_id}")
+    @guarded
+    async def get_part(part_id: str) -> Any:
+        return ok(await service.get_part(part_id))
+
+    @router.put("/parts/{part_id}")
+    @guarded
+    async def update_part(part_id: str, request: Request) -> Any:
+        return ok(await service.update_part(part_id, await json_body(request), caller_of(request)))
+
+    @router.post("/parts/{part_id}/duplicate")
+    @guarded
+    async def duplicate_part(part_id: str, request: Request) -> Any:
+        return ok(await service.duplicate_part(part_id, caller_of(request)), 201)
+
+    @router.get("/parts/{part_id}/usage")
+    @guarded
+    async def part_usage(part_id: str) -> Any:
+        return ok(await service.part_usage(part_id))
+
+    @router.delete("/parts/{part_id}")
+    @guarded
+    async def delete_part(part_id: str, request: Request) -> Any:
+        await service.delete_part(part_id, caller_of(request))
+        return no_content()
+
     # Dynamic data: what a site may show, a preview of its rows, and the data sets (query-backed collections)
     @router.get("/sites/{site_id}/data/collections")
     @guarded

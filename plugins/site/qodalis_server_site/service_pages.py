@@ -8,12 +8,13 @@ import copy
 from typing import Any, Callable, Optional
 
 from . import inputs as v
-from .documents import load_catalog, normalize_document, validate_document
+from .documents import load_catalog, normalize_document, validate_chrome, validate_document
 from .engine import template_document, templates
 from .model import (
     LIMITS, PAGE_LAYOUTS, RESERVED_ROOT_SLUGS, Record, RevisionConflictError, SiteError, SitePermissions,
     StoreConflictError, join_path, new_id, snapshot_of, state_of,
 )
+from .names import copy_name
 from .service_base import SiteCaller, actor_name, item_address
 from .slug import SLUG_PATTERN, slugify, unique_slug
 
@@ -105,7 +106,8 @@ class SitePagesMixin:
     def _page_json(self, p: Record, path: str, child_count: int) -> Json:
         return {
             **self._summary(p, path, child_count),
-            "document": p["document"],
+            "document": normalize_document(p["document"], load_catalog()),
+            "header": p["header"], "footer": p["footer"],
             "seo": {"title": p["seoTitle"], "description": p["seoDescription"], "ogImageMediaId": p["seoOgImageMediaId"],
                     "canonicalUrl": p["seoCanonicalUrl"], "noindex": p["seoNoindex"]},
             "inSitemap": p["inSitemap"], "revision": p["revision"], "publishedRevision": p["publishedRevision"],
@@ -189,12 +191,36 @@ class SitePagesMixin:
         forms = await self.store.list_forms(site_id)  # type: ignore[attr-defined]
         pages = await self.store.list_pages(site_id)  # type: ignore[attr-defined]
         site = await self.store.get_site(site_id)  # type: ignore[attr-defined]
+        menus = await self.store.list_menus(site_id)  # type: ignore[attr-defined]
+        parts = await self._parts_map(site_id)
         collections = await self.data.bundle_collections(site) if site else {}  # type: ignore[attr-defined]
         item_pages = {p["id"]: p["itemCollection"] for p in pages if p["kind"] == "item" and p["itemCollection"]}
+        palette = ((site or {}).get("theme") or {}).get("palette")
+        palette_ids = [c["id"] for c in palette if isinstance(c, dict) and "id" in c] if isinstance(palette, list) else []
         return {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages], "collections": collections, "itemPages": item_pages}
+                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus], "parts": parts,
+                "paletteIds": palette_ids, "collections": collections, "itemPages": item_pages}
 
-    async def _check_document(self, site_id: str, value: Any, page: Optional[Json] = None) -> Json:
+    async def _read_page_chrome(self, site_id: str, body: Json, current: Json) -> Json:
+        """``header`` / ``footer`` of a page request (``default``, ``none``, a part id; null and '' are ``default``); absent: the
+        current value."""
+        out = {"header": current["header"], "footer": current["footer"]}
+        given: Json = {}
+        for key in ("header", "footer"):
+            if key not in body:
+                continue
+            value = "default" if body[key] is None or body[key] == "" else body[key]
+            given[key] = value
+            if isinstance(value, str):
+                out[key] = value
+        if given:
+            errors = validate_chrome(given, await self._parts_map(site_id))
+            if errors:
+                raise SiteError(errors[0]["message"], 400, errors[0]["path"] or "header", errors[0]["code"])
+        return out
+
+    async def _check_document(self, site_id: str, value: Any, page: Optional[Json] = None,
+                              part: Optional[str] = None) -> Json:
         """Normalizes a document and checks it against the catalogue and the site's own references (400
         ``invalid_document`` with ``errors``)."""
         if not isinstance(value, dict):
@@ -202,8 +228,12 @@ class SitePagesMixin:
                             {"errors": [{"path": "", "code": "invalid_document", "message": "document must be an object"}]})
         catalog = load_catalog()
         doc = normalize_document(value, catalog)
-        errors = validate_document(doc, catalog, await self._refs_of(site_id),
-                                   {"kind": page["kind"], "itemCollection": page["itemCollection"] or None} if page else None)
+        context: Json = {}
+        if page:
+            context.update({"kind": page["kind"], "itemCollection": page["itemCollection"] or None})
+        if part:
+            context["part"] = part
+        errors = validate_document(doc, catalog, await self._refs_of(site_id), context or None)
         if errors:
             raise SiteError("the document is not valid", 400, "document", "invalid_document", {"errors": errors})
         return doc
@@ -315,13 +345,14 @@ class SitePagesMixin:
                                                     "canonicalUrl": "", "noindex": False})
         in_sitemap = v.boolean(body, "inSitemap")
         in_sitemap = True if in_sitemap is None else in_sitemap
+        chrome = await self._read_page_chrome(site_id, body, {"header": "default", "footer": "default"})
         now = self.iso()  # type: ignore[attr-defined]
         page: Record = {
             "id": new_id(), "siteId": site_id, "parentId": parent_id, "slug": slug, "title": title,
             "position": max((p["position"] + 1 for p in siblings), default=0), "layout": layout, "document": document,
             "seoTitle": seo["title"], "seoDescription": seo["description"], "seoOgImageMediaId": seo["ogImageMediaId"],
             "seoCanonicalUrl": seo["canonicalUrl"], "seoNoindex": seo["noindex"], "inSitemap": in_sitemap,
-            "kind": kind, "itemCollection": item_collection, "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
+            "header": chrome["header"], "footer": chrome["footer"], "kind": kind, "itemCollection": item_collection, "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
             "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
         }
         await self._write_page(page, create=True, revision={
@@ -398,6 +429,9 @@ class SitePagesMixin:
         in_sitemap = v.boolean(body, "inSitemap")
         if in_sitemap is not None:
             nxt["inSitemap"] = in_sitemap
+        chrome = await self._read_page_chrome(site["id"], body, {"header": page["header"], "footer": page["footer"]})
+        nxt["header"] = chrome["header"]
+        nxt["footer"] = chrome["footer"]
         now = self.iso()  # type: ignore[attr-defined]
         nxt["revision"] = page["revision"] + 1
         nxt["updatedAt"] = now
@@ -415,17 +449,19 @@ class SitePagesMixin:
 
     async def delete_page(self, page_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
-        page, site = await self.require_page(page_id)  # type: ignore[attr-defined]
-        if page["id"] == site["homePageId"]:
-            raise SiteError("the home page cannot be deleted", 409, None, "home_page")
-        pages = await self.store.list_pages(site["id"])  # type: ignore[attr-defined]
-        if any(p["parentId"] == page_id for p in pages):
-            raise SiteError("the page has child pages; move or delete them first", 409, None, "has_children")
-        if page["status"] == "published":
-            raise SiteError("the page is published; unpublish it first", 409, None, "published")
-        await self.store.delete_page(page_id)  # type: ignore[attr-defined]
-        await self.audit("site.page.delete", caller, f"page:{page_id}", f'Page "{page["title"]}" deleted',  # type: ignore[attr-defined]
-                         {"siteId": site["id"], "pageId": page_id})
+        _, first_site = await self.require_page(page_id)  # type: ignore[attr-defined]
+        async with self.locked(f"pages:{first_site['id']}"):  # type: ignore[attr-defined]
+            page, site = await self.require_page(page_id)  # type: ignore[attr-defined]
+            if page["id"] == site["homePageId"]:
+                raise SiteError("the home page cannot be deleted", 409, None, "home_page")
+            pages = await self.store.list_pages(site["id"])  # type: ignore[attr-defined]
+            if any(p["parentId"] == page_id for p in pages):
+                raise SiteError("the page has child pages; move or delete them first", 409, None, "has_children")
+            if page["status"] == "published":
+                raise SiteError("the page is published; unpublish it first", 409, None, "published")
+            await self.store.delete_page(page_id)  # type: ignore[attr-defined]
+            await self.audit("site.page.delete", caller, f"page:{page_id}", f'Page "{page["title"]}" deleted',  # type: ignore[attr-defined]
+                             {"siteId": site["id"], "pageId": page_id})
 
     async def move_page(self, page_id: str, body: Any, caller: SiteCaller) -> Json:
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
@@ -514,7 +550,7 @@ class SitePagesMixin:
         slug = await unique_slug(page["slug"], lambda s: any(p["slug"] == s for p in siblings))
         now = self.iso()  # type: ignore[attr-defined]
         dup: Record = {
-            **copy.deepcopy(page), "id": new_id(), "slug": slug, "title": f"{page['title']} (copy)"[:200],
+            **copy.deepcopy(page), "id": new_id(), "slug": slug, "title": copy_name(page["title"], [], 200),
             "position": max((p["position"] + 1 for p in siblings), default=0), "status": "draft",
             "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now, "updatedAt": now,
             "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
@@ -541,8 +577,12 @@ class SitePagesMixin:
         r = await self.store.get_revision(page_id, revision)  # type: ignore[attr-defined]
         if not r:
             raise SiteError("revision not found", 404)
+        # An old snapshot has no header and footer (``default``) and may hold a document of before normalization: both are answered
+        # in today's shape (the stored snapshot is never rewritten)
+        snap = r["snapshot"]
         return {"revision": r["revision"], "createdAt": r["createdAt"], "createdBy": r["createdBy"],
-                "snapshot": r["snapshot"]}
+                "snapshot": {**snap, "document": normalize_document(snap["document"], load_catalog()),
+                             "header": snap.get("header") or "default", "footer": snap.get("footer") or "default"}}
 
     async def restore_revision(self, page_id: str, revision: int, caller: SiteCaller) -> Json:
         """A restore is an update from the snapshot (a new revision)."""
@@ -554,4 +594,5 @@ class SitePagesMixin:
         s = r["snapshot"]
         return await self.update_page(page_id, {
             "revision": page["revision"], "title": s["title"], "slug": s["slug"], "layout": s["layout"],
-            "document": s["document"], "seo": s["seo"], "inSitemap": s["inSitemap"]}, caller, "restore")
+            "document": s["document"], "seo": s["seo"], "inSitemap": s["inSitemap"],
+            "header": s.get("header") or "default", "footer": s.get("footer") or "default"}, caller, "restore")

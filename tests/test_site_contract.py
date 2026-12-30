@@ -10,7 +10,7 @@ import pytest
 from qodalis_server_site.model import LIMITS, PAGE_LAYOUTS, RESERVED_ROOT_SLUGS, SUBMISSION_STATUSES
 from tests.site_helpers import ADMIN, PNG, PUBLIC, STORES, Api, doc, fake_build_site, form_block, publish, publish_on_client, start_site, upload
 
-CSP = "default-src 'none'; img-src 'self' data: https:; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"
+CSP = "default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"
 ULID = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 DEMO = {"host": "demo.example.com"}
@@ -114,15 +114,15 @@ def test_3_json_shapes(started):
         return sorted(o.keys())
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
-        "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "hosts",
+        "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
         "homePageId", "id", "indexable", "language", "logoMediaId", "name", "pageCount", "pathPrefix", "revision", "theme", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
-        "childCount", "createdAt", "createdBy", "document", "id", "inSitemap", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
+        "childCount", "createdAt", "createdBy", "document", "footer", "header", "id", "inSitemap", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
         "revision", "seo", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     assert keys(full["seo"]) == sorted(["canonicalUrl", "description", "noindex", "ogImageMediaId", "title"])
-    assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId"])
+    assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId", "warnings"])
     assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
     assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
     assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
@@ -182,9 +182,9 @@ def test_4_the_stamp_and_both_paths(a):
     # the stamp is opaque here: same state, same stamp
     assert isinstance(stamp, str) and stamp
     assert a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()["stamp"] == stamp
-    assert sorted(bundle.keys()) == ["collections", "engine", "forms", "media", "menus", "pages", "site"]
-    assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
-    assert sorted(bundle["pages"][0].keys()) == ["document", "id", "inSitemap", "itemCollection", "kind", "layout", "path", "seo", "title", "updatedAt"]
+    assert sorted(bundle.keys()) == ["collections", "engine", "forms", "media", "menus", "pages", "parts", "site"]
+    assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
+    assert sorted(bundle["pages"][0].keys()) == ["document", "footer", "header", "id", "inSitemap", "itemCollection", "kind", "layout", "path", "seo", "title", "updatedAt"]
     built = fake_build_site(bundle)
     stale = a.post(f"/sites/{sid}/versions", {"stamp": "f" * 64, "publish": [home, page["id"]], "files": built["files"], "routes": built["routes"]})
     assert [stale.status_code, stale.json()["code"], stale.json()["field"]] == [409, "stale", "stamp"]
@@ -267,13 +267,13 @@ def test_4e_uses(a):
     page = a.page(sid, title="Uses", slug="uses", document={"version": 1, "blocks": [{"id": "i", "type": "image", "settings": {"image": media["id"]}}, form_block("f", form["id"])]})
     a.put(f"/sites/{sid}", {"logoMediaId": media["id"]})
     m = a.delete(f"/media/{media['id']}")
-    assert [m.status_code, m.json()["code"], m.json()["usage"]] == [409, "in_use", {"pages": [{"id": page["id"], "title": "Uses", "path": "/uses"}], "siteFields": ["logoMediaId"]}]
+    assert [m.status_code, m.json()["code"], m.json()["usage"]] == [409, "in_use", {"pages": [{"id": page["id"], "title": "Uses", "path": "/uses"}], "parts": [], "siteFields": ["logoMediaId"]}]
     f = a.delete(f"/forms/{form['id']}")
     assert [f.status_code, f.json()["code"], f.json()["usage"]["pages"]] == [409, "in_use", [{"id": page["id"], "title": "Uses", "path": "/uses"}]]
     menu = a.post(f"/sites/{sid}/menus", {"name": "M", "items": []}).json()
     a.put(f"/sites/{sid}", {"headerMenuId": menu["id"]})
     body = a.delete(f"/menus/{menu['id']}").json()
-    assert body["code"] == "in_use" and body["usage"] == {"pages": [], "siteFields": ["headerMenuId"]}
+    assert body["code"] == "in_use" and body["usage"] == {"pages": [], "parts": [], "siteFields": ["headerMenuId"]}
 
 
 # ------------------------------------------------------------------ 5. serving

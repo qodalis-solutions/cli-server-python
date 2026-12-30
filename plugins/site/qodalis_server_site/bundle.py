@@ -11,8 +11,9 @@ from .documents import load_catalog
 
 def collect_refs(doc: Any) -> dict[str, set]:
     """The media, form and page ids a document points at (by the catalogue's field types, also inside list rows):
-    ``{media, forms, pages}``."""
-    refs: dict[str, set] = {"media": set(), "forms": set(), "pages": set()}
+    ``{media, forms, pages, parts, menus, palettes}`` (part ids of ``part`` fields, menu ids of ``menu`` fields, colour ids of
+    ``palette:<id>`` style values)."""
+    refs: dict[str, set] = {"media": set(), "forms": set(), "pages": set(), "parts": set(), "menus": set(), "palettes": set()}
     by_type = {b["type"]: b for b in load_catalog()["blocks"]}
 
     def visit_value(field: dict, value: Any) -> None:
@@ -23,6 +24,10 @@ def collect_refs(doc: Any) -> dict[str, set]:
             refs["media"].add(value)
         elif kind == "form" and isinstance(value, str) and value:
             refs["forms"].add(value)
+        elif kind == "part" and isinstance(value, str) and value:
+            refs["parts"].add(value)
+        elif kind == "menu" and isinstance(value, str) and value:
+            refs["menus"].add(value)
         elif kind == "link" and isinstance(value, dict) and value.get("type") == "page" and isinstance(value.get("pageId"), str):
             refs["pages"].add(value["pageId"])
         elif kind == "list" and isinstance(value, list):
@@ -30,6 +35,21 @@ def collect_refs(doc: Any) -> dict[str, set]:
                 if isinstance(row, dict):
                     for f in field.get("itemFields", []):
                         visit_value(f, row.get(f["name"]))
+
+    def visit_style(style: Any) -> None:
+        # style = {base?, tablet?, mobile?} of enumerated values: backgroundImage is a media id, palette:<id> a colour of the theme
+        if not isinstance(style, dict):
+            return
+        for values in style.values():
+            if not isinstance(values, dict):
+                continue
+            for key, value in values.items():
+                if not isinstance(value, str) or not value:
+                    continue
+                if key == "backgroundImage":
+                    refs["media"].add(value)
+                elif value.startswith("palette:"):
+                    refs["palettes"].add(value[len("palette:"):])
 
     stack = list(doc.get("blocks", [])) if isinstance(doc, dict) and isinstance(doc.get("blocks"), list) else []
     while stack:
@@ -40,6 +60,7 @@ def collect_refs(doc: Any) -> dict[str, set]:
         settings = block.get("settings") if isinstance(block.get("settings"), dict) else {}
         for field in (definition or {}).get("fields", []):
             visit_value(field, settings.get(field["name"]))
+        visit_style(block.get("style"))
         if isinstance(block.get("children"), list):
             stack.extend(block["children"])
     return refs

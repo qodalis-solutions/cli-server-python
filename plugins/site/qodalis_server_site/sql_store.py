@@ -742,7 +742,7 @@ class SqlSiteStore(SiteStore):
             await self._insert(c, "SiteVersions", [
                 ("Id", v["id"]), ("SiteId", v["siteId"]), ("Number", v["number"]), ("CreatedAt", v["createdAt"]), ("CreatedBy", v["createdBy"]),
                 ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
-                ("Warnings", _dump(v["warnings"]))])
+                ("Warnings", _dump(v.get("warnings") or []))])
             files = commit["files"]
             for i in range(0, len(files), _ROWS_PER_INSERT):
                 part = files[i:i + _ROWS_PER_INSERT]

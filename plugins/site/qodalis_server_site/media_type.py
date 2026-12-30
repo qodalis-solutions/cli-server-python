@@ -20,10 +20,14 @@ JPEG = MediaType("image/jpeg", "jpg", True)
 GIF = MediaType("image/gif", "gif", True)
 WEBP = MediaType("image/webp", "webp", True)
 AVIF = MediaType("image/avif", "avif", True)
+WOFF2 = MediaType("font/woff2", "woff2", False)
 PDF = MediaType("application/pdf", "pdf", False)
 
+#: A font is at most this big.
+MAX_FONT_BYTES = 2 * 1024 * 1024
+
 #: Every accepted content type (``GET /info`` ``mediaTypes``).
-MEDIA_TYPES = [t.content_type for t in (PNG, JPEG, GIF, WEBP, AVIF, PDF)]
+MEDIA_TYPES = [t.content_type for t in (PNG, JPEG, GIF, WEBP, AVIF, PDF, WOFF2)]
 
 
 def sniff_media_type(data: bytes) -> Optional[MediaType]:
@@ -38,6 +42,9 @@ def sniff_media_type(data: bytes) -> Optional[MediaType]:
         return WEBP
     if data.startswith(b"%PDF-"):
         return PDF
+    # ``wOF2``: a WOFF2 font (a theme's custom font; at most 2 MB, checked at upload)
+    if data.startswith(b"wOF2"):
+        return WOFF2
     # ISO base media file: `....ftyp` then the major brand and the compatible brands; AVIF says avif or avis in one
     if len(data) >= 16 and data[4:8] == b"ftyp":
         box_end = min(int.from_bytes(data[0:4], "big"), len(data), 256)

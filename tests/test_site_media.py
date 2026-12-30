@@ -145,9 +145,9 @@ def test_page_and_bundle_carry_the_media_url(start):
 def test_usage_and_deleting(start):
     a, site = start()
     m = upload(a, site["id"], PNG, "u.png").json()
-    assert a.get(f"/media/{m['id']}/usage").json() == {"pages": [], "siteFields": []}
+    assert a.get(f"/media/{m['id']}/usage").json() == {"pages": [], "parts": [], "siteFields": []}
     page = a.page(site["id"], title="Pics", slug="pics", document={"version": 1, "blocks": [image_block("img1", m["id"])]})
-    assert a.get(f"/media/{m['id']}/usage").json() == {"pages": [{"id": page["id"], "title": "Pics", "path": "/pics"}], "siteFields": []}
+    assert a.get(f"/media/{m['id']}/usage").json() == {"pages": [{"id": page["id"], "title": "Pics", "path": "/pics"}], "parts": [], "siteFields": []}
     in_page = a.delete(f"/media/{m['id']}")
     assert (in_page.status_code, in_page.json()["code"]) == (409, "in_use")
     assert len(in_page.json()["usage"]["pages"]) == 1

@@ -12,14 +12,15 @@ from typing import Any, Optional
 
 from . import inputs as v
 from .bundle import collect_refs, sha256_hex, stamp_of
-from .documents import load_catalog, validate_document
+from .documents import load_catalog, normalize_document, validate_chrome, validate_document
 from .engine import ENGINE, engine_version
 from .regions import scan_regions
 from .model import (
-    LIMITS, SITE_PUBLIC_PREFIX, Record, SiteError, SitePermissions, StoreConflictError, new_id, snapshot_of,
+    BUNDLE_PART_KINDS, LIMITS, SITE_PUBLIC_PREFIX, Record, SiteError, SitePermissions, StoreConflictError, new_id, snapshot_of,
 )
 from .service_base import BUILD_PATH, BUILD_TYPES, ID_PATTERN, SiteCaller, actor_name, item_address
 from .slug import slugify
+from .warnings import clean_warnings
 from .zip_writer import make_zip
 
 Json = dict[str, Any]
@@ -210,23 +211,68 @@ class SitePublishMixin:
             if path in seen:
                 raise SiteError(f"two pages would have the path {path}", 409, None, "path_conflict")
             seen[path] = page_id
-        menus, forms, media = await asyncio.gather(
-            self.store.list_menus(site["id"]), self.store.list_forms(site["id"]), self.store.all_media(site["id"]))
+        menus, forms, media, all_parts = await asyncio.gather(
+            self.store.list_menus(site["id"]), self.store.list_forms(site["id"]), self.store.all_media(site["id"]),
+            self.store.list_parts(site["id"]))
         collections = await self.data.bundle_collections(site)
+        part_index = {p["id"]: p for p in all_parts}
+        part_kinds = {p["id"]: {"kind": p["kind"]} for p in all_parts if p["kind"] in BUNDLE_PART_KINDS}
         item_pages = {p["id"]: p["itemCollection"] for p in pages if p["kind"] == "item" and p["itemCollection"]}
+        palette = (site["theme"] or {}).get("palette") if isinstance(site["theme"], dict) else None
         refs = {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages], "collections": collections, "itemPages": item_pages}
+                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus], "parts": part_kinds,
+                "paletteIds": [c["id"] for c in palette if isinstance(c, dict) and "id" in c] if isinstance(palette, list) else [],
+                "collections": collections, "itemPages": item_pages}
         errors: list[Json] = []
         used_media = {x for x in (site["logoMediaId"], site["faviconMediaId"]) if x}
         catalog = load_catalog()
+        # The parts the build reaches: the site's header and footer, the header and footer pages choose and the ``shared`` blocks of
+        # those pages and parts
+        reached: set[str] = set()
+
+        def reach(part_id: Optional[str]) -> None:
+            if part_id and part_id not in ("default", "none") and part_id in part_index and part_id not in reached:
+                reached.add(part_id)
+                for shared in collect_refs(normalize_document(part_index[part_id]["document"], catalog))["parts"]:
+                    reach(shared)
+
+        reach(site["header"])
+        reach(site["footer"])
+        for e in validate_chrome({"header": site["header"], "footer": site["footer"]}, part_kinds, site=True):
+            errors.append({**e, "path": f"site.{e['path']}"})
+        documents: dict[str, Json] = {}
         for entry in chosen.values():
             snapshot = entry["snapshot"]
             page_context = {"kind": entry["page"]["kind"], "itemCollection": entry["page"]["itemCollection"] or None}
-            for e in validate_document(snapshot["document"], catalog, refs, page_context):
+            # Stored documents are normalized when they are built (rows of before phase 4 are not migrated)
+            document = normalize_document(snapshot["document"], catalog)
+            documents[entry["page"]["id"]] = document
+            for e in validate_document(document, catalog, refs, page_context):
                 errors.append({**e, "pageId": entry["page"]["id"]})
-            used_media |= collect_refs(snapshot["document"])["media"]
+            for e in validate_chrome({"header": snapshot.get("header") or "default", "footer": snapshot.get("footer") or "default"},
+                                     part_kinds):
+                errors.append({**e, "pageId": entry["page"]["id"]})
+            doc_refs = collect_refs(document)
+            used_media |= doc_refs["media"]
+            for part_id in doc_refs["parts"]:
+                reach(part_id)
+            reach(snapshot.get("header"))
+            reach(snapshot.get("footer"))
             if snapshot["seo"].get("ogImageMediaId"):
                 used_media.add(snapshot["seo"]["ogImageMediaId"])
+        bundle_parts: list[Json] = []
+        for part_id in sorted(reached):
+            part = part_index[part_id]
+            document = normalize_document(part["document"], catalog)
+            for e in validate_document(document, catalog, refs, {"part": part["kind"]}):
+                errors.append({**e, "partId": part["id"]})
+            used_media |= collect_refs(document)["media"]
+            bundle_parts.append({"id": part["id"], "kind": part["kind"], "name": part["name"], "document": document})
+        fonts = ((site["theme"].get("fonts") or {}).get("custom") if isinstance(site["theme"], dict)
+                 and isinstance(site["theme"].get("fonts"), dict) else None) or []
+        for font in fonts if isinstance(fonts, list) else []:
+            if isinstance(font, dict) and font.get("media"):
+                used_media.add(font["media"])
         if errors:
             raise SiteError("a page document is not valid", 400, None, "invalid_document", {"errors": errors})
 
@@ -248,11 +294,12 @@ class SitePublishMixin:
             seo = snapshot["seo"]
             bundle_pages.append({
                 "id": page["id"], "path": paths[page["id"]], "title": snapshot["title"], "layout": snapshot["layout"],
-                "document": snapshot["document"],
+                "document": documents[page["id"]],
                 "seo": {"title": seo["title"], "description": seo["description"], "ogImageMediaId": seo["ogImageMediaId"],
                         "canonicalUrl": seo["canonicalUrl"], "noindex": seo["noindex"]},
                 "inSitemap": snapshot["inSitemap"], "updatedAt": entry["updatedAt"], "kind": page["kind"],
-                "itemCollection": page["itemCollection"] if page["kind"] == "item" else None})
+                "itemCollection": page["itemCollection"] if page["kind"] == "item" else None,
+                "header": snapshot.get("header") or "default", "footer": snapshot.get("footer") or "default"})
         bundle_pages.sort(key=lambda p: p["path"])
         bundle = {
             "engine": ENGINE,
@@ -262,9 +309,11 @@ class SitePublishMixin:
                 "logoMediaId": site["logoMediaId"], "faviconMediaId": site["faviconMediaId"],
                 "headerMenuId": site["headerMenuId"], "footerMenuId": site["footerMenuId"],
                 "footerText": site["footerText"], "indexable": site["indexable"], "theme": site["theme"],
-                "homePageId": site["homePageId"]},
+                "homePageId": site["homePageId"],
+                "header": site["header"], "footer": site["footer"]},
             "pages": bundle_pages,
-            "menus": [{"id": m["id"], "items": keep(m["items"])} for m in menus],
+            "menus": [{"id": m["id"], "name": m["name"], "items": keep(m["items"])} for m in menus],
+            "parts": bundle_parts,
             "forms": [{"id": f["id"], "action": f"{SITE_PUBLIC_PREFIX}/forms/{f['id']}", "fields": f["fields"],
                        "submitLabel": f["submitLabel"], "successMessage": f["successMessage"],
                        "errorMessage": f["errorMessage"], "consentLabel": f["consentLabel"]} for f in forms],
@@ -305,10 +354,11 @@ class SitePublishMixin:
         self.require(caller, SitePermissions.PUBLISH)
         stamp = v.text(body, "stamp", 100, required=True)
 
-        def produce(bundle: Json) -> tuple[list[Json], list[Json]]:
+        def produce(bundle: Json) -> tuple[list[Json], list[Json], list[str]]:
             if stamp_of(bundle) != stamp:
                 raise SiteError("the site changed since the bundle was made; make the bundle again", 409, "stamp", "stale")
-            return self._read_uploaded_files(body.get("files")), self._read_uploaded_routes(body.get("routes"))
+            return (self._read_uploaded_files(body.get("files")), self._read_uploaded_routes(body.get("routes")),
+                    self._read_uploaded_warnings(body.get("warnings")))
 
         return await self._publish_with(site_id, body, caller, produce)
 
@@ -325,6 +375,14 @@ class SitePublishMixin:
                 item["status"] = f["status"]
             out.append(item)
         return out
+
+    def _read_uploaded_warnings(self, value: Any) -> list[str]:
+        """The warnings of the client's build: kept on the version (cleaned); absent or null: none."""
+        if value is None:
+            return []
+        if not isinstance(value, list) or any(not isinstance(w, str) for w in value):
+            raise SiteError("warnings must be a list of texts", 400, "warnings", "invalid_warnings")
+        return clean_warnings(value)
 
     def _read_uploaded_routes(self, value: Any) -> list[Json]:
         if not isinstance(value, list):
@@ -404,7 +462,7 @@ class SitePublishMixin:
             site = await self.require_site(site_id)
             made = await self._make_bundle(site, publish=publish, unpublish=unpublish, draft=False)
             bundle, page_ids = made["bundle"], made["pageIds"]
-            files, routes = produce(bundle)
+            files, routes, warnings = produce(bundle)
             self._check_build(files, routes, bundle)
             pages = made["pages"]  # the read the bundle was made from: what is published is what was bundled
             now = self.iso()
@@ -442,7 +500,8 @@ class SitePublishMixin:
             number = (await self.store.last_version_number(site_id)) + 1
             version = {"id": new_id(), "siteId": site_id, "number": number, "createdAt": now,
                        "createdBy": actor_name(caller), "engineVersion": engine_version(),
-                       "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note}
+                       "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
+                       "warnings": clean_warnings(warnings)}
             by_page = {p["id"]: p for p in pages}
             saved_ids = {r["id"] for r in to_save.values()}
             try:
@@ -479,7 +538,7 @@ class SitePublishMixin:
         return {"id": version["id"], "siteId": version["siteId"], "number": version["number"],
                 "createdAt": version["createdAt"], "createdBy": version["createdBy"],
                 "engineVersion": version["engineVersion"], "fileCount": version["fileCount"], "note": version["note"],
-                "active": version["id"] == active_id, "routes": version["routes"]}
+                "warnings": version.get("warnings") or [], "active": version["id"] == active_id, "routes": version["routes"]}
 
     async def list_versions(self, site_id: str, query: Any) -> Json:
         site = await self.require_site(site_id)

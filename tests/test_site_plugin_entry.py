@@ -178,7 +178,7 @@ def test_use_database_creates_the_qd_tables_with_the_prefix_of_the_database_the_
     tables = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
     # Node leaves the history tables unprefixed (QdMigrations); the Python databases plugin prefixes them too
     assert tables == sorted([f"Web{t}" for t in SITE_TABLES] + ["WebMigrationRuns", "WebMigrations"])
-    assert len(SITE_TABLES) == 11
+    assert len(SITE_TABLES) == 12
     assert all(t.startswith("Site") and t[4].isupper() for t in SITE_TABLES)
     runner = databases.databases.database("main")
     status = asyncio.run(runner.status())
