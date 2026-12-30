@@ -280,6 +280,8 @@ from .notifications import *  # noqa: F401,F403 (system notifications)
 from .notifications import __all__ as _notifications_all
 from .redact_url import *  # noqa: F401,F403 (a URL as the health list shows it)
 from .redact_url import __all__ as _redact_url_all
+from .logs import *  # noqa: F401,F403 (the log store: logs.store)
+from .logs import __all__ as _logs_all
 from .server_health import *  # noqa: F401,F403 (app info, outside services, needs attention)
 from .server_health import __all__ as _server_health_all
 from .plugin_dependencies import *  # noqa: F401,F403 (plugin dependencies: ranges and the load order)
@@ -328,6 +330,7 @@ __all__ = [
     *_plugin_entry_all,
     *_notifications_all,
     *_redact_url_all,
+    *_logs_all,
     *_server_health_all,
     *_plugin_dependencies_all,
     *_plugin_setup_all,

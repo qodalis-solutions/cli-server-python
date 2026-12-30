@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Awaitable
 
-from qodalis_server_abstractions import redact_secret_values
+from qodalis_server_abstractions import redact_log_message
 from qodalis_server_abstractions.events import QdEventAudience, IQdEventBus
 
 
@@ -36,20 +35,11 @@ LOG_ENTRY_EVENT = "log:entry"
 #: Who receives it: the sockets of users who may read the logs.
 LOG_ENTRY_AUDIENCE = QdEventAudience(permission="logs:read")
 
-_REDACTIONS = [
-    # Also the URL-encoded ``Bearer%20<token>`` form (``_header_Authorization`` query).
-    (re.compile(r"(?i)(bearer(?:\s+|%20))[A-Za-z0-9._~+/=%-]+"), r"\1[redacted]"),
-    (re.compile(r"(?i)\b(token|ticket|password|secret|cmd)=([^&\s]+)"), r"\1=[redacted]"),
-    (re.compile(r'(?i)"(token|ticket|password|currentPassword|newPassword)"\s*:\s*"[^"]*"'), r'"\1": "[redacted]"'),
-]
-
 
 def redact(message: str) -> str:
-    """Mask bearer tokens, tickets, passwords and the values of the stored secrets in a log message."""
-    for pattern, repl in _REDACTIONS:
-        message = pattern.sub(repl, message)
-    # The values of the secrets in the vault (``secrets``), wherever they are in the text
-    return redact_secret_values(message)
+    """Mask bearer tokens, tickets, passwords and the values of the stored secrets in a log message (shared with the plugins that ship logs elsewhere)."""
+    return redact_log_message(message)
+
 
 _LEVEL_MAP = {
     "WARNING": "WARN",
