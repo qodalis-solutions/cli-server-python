@@ -401,6 +401,9 @@ async def create_plugin(context: Any) -> Any:
     restart = getattr(context, "restart", None)
     if restart is not None and hasattr(restart, "on_stopping"):
         restart.on_stopping("ai", stopping)
+    if restart is not None and hasattr(restart, "on_shutdown"):
+        # A restart that does not run under uvicorn has no lifespan end: its ``shutdown()`` runs this too (``finish`` runs once)
+        restart.on_shutdown("ai", finish)
     router = create_ai_router(AiApiDeps(
         store=store, runner=runner, completion=completion, providers=service.providers, settings=ai_settings, connection=lambda: configured(), identity=identity, streams=streams,
         anonymous=lambda: dict(ANONYMOUS_ADMINISTRATOR), audit=audit, announce=announce, now=now, logger=logger))

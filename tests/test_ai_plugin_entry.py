@@ -125,6 +125,31 @@ def test_a_configured_plugin_runs_its_turns_and_lease_declares_ai_stop_internal_
         assert client.portal.call(drains[0]) is None
 
 
+def test_a_restart_without_uvicorn_closes_the_store_through_the_restart_shutdown(tmp_path: Any) -> None:
+    """A restart that does not run under uvicorn goes ``shutdown()`` then the action, with no lifespan end: the plugin's cleanup is also an ``on_shutdown`` hook,
+    so the lease is disposed and the store closed (once, however often it runs)."""
+    from qodalis_server_ai.memory_store import MemoryAiStore
+
+    closed: list[int] = []
+
+    class CountingStore(MemoryAiStore):
+        async def close(self) -> None:
+            closed.append(1)
+            await super().close()
+
+    def configure(b: Any) -> None:
+        b.add_connection_type({"id": "ai-test", "title": "Test model", "kind": "ai", "fields": []})
+        b.add_connection("main", type="ai-test")
+        b.add_plugin(ai_entry, {"connection": "main", "model": "test-model", "store": CountingStore()})
+
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    with TestClient(result.app) as client:
+        assert states(result)["ai"]["status"] == "loaded"
+        client.portal.call(lambda: result.builder.restart.shutdown(drain=False))
+        assert closed == [1]
+    assert closed == [1]
+
+
 def test_a_deleted_account_takes_its_conversations_with_it_through_the_real_event_bus(tmp_path: Any) -> None:
     from qodalis_server_ai.memory_store import MemoryAiStore
 
