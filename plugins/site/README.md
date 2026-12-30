@@ -74,7 +74,13 @@ your sites must be in the server's allowed hosts (`allowed_hosts` or `QD_ALLOWED
 - **Menus, forms, uploads, redirects.** Menus hold up to 50 items with one level of children; forms 1 to 30 typed fields;
   uploads are PNG, JPEG, GIF, WebP, AVIF or PDF recognised by their first bytes (the declared type and extension are
   ignored; SVG is refused), images need an alt text; a file, form or menu in use cannot be deleted (409 `in_use` with
-  `usage: { pages: [{ id, title, path }], siteFields: [...] }`).
+  `usage: { pages: [{ id, title, path }], parts: [{ id, name, kind }], siteFields: [...] }`).
+- **Parts, header and footer.** A part is a reusable document of kind `header`, `footer`, `shared`, `snippet` or `template`
+  (100 per site, a name unique per site and kind). The site and each page choose a header and footer part (`default` follows
+  the site, `none` shows nothing). Header and footer parts, the site's `header`, `footer` and `theme`, and the menus a header
+  or footer part shows need `site:design`; the other kinds need `site:edit`. A part in use is 409 `in_use`. The theme can hold a
+  palette (removing a colour still used is 409 `in_use`) and custom `font/woff2` fonts (up to 2 MB). Every write that changes
+  what refers to what takes the per-site lock. A version can carry `warnings` sent by the client (cleaned, 100 at most).
 
 ## Publishing
 
@@ -200,6 +206,7 @@ submissionId }`), the last two usable as flow triggers. Audit events: `site.site
 ## Terminal commands
 
 `site sites list`, `site pages list <site> [--state]`, `site pages publish|unpublish <page>...`, `site pages rm <page>...`,
+`site parts list <site> [--kind] [--q]`, `site parts show <part>`, `site parts rm <part>...`,
 `site publish <site>`, `site versions list <site>`, `site versions activate <version>`, `site redirects list <site>` /
 `add <site> <from> <to>` / `rm <id>`, `site forms list <site>`, `site forms submissions <form> [--status]`,
 `site media list <site> [--q]`, `site media rm <id>...`, `site data collections <site>`, `site data sets`, `site export <site>` (prints the export address). Lists take
@@ -207,7 +214,7 @@ submissionId }`), the last two usable as flow triggers. Audit events: `site.site
 
 ## MCP tools
 
-`site_sites_list`, `site_pages_list`, `site_page_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
+`site_sites_list`, `site_pages_list`, `site_page_get`, `site_parts_list`, `site_part_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
 
 ## Data
