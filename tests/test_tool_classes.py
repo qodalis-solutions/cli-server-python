@@ -78,5 +78,5 @@ async def test_every_tool_python_has_is_classed_as_in_the_vectors_file(classes: 
 
 
 async def test_the_tools_python_lacks_and_the_ones_only_python_has_are_the_known_ones(classes: dict[str, str]) -> None:
-    assert sorted(set(EXPECTED) - set(classes)) == sorted(NODE_ONLY | {"shell_read", "shell_run", "shell_start", "shell_stop"} - set(classes))
+    assert sorted(set(EXPECTED) - set(classes)) == sorted(NODE_ONLY)
     assert sorted(set(classes) - set(EXPECTED)) == sorted(PYTHON_ONLY)

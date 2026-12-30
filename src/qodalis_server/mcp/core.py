@@ -45,6 +45,9 @@ class QdMcpOptions:
     #: (e.g. ``config_get``, not ``config_set``): the server-side counterpart
     #: of the MCP client's ``QD_READ_ONLY``.
     read_only: bool = False
+    #: Offer the ``shell_*`` tools on the endpoint (default false: they run commands on the server).  The tool service has them whenever the
+    #: shell is available to tools, whatever this says.
+    shell: bool = False
 
 
 def resolve_mcp_options(value: Any) -> QdMcpOptions | None:
@@ -242,6 +245,8 @@ class McpToolRegistry:
             except Exception:
                 logger.exception("MCP tool provider %s failed", type(provider).__name__)
                 continue
+            if not options.shell and getattr(provider, "name", None) == "shell":
+                continue  # the endpoint leaves the shell tools out unless it is told to offer them
             for tool in result or []:
                 name = tool.name
                 if not TOOL_NAME_RE.match(name or ""):

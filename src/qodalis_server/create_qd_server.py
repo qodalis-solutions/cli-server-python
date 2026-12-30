@@ -128,6 +128,8 @@ from qodalis_server_abstractions.config import QdConfigChoice
 from qodalis_server_abstractions.secrets import QdSecretFilter
 from .mcp.endpoint import MCP_PATH
 from .tools import QD_TOOLS_SERVICE, QdTools
+from .mcp.shell_tools import ShellMcpToolProvider
+from .services.qd_shell_runner import QdShellRunner
 from qodalis_server_abstractions.qd_caller import with_tool_origin
 from .restart import (
     QdRestartRequestTracker,
@@ -1562,6 +1564,12 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     qd_tools = QdTools(mcp_tools, lambda: _requires_authentication(server_ref[0]) if server_ref else False)
     builder.plugin_services.set(QD_TOOLS_SERVICE, qd_tools)
     package_version = _package_version()
+
+    # The shell as tools (one command without a terminal): they exist while the shell is on in users or anonymous mode; the endpoint hides them
+    # unless ``mcp.shell`` is set
+    shell_runner = QdShellRunner(shell_session_manager, lambda: builder.audit_sink)
+    builder.plugin_services.set("shell.runner", shell_runner)
+    mcp_tools.add_provider(ShellMcpToolProvider(shell_runner), builtin=True)
 
     mcp_tools.add_provider(ServerInfoMcpToolProvider(
         package_version,

@@ -21,7 +21,7 @@ import termios
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import WebSocket
 
@@ -120,6 +120,8 @@ class QdShellSessionManager:
         self.tickets = ShellTicketStore()
         self._sessions: dict[str, _ShellSession] = {}
         self._locked_logged = False
+        self._usage: Callable[[str], tuple[int, int]] | None = None
+        self._dispose_hooks: list[Callable[[], None]] = []
 
     # ------------------------------------------------------------------
     # Configuration
@@ -156,6 +158,25 @@ class QdShellSessionManager:
     @property
     def active_sessions(self) -> int:
         return len(self._sessions)
+
+    def count_for(self, key: str) -> int:
+        """How many open terminals belong to ``key`` (``user:<id>`` in users mode, else ``addr:<address>``)."""
+        return sum(1 for s in self._sessions.values() if s.key == key)
+
+    def set_usage(self, usage: Callable[[str], tuple[int, int]] | None) -> None:
+        """What else counts against the limits of a terminal that opens: ``usage(key)`` answers ``(for_key, total)``, the commands the shell
+        runner has running (for the same person, and in all).  The refusal is the usual 4429."""
+        self._usage = usage
+
+    def on_dispose(self, hook: Callable[[], None]) -> Callable[[], None]:
+        """Runs ``hook`` (synchronously) when the server closes the shells: nothing the hook owns outlives the server.  Returns what removes it."""
+        self._dispose_hooks.append(hook)
+
+        def remove() -> None:
+            if hook in self._dispose_hooks:
+                self._dispose_hooks.remove(hook)
+
+        return remove
 
     def log_startup(self) -> None:
         """Log the shell's access mode once the plugins are mounted."""
@@ -261,10 +282,11 @@ class QdShellSessionManager:
         """Count and register a session (synchronous: no interleaving)."""
         opts = self.options
         key = f"user:{principal.user_id}" if principal else f"addr:{address}"
-        if opts.max_sessions and len(self._sessions) >= opts.max_sessions:
+        for_key, running = self._usage(key) if self._usage is not None else (0, 0)
+        if opts.max_sessions and len(self._sessions) + running >= opts.max_sessions:
             raise ShellRejected(CLOSE_LIMIT, REASON_LIMIT)
         if opts.max_sessions_per_user and (
-            sum(1 for s in self._sessions.values() if s.key == key) >= opts.max_sessions_per_user
+            sum(1 for s in self._sessions.values() if s.key == key) + for_key >= opts.max_sessions_per_user
         ):
             raise ShellRejected(CLOSE_LIMIT, REASON_LIMIT)
         session = _ShellSession(
@@ -367,6 +389,11 @@ class QdShellSessionManager:
 
     async def close_all(self, reason: str = "server shutdown", code: int = 1001) -> None:
         """Close every open shell (server shutdown: 1001; a restart passes 1012)."""
+        for hook in list(self._dispose_hooks):
+            try:
+                hook()
+            except Exception:  # noqa: BLE001 - the others still run
+                logger.exception("A shell dispose hook failed")
         for session in list(self._sessions.values()):
             session.request_close(code, reason, END_SHUTDOWN)
 
