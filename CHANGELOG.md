@@ -4,6 +4,18 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.3.0
+
+### Added
+
+- **Logs on Seq** (`qodalis-server-plugin-logs-seq`, plugin id `logs-seq`; until now only the .NET server had it): the server's `logging` records are shipped to [Seq](https://datalust.co/seq) as CLEF events (`@t`, `@m`, `@l`, `@x` for a traceback, `SourceContext`) tagged with a `Service` property, and the Console's Logs page reads its history from Seq, so the history survives restarts and several services share one log. Messages and tracebacks are redacted like the admin plugin's log buffer. Logging never waits for Seq: entries go from a queue in a background daemon thread, a failed batch is retried with a growing delay, problems are written to the original standard error at most once a minute, and the queued entries are sent on a graceful stop (at most 5 seconds). Settings: `serverUrl` (required), `apiKey` (a secret), `serviceName` (empty: the application's name), `minimumLevel` (`INFO` by default) and `readHistory` (`true` by default). It works without the admin plugin.
+- **The log history comes from the log store a plugin publishes** as the plugin service `logs.store`, else from the memory buffer as before. Abstractions (`qodalis_server_abstractions.logs`): `LOGS_STORE_SERVICE`, `QdLogStore`, `QdLogRecord`, `QdLogFilter`, `QdLogQueryOptions`, `QdLogPage`, `QdLogHistogram`, `QdLogHistogramOptions`, `QD_LOG_LEVELS`, `QD_LOG_MAX_LIMIT`, `normalize_log_level`, `count_log_histogram` and `redact_log_message`. With a store, `GET /api/v1/qd/logs` answers `store`, `persistent`, `total: null` with `hasMore`, and `services`; a store that fails answers 502. `admin logs` reads the same way.
+- The admin plugin and the logs-seq plugin require `qodalis-server-abstractions>=3.3.0`, because they use the log API above; every other plugin keeps `>=3.1.0`.
+
+### Fixed
+
+- Docker plugin: a folder under `composeRoots` whose compose file already runs as a project of another name (`name:` in the file, or `-p`) is no longer listed a second time as a `down` stack, and `GET /stacks/<folder>` and its logs answer 404.
+
 ## 3.2.0
 
 ### Added
