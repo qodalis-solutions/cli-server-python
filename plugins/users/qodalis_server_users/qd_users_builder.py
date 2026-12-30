@@ -50,7 +50,7 @@ from .middleware.auth_middleware import (
     permission_dependency,
 )
 from .errors import QdGuardError, UsersApiError, install_guard_error_handler
-from .models import ExternalAuthAdapter, TokenUsageProvider
+from .models import ExternalAuthAdapter, TokenUsageProvider, User
 from .permissions import USERS_PERMISSION_ENTRIES
 from .server_access import checked_self_service_route
 from .server_protection import ServerProtectionMiddleware, _normalize_base
@@ -64,6 +64,7 @@ from .services.auth_service import (
     DEFAULT_RATE_LIMIT_ATTEMPTS,
     DEFAULT_RATE_LIMIT_WINDOW_MS,
     DEFAULT_SESSION_TIMEOUT_MS,
+    AuthContext,
     AuthService,
     AuthServiceOptions,
     BroadcastFn,
@@ -243,6 +244,11 @@ class QdUsersPlugin:
     #: Guard-only: mounted on a server without CLI routes (the guards work).
     _guard_only_mounted: bool = field(default=False, repr=False)
     _seed_lock: Optional[asyncio.Lock] = field(default=None, repr=False)
+
+    def caller_context(self, user_id: Optional[str], name: str, permissions: list[str]) -> AuthContext:
+        """A caller of another plugin as this plugin's services see them (``users_service.update_group(ctx, ...)``): its rules
+        (the permissions the caller holds) apply unchanged.  Used by the setup wizard of the admin plugin to grant permissions."""
+        return AuthContext(user=User(id=user_id or "", name=name), groups=[], permissions=list(permissions))
 
     async def ensure_seeded(self) -> None:
         """Seed built-in groups and the root user once (idempotent).  In

@@ -97,3 +97,66 @@ def values_of(data_dir: str) -> Optional[dict[str, Any]]:
         return None
     with open(path) as f:
         return json.load(f)
+
+
+# ---------------------------------------------------------------------------------------------------- the Plugin store's wheel
+
+SETUP_CODE = '''
+import json, os
+from qodalis_server_abstractions.config import QdConfigConnectionDeclaration, QdConfigSettingDefinition, QdConfigValidation
+
+async def create_plugin(context):
+    s = await context.settings(settings=[
+        QdConfigSettingDefinition(key="cache", type="connection", connection=QdConfigConnectionDeclaration(kind="redis", optional=True)),
+        QdConfigSettingDefinition(key="apiKey", type="secret", required=True),
+        QdConfigSettingDefinition(key="region", type="string", required=True, validation=QdConfigValidation(pattern="^[a-z]{2}$")),
+        QdConfigSettingDefinition(key="days", type="number", default=3, validation=QdConfigValidation(min=1, max=9)),
+        QdConfigSettingDefinition(key="debug", type="boolean", default=False, advanced=True),
+    ])
+    if not s.value("settings", "region"):
+        return context.needs_configuration(["settings.region"])
+    return None
+'''
+
+SETUP_ENTRIES: list[dict[str, Any]] = [
+    {"key": "cache", "type": "connection", "default": None, "connection": {"kind": "redis", "optional": True}},
+    {"key": "apiKey", "type": "secret", "default": None, "sensitive": True, "required": True},
+    {"key": "region", "type": "string", "default": None, "required": True, "validation": {"pattern": "^[a-z]{2}$"}},
+    {"key": "days", "type": "number", "default": 3, "validation": {"min": 1, "max": 9}},
+    {"key": "debug", "type": "boolean", "default": False, "advanced": True},
+]
+
+SETUP_BLOCK: dict[str, Any] = {
+    "intro": "Probe needs a region.", "intros": {"ro": "Probe are nevoie de o regiune."}, "docs": "https://example.com/probe",
+    "permissions": [{"name": "probe:read", "description": "See probe", "groups": ["viewers", "ghosts"]}],
+}
+
+
+def probe_manifest(entries: Optional[list[dict[str, Any]]] = None, setup: Optional[dict[str, Any]] = None, **more: Any) -> dict[str, Any]:
+    return {"config": {"entries": SETUP_ENTRIES if entries is None else entries}, **({"setup": setup} if setup is not None else {}), **more}
+
+
+def make_probe_wheel(
+    version: str = PROBE_VERSION, *, manifest: Optional[dict[str, Any]] = None, code: str = SETUP_CODE, name: str = PROBE_NAME,
+    package: str = PROBE_PACKAGE, manifest_bytes: Optional[bytes] = None,
+) -> bytes:
+    """A wheel of a plugin whose import package ships ``qodalis.json`` (``manifest``; raw ``manifest_bytes`` for a broken one)."""
+    import io
+    import zipfile
+
+    module = package.replace("-", "_")
+    info = f"{module}-{version}.dist-info"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(f"{module}/__init__.py", "")
+        z.writestr(f"{module}/plugin.py", code)
+        names = [f"{module}/__init__.py", f"{module}/plugin.py"]
+        if manifest_bytes is not None or manifest is not None:
+            z.writestr(f"{module}/qodalis.json", manifest_bytes if manifest_bytes is not None else json.dumps(manifest))
+            names.append(f"{module}/qodalis.json")
+        z.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {package}\nVersion: {version}\nSummary: A probe\n")
+        z.writestr(f"{info}/entry_points.txt", f"[qodalis_server.plugins]\n{name} = {module}.plugin:create_plugin\n")
+        z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        names += [f"{info}/METADATA", f"{info}/entry_points.txt", f"{info}/WHEEL", f"{info}/RECORD"]
+        z.writestr(f"{info}/RECORD", "\n".join(f"{n},," for n in names) + "\n")
+    return out.getvalue()
