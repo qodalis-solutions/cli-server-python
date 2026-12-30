@@ -24,9 +24,9 @@ def test_parts_vectors_are_present():
 def test_parts_vector(case):
     fn = case["fn"]
     if fn == "parts":
-        actual = validate_parts(case["input"])
+        actual = validate_parts(case.get("input"))
     else:
-        actual = validate_chrome(case["input"], case.get("parts"), site=(fn == "site"))
+        actual = validate_chrome(case.get("input"), case.get("parts"), site=(fn == "site"))
     assert pairs(actual) == [(e["path"], e["code"]) for e in case["errors"]]
 
 
