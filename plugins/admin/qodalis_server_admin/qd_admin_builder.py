@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any, Callable, Awaitable, Optional
 
 from fastapi import APIRouter
-from qodalis_server_abstractions import QdRoutePermission, redact_url
+from qodalis_server_abstractions import LOGS_STORE_SERVICE, QdRoutePermission, redact_url
 from qodalis_server_abstractions.config import QD_CONFIG_CHANGED_EVENT, QdChoiceRegistration, QdConfigChoice, QdConfigPermissions
 from .framing import FramingHeaders, checked_framing_origins
 from .root_redirect import RootRedirect
@@ -414,6 +414,12 @@ class QdAdminBuilder:
         jwt_service = JwtService(secret=config.jwt_secret)
         log_buffer = LogRingBuffer(broadcast_fn=deps.broadcast_fn, event_bus=deps.event_bus)
         log_buffer.install_handler()
+
+        def log_store() -> Any:
+            """The log store a plugin published (logs-seq), looked up at each request so the order the plugins load in does not matter."""
+            services = getattr(deps.builder, "plugin_services", None)
+            return services.get(LOGS_STORE_SERVICE) if services is not None and services.has(LOGS_STORE_SERVICE) else None
+
         module_registry = ModuleRegistry(deps.builder)
 
         def anonymous_admin_allowed() -> bool:
@@ -692,7 +698,7 @@ class QdAdminBuilder:
         config_router = create_config_router(lambda: getattr(deps.builder, "config", None), auth_dep)
         router.include_router(config_router)
 
-        logs_router = create_logs_router(log_buffer, auth_dep)
+        logs_router = create_logs_router(log_buffer, auth_dep, log_store)
         router.include_router(logs_router)
 
         ws_clients_router = create_ws_clients_router(deps.event_socket_manager, auth_dep)
@@ -714,6 +720,7 @@ class QdAdminBuilder:
             status_history=status_history,
             module_registry=module_registry,
             log_buffer=log_buffer,
+            log_store=log_store,
             event_socket_manager=deps.event_socket_manager,
             installed_plugins=lambda: list(getattr(deps.builder, "installed_plugins", None) or []),
             marketplace=marketplace,

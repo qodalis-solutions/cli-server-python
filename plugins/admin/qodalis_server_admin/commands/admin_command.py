@@ -22,6 +22,7 @@ from qodalis_server_abstractions import (
     col,
     get_positionals,
 )
+from qodalis_server_abstractions.logs import QD_LOG_MAX_LIMIT, QdLogQueryOptions, normalize_log_level
 
 from ..controllers.status_controller import DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES
 from .admin_console_command import AdminConsoleProcessor
@@ -68,6 +69,8 @@ class AdminCommandDeps:
     plugin_states: Optional[Callable[[], list[Any]]] = None
     #: The update checker (``admin updates``); ``None``: the command is not offered.
     updates: Any = None
+    #: The log store a plugin published (``logs.store``), looked up at each run: ``admin logs`` reads its history from it, else from the buffer.
+    log_store: Optional[Callable[[], Any]] = None
 
 
 def _json(value: Any) -> str:
@@ -422,6 +425,26 @@ def format_log_line(entry: dict[str, Any]) -> str:
 LOG_LEVEL_TONES = {"DEBUG": "muted", "INFO": "info", "WARN": "warning", "ERROR": "error"}
 
 
+async def _newest_from_store(
+    store: Any, level: Optional[str], search: Optional[str], service: Optional[str], since: Optional[datetime], limit: int,
+) -> tuple[list[dict[str, Any]], Optional[int], bool]:
+    """The newest ``limit`` entries of a log store, oldest first, read in pages of at most 500 (the store answers newest first)."""
+    levels = [name for name in (normalize_log_level(part) for part in (level or "").split(",")) if name]
+    entries: list[dict[str, Any]] = []
+    total: Optional[int] = None
+    has_more = False
+    while len(entries) < limit:
+        page = await store.query(QdLogQueryOptions(
+            levels=levels, search=search, service=service, since=since, limit=min(QD_LOG_MAX_LIMIT, limit - len(entries)), offset=len(entries),
+        ))
+        total, has_more = page.total, page.has_more
+        entries.extend(entry.to_dict() for entry in page.entries)
+        if not page.entries or not page.has_more:
+            break
+    entries.reverse()
+    return entries, total, has_more
+
+
 class AdminLogsProcessor(CliCommandProcessor):
     command = "logs"
     description = "Shows the latest server log entries (oldest first), filtered by level, text, source and time"
@@ -446,8 +469,9 @@ class AdminLogsProcessor(CliCommandProcessor):
         CliCommandExample("admin logs --search timeout -n 200", "The last 200 entries mentioning timeout"),
     ]
 
-    def __init__(self, log_buffer: LogRingBuffer) -> None:
+    def __init__(self, log_buffer: LogRingBuffer, log_store: Optional[Callable[[], Any]] = None) -> None:
         self._buffer = log_buffer
+        self._store = log_store or (lambda: None)
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
         """Output v2: ``Last <n> of <total> entries`` (info) when there are more, then a table Time (datetime), Level
@@ -484,22 +508,34 @@ class AdminLogsProcessor(CliCommandProcessor):
             except RangeError as exc:
                 out.error(f"Error: {exc}")
                 return 1
-        entries, _ = self._buffer.query(level=level, search=values["search"], since=since, limit=10**9)
-        service = values["service"]
-        if service is not None:
-            # The entries of this source (the logger name)
-            entries = [e for e in entries if (e.get("source") or "").lower() == service.lower()]
-        total = len(entries)
-        # The newest ``limit`` entries, oldest first (like tail)
-        page = entries[max(0, total - limit):]
+        store = self._store()
+        has_more = False
+        if store is not None:
+            # The newest ``limit`` entries from the log store (it answers newest first), oldest first like tail
+            try:
+                page, total, has_more = await _newest_from_store(store, level, values["search"], values["service"], since, limit)
+            except Exception as exc:  # noqa: BLE001 - a store that cannot be reached is an error of the command
+                out.error(f"The log store ({store.name}) is unavailable: {str(exc) or type(exc).__name__}")
+                return 1
+        else:
+            entries, _ = self._buffer.query(level=level, search=values["search"], since=since, limit=10**9)
+            service = values["service"]
+            if service is not None:
+                # The entries of this source (the logger name)
+                entries = [e for e in entries if (e.get("source") or "").lower() == service.lower()]
+            total = len(entries)
+            # The newest ``limit`` entries, oldest first (like tail)
+            page = entries[max(0, total - limit):]
         if _flag(command, "json"):
             out.text(_json({"entries": page, "total": total}))
             return 0
         if not page:
             out.info("No log entries match.")
             return 0
-        if total > len(page):
+        if total is not None and total > len(page):
             out.info(f"Last {len(page)} of {total} entries")
+        elif total is None and has_more:
+            out.info(f"Last {len(page)} entries")
         out.table(
             [[e["timestamp"], e["level"], e.get("source") or "-", e["message"]] for e in page],
             [col.datetime("Time"), col.status("Level", LOG_LEVEL_TONES), col.text("Source"), col.text("Message")],
@@ -539,7 +575,7 @@ class CliAdminCommandProcessor(CliCommandProcessor):
             self._status,
             AdminPluginsProcessor(deps),
             AdminClientsProcessor(deps.event_socket_manager),
-            AdminLogsProcessor(deps.log_buffer),
+            AdminLogsProcessor(deps.log_buffer, deps.log_store),
         ]
         if deps.marketplace is not None:
             self._processors.append(AdminConsoleProcessor(deps.marketplace))
