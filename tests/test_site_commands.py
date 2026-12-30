@@ -128,7 +128,7 @@ def test_redirects_forms_media_and_export(env: Env):
     assert "hello there" in env.plain(f"site forms submissions {form['id']}")
     assert "No submissions" in env.plain(f"site forms submissions {form['id']} --status spam")
 
-    media = env.call(env.service.upload_media, sid, {"buffer": PNG, "originalname": "pic.png"}, {"alt": "a pixel"}, SYSTEM_CALLER)
+    media, _ = env.call(env.service.upload_media, sid, {"buffer": PNG, "originalname": "pic.png"}, {"alt": "a pixel"}, SYSTEM_CALLER)
     assert "pic.png" in env.plain(f"site media list {sid}") and "ok" in env.plain(f"site media list {sid}")
     assert "No linked files" in env.plain(f"site media list {sid} --q nothing")
     assert "Unlinked 1 file(s)." in env.plain(f"site media rm {media['id']}")

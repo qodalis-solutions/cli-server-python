@@ -267,10 +267,12 @@ class SiteMediaMixin:
             await self.audit("site.media.link", caller, f"media:{media['id']}", f'File "{path}" linked', {"siteId": site_id})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
 
-    async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller) -> Json:
+    async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller) -> tuple[Json, bool]:
         """The upload form of the site editor, a convenience over :meth:`link_media`: the file is stored in the site's media folder through the
         file service (a name clash is renamed, `` (2)``) and linked.  The type is the one the first bytes say.  Needs ``site:edit`` (not
-        ``files:write``: the folder is the site's own, set by a site admin).  ``file``: ``{'buffer': bytes, 'originalname': str}`` or None."""
+        ``files:write``: the folder is the site's own, set by a site admin).  ``file``: ``{'buffer': bytes, 'originalname': str}`` or None.
+        Returns ``(item, created)``: when the path the file was stored at already has a link of this site (its file was gone, so Files did not rename),
+        that link is refreshed like linking an existing path (``created`` is False: 200)."""
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         await self.require_site(site_id)  # type: ignore[attr-defined]
         if not file:
@@ -310,11 +312,18 @@ class SiteMediaMixin:
             etag = stored.get("etag")
             if not etag:
                 etag = (await files.stat(path)).etag or ""
+            existing = await self.store.get_media_by_path(site_id, path)  # type: ignore[attr-defined]
+            if existing:
+                media = {**existing, "contentType": media_type.content_type, "etag": etag, "size": len(buffer), "width": width, "height": height,
+                         "alt": alt if isinstance(fields.get("alt"), str) else existing["alt"]}
+                await self.store.save_media(media, create=False)  # type: ignore[attr-defined]
+                await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded over its link', {"siteId": site_id})  # type: ignore[attr-defined]
+                return self._media_json(media, "ok"), False
             media = {"id": new_id(), "siteId": site_id, "path": path, "fileName": base_name(path), "contentType": media_type.content_type, "etag": etag,
                      "size": len(buffer), "width": width, "height": height, "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
             await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
             await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded', {"siteId": site_id})  # type: ignore[attr-defined]
-            return self._media_json(media, "ok")
+            return self._media_json(media, "ok"), True
 
     async def update_media(self, media_id: str, body: Any, caller: SiteCaller) -> Json:
         if not v.is_object(body):

@@ -357,7 +357,17 @@ class SiteServiceBase:
         return {"items": [await self._site_json(s) for s in page], "total": len(everything)}
 
     async def get_site(self, site_id: str) -> Json:
-        return await self._site_json(await self.require_site(site_id))
+        site = await self.require_site(site_id)
+        # ``mediaFolderResolved`` (read-only, only here): the folder uploads go to right now; ``None`` without the Files service or a writable root
+        return {**await self._site_json(site), "mediaFolderResolved": await self._media_folder_resolved(site)}
+
+    async def _media_folder_resolved(self, site: Record) -> Optional[str]:
+        if site.get("mediaFolder"):
+            return site["mediaFolder"]
+        try:
+            return await self._media_folder_of(site)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            return None
 
     def _read_prefix(self, body: Json) -> Optional[str]:
         value = v.text(body, "pathPrefix", 200)

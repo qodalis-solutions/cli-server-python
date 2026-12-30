@@ -511,3 +511,62 @@ def test_unpublished_page_link_left_out(start):
     # the fake engine does not render menus: the rendering assertion on /demo (Live link shown, Draft link hidden) is engine output
     bundle = a.post(f"/sites/{site['id']}/bundle", {"publish": [site["homePageId"], live["id"]]}).json()["bundle"]
     assert len(bundle["menus"][0]["items"]) == 1
+
+
+def test_get_site_has_the_read_only_media_folder_resolved_never_written_or_listed_or_bundled(start):
+    a, site = start()
+
+    def got():
+        return a.get(f"/sites/{site['id']}").json()["mediaFolderResolved"]
+
+    assert got() == "/site-media/demo"
+    res = a.put(f"/sites/{site['id']}", {"mediaFolder": "/brand/assets", "mediaFolderResolved": "/evil"})
+    assert [res.status_code, res.json()["mediaFolder"]] == [200, "/brand/assets"]
+    assert got() == "/brand/assets"
+    a.put(f"/sites/{site['id']}", {"mediaFolder": ""})
+    assert got() == "/site-media/demo"
+    assert "mediaFolderResolved" not in a.get("/sites").json()["items"][0]
+    assert "mediaFolderResolved" not in a.put(f"/sites/{site['id']}", {"title": "T"}).json()
+    bundle = a.post(f"/sites/{site['id']}/bundle", {"publish": [site["homePageId"]]}).json()["bundle"]
+    assert "mediaFolderResolved" not in str(bundle)
+
+
+def test_media_folder_resolved_is_null_without_a_writable_root_and_without_files():
+    from qodalis_server import InMemoryFileStorageProvider
+    from qodalis_server_filesystem.read_only import read_only_file_storage
+
+    h = start_site("memory", files=read_only_file_storage(InMemoryFileStorageProvider()))
+    try:
+        a = Api(h)
+        assert a.get(f"/sites/{a.site()['id']}").json()["mediaFolderResolved"] is None
+    finally:
+        h.dispose()
+    h = start_site("memory", files=False)
+    try:
+        a = Api(h)
+        assert a.get(f"/sites/{a.site()['id']}").json()["mediaFolderResolved"] is None
+    finally:
+        h.dispose()
+
+
+def test_an_upload_onto_a_path_that_already_has_a_link_refreshes_the_link_with_200(start):
+    a, site = start()
+    first = upload(a, site["id"], PNG, "pic.png")
+    assert first.status_code == 201
+    m = first.json()
+    drop(a, m["path"])  # the file is gone, so Files does not rename the next upload
+    second = upload(a, site["id"], PNG + bytes(3), "pic.png", {"alt": "New alt"})
+    assert second.status_code == 200
+    body = second.json()
+    assert (body["id"], body["path"], body["alt"], body["size"], body["status"]) == (m["id"], m["path"], "New alt", len(PNG) + 3, "ok")
+    assert body["etag"] != m["etag"]
+    assert a.get(f"/sites/{site['id']}/media").json()["total"] == 1
+    # no alt field on a non-image: the stored alt stays
+    third = upload(a, site["id"], PDF, "doc.pdf", {})
+    assert third.status_code == 201
+    drop(a, third.json()["path"])
+    again = upload(a, site["id"], PDF + b"x", "doc.pdf", {"alt": "A document"})
+    assert (again.status_code, again.json()["id"], again.json()["alt"]) == (200, third.json()["id"], "A document")
+    drop(a, third.json()["path"])
+    kept = upload(a, site["id"], PDF + b"xy", "doc.pdf", {})
+    assert (kept.status_code, kept.json()["alt"]) == (200, "A document")

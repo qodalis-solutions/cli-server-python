@@ -418,7 +418,8 @@ def create_site_router(service: SiteService) -> APIRouter:
             item, created = await service.link_media(site_id, await json_body(request), caller)
             return ok(item, 201 if created else 200)
         file, fields = await _read_upload(request, service)
-        return ok(await service.upload_media(site_id, file, fields, caller), 201)
+        item, created = await service.upload_media(site_id, file, fields, caller)
+        return ok(item, 201 if created else 200)
 
     @router.get("/media/{media_id}/usage")
     @guarded
