@@ -4,6 +4,7 @@
     "about": "`system: true` is honoured for the core and for these plugin ids only, never for a name prefix, a scope or an assembly-name pattern.",
     "ids": [
       "admin",
+      "ai",
       "audit",
       "aws",
       "cache-redis",

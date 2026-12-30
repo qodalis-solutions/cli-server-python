@@ -1,0 +1,190 @@
+{
+  "order": 66,
+  "config": {
+    "entries": [
+      {
+        "key": "connection",
+        "label": "Model provider",
+        "description": "The connection to the model provider (kind ai: Anthropic, OpenAI-compatible, Ollama). The conversation and the results of tools are sent to it",
+        "type": "connection",
+        "default": null,
+        "required": true,
+        "connection": {
+          "kind": "ai"
+        },
+        "group": "Model"
+      },
+      {
+        "key": "model",
+        "label": "Model",
+        "description": "The model of the assistant; it must support tools",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 200
+        },
+        "required": true,
+        "choices": {
+          "provider": "ai.models",
+          "allowCustom": true
+        },
+        "group": "Model"
+      },
+      {
+        "key": "smallModel",
+        "label": "Small model",
+        "description": "The model for titles, summaries and short completions; empty: the model of the assistant",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 200
+        },
+        "choices": {
+          "provider": "ai.models",
+          "allowCustom": true
+        },
+        "group": "Model"
+      },
+      {
+        "key": "effort",
+        "label": "Effort",
+        "description": "How much a model that reasons thinks: low, medium or high",
+        "type": "enum",
+        "default": "medium",
+        "validation": {
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "group": "Model"
+      },
+      {
+        "key": "models",
+        "label": "Manual models",
+        "description": "Models added or corrected by hand: a list of { id, title?, capabilities }; they win over the ones the provider and the built-in table give",
+        "type": "json",
+        "default": [],
+        "group": "Model",
+        "advanced": true
+      },
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps conversations and usage; empty: the default SQL connection. Without a database they are kept in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)"
+        },
+        "group": "Storage"
+      },
+      {
+        "key": "instructions",
+        "label": "Instructions",
+        "description": "Text added to the instructions of the assistant",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 8000
+        },
+        "editor": "multiline",
+        "group": "Behaviour",
+        "advanced": true
+      },
+      {
+        "key": "tools",
+        "label": "Tools",
+        "description": "The tools the assistant may use (names, a trailing * allowed); empty: all",
+        "type": "string[]",
+        "default": [],
+        "group": "Tools",
+        "advanced": true
+      },
+      {
+        "key": "exclude",
+        "label": "Excluded tools",
+        "description": "Tools the assistant may not use (names, a trailing * allowed); applied after the allow-list",
+        "type": "string[]",
+        "default": [],
+        "group": "Tools",
+        "advanced": true
+      },
+      {
+        "key": "alwaysAsk",
+        "label": "Always ask",
+        "description": "Tools that ask for approval every time, even after a conversation grant (names, a trailing * allowed); by default installing and updating plugins",
+        "type": "string[]",
+        "default": [
+          "plugins_install",
+          "plugins_update"
+        ],
+        "group": "Tools",
+        "advanced": true
+      },
+      {
+        "key": "shell",
+        "label": "Shell",
+        "description": "The assistant may run shell commands (each one asks for approval)",
+        "type": "boolean",
+        "default": false,
+        "group": "Tools"
+      },
+      {
+        "key": "maxSteps",
+        "label": "Steps per turn",
+        "description": "The most model calls in one turn",
+        "type": "number",
+        "default": 25,
+        "validation": {
+          "min": 1,
+          "max": 200
+        },
+        "unit": "calls",
+        "group": "Limits"
+      },
+      {
+        "key": "dailyTokensPerUser",
+        "label": "Daily tokens per person",
+        "description": "Billable tokens one person may use a UTC day; 0: no limit",
+        "type": "number",
+        "default": 2000000,
+        "validation": {
+          "min": 0
+        },
+        "unit": "tokens",
+        "group": "Limits"
+      },
+      {
+        "key": "monthlyTokens",
+        "label": "Monthly tokens",
+        "description": "Billable tokens the whole server may use a UTC month; 0: no limit",
+        "type": "number",
+        "default": 0,
+        "validation": {
+          "min": 0
+        },
+        "unit": "tokens",
+        "group": "Limits"
+      },
+      {
+        "key": "retentionDays",
+        "label": "Retention",
+        "description": "Conversations not updated for this many days are deleted; 0: keep them",
+        "type": "number",
+        "default": 90,
+        "validation": {
+          "min": 0,
+          "max": 36500
+        },
+        "unit": "days",
+        "group": "Limits"
+      }
+    ],
+    "needsConfiguration": true
+  }
+}
