@@ -323,6 +323,16 @@ class QdConfigService(IQdConfigService):
         if isinstance(exc, QdConfigStoreUnavailableError) and self._on_store_unavailable is not None:
             self._on_store_unavailable(exc.message)
 
+    def check_write(self, context: QdConfigContext) -> None:
+        """What every change checks first, ``update`` and the dry run of a tool alike: the write permission, and for a caller without an identity (a server
+        without sign-in) that the server allows anonymous writes."""
+        self._require_permission(context, QdConfigPermissions.WRITE)
+        if (
+            context.caller is None and context.via in _CALLER_VIAS
+            and self._anonymous_writes is not None and not self._anonymous_writes()
+        ):
+            raise QdConfigError(403, anonymous_admin_refused(QdConfigPermissions.WRITE))
+
     async def update(
         self,
         provider_id: str,
@@ -330,12 +340,7 @@ class QdConfigService(IQdConfigService):
         request: Mapping[str, Any],
         context: QdConfigContext,
     ) -> dict[str, Any]:
-        self._require_permission(context, QdConfigPermissions.WRITE)
-        if (
-            context.caller is None and context.via in _CALLER_VIAS
-            and self._anonymous_writes is not None and not self._anonymous_writes()
-        ):
-            raise QdConfigError(403, anonymous_admin_refused(QdConfigPermissions.WRITE))
+        self.check_write(context)
         await self.ready()
         provider = self._provider(provider_id, context)
         if not is_qd_config_writer(provider):

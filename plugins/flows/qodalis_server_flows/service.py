@@ -536,7 +536,8 @@ class FlowsService:
         view = await self._view_of(flow)
         return {**view, "canRun": await self.can_run(caller, flow.get("runners"))}
 
-    async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
+    async def check_create(self, caller: FlowsCaller, body: dict[str, Any]) -> Record:
+        """What ``create`` checks before it writes: the permission, the name, texts and definition, and the secrets the caller may use.  Writes nothing."""
         self._require(caller, FlowsPermissions.edit)
         name = self._check_name(body.get("name"))
         title = self._check_text(body.get("title"), "title", 200)
@@ -545,6 +546,11 @@ class FlowsService:
         description = "" if description is None else description
         draft = _manual_definition() if body.get("definition") is None else self._definition_of(body["definition"])
         self._check_secret_use(caller, draft)
+        return {"name": name, "title": title, "description": description, "draft": draft}
+
+    async def create(self, caller: FlowsCaller, body: dict[str, Any], audit: bool = True) -> Record:
+        checked = await self.check_create(caller, body)
+        name, title, description, draft = checked["name"], checked["title"], checked["description"], checked["draft"]
         now = self._now()
         flow: Record = {
             "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
@@ -565,7 +571,8 @@ class FlowsService:
         except FlowNameTakenError as err:
             raise FlowsError.name_taken(flow["name"]) from err
 
-    async def save_draft(self, caller: FlowsCaller, id_or_name: str, body: dict[str, Any], audit: bool = True) -> Record:
+    async def check_save_draft(self, caller: FlowsCaller, id_or_name: str, body: dict[str, Any]) -> Record:
+        """What ``save_draft`` checks before it writes (the revision is compared with the stored one here and again, atomically, by the write).  Writes nothing."""
         self._require(caller, FlowsPermissions.edit)
         revision = body.get("expectedRevision")
         if not is_number(revision) or isinstance(revision, bool) or float(revision) != int(revision) or revision < 1:
@@ -580,6 +587,11 @@ class FlowsService:
         if definition is not None:
             self._check_secret_use(caller, definition, flow["draft"])
         draft = definition if definition is not None else flow["draft"]
+        return {"flow": flow, "expectedRevision": revision, "title": title, "description": description, "draft": draft}
+
+    async def save_draft(self, caller: FlowsCaller, id_or_name: str, body: dict[str, Any], audit: bool = True) -> Record:
+        checked = await self.check_save_draft(caller, id_or_name, body)
+        flow, revision, title, description, draft = checked["flow"], checked["expectedRevision"], checked["title"], checked["description"], checked["draft"]
         unpublished = flow["publishedVersion"] is None
         nxt = {
             **flow, "title": flow["title"] if title is None else title, "description": flow["description"] if description is None else description, "draft": draft,
@@ -659,7 +671,9 @@ class FlowsService:
 
     # -- versions and publishing ------------------------------------------------------------------------------------------
 
-    async def publish(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
+    async def check_publish(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
+        """What ``publish`` checks before it writes: the permission, a valid draft that differs from the published one, the permissions it lists, the subflow
+        runners and the guards of other plugins.  Writes nothing."""
         self._require(caller, FlowsPermissions.publish)
         note = self._check_text((body or {}).get("note"), "note", 500)
         flow = await self._load(id_or_name)
@@ -675,6 +689,18 @@ class FlowsService:
             raise FlowsError.permission_escalation(lacking)
         await self._check_subflow_runners(caller, flow["draft"])
         await self._check_guards(caller, flow, flow["draft"])
+        return {"flow": flow, "note": note, "issues": issues}
+
+    async def published_definition(self, flow: Record) -> Optional[dict[str, Any]]:
+        """The published version of a flow as a definition (``None`` before the first publication)."""
+        if flow["publishedVersion"] is None:
+            return None
+        version = await self.store.get_version(flow["id"], flow["publishedVersion"])
+        return version["definition"] if version else None
+
+    async def publish(self, caller: FlowsCaller, id_or_name: str, body: Optional[dict[str, Any]] = None) -> Record:
+        checked = await self.check_publish(caller, id_or_name, body)
+        flow, note, issues = checked["flow"], checked["note"], checked["issues"]
         newest = (await self.store.list_versions(flow["id"], PageRequest(1, 1, 0)))["items"]
         version = max(newest[0]["version"] if newest else 0, flow["publishedVersion"] or 0) + 1
         now = self._now()

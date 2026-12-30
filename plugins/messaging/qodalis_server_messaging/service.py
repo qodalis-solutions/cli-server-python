@@ -622,7 +622,10 @@ class MessagingService:
             n += 1
         return {"id": first["id"], "status": first["status"], "ids": ids}
 
-    async def _enqueue_once(self, inp: Any, caller: MessagingCaller) -> Record:
+    async def _prepare(self, inp: Any) -> Record:
+        """Every check of a send, the one place both ``send`` and ``check_send`` get them from: the shape of the message, the category, priority, tags,
+        idempotency key, provider, language and time, a key already used within 24 hours (``{"duplicate": ...}``: the answer is the first message), the
+        recipients, the content with the template rendered, the attachments and the providers that take them.  Writes nothing."""
         if not _is_obj(inp):
             raise MessagingError("the message must be an object", 400)
         channel = self.check_channel(inp.get("channel"))
@@ -655,8 +658,7 @@ class MessagingService:
             since = now - DAY
             existing = await self._first_with_key(key, since)
             if existing is not None:
-                return existing
-            await self.store.release_idempotency_keys(key, since)  # a key older than 24 hours is free again
+                return {"duplicate": existing, "now": now}
 
         to_in = inp.get("to")
         if to_in is not None and not isinstance(to_in, list):
@@ -704,6 +706,13 @@ class MessagingService:
             raise MessagingError(f"no {channel} provider{named} supports attachments", 400, "attachments", code="attachments_unsupported")
         attachment_info = [{"name": a.name, "contentType": a.content_type, "size": a.size} for a in attachments]
 
+        return {"channel": channel, "category": category, "priority": priority, "tags": tags, "key": key, "forced": forced, "language": language, "send_at": send_at,
+                "now": now, "everyone": everyone, "subject": subject, "text": text, "html": html, "data": data, "template": template, "attachments": attachments,
+                "attachment_info": attachment_info}
+
+    async def _screen(self, channel: str, everyone: list[str], category: str, priority: str, now: datetime) -> tuple[list[str], list[str], bool]:
+        """Suppression and the rate limit, per recipient: who would get the message (``kept``), why the others would not (``dropped``) and whether a
+        suppression was among the reasons."""
         dropped: list[str] = []
         kept: list[str] = []
         suppressed_any = False
@@ -719,6 +728,32 @@ class MessagingService:
                 dropped.append(f"{mask_address(address)} rate limited")
                 continue
             kept.append(address)
+        return kept, dropped, suppressed_any
+
+    async def check_send(self, message: Any, caller: MessagingCaller = SYSTEM_CALLER) -> Record:
+        """What ``send`` would do with ``message``, without doing it: the same checks (``_prepare``), the template rendered with its data and per recipient
+        whether the message would be kept or dropped (suppressed, rate limited); a repeated idempotency key answers with the first message and sends nothing.
+        Nothing is queued, no provider is called and no key is released."""
+        self.require(caller, MESSAGING_SEND)
+        p = await self._prepare(message)
+        if "duplicate" in p:
+            return {"channel": self.check_channel(message.get("channel")), "to": [], "dropped": [], "subject": None, "text": None, "html": None, "template": None,
+                    "priority": "normal", "sendAt": None, "duplicateOf": p["duplicate"]["id"], "attachments": []}
+        _kept, dropped, _suppressed = await self._screen(p["channel"], p["everyone"], p["category"], p["priority"], p["now"])
+        return {"channel": p["channel"], "to": p["everyone"], "dropped": dropped, "subject": p["subject"] or None, "text": p["text"] or None, "html": p["html"] or None,
+                "template": str(p["template"]) if p["template"] else None, "priority": p["priority"], "sendAt": p["send_at"].isoformat() if p["send_at"] else None,
+                "attachments": [a["name"] for a in p["attachment_info"]]}
+
+    async def _enqueue_once(self, inp: Any, caller: MessagingCaller) -> Record:
+        p = await self._prepare(inp)
+        if "duplicate" in p:
+            return p["duplicate"]
+        channel, category, priority, tags, key, forced = p["channel"], p["category"], p["priority"], p["tags"], p["key"], p["forced"]
+        language, send_at, now, everyone = p["language"], p["send_at"], p["now"], p["everyone"]
+        subject, text, html, data, template, attachments, attachment_info = p["subject"], p["text"], p["html"], p["data"], p["template"], p["attachments"], p["attachment_info"]
+        if key:
+            await self.store.release_idempotency_keys(key, now - DAY)  # a key older than 24 hours is free again
+        kept, dropped, suppressed_any = await self._screen(channel, everyone, category, priority, now)
         base: Record = {
             "id": new_id(), "channel": channel, "to": everyone, "userId": str(inp["userId"])[:200] if inp.get("userId") else None,
             "subject": subject or None, "text": text or None, "html": html or None, "template": str(template) if template else None,
