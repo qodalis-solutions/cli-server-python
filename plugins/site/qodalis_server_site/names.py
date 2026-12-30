@@ -5,15 +5,17 @@ from __future__ import annotations
 import unicodedata
 from typing import Iterable
 
+from .inputs import JS_WS
+
 
 def clean_name(name: str) -> str:
     """A name as it is stored: trimmed, NFC."""
-    return unicodedata.normalize("NFC", name.strip())
+    return unicodedata.normalize("NFC", name.strip(JS_WS))
 
 
 def name_key(name: str) -> str:
     """What two names are compared by: trimmed, NFC, lower-cased (no case folding: `Straße` != `STRASSE`)."""
-    return unicodedata.normalize("NFC", name.strip()).lower()
+    return unicodedata.normalize("NFC", name.strip(JS_WS)).lower()
 
 
 def _with_suffix(base: str, suffix: str, limit: int) -> str:

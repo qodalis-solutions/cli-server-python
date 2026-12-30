@@ -449,8 +449,7 @@ class QdSiteBuilder:
         root = self._services.get("server.root") if self._services is not None and callable(getattr(self._services, "get", None)) else None
         if root is not None:
             async def owns_root(scope: Any) -> bool:
-                host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
-                return await service.serves_root(host)
+                return await service.serves_root(scope)
 
             root.owners.append(owns_root)
         return plugin

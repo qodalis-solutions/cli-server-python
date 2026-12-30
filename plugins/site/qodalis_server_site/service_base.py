@@ -52,9 +52,7 @@ BUILD_TYPES = ("text/html", "text/css", "application/xml", "text/plain")
 BLOCK_ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}", re.ASCII)
-# JavaScript's \s (what ``String.prototype.trim`` strips)
-_JS_WS = (" \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
-          "\u202f\u205f\u3000\ufeff")
+_JS_WS = v.JS_WS
 RESERVED_FIELD_NAMES = ("website", "_page", "_block", "_consent")
 FIELD_TYPES = ("text", "email", "tel", "url", "number", "date", "textarea", "select", "checkbox")
 MAX_ACTOR_LENGTH = 200
@@ -445,7 +443,9 @@ class SiteServiceBase:
         await self.audit("site.site.create", caller, f"site:{site['id']}", f'Site "{name}" created', {"siteId": site["id"]})
         return await self._site_json(site)
 
-    async def update_site(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
+    async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None) -> Json:
+        """``info`` (optional) receives, from inside the per-site lock, ``touched`` (the fields this request changed) and ``active`` (the
+        active version of the site as read there): what a wrapper needs to decide ``rebuildNeeded``."""
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         first = await self.require_site(site_id)
@@ -532,6 +532,8 @@ class SiteServiceBase:
                 raise SiteError("the site was changed by someone else", 409, "revision", "conflict")
             if "theme" in touched:
                 await self._check_palette_removal(site, nxt["theme"])
+            if info is not None:
+                info.update(touched=list(touched), active=site["activeVersionId"])
             if not touched:
                 return await self._site_json(site)
             nxt["revision"] = site["revision"] + 1

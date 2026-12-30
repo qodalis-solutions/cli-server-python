@@ -76,6 +76,17 @@ def hostname_of(value: str) -> str:
     return re.sub(r":\d*$", "", v)
 
 
+def request_hostname(scope: dict) -> str:
+    """The host name a request is for: the ``Host`` header, or the first ``X-Forwarded-Host`` behind a trusted proxy (as in the server's own
+    host gate).  The one reader of the site middleware and of the root owner of the Console redirect."""
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+    raw_host = headers.get("host", "")
+    if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
+        forwarded = headers.get("x-forwarded-host", "").split(",")[0].strip()
+        raw_host = forwarded or raw_host
+    return hostname_of(raw_host)
+
+
 def pick_site(table: list[dict], host: str, path: str) -> Optional[dict]:
     """The site of a request: among the sites whose prefix matches, one that lists the host wins over one with no hosts,
     then the longest prefix."""
@@ -136,12 +147,7 @@ class SiteRootMiddleware:
         # as in Node (``req.path``), the site, the files, the redirects and the item keys are matched on the path as sent (a percent sign is never in a key)
         path: str = raw
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        raw_host = headers.get("host", "")
-        if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
-            # behind a trusted proxy the host is the first X-Forwarded-Host, as in the server's own host gate
-            forwarded = headers.get("x-forwarded-host", "").split(",")[0].strip()
-            raw_host = forwarded or raw_host
-        host = hostname_of(raw_host)
+        host = request_hostname(scope)
         table = await service.routing_table()
         site = pick_site(table, host, path)
         if site is None:

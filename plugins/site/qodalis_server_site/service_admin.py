@@ -82,21 +82,24 @@ class SiteAdminMixin:
             notes.append("console_root_redirect")
         return {"ok": not errors, "addresses": addresses, "errors": errors, "notes": notes}
 
-    async def serves_root(self, host: str) -> bool:
-        """Whether a live site answers ``GET /`` for this ``Host``."""
-        from .serve import hostname_of, pick_site  # serve imports the service
+    async def serves_root(self, scope: Any) -> bool:
+        """Whether a live site answers ``GET /`` for this request (its host read as the site middleware reads it)."""
+        from .serve import pick_site, request_hostname  # serve imports the service
 
-        return pick_site(await self.routing_table(), hostname_of(host), "/") is not None  # type: ignore[attr-defined]
+        return pick_site(await self.routing_table(), request_hostname(scope), "/") is not None  # type: ignore[attr-defined]
 
-    async def update_site(self, site_id: str, body: Any, caller: Any) -> Json:
-        """Moving a live site: this server does not render, so a change of what the build bakes in (path prefix, base URL) of a
-        site with an active version is saved and answered ``rebuildNeeded: true`` (the old version stays served; the Console
-        builds again and uploads a version with the note ``Address changed``)."""
-        before = await self.store.get_site(site_id)  # type: ignore[attr-defined]
-        result = await super().update_site(site_id, body, caller)  # type: ignore[misc]
-        if before is None or result.get("revision") == before["revision"]:
+    async def update_site(self, site_id: str, body: Any, caller: Any, info: Optional[Json] = None) -> Json:
+        """Moving a live site: this server does not render, so a change this request makes to what the build bakes in (path prefix,
+        base URL) of a site that has an active version is saved and answered ``rebuildNeeded: true`` (the old version stays served;
+        the Console builds again and uploads a version with the note ``Address changed``).  Decided from what the base read inside
+        the per-site lock."""
+        seen: Json = {}
+        result = await super().update_site(site_id, body, caller, seen)  # type: ignore[misc]
+        if info is not None:
+            info.update(seen)
+        if not seen.get("touched"):
             return result
         result["rebuilt"] = False
-        if before["activeVersionId"] and any(result.get(key) != before[key] for key in BAKED_FIELDS):
+        if seen.get("active") and any(key in seen["touched"] for key in BAKED_FIELDS):
             result["rebuildNeeded"] = True
         return result

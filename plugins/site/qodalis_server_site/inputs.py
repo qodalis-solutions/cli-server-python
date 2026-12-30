@@ -17,6 +17,15 @@ def is_object(value: Any) -> bool:
     return isinstance(value, dict)
 
 
+# JavaScript's \s (what ``String.prototype.trim`` strips): not ``str.strip()``, which also strips U+001C..U+001F and U+0085 and keeps U+FEFF
+JS_WS = (" \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
+         "\u202f\u205f\u3000\ufeff")
+
+
+def js_trim(value: str) -> str:
+    return value.strip(JS_WS)
+
+
 def code_points(value: str) -> int:
     return len(value)
 
@@ -33,8 +42,8 @@ def text(body: Json, field: str, max_length: int, *, required: bool = False, kee
     if not isinstance(value, str):
         raise SiteError(f"{field} must be a string", 400, field)
     clean = value.replace("\x00", "")
-    result = clean if keep_whitespace else clean.strip()
-    if required and result.strip() == "":
+    result = clean if keep_whitespace else clean.strip(JS_WS)
+    if required and result.strip(JS_WS) == "":
         raise SiteError(f"{field} is required", 400, field)
     if len(result) > max_length:
         raise SiteError(f"{field} is longer than {max_length} characters", 400, field)
