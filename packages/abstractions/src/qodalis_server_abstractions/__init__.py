@@ -44,7 +44,16 @@ from .events import (
     limit_wire_data,
     validate_event_data,
 )
-from .qd_caller import QdCaller, is_flow_caller, mark_flow_caller
+from .qd_caller import (
+    QdCaller,
+    QdToolOrigin,
+    get_qd_tool_origin,
+    is_flow_caller,
+    mark_flow_caller,
+    qd_tool_origin,
+    run_with_qd_tool_origin,
+    with_tool_origin,
+)
 from .command_access import COMMANDS_EXECUTOR_SERVICE, ICliPluginCommandExecutor, missing_permissions
 from .guarded_http import GuardedBlockedError, GuardedFetchFn, GuardedResponse, guarded_fetch, is_public_address, resolve_public_address
 from .actions import (
@@ -401,6 +410,11 @@ __all__ = [
     "utf16_offset",
     "QdActionError",
     "QdCaller",
+    "QdToolOrigin",
+    "get_qd_tool_origin",
+    "qd_tool_origin",
+    "run_with_qd_tool_origin",
+    "with_tool_origin",
     "is_flow_caller",
     "mark_flow_caller",
     "CommandActionDeps",

@@ -17,7 +17,7 @@ from qodalis_server_abstractions import (
     has_output_method,
     run_output_method,
 )
-from qodalis_server_abstractions.qd_caller import QdCaller, is_flow_caller
+from qodalis_server_abstractions.qd_caller import QdCaller, get_qd_tool_origin, is_flow_caller
 from qodalis_server_abstractions.events import QdEventAudience, IQdEventBus
 
 from ..abstractions import CliProcessCommand, ICliCommandProcessor, ICliProcessorFilter
@@ -91,6 +91,8 @@ def get_qd_caller() -> QdCaller | None:
         token_id=getattr(api_token, "id", None),
         # A step of a flow run acts: the plugins that know flows treat the call as the flow's
         flow=getattr(auth, "flow", None) if is_flow_caller(auth) else None,
+        # Set while a tool runs on behalf of something other than the person's own request (the assistant)
+        origin=get_qd_tool_origin(),
     )
 
 

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import dataclasses
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional
+
+from qodalis_server_abstractions.qd_caller import with_tool_origin
 
 from qodalis_server_abstractions import (
     DataExplorerProviderOptions,
@@ -577,7 +580,18 @@ class QdBuilder:
         admin plugin's ``console.plugin.*``): the store set with
         :meth:`set_config_audit_store`, else the server's audit log; ``None``
         when there is neither.  An async function taking an ``AuditEntry``."""
-        return self._config_audit_sink()
+        sink = self._config_audit_sink()
+        if sink is None:
+            return None
+
+        async def log(entry: Any) -> None:
+            # Every entry written while a tool call with an origin runs (the assistant's) says so: metadata ``via`` and ``viaId``
+            metadata = with_tool_origin(entry.metadata)
+            if metadata is not entry.metadata:
+                entry = dataclasses.replace(entry, metadata=metadata)
+            await sink(entry)
+
+        return log
 
     def _config_audit_sink(self) -> Any:
         if self._config_audit_store is not None:

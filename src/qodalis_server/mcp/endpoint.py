@@ -140,6 +140,7 @@ def create_mcp_router(
     server_version: str,
     allowed_origins: Callable[[], list[str] | None],
     trust_proxy: Callable[[], bool | int] = lambda: False,
+    qd_tools: Any = None,
 ) -> APIRouter:
     """Router serving ``/api/qd/mcp`` (include without a prefix).
 
@@ -147,6 +148,10 @@ def create_mcp_router(
     request (and required ``commands:execute``); without one,
     ``options.token`` is a required static bearer token when set."""
     router = APIRouter()
+    if qd_tools is None:  # the tool service runs the tools: the router keeps JSON-RPC, the filters and the token
+        from ..tools import QdTools
+
+        qd_tools = QdTools(tools, lambda: False)
 
     def method_not_allowed() -> JSONResponse:
         return JSONResponse({"error": "method not allowed"}, status_code=405, headers={"Allow": "POST"})
@@ -192,11 +197,7 @@ def create_mcp_router(
         error = validate_arguments(arguments, tool.input_schema)
         if error:
             raise _RpcError(INVALID_PARAMS, f"Invalid arguments for tool {name}: {error}")
-        try:
-            result = await tool.call(arguments, context)
-        except Exception as exc:  # noqa: BLE001 - reported as a tool error
-            logger.error("MCP tool %s failed: %s", name, exc, exc_info=True)
-            return {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True}
+        result = await qd_tools.run_tool(tool, arguments, context)
         body: dict[str, Any] = {
             "content": [{"type": "text", "text": result.text}],
             "isError": bool(result.is_error),

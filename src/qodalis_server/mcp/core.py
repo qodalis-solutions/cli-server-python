@@ -7,11 +7,14 @@ import inspect
 import logging
 import re
 from dataclasses import dataclass, field, replace
-from typing import Any, Awaitable, Callable, Protocol, Union, runtime_checkable
+from typing import Any, Awaitable, Callable, Literal, Protocol, Union, runtime_checkable
 
 from ..security import auth_can
 
 logger = logging.getLogger(__name__)
+
+#: What a tool call does: ``read`` (changes nothing), ``change`` or ``destructive`` (cannot be undone).
+QdToolClass = Literal["read", "change", "destructive"]
 
 TOOL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
 
@@ -81,6 +84,8 @@ class McpToolResult:
     text: str
     structured: dict[str, Any] | None = None
     is_error: bool = False
+    #: The output blocks behind ``text`` (a command's outputs), when the tool has them.
+    blocks: list[dict[str, Any]] | None = None
 
     @staticmethod
     def error(message: str) -> "McpToolResult":
@@ -121,6 +126,10 @@ class McpTool:
     required_permissions: list[str] = field(default_factory=list)
     #: MCP tool annotations (``readOnlyHint``, ``destructiveHint``, ``idempotentHint``).
     annotations: dict[str, Any] | None = None
+    #: ``classify(arguments, context)``: the class of this call (may be a coroutine function); without it the annotations decide.
+    classify: Callable[[dict[str, Any], McpCallContext], Any] | None = None
+    #: ``preview(arguments, context)``: a dry run, ``{"blocks": [...]}``; never changes anything.
+    preview: Callable[[dict[str, Any], McpCallContext], Awaitable[dict[str, Any]]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -195,6 +204,29 @@ class McpToolRegistry:
     @property
     def providers(self) -> list[IMcpToolProvider]:
         return [p for _, _, p in sorted(self._providers, key=lambda x: (x[0], x[1]))]
+
+    async def entries(self) -> list[tuple[McpTool, str]]:
+        """Every tool of every provider with the provider's name, in provider order; on a name collision the first wins.  No filter of the
+        endpoint (``tools``, ``exclude``, ``read_only``) and no permission check: that is the caller's."""
+        out: dict[str, tuple[McpTool, str]] = {}
+        for provider in self.providers:
+            provider_name = str(getattr(provider, "name", None) or type(provider).__name__)
+            try:
+                result = provider.get_tools(McpCallContext())
+                if inspect.isawaitable(result):
+                    result = await result
+            except Exception:
+                logger.exception("MCP tool provider %s failed", type(provider).__name__)
+                continue
+            for tool in result or []:
+                if not TOOL_NAME_RE.match(tool.name or ""):
+                    logger.warning("MCP tool with an invalid name ignored: %r", tool.name)
+                    continue
+                if tool.name in out:
+                    logger.warning("MCP tool name collision: '%s' from %s ignored", tool.name, type(provider).__name__)
+                    continue
+                out[tool.name] = (tool, provider_name)
+        return list(out.values())
 
     async def tools(self, context: McpCallContext, *, apply_read_only: bool = True) -> dict[str, McpTool]:
         """Tools visible to ``context``, by name (first registered wins).
