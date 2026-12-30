@@ -159,6 +159,12 @@ class Reader(YamlTreeReader):
                 self.error(runners.value.start, "invalid_type", "runners must be a map: users, groups, permission")
             else:
                 definition["runners"] = value
+        scope = get("scope")
+        if scope:
+            if scope.value.kind != "map":
+                self.error(scope.value.start, "invalid_type", "scope must be a map: plugin, id")
+            else:
+                definition["scope"] = self.to_js(scope.value)
         variables = get("variables")
         if variables:
             if variables.value.kind != "map":

@@ -109,9 +109,9 @@ class FlowsStore(ABC):
 
     @abstractmethod
     async def list_flows(self, q: Optional[str] = None, enabled: Optional[bool] = None, origin: Optional[str] = None,
-                         paging: Optional[PageRequest] = None) -> dict[str, Any]:
+                         paging: Optional[PageRequest] = None, scope: Optional[dict[str, str]] = None) -> dict[str, Any]:
         """``{items, total}`` ordered by name.  ``q``: text in the name or the title (case-insensitive); ``origin``: ``ui``,
-        ``code`` or a source id."""
+        ``code`` or a source id; ``scope``: only the flows of that scope (``{plugin, id}``)."""
 
     @abstractmethod
     async def list_trigger_flows(self) -> list[Record]:
@@ -142,7 +142,7 @@ class FlowsStore(ABC):
     @abstractmethod
     async def set_flow_state(self, flow_id: str, patch: Record, updated_at: str, updated_by: Any = ...) -> bool:
         """Changes state columns (``enabled, missing, enabledBySource, publishedVersion, draftChanged, trigger, limits,
-        contentHash, origin, originSource, originDetail``) without touching the draft or its revision; ``updated_at`` moves the
+        contentHash, origin, originSource, originDetail, runners, scope``) without touching the draft or its revision; ``updated_at`` moves the
         change stamp.  False when there is no such flow.  ``updated_by`` left out keeps the column."""
 
     @abstractmethod

@@ -27,6 +27,7 @@ from .model import (
     TRIGGER_NODE_ID,
     issue,
     parse_duration,
+    scope_problem,
 )
 from .secret_rules import secret_issues, webhook_secret_issue
 from .steps.check_config import check_config
@@ -256,6 +257,10 @@ def validate_definition(definition: Any, registry: FlowStepRegistry, context: Fl
     variables = definition.get("variables")
     if variables is not None and not _is_object(variables):
         out.append(issue("invalid_field", "variables must be an object", field="variables"))
+    if definition.get("scope") is not None:
+        message = scope_problem(definition["scope"])
+        if message:
+            out.append(issue("invalid_field", message, field="scope"))
     if definition.get("runners") is not None:
         for i in validate_actors(definition["runners"], "runners"):
             out.append(issue("invalid_field", i["message"], field=i["field"]))

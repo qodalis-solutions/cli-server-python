@@ -168,6 +168,11 @@ def _document_map(flow: dict[str, Any], registry: Any) -> Ordered:
         doc["permissions"] = definition["permissions"]
     if definition.get("runners") and not actors_empty(definition["runners"]):
         doc["runners"] = canonical_actors(definition["runners"])
+    if isinstance(definition.get("scope"), dict):
+        scope = Ordered()
+        scope["plugin"] = definition["scope"].get("plugin")
+        scope["id"] = definition["scope"].get("id")
+        doc["scope"] = scope
     if definition.get("variables"):
         doc["variables"] = definition["variables"]
     limits = definition.get("limits")

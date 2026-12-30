@@ -17,6 +17,8 @@ __all__ = ["PluginSteps", "RESERVED_STEP_PREFIXES", "plugin_steps_from_services"
 RESERVED_STEP_PREFIXES = ("trigger", "control", "action", "cache")
 _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _STEP_NAME = re.compile(r"^[a-z][a-zA-Z0-9_]{0,39}$")
+#: The name of a plugin's step: one to three segments joined by dots (``publish``, ``page.unpublish``, ``data.add``), each as :data:`_STEP_NAME`.
+_PLUGIN_STEP_NAME = re.compile(r"^[a-z][a-zA-Z0-9_]{0,39}(\.[a-z][a-zA-Z0-9_]{0,39}){0,2}$")
 
 PluginStepSource = Callable[[], list[dict[str, Any]]]
 
@@ -40,8 +42,8 @@ def step_name_problem(step_type: str, plugin_id: Optional[str] = None, step: Opt
         return f"the step type {step_type} uses the reserved prefix {prefix}."
     if not _PLUGIN_ID.match(prefix):
         return f"the step type {step_type} has an invalid prefix"
-    if not _STEP_NAME.match(name):
-        return f"the step type {step_type} has an invalid name (a letter, then letters, digits and _, at most 40)"
+    if not _PLUGIN_STEP_NAME.match(name):
+        return f"the step type {step_type} has an invalid name (up to three parts joined by dots, each a letter, then letters, digits and _, at most 40)"
     if plugin_id is not None and prefix != plugin_id:
         return f"the step type {step_type} must start with {plugin_id}."
     return None

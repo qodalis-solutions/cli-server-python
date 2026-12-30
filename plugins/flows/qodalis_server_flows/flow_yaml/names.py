@@ -20,7 +20,7 @@ _FULL_TO_SHORT = {full: short for short, full in [*SHORT_STEP_TYPES.items(), *SH
 #: The keys of a step that are not settings.
 STEP_RESERVED_KEYS = ["id", "name", "lane", "type", "with", "next", "then", "else", "cases", "default", "retry", "timeout", "on_error"]
 #: The keys of a document, in the order they are written.
-DOCUMENT_KEYS = ["name", "title", "description", "enabled", "permissions", "runners", "variables", "limits", "trigger", "steps", "layout"]
+DOCUMENT_KEYS = ["name", "title", "description", "enabled", "permissions", "runners", "scope", "variables", "limits", "trigger", "steps", "layout"]
 
 
 def full_type_name(written: str, trigger: bool = False) -> str:

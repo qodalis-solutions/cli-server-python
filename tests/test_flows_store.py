@@ -48,7 +48,7 @@ def flow(**over: Any) -> dict[str, Any]:
     fid = over.get("id") or uid("f")
     base = {
         "id": fid, "name": f"flow-{fid}", "title": f"Flow {fid}", "description": "", "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-        "trigger": {"type": "trigger.manual"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}, "runners": None, "origin": "ui", "originSource": None,
+        "trigger": {"type": "trigger.manual"}, "limits": {"maxConcurrentRuns": 10, "overlap": "queue", "maxQueued": 1000}, "runners": None, "scope": None, "origin": "ui", "originSource": None,
         "originDetail": None, "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": at(0), "createdBy": "root",
         "updatedAt": at(0), "updatedBy": "root", "draft": definition(), "draftRevision": 1,
     }
@@ -1381,3 +1381,48 @@ async def test_the_last_trigger_error_is_stored_once_a_minute_cleared_and_is_no_
     assert await store.clear_trigger_error([a["id"], "nope"]) == 1
     assert await store.clear_trigger_error([a["id"]]) == 0
     assert not (await store.get_flow(a["id"])).get("lastTriggerError")
+
+
+async def test_list_flows_filters_by_scope_set_flow_state_sets_and_clears_it_and_the_row_carries_it(store: Any) -> None:
+    for name, scope, extra in [("a", {"plugin": "site", "id": "s1"}, {}), ("b", {"plugin": "site", "id": "s1"}, {"enabled": True}), ("c", {"plugin": "site", "id": "s2"}, {}),
+                               ("d", {"plugin": "other", "id": "s1"}, {}), ("e", None, {})]:
+        await store.insert_flow(flow(name=name, scope=scope, **extra))
+
+    async def names(**query: Any) -> list[str]:
+        return [f["name"] for f in (await store.list_flows(paging=paging(), **query))["items"]]
+
+    assert await names(scope={"plugin": "site", "id": "s1"}) == ["a", "b"]
+    assert await names(scope={"plugin": "site", "id": "s1"}, enabled=True) == ["b"]
+    assert await names(scope={"plugin": "other", "id": "s1"}) == ["d"]
+    assert await names(scope={"plugin": "site", "id": "nope"}) == []
+    page = await store.list_flows(scope={"plugin": "site", "id": "s1"}, paging=paging(2, 1))
+    assert (page["total"], [f["name"] for f in page["items"]]) == (2, ["b"])
+    rows = {f["name"]: f for f in (await store.list_flows(paging=paging()))["items"]}
+    assert rows["e"]["scope"] is None and rows["c"]["scope"] == {"plugin": "site", "id": "s2"}
+    await store.set_flow_state(rows["c"]["id"], {"scope": None}, at(5))
+    assert (await store.get_flow(rows["c"]["id"]))["scope"] is None
+    await store.set_flow_state(rows["c"]["id"], {"scope": {"plugin": "site", "id": "s1"}}, at(6))
+    assert await names(scope={"plugin": "site", "id": "s1"}) == ["a", "b", "c"]
+
+
+async def test_migration_12_adds_the_scope_columns_and_the_index_and_goes_down_again():
+    from qodalis_server_flows.sql_store import flows_migrations, table_names
+
+    raw = sqlite3.connect(":memory:", check_same_thread=False)
+    conn = sqlite_adapter(raw)
+    names = table_names()
+    steps = {m.id: m for m in await flows_migrations(names).load()}
+    assert list(steps) == [str(i) for i in range(1, 13)]
+    async with conn.session() as db:
+        for i in range(1, 12):
+            await steps[str(i)].up(db)
+    cols = lambda: [r[1] for r in raw.execute(f'PRAGMA table_info("{names["Flows"]}")')]  # noqa: E731
+    assert "ScopePlugin" not in cols()
+    async with conn.session() as db:
+        await steps["12"].up(db)
+    assert {"ScopePlugin", "ScopeId"} <= set(cols())
+    assert any(r[1].endswith("_Scope") for r in raw.execute(f'PRAGMA index_list("{names["Flows"]}")'))
+    async with conn.session() as db:
+        await steps["12"].down(db)
+    assert "ScopePlugin" not in cols() and "ScopeId" not in cols()
+    await close_db(raw)

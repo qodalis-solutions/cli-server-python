@@ -45,6 +45,7 @@ from .model import (
     TRIGGER_NODE_ID,
     canonicalize,
     parse_duration,
+    scope_problem,
 )
 from .secrets import SecretMasker
 from .stats import DEFAULT_STATS_RANGE, STATS_RANGES, flow_stats
@@ -55,7 +56,7 @@ from .store import ACTIVE_RUN_STATUSES, VersionCache, FINISHED_RUN_STATUSES, Flo
 from .validate import FlowValidationContext, is_valid, validate_definition
 from .waiting import STORED_WAIT_KINDS, WAIT_KINDS, WORKER_WAIT_MS, waiting_for
 
-__all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "manual_input_schema", "runners_of", "stable", "trigger_of"]
+__all__ = ["FlowsCaller", "FlowsPermissions", "FlowsService", "SYSTEM_CALLER", "limits_of", "manual_input_schema", "runners_of", "scope_of", "stable", "trigger_of"]
 
 
 @dataclass
@@ -129,6 +130,12 @@ def trigger_of(definition: dict[str, Any]) -> dict[str, Any]:
         if isinstance(config.get(key), str) and config[key]:
             trigger[key] = config[key]
     return trigger
+
+
+def scope_of(definition: dict[str, Any]) -> Optional[dict[str, str]]:
+    """What the flow belongs to: the definition's ``scope``, None when it has none (or a malformed one, which validation refuses)."""
+    scope = definition.get("scope")
+    return {"plugin": scope["plugin"], "id": scope["id"]} if scope and not scope_problem(scope) else None
 
 
 def runners_of(definition: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -484,7 +491,14 @@ class FlowsService:
             enabled = query["enabled"] in (True, "true")
         q = query["q"] if isinstance(query.get("q"), str) and query["q"] else None
         origin = query["origin"] if isinstance(query.get("origin"), str) and query["origin"] else None
-        page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging)
+        scope: Optional[dict[str, str]] = None
+        if query.get("scope") not in (None, ""):
+            text = query["scope"] if isinstance(query["scope"], str) else ""
+            colon = text.find(":")
+            scope = {"plugin": text[:colon], "id": text[colon + 1:]} if colon > 0 else None
+            if scope is None or scope_problem(scope):
+                raise FlowsError.invalid_field("scope", "scope must be <plugin>:<id>")
+        page = await self.store.list_flows(q=q, enabled=enabled, origin=origin, paging=paging, scope=scope)
         return {**page, "items": [{**self._titled(r), "canRun": await self.can_run(caller, r.get("runners"))} for r in page["items"]]}
 
     async def get(self, caller: FlowsCaller, id_or_name: str) -> Record:
@@ -505,7 +519,7 @@ class FlowsService:
         now = self._now()
         flow: Record = {
             "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-            "trigger": trigger_of(draft), "limits": limits_of(draft), "runners": runners_of(draft), "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None,
+            "trigger": trigger_of(draft), "limits": limits_of(draft), "runners": runners_of(draft), "scope": scope_of(draft), "origin": "ui", "originSource": None, "originDetail": None, "contentHash": None,
             "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller), "updatedAt": now,
             "updatedBy": self._actor(caller), "draft": draft, "draftRevision": 1,
         }
@@ -542,7 +556,7 @@ class FlowsService:
             "hasDraftChanges": await self._changed_from_published(flow, draft),
             # The trigger columns are those of the published version while there is one
             "trigger": trigger_of(draft) if unpublished else flow["trigger"], "limits": limits_of(draft) if unpublished else flow["limits"],
-            "runners": runners_of(draft) if unpublished else flow.get("runners"), "updatedAt": self._now(), "updatedBy": self._actor(caller),
+            "runners": runners_of(draft) if unpublished else flow.get("runners"), "scope": scope_of(draft), "updatedAt": self._now(), "updatedBy": self._actor(caller),
         }
         try:
             saved = await self.store.update_flow(nxt, revision)
@@ -593,7 +607,7 @@ class FlowsService:
         now = self._now()
         flow: Record = {
             **copy.deepcopy(source), "id": str(uuid.uuid4()), "name": name, "title": title, "enabled": False, "publishedVersion": None, "hasDraftChanges": True,
-            "trigger": trigger_of(source["draft"]), "limits": limits_of(source["draft"]), "runners": runners_of(source["draft"]), "origin": "ui", "originSource": None, "originDetail": None,
+            "trigger": trigger_of(source["draft"]), "limits": limits_of(source["draft"]), "runners": runners_of(source["draft"]), "scope": scope_of(source["draft"]), "origin": "ui", "originSource": None, "originDetail": None,
             "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller),
             "updatedAt": now, "updatedBy": self._actor(caller), "draftRevision": 1,
         }
@@ -640,6 +654,26 @@ class FlowsService:
         await self._emit("flow:published", flow, version=version)
         return {"version": version, "issues": _dedupe_issues([*issues, *await self._guard_issues(flow, flow["draft"])])}
 
+    async def disable_scope(self, scope: dict[str, str], by: str) -> int:
+        """Disables every enabled flow of a scope (what a plugin does when the thing the flows belong to is deleted); the flows stay, so they can be moved
+        or read.  A flow a definition source switches by its file (``enabledBySource``) is left alone.  Done by the plugin on its own account (``by`` names
+        who asked); answers how many were disabled."""
+        disabled = 0
+        page = 1
+        while True:
+            rows = await self.store.list_flows(enabled=True, scope=scope, paging=PageRequest(page, 200, (page - 1) * 200))
+            for row in rows["items"]:
+                if row.get("enabledBySource"):
+                    continue
+                await self.store.set_flow_state(row["id"], {"enabled": False}, self._now(), by)
+                await self._audit("flows.disable", SYSTEM_CALLER, f"flow:{row['name']}", f"Disabled flow {row['name']}: {scope['plugin']} {scope['id']} was deleted",
+                                  {"flowId": row["id"], "scope": scope})
+                await self._emit("flow:disabled", row)
+                disabled += 1
+            if page * 200 >= rows["total"]:
+                return disabled
+            page += 1
+
     async def set_enabled(self, caller: FlowsCaller, id_or_name: str, enabled: bool) -> Record:
         self._require(caller, FlowsPermissions.publish)
         flow = await self._load(id_or_name)
@@ -681,7 +715,7 @@ class FlowsService:
         self._check_secret_use(caller, draft, flow["draft"])
         unpublished = flow["publishedVersion"] is None
         nxt = {**flow, "draft": draft, "hasDraftChanges": await self._changed_from_published(flow, draft), "trigger": trigger_of(draft) if unpublished else flow["trigger"],
-               "limits": limits_of(draft) if unpublished else flow["limits"], "runners": runners_of(draft) if unpublished else flow.get("runners"),
+               "limits": limits_of(draft) if unpublished else flow["limits"], "runners": runners_of(draft) if unpublished else flow.get("runners"), "scope": scope_of(draft),
                "updatedAt": self._now(), "updatedBy": self._actor(caller)}
         if not await self.store.update_flow(nxt, flow["draftRevision"]):
             current = await self.store.get_flow(flow["id"])
@@ -1262,7 +1296,7 @@ class FlowsService:
             on = True if enabled is None else enabled
             flow: Record = {
                 "id": str(uuid.uuid4()), "name": name, "title": title, "description": description, "enabled": on, "publishedVersion": 1, "hasDraftChanges": False,
-                "trigger": trigger_of(canonical), "limits": limits_of(canonical), "origin": "code", "originSource": source, "originDetail": detail, "contentHash": hash,
+                "trigger": trigger_of(canonical), "limits": limits_of(canonical), "scope": scope_of(canonical), "origin": "code", "originSource": source, "originDetail": detail, "contentHash": hash,
                 "missing": False, "enabledBySource": enabled_by_source, "lastRun": None, "createdAt": now, "createdBy": by, "updatedAt": now, "updatedBy": by,
                 "draft": canonical, "draftRevision": 1,
             }
@@ -1288,7 +1322,7 @@ class FlowsService:
             version = max(newest[0]["version"] if newest else 0, existing["publishedVersion"] or 0) + 1
             await self.store.insert_version({"flowId": existing["id"], "version": version, "definition": copy.deepcopy(canonical), "note": note, "publishedAt": now, "publishedBy": by})
         await self.store.set_flow_state(
-            existing["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(canonical), "limits": limits_of(canonical), "contentHash": hash,
+            existing["id"], {"publishedVersion": version, "draftChanged": False, "trigger": trigger_of(canonical), "limits": limits_of(canonical), "scope": scope_of(canonical), "contentHash": hash,
                              "origin": "code", "originSource": source, "originDetail": detail, "missing": False, "enabledBySource": enabled_by_source, "enabled": on},
             now, by)
         if version != existing["publishedVersion"]:

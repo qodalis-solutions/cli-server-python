@@ -247,13 +247,14 @@ class MemoryFlowsStore(FlowsStore):
 
     # -- flows ------------------------------------------------------------------------------------------------------------
 
-    async def list_flows(self, q=None, enabled=None, origin=None, paging=None):
+    async def list_flows(self, q=None, enabled=None, origin=None, paging=None, scope=None):
         needle = q.strip().lower() if q else ""
         rows = [
             f for f in self._flows.values()
             if (not needle or needle in f["name"].lower() or needle in f["title"].lower())
             and (enabled is None or f["enabled"] == enabled)
             and (not origin or (f["origin"] == origin if origin in ("ui", "code") else f["originSource"] == origin))
+            and (not scope or (f.get("scope") or {}).get("plugin") == scope["plugin"] and (f.get("scope") or {}).get("id") == scope["id"])
         ]
         rows.sort(key=lambda f: f["name"])
         return _page([_list_row(f) for f in rows], paging)
@@ -283,6 +284,7 @@ class MemoryFlowsStore(FlowsStore):
         if self._name_taken(flow["name"], flow["id"]):
             raise FlowNameTakenError(flow["name"])
         self._flows[flow["id"]] = copy.deepcopy(flow)
+        self._flows[flow["id"]].setdefault("scope", None)
 
     async def update_flow(self, flow, expected_revision):
         current = self._flows.get(flow["id"])
@@ -291,6 +293,7 @@ class MemoryFlowsStore(FlowsStore):
         if self._name_taken(flow["name"], flow["id"]):
             raise FlowNameTakenError(flow["name"])
         updated = copy.deepcopy(flow)
+        updated.setdefault("scope", None)
         updated.update(draftRevision=expected_revision + 1, createdAt=current["createdAt"], createdBy=current["createdBy"], lastRun=current["lastRun"])
         updated.pop("lastTriggerError", None)
         if current.get("lastTriggerError"):
@@ -330,6 +333,8 @@ class MemoryFlowsStore(FlowsStore):
             flow["limits"] = dict(patch["limits"])
         if "runners" in patch:
             flow["runners"] = copy.deepcopy(patch["runners"]) if patch["runners"] else None
+        if "scope" in patch:
+            flow["scope"] = dict(patch["scope"]) if patch["scope"] else None
         flow["updatedAt"] = updated_at
         if updated_by is not ...:
             flow["updatedBy"] = updated_by

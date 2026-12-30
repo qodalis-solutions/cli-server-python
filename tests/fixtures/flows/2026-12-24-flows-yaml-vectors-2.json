@@ -1054,6 +1054,43 @@
      "code": "invalid_field"
     }
    ]
+  },
+  {
+   "name": "r-scope on a flow (plugin and id)",
+   "yaml": "name: scoped\ntitle: scoped\nscope:\n  plugin: site\n  id: 01JX9\ntrigger:\n  type: manual\nsteps:\n  - id: done\n    type: end\n",
+   "flows": [
+    {
+     "name": "scoped",
+     "title": "scoped",
+     "definition": {
+      "schema": 1,
+      "nodes": [
+       {
+        "id": "trigger",
+        "type": "trigger.manual",
+        "config": {}
+       },
+       {
+        "id": "done",
+        "type": "control.end",
+        "config": {}
+       }
+      ],
+      "edges": [
+       {
+        "id": "e1",
+        "from": "trigger",
+        "to": "done",
+        "port": "out"
+       }
+      ],
+      "scope": {
+       "plugin": "site",
+       "id": "01JX9"
+      }
+     }
+    }
+   ]
   }
  ],
  "write": [
@@ -1779,6 +1816,41 @@
     }
    },
    "yaml": "name: switching\ntitle: switching\ntrigger:\n  type: manual\nsteps:\n  - id: pick\n    type: switch\n    value: trigger.input.n\n    cases:\n      \"3\": three\n      \"true\": accepted\n      \"2.5\": half\n    default: end\n  - id: three\n    type: end\n  - id: accepted\n    type: end\n  - id: half\n    type: end\n"
+  },
+  {
+   "name": "w-scope on a flow (plugin and id)",
+   "flow": {
+    "name": "scoped",
+    "title": "scoped",
+    "definition": {
+     "schema": 1,
+     "nodes": [
+      {
+       "id": "trigger",
+       "type": "trigger.manual",
+       "config": {}
+      },
+      {
+       "id": "done",
+       "type": "control.end",
+       "config": {}
+      }
+     ],
+     "edges": [
+      {
+       "id": "e1",
+       "from": "trigger",
+       "to": "done",
+       "port": "out"
+      }
+     ],
+     "scope": {
+      "plugin": "site",
+      "id": "01JX9"
+     }
+    }
+   },
+   "yaml": "name: scoped\ntitle: scoped\nscope:\n  plugin: site\n  id: 01JX9\ntrigger:\n  type: manual\nsteps:\n  - id: done\n    type: end\n"
   }
  ]
 }

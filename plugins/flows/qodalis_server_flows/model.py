@@ -29,6 +29,7 @@ __all__ = [
     "TRIGGER_NODE_ID",
     "canonical_actors",
     "canonicalize",
+    "scope_problem",
     "default_timeout",
     "is_trigger_type",
     "issue",
@@ -36,6 +37,10 @@ __all__ = [
 ]
 
 TRIGGER_NODE_ID = "trigger"
+#: The plugin of a flow's ``scope``: a plugin id.
+SCOPE_PLUGIN_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,39}\Z", re.ASCII)
+#: The id of a flow's ``scope``: 1 to 100 characters, no white space or control character.
+SCOPE_ID_PATTERN = re.compile(r"[^\s\u0000-\u001f\u007f\ufeff]{1,100}\Z")
 FLOW_NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,59}\Z", re.ASCII)
 NODE_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,39}\Z", re.ASCII)
 #: The source text of :data:`NODE_ID_PATTERN` as the contract writes it (messages quote it).
@@ -164,6 +169,10 @@ def canonicalize(definition: dict[str, Any], registry: Any) -> dict[str, Any]:
     limits = _canonical_limits(source.get("limits"))
     if limits:
         result["limits"] = limits
+    if source.get("scope") is not None:
+        # A malformed value is kept as written, so validation can name it
+        scope = source["scope"]
+        result["scope"] = scope if scope_problem(scope) else {"plugin": scope["plugin"], "id": scope["id"]}
     if source.get("runners") is not None:
         # A malformed value is kept as written, so validation can name it
         runners = source["runners"]
@@ -172,6 +181,20 @@ def canonicalize(definition: dict[str, Any], registry: Any) -> dict[str, Any]:
         elif not actors_empty(runners):
             result["runners"] = canonical_actors(runners)
     return result
+
+
+def scope_problem(scope: Any) -> Optional[str]:
+    """Why a value is not a scope (``{plugin, id}``, nothing else), or None."""
+    if not _is_object(scope):
+        return "scope must be an object: plugin, id"
+    extra = next((k for k in scope if k not in ("plugin", "id")), None)
+    if extra is not None:
+        return f"scope has an unknown key: {extra}"
+    if not isinstance(scope.get("plugin"), str) or not SCOPE_PLUGIN_PATTERN.match(scope["plugin"]):
+        return "scope.plugin must be a plugin id (a letter, then letters, digits and -, at most 40)"
+    if not isinstance(scope.get("id"), str) or not SCOPE_ID_PATTERN.match(scope["id"]):
+        return "scope.id must be 1 to 100 characters without white space"
+    return None
 
 
 def canonical_actors(actors: dict[str, Any]) -> dict[str, Any]:

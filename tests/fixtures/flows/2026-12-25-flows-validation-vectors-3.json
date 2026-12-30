@@ -1157,6 +1157,181 @@
         ]
       },
       "issues": []
+    },
+    {
+      "name": "scope: a plugin and an id is valid",
+      "definition": {
+        "schema": 1,
+        "nodes": [
+          {
+            "id": "trigger",
+            "type": "trigger.manual",
+            "config": {}
+          },
+          {
+            "id": "done",
+            "type": "control.end",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "trigger",
+            "to": "done",
+            "port": "out"
+          }
+        ],
+        "scope": {
+          "plugin": "site",
+          "id": "01JX9"
+        }
+      },
+      "issues": []
+    },
+    {
+      "name": "scope: no id is invalid",
+      "definition": {
+        "schema": 1,
+        "nodes": [
+          {
+            "id": "trigger",
+            "type": "trigger.manual",
+            "config": {}
+          },
+          {
+            "id": "done",
+            "type": "control.end",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "trigger",
+            "to": "done",
+            "port": "out"
+          }
+        ],
+        "scope": {
+          "plugin": "site"
+        }
+      },
+      "issues": [
+        {
+          "code": "invalid_field",
+          "field": "scope",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "scope: an uppercase plugin is invalid",
+      "definition": {
+        "schema": 1,
+        "nodes": [
+          {
+            "id": "trigger",
+            "type": "trigger.manual",
+            "config": {}
+          },
+          {
+            "id": "done",
+            "type": "control.end",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "trigger",
+            "to": "done",
+            "port": "out"
+          }
+        ],
+        "scope": {
+          "plugin": "Site",
+          "id": "x"
+        }
+      },
+      "issues": [
+        {
+          "code": "invalid_field",
+          "field": "scope",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "scope: an id with a space is invalid",
+      "definition": {
+        "schema": 1,
+        "nodes": [
+          {
+            "id": "trigger",
+            "type": "trigger.manual",
+            "config": {}
+          },
+          {
+            "id": "done",
+            "type": "control.end",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "trigger",
+            "to": "done",
+            "port": "out"
+          }
+        ],
+        "scope": {
+          "plugin": "site",
+          "id": "a b"
+        }
+      },
+      "issues": [
+        {
+          "code": "invalid_field",
+          "field": "scope",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "name": "scope: a string instead of an object is invalid",
+      "definition": {
+        "schema": 1,
+        "nodes": [
+          {
+            "id": "trigger",
+            "type": "trigger.manual",
+            "config": {}
+          },
+          {
+            "id": "done",
+            "type": "control.end",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "trigger",
+            "to": "done",
+            "port": "out"
+          }
+        ],
+        "scope": "site:x"
+      },
+      "issues": [
+        {
+          "code": "invalid_field",
+          "field": "scope",
+          "severity": "error"
+        }
+      ]
     }
   ]
 }
