@@ -285,6 +285,7 @@ def _write_hosts(out: CliOutput, hosts: list[dict[str, Any]]) -> None:
 
 class _HostsProcessor(_DockerProcessor):
     command = "hosts"
+    read_only = True
     description = "Lists the Docker hosts and whether they answer"
     parameters = [_JSON]
 
@@ -301,6 +302,7 @@ class _HostsProcessor(_DockerProcessor):
 
 class _PsProcessor(_DockerProcessor):
     command = "ps"
+    read_only = True
     description = "Lists containers (the running ones; --all for every one)"
     aliases = ["ls"]
     examples = [CliCommandExample("docker ps --all --stack shop", "Every container of the stack shop")]
@@ -324,6 +326,7 @@ class _PsProcessor(_DockerProcessor):
 
 class _InspectProcessor(_DockerProcessor):
     command = "inspect"
+    read_only = True
     description = "Shows a container in detail"
     value_required = True
     parameters = [_HOST, _JSON]
@@ -511,6 +514,8 @@ class _ActionProcessor(_DockerProcessor):
         super().__init__(service)
         self.action = action
         self.command = action
+        if action in ("stop", "restart", "kill"):
+            self.destructive = True
         self.description = f"{action[0].upper()}{action[1:]}s one or more containers"
         self.examples = [CliCommandExample(f"docker {action} web db")]
 
@@ -534,6 +539,7 @@ class _ActionProcessor(_DockerProcessor):
 
 class _RmProcessor(_DockerProcessor):
     command = "rm"
+    destructive = True
     description = "Removes one or more containers"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -844,6 +850,7 @@ class _UpdateProcessor(_DockerProcessor):
 
 class _ImagesPruneProcessor(_DockerProcessor):
     command = "prune"
+    destructive = True
     description = "Removes dangling images (--all: every unused image)"
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
     parameters = [_HOST, CliCommandParameterDescriptor("all", "Every unused image, not only dangling ones", False, "boolean", aliases=["a"]), _YES]
@@ -909,6 +916,7 @@ class _PullProcessor(_DockerProcessor):
 
 class _RmiProcessor(_DockerProcessor):
     command = "rmi"
+    destructive = True
     description = "Removes one or more images"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -941,6 +949,7 @@ class _RmiProcessor(_DockerProcessor):
 
 class _StacksShowProcessor(_DockerProcessor):
     command = "show"
+    read_only = True
     description = "Shows the containers of a stack and its compose file"
     value_required = True
     parameters = [_HOST, _JSON]
@@ -973,6 +982,8 @@ class _StackActionProcessor(_DockerProcessor):
         self.action = action
         self.command = action
         self.aliases = list(aliases) if aliases else None
+        if action in ("stop", "restart"):
+            self.destructive = True
         self.description = f"{action[0].upper()}{action[1:]}s the containers of a stack"
 
     async def handle_output(self, command: CliProcessCommand, out: CliOutput) -> int:
@@ -1013,6 +1024,7 @@ class _StackPullProcessor(_DockerProcessor):
 
 class _StackDownProcessor(_DockerProcessor):
     command = "down"
+    destructive = True
     description = "Stops and removes the containers and networks of a stack (volumes stay unless --volumes)"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1081,6 +1093,7 @@ class _StackUpProcessor(_DockerProcessor):
 
 class _StackRmProcessor(_DockerProcessor):
     command = "rm"
+    destructive = True
     description = "Deletes the compose file of a stack that is down"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1139,6 +1152,7 @@ class _StacksProcessor(_DockerProcessor):
 
 class _VolumesInspectProcessor(_DockerProcessor):
     command = "inspect"
+    read_only = True
     description = "Shows a volume"
     value_required = True
     parameters = [_HOST, _JSON]
@@ -1189,6 +1203,7 @@ class _VolumesCreateProcessor(_DockerProcessor):
 
 class _VolumesRmProcessor(_DockerProcessor):
     command = "rm"
+    destructive = True
     description = "Removes one or more volumes"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1218,6 +1233,7 @@ class _VolumesRmProcessor(_DockerProcessor):
 
 class _VolumesPruneProcessor(_DockerProcessor):
     command = "prune"
+    destructive = True
     description = "Removes the unused volumes"
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
     parameters = [_HOST, _YES]
@@ -1265,6 +1281,7 @@ class _VolumesProcessor(_DockerProcessor):
 
 class _NetworksInspectProcessor(_DockerProcessor):
     command = "inspect"
+    read_only = True
     description = "Shows a network and the containers attached to it"
     value_required = True
     parameters = [_HOST, _JSON]
@@ -1373,6 +1390,7 @@ class _NetworksDisconnectProcessor(_DockerProcessor):
 
 class _NetworksRmProcessor(_DockerProcessor):
     command = "rm"
+    destructive = True
     description = "Removes one or more networks"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1402,6 +1420,7 @@ class _NetworksRmProcessor(_DockerProcessor):
 
 class _NetworksPruneProcessor(_DockerProcessor):
     command = "prune"
+    destructive = True
     description = "Removes the unused networks"
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
     parameters = [_HOST, _YES]
@@ -1452,6 +1471,7 @@ class _NetworksProcessor(_DockerProcessor):
 
 class _RegistriesProcessor(_DockerProcessor):
     command = "registries"
+    read_only = True
     description = "Lists the registry logins"
     aliases = ["registry"]
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1513,6 +1533,7 @@ class _LoginProcessor(_DockerProcessor):
 
 class _LogoutProcessor(_DockerProcessor):
     command = "logout"
+    destructive = True
     description = "Removes the login to a registry"
     value_required = True
     required_permissions = [DOCKER_ADMIN]  # type: ignore[assignment]
@@ -1630,6 +1651,7 @@ class _SystemEventsProcessor(_DockerProcessor):
 
 class _SystemProcessor(_DockerProcessor):
     command = "system"
+    read_only = True
     description = "The Docker engine: info, disk usage, events"
 
     def __init__(self, service: DockerService) -> None:

@@ -15,6 +15,7 @@ from .model import MESSAGE_STATUSES, MESSAGING_ADMIN, MESSAGING_READ, MESSAGING_
 from .service import SYSTEM_CALLER, MessagingCaller, MessagingService
 
 READ_ONLY = {"readOnlyHint": True}
+DESTRUCTIVE = {"destructiveHint": True}
 
 Handler = Callable[[dict[str, Any], MessagingCaller], Awaitable[McpToolResult]]
 
@@ -89,7 +90,7 @@ class MessagingMcpToolProvider:
                     "priority": {"type": "string", "description": "normal or high"},
                     "idempotencyKey": {"type": "string", "description": "The same key within 24 hours returns the first message"},
                 }, ["channel", "to"]),
-                _guarded(send), [MESSAGING_SEND],
+                _guarded(send), [MESSAGING_SEND], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "messaging_log",

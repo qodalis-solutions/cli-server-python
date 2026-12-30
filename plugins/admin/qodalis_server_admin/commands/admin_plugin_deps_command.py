@@ -76,6 +76,7 @@ def _dependents(graph: dict[str, Any], node_id: str) -> list[str]:
 
 class AdminPluginsDepsProcessor(CliCommandProcessor):
     command = "deps"
+    read_only = True
     aliases = ["dependencies"]
     description = (
         "Plugin dependencies: what a plugin requires (with the status of each) and what requires it; without an id, "

@@ -67,6 +67,7 @@ class _List(_Processor):
 
 class _Show(_Processor):
     command = "show"
+    read_only = True
     description = "Shows a custom action and its definition"
     required_permissions = [P.read]
     parameters = [JSON_FLAG]
@@ -118,6 +119,7 @@ class _Update(_Processor):
 
 class _Delete(_Processor):
     command = "delete"
+    destructive = True
     description = "Deletes a custom action (needs --yes; --force also when flows use it)"
     required_permissions = [P.edit]
     parameters = [YES_FLAG, Param("force", "Delete even when flows use it", False, "boolean")]

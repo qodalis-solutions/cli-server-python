@@ -197,7 +197,7 @@ class FlowsMcpToolProvider:
                     object_schema({"yaml": {"type": "string", "description": "The flow as YAML"}}, ["yaml"]), _guarded(check_yaml), [P.read], READ_ONLY),
             McpTool("flows_import", "Imports the flows of a YAML text as drafts, all or none (a problem anywhere imports nothing and returns invalid_yaml with the errors). A flow with enabled: true is published and enabled. overwrite replaces the draft of an existing flow of the same name",
                     object_schema({"yaml": {"type": "string", "description": "The flows as YAML, documents separated by ---"}, "overwrite": {"type": "boolean", "description": "Replace the draft of a flow of the same name", "default": False}}, ["yaml"]),
-                    _guarded(import_), [P.edit]),
+                    _guarded(import_), [P.edit], classify=lambda args, context: "destructive" if args.get("overwrite") is True else "change"),
             McpTool("flows_export", "A flow as YAML text, the form to read, change and save back with flows_save_draft or flows_import",
                     object_schema({"name": name}, ["name"]), _guarded(export), [P.read], READ_ONLY),
             McpTool("flows_validate", "Checks the draft of a flow, or a definition object given in `definition` (nothing is saved); returns { valid, issues } with code, field and message per problem",

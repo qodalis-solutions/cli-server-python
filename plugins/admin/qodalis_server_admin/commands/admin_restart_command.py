@@ -76,6 +76,7 @@ def _flag(command: CliProcessCommand, *names: str) -> bool:
 
 class AdminRestartStatusProcessor(CliCommandProcessor):
     command = "status"
+    read_only = True
     description = "Whether the server can restart itself, how, since when it runs, and the changes waiting for a restart"
     parameters = [_JSON]
 
@@ -105,6 +106,7 @@ class AdminRestartProcessor(CliCommandProcessor):
     ``admin:access``."""
 
     command = "restart"
+    destructive = True
     description = "Restarts the server after a confirm (--yes skips it; needs server:restart); restart status shows the changes waiting for it"
     parameters = [
         CliCommandParameterDescriptor("yes", "Restart without asking", False, "boolean", ["y"]),

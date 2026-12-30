@@ -169,6 +169,7 @@ class _IamPoliciesProcessor(CliCommandProcessor):
 
 class AwsIamProcessor(CliCommandProcessor):
     """Parent processor for IAM sub-commands (users, roles, policies)."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

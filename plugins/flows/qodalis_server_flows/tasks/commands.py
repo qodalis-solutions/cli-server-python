@@ -39,6 +39,7 @@ class _Processor(CliCommandProcessor):
 
 class _List(_Processor):
     command = "list"
+    read_only = True
     description = "Your open tasks (those for you and those you claimed); --all lists every task (flows:admin); --status open|completed|cancelled|expired"
     required_permissions = [TASKS_PERMISSION]
     parameters = [Param("all", "Every task of every flow (flows:admin)", False, "boolean"), Param("status", "open, completed, cancelled or expired (a list with commas)", False, "string"),
@@ -66,6 +67,7 @@ class _List(_Processor):
 
 class _Show(_Processor):
     command = "show"
+    read_only = True
     description = "Shows a task: its description, form and outcomes"
     required_permissions = [TASKS_PERMISSION]
     parameters = [JSON_FLAG]

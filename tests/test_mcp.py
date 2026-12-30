@@ -577,7 +577,7 @@ class TestFilesystemTools:
         assert {"fs_list", "fs_stat", "fs_read", "fs_write", "fs_mkdir", "fs_delete"} <= set(tools)
         assert tools["fs_read"]["annotations"] == {"readOnlyHint": True}
         assert tools["fs_delete"]["annotations"] == {"destructiveHint": True}
-        assert "annotations" not in tools["fs_write"]
+        assert tools["fs_write"]["annotations"] == {"destructiveHint": True}  # overwrites a file: not undoable
         assert tools["fs_read"]["inputSchema"]["properties"]["maxBytes"]["default"] == 262144
 
     def test_round_trip(self, open_srv):

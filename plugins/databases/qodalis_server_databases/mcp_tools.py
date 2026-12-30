@@ -159,7 +159,7 @@ class DatabasesMcpToolProvider:
                     "to": {"type": "string", "description": "Stop after this migration (id or source:id); omit for all pending"},
                     "force": _FORCE,
                 }, ["database"]),
-                _guarded(run("up")), [DATABASES_MIGRATE],
+                _guarded(run("up")), [DATABASES_MIGRATE], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "migrations_down",

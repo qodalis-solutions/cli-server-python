@@ -75,6 +75,7 @@ class _Base(CliCommandProcessor):
 
 class _Providers(_Base):
     command = "providers"
+    read_only = True
     description = "Lists the sign-in providers: id, title, configured, enabled"
     parameters: list = []
 
@@ -90,6 +91,7 @@ class _Providers(_Base):
 
 class _Links(_Base):
     command = "links"
+    read_only = True
     description = "Lists the accounts linked to you (or to --user)"
     parameters = [USER_PARAM]
     examples = [CliCommandExample("identity links", "Your linked sign-in accounts")]
@@ -110,6 +112,7 @@ class _Links(_Base):
 
 class _Unlink(_Base):
     command = "unlink"
+    destructive = True
     description = "Unlinks a provider from you (or from --user)"
     parameters = [USER_PARAM]
     examples = [CliCommandExample("identity unlink github", "Stop signing in with GitHub")]

@@ -183,6 +183,7 @@ class _List(_Processor):
 
 class _Show(_Processor):
     command = "show"
+    read_only = True
     description = "One flow: state, trigger, steps and the problems of its draft"
     required_permissions = [P.read]
     parameters = [Param("yaml", "Print the flow as YAML", False, "boolean"), JSON_FLAG]
@@ -292,6 +293,7 @@ class _Duplicate(_Processor):
 
 class _Delete(_Processor):
     command = "delete"
+    destructive = True
     description = "Deletes a flow and its runs (needs --yes; --force also when runs are active)"
     required_permissions = [P.edit]
     parameters = [YES_FLAG, Param("force", "Delete even when runs are active (they are cancelled)", False, "boolean")]
@@ -367,6 +369,7 @@ class _Run(_Processor):
 
 class _RunShow(_Processor):
     command = "show"
+    read_only = True
     description = "A run: its status and, when it is queued or waiting, what it waits for"
     required_permissions = [P.read]
     parameters = [JSON_FLAG]
@@ -390,6 +393,7 @@ class _RunShow(_Processor):
 
 class _RunTrace(_Processor):
     command = "trace"
+    read_only = True
     description = "The trace of a debug run: per step its evaluations, decision and events (--step <id> for one step)"
     required_permissions = [P.read]
     parameters = [Param("step", "Only this step", False, "string"), JSON_FLAG]
@@ -561,6 +565,7 @@ DEFINITION_FLAG = Param("definition", "The flow as YAML or JSON text", True, "st
 
 class _Check(_Processor):
     command = "check"
+    read_only = True
     description = "Checks YAML text and lists the problems as line:column code message; nothing is saved (exit 1 when there are any)"
     required_permissions = [P.read]
     parameters = [DEFINITION_FLAG, JSON_FLAG]
@@ -620,6 +625,7 @@ class _Import(_Processor):
 
 class _RunsList(_Processor):
     command = "list"
+    read_only = True
     description = "Lists runs, newest first"
     required_permissions = [P.read]
     parameters = [Param("flow", "Only runs of this flow", False, "string"),
@@ -648,6 +654,7 @@ class _RunsList(_Processor):
 
 class _RunsShow(_Processor):
     command = "show"
+    read_only = True
     description = "One run with its steps"
     required_permissions = [P.read]
     parameters = [JSON_FLAG]
@@ -704,6 +711,7 @@ class _RunsAction(_Processor):
 
 class _RunsPrune(_Processor):
     command = "prune"
+    destructive = True
     description = "Deletes finished runs older than a duration (needs --yes)"
     required_permissions = [P.admin]
     parameters = [Param("older", "Older than: 30d, 12h, 90m (at least 1m)", True, "string"), YES_FLAG, JSON_FLAG]

@@ -123,6 +123,7 @@ class AdminUpdatesCheckProcessor(CliCommandProcessor):
 
 class AdminUpdatesProcessor(CliCommandProcessor):
     command = "updates"
+    read_only = True
     description = "The available updates: server and Console plugins, plugins added in code, the server package; updates check checks now"
     parameters = [JSON_PARAM]
     examples = [

@@ -116,6 +116,7 @@ class CliDocsCommandProcessor(CliCommandProcessor):
     ``docs read <slug> [--json]``: public like the pages."""
 
     command = "docs"
+    read_only = True
     description = "Documentation pages: list them, read one as markdown"
     module = "docs"
     icon = "📖"

@@ -185,6 +185,7 @@ class CliApiCommandProcessor(CliCommandProcessor):
     account.  Your own with commands:execute; another account's with ``tokens:read``, like ``GET /tokens?all=true``."""
 
     command = "api"
+    read_only = True
     description = "Public API: requests per token and day, and the quota"
     module = "public-api"
     icon = "🔌"

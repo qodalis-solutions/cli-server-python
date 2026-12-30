@@ -51,6 +51,7 @@ class AdminPluginShowDeps:
 
 class AdminPluginsShowProcessor(CliCommandProcessor):
     command = "show"
+    read_only = True
     aliases = ["get"]
     description = "Shows a plugin: version, source, status, commands, dependencies, its settings provider; actions to configure, enable or disable it"
     accepts_value = True

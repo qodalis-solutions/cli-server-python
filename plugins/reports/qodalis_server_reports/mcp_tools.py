@@ -20,6 +20,16 @@ MCP_ROWS = 50
 READ_ONLY = {"readOnlyHint": True}
 DESTRUCTIVE = {"destructiveHint": True}
 
+
+def _changes(args: dict[str, Any], context: Any) -> str:
+    """``reports_run`` and ``reports_export`` keep the read-only hint (the MCP read-only mode lists them) but store a run (export also issues a signed link): ``change``."""
+    return "change"
+
+
+def _reads(args: dict[str, Any], context: Any) -> str:
+    """``reports_preview`` and ``reports_compile`` store nothing (they need ``reports:write``, so the read-only mode hides them): ``read``."""
+    return "read"
+
 Handler = Callable[[Dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
 
 
@@ -166,11 +176,11 @@ class ReportsMcpToolProvider:
             McpTool("reports_run", f"Runs a report: the status, stats, texts and the first {MCP_ROWS} rows of each dataset. params: an object of parameter values "
                     "(a date range: a preset such as last-7-days or { from, to }); timeZone: IANA, default UTC",
                     object_schema({"id": rid, "params": {"type": "object", "description": "Parameter values by key"}, "timeZone": {"type": "string", "description": "IANA time zone, default UTC"}}, ["id"]),
-                    _guarded(run), [P.RUN], dict(READ_ONLY)),
+                    _guarded(run), [P.RUN], dict(READ_ONLY), classify=_changes),
             McpTool("reports_export", "Runs a report, exports it (csv, json, html, svg, xlsx, pdf or png) and returns a signed download link that works without signing in; a format only a worker makes answers { status: queued, runId } (follow it with reports_run_status)",
                     object_schema({"id": rid, "format": {"type": "string", "description": "csv, json, html, svg, xlsx, pdf or png"}, "params": {"type": "object", "description": "Parameter values by key"},
                                    "timeZone": {"type": "string"}, "dataset": {"type": "string", "description": "csv: one dataset"}, "block": {"type": "string", "description": "svg, png: one chart block"}}, ["id", "format"]),
-                    _guarded(export), [P.RUN], dict(READ_ONLY)),
+                    _guarded(export), [P.RUN], dict(READ_ONLY), classify=_changes),
             McpTool("reports_run_status", "How a run handed to a worker is going (an export in a format only the worker makes): queued, running, done (with the signed download link) or failed (with the error)",
                     object_schema({"runId": {"type": "string", "description": "The runId reports_export answered"}}, ["runId"]), _guarded(run_status), [P.READ], dict(READ_ONLY)),
             McpTool("reports_providers", "The data providers reports can read from (data-explorer, code, and any a plugin adds)", object_schema({}), _guarded(providers), [P.WRITE], dict(READ_ONLY)),
@@ -188,10 +198,10 @@ class ReportsMcpToolProvider:
                     _guarded(delete), [P.WRITE], dict(DESTRUCTIVE)),
             McpTool("reports_preview", f"Runs an unsaved definition (the first {MCP_ROWS} rows of each dataset), to check it before saving",
                     object_schema({"definition": definition, "params": {"type": "object"}, "timeZone": {"type": "string"}, "maxRows": {"type": "integer"}}, ["definition"]),
-                    _guarded(preview), [P.WRITE]),
+                    _guarded(preview), [P.WRITE], classify=_reads),
             McpTool("reports_compile", "Compiles a visual query model to the provider's query language (shows the SQL)",
                     object_schema({"provider": {"type": "string"}, "source": {"type": "string"}, "model": {"type": "object", "description": "The query model: from, joins, columns, where, orderBy, limit"}}, ["provider", "source", "model"]),
-                    _guarded(compile_), [P.WRITE]),
+                    _guarded(compile_), [P.WRITE], classify=_reads),
             McpTool("reports_schedule_create", "Schedules a report: cron, time zone, parameters, formats and delivery",
                     object_schema({"reportId": rid, **schedule_props}, ["reportId", "name", "cron"]), _guarded(schedule_create), [P.SCHEDULE]),
             McpTool("reports_schedule_update", "Changes a schedule (only the fields given)",

@@ -73,6 +73,7 @@ _NAMESPACE = CliCommandParameterDescriptor("namespace", "Only this namespace (th
 
 class CacheStatsProcessor(CliCommandProcessor):
     command = "stats"
+    read_only = True
     description = "The cache: backend, size and the counters of each namespace"
     required_permissions = [READ]
     parameters = [_NAMESPACE, _STORE]
@@ -106,6 +107,7 @@ class CacheStatsProcessor(CliCommandProcessor):
 
 class CacheKeysProcessor(CliCommandProcessor):
     command = "keys"
+    read_only = True
     description = "Lists cache keys (sorted, paged)"
     required_permissions = [READ]
     parameters = [
@@ -136,6 +138,7 @@ class CacheKeysProcessor(CliCommandProcessor):
 
 class CacheGetProcessor(CliCommandProcessor):
     command = "get"
+    read_only = True
     description = "Shows one cache entry with its value (needs cache:manage)"
     required_permissions = [MANAGE]
     parameters = [CliCommandParameterDescriptor("key", "The key", True, "string"), _STORE]
@@ -169,6 +172,7 @@ class CacheGetProcessor(CliCommandProcessor):
 
 class CacheClearProcessor(CliCommandProcessor):
     command = "clear"
+    destructive = True
     description = "Deletes cache entries: one key, a tag, a namespace or everything"
     required_permissions = [MANAGE]
     parameters = [

@@ -176,6 +176,7 @@ def format_memory_line(status: dict[str, Any]) -> str:
 
 class AdminStatusProcessor(CliCommandProcessor):
     command = "status"
+    read_only = True
     description = (
         "Shows the server status: version, uptime, platform, memory, CPU, connections; "
         "--history summarizes the recent samples"
@@ -271,6 +272,7 @@ class AdminStatusProcessor(CliCommandProcessor):
 
 class AdminPluginsListProcessor(CliCommandProcessor):
     command = "list"
+    read_only = True
     aliases = ["ls"]
     description = "Lists the command modules: id, name, version, enabled or disabled, commands"
     parameters = [_JSON]
@@ -397,6 +399,7 @@ class AdminPluginsProcessor(CliCommandProcessor):
 
 class AdminClientsProcessor(CliCommandProcessor):
     command = "clients"
+    read_only = True
     description = "Lists the connected WebSocket clients: id, type, connected since, address"
     parameters = [_JSON]
 
@@ -450,6 +453,7 @@ async def _newest_from_store(
 
 class AdminLogsProcessor(CliCommandProcessor):
     command = "logs"
+    read_only = True
     description = "Shows the latest server log entries (oldest first), filtered by level, text, source and time"
     required_permissions = [LOGS_READ_PERMISSION]
     parameters = [

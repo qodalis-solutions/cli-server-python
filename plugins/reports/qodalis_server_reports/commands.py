@@ -77,6 +77,7 @@ class _List(ReportsProcessor):
 
 class _Show(ReportsProcessor):
     command = "show"
+    read_only = True
     description = "Shows a report: parameters, datasets and blocks"
     required_permissions = ["reports:read"]
     parameters = [JSON_FLAG]
@@ -184,6 +185,7 @@ class _Export(ReportsProcessor):
 
 class _RunStatus(ReportsProcessor):
     command = "run-status"
+    read_only = True
     description = "How a run handed to a worker is going (queued, running, done with its link, failed)"
     required_permissions = ["reports:read"]
 
@@ -203,6 +205,7 @@ class _RunStatus(ReportsProcessor):
 
 class _Runs(ReportsProcessor):
     command = "runs"
+    read_only = True
     description = "The stored runs of a report, newest first"
     required_permissions = ["reports:read"]
     parameters = [JSON_FLAG, *QdPaging.parameters(20)]
@@ -229,6 +232,7 @@ class _Runs(ReportsProcessor):
 
 class _Definition(ReportsProcessor):
     command = "definition"
+    read_only = True
     description = "Prints a report's definition as JSON, to copy or save"
     required_permissions = ["reports:read"]
 
@@ -298,6 +302,7 @@ class _Schedule(Group):
     """``reports schedule run <report-id> <schedule-id>``: the singular form of ``reports schedules run <schedule-id>``."""
 
     command = "schedule"
+    destructive = True
     description = "Runs a schedule now: reports schedule run <report-id> <schedule-id>"
     required_permissions = ["reports:schedule"]
 

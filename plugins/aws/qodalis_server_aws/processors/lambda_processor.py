@@ -29,6 +29,7 @@ from ..utils.output_helpers import (
 
 class _LambdaListProcessor(CliCommandProcessor):
     """Lists all Lambda functions with runtime and memory details."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -139,6 +140,7 @@ class _LambdaInvokeProcessor(CliCommandProcessor):
 
 class _LambdaLogsProcessor(CliCommandProcessor):
     """Fetches recent CloudWatch logs for a Lambda function."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

@@ -26,6 +26,15 @@ def command_tool_name(path: list[str]) -> str:
     return _NAME_INVALID_CHARS.sub("-", "_".join(path).lower())[:TOOL_NAME_MAX]
 
 
+def command_annotations(proc: ICliCommandProcessor, inherited: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The annotations of a command: its own mark (``destructive``, ``read_only``), else the parent's."""
+    if getattr(proc, "destructive", None) is True:
+        return {"destructiveHint": True}
+    if getattr(proc, "read_only", None) is True:
+        return {"readOnlyHint": True}
+    return inherited
+
+
 def takes_value(proc: ICliCommandProcessor) -> bool:
     """Python processors declare ``value_required`` ``True`` (required
     positional value), ``False`` (optional value) or ``None`` (no value)."""
@@ -162,9 +171,10 @@ class CommandsMcpToolProvider:
         tools: list[McpTool] = []
         seen: set[str] = set()
 
-        def visit(proc: ICliCommandProcessor, path: list[str], chain_perms: list[str]) -> None:
+        def visit(proc: ICliCommandProcessor, path: list[str], chain_perms: list[str], inherited: dict[str, Any] | None) -> None:
             path = [*path, proc.command]
             perms = [*chain_perms, *(getattr(proc, "required_permissions", None) or [])]
+            annotations = command_annotations(proc, inherited)
             subs = list(proc.processors or [])
             if not subs or proc.parameters or takes_value(proc):
                 name = command_tool_name(path)
@@ -172,17 +182,17 @@ class CommandsMcpToolProvider:
                     logger.warning("MCP command tool name collision: '%s' (%s) ignored", name, " ".join(path))
                 else:
                     seen.add(name)
-                    tools.append(self._tool(proc, path, perms, name))
+                    tools.append(self._tool(proc, path, perms, name, annotations))
             for sub in subs:
-                visit(sub, path, perms)
+                visit(sub, path, perms, annotations)
 
         for root in self.registry.processors:
             if self.skip is not None and self.skip(root):
                 continue
-            visit(root, [], [COMMANDS_EXECUTE])
+            visit(root, [], [COMMANDS_EXECUTE], None)
         return tools
 
-    def _tool(self, proc: ICliCommandProcessor, path: list[str], perms: list[str], name: str) -> McpTool:
+    def _tool(self, proc: ICliCommandProcessor, path: list[str], perms: list[str], name: str, annotations: dict[str, Any] | None = None) -> McpTool:
         declared = {getattr(p, "name", None) for p in proc.parameters or []}
 
         async def call(arguments: dict[str, Any], context: McpCallContext) -> McpToolResult:
@@ -206,6 +216,7 @@ class CommandsMcpToolProvider:
             return McpToolResult(
                 text=render_outputs(outputs),
                 structured=structured,
+                blocks=outputs,
                 is_error=response.exit_code != 0,
             )
 
@@ -215,4 +226,5 @@ class CommandsMcpToolProvider:
             input_schema=command_input_schema(proc),
             call=call,
             required_permissions=list(dict.fromkeys(perms)),
+            annotations=dict(annotations) if annotations else None,
         )

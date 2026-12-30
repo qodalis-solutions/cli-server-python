@@ -108,6 +108,14 @@ class ICliCommandProcessor(abc.ABC):
         families from differing in what they can do.  Default ``True``."""
         return True
 
+    #: ``True`` when the command (and its sub-commands, unless they set their own mark) changes nothing on the server and sends nothing
+    #: to an address the caller names.  Becomes the command tool's ``readOnlyHint``.  Set it on the class or the instance; never together with ``destructive``.
+    read_only: bool | None = None
+
+    #: ``True`` when the command (and its sub-commands, unless they set their own mark) deletes, overwrites or stops something that cannot
+    #: be brought back.  Becomes the command tool's ``destructiveHint``.  Unmarked commands are ``change``.
+    destructive: bool | None = None
+
     @property
     def processors(self) -> list[ICliCommandProcessor] | None:
         """Optional nested sub-command processors."""

@@ -171,6 +171,7 @@ class _ConnectionsProcessor(CliCommandProcessor):
 
 class ConnectionsListProcessor(_ConnectionsProcessor):
     command = "list"
+    read_only = True
     description = "Lists the connections: name, type, kind, origin and which one is the default of its kind"
     required_permissions = [CONNECTIONS_READ]
     parameters = [CliCommandParameterDescriptor("kind", "Only this kind (sql, redis, ...)", False, "string")]
@@ -193,6 +194,7 @@ class ConnectionsListProcessor(_ConnectionsProcessor):
 
 class ConnectionsShowProcessor(_ConnectionsProcessor):
     command = "show"
+    read_only = True
     description = "Shows a connection and where it is used (never a secret value)"
     required_permissions = [CONNECTIONS_READ]
     parameters = [_NAME]
@@ -297,6 +299,7 @@ class ConnectionsSetProcessor(_ConnectionsProcessor):
 
 class ConnectionsRmProcessor(_ConnectionsProcessor):
     command = "rm"
+    destructive = True
     description = "Deletes a connection (refused while a setting or source uses it, unless --force)"
     required_permissions = [CONNECTIONS_WRITE]
     parameters = [_NAME, CliCommandParameterDescriptor("force", "Delete although it is used", False, "boolean")]
@@ -320,6 +323,7 @@ class ConnectionsRmProcessor(_ConnectionsProcessor):
 
 class ConnectionsTestProcessor(_ConnectionsProcessor):
     command = "test"
+    read_only = True
     description = "Tries a connection: with its plugin's driver, else only whether the host answers"
     required_permissions = [CONNECTIONS_WRITE]
     parameters = [_NAME]
@@ -365,6 +369,7 @@ class ConnectionsDefaultProcessor(_ConnectionsProcessor):
 
 class ConnectionsTypesProcessor(_ConnectionsProcessor):
     command = "types"
+    read_only = True
     description = "Lists the connection types and their fields (a field marked * is a secret)"
     required_permissions = [CONNECTIONS_READ]
 
