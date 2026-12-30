@@ -98,3 +98,52 @@ async def test_refuses_a_model_whose_capabilities_have_tools_false_naming_tools_
         with pytest.raises(Exception) as bad_effort:
             await put(model="fine", effort="high")
         assert "reasoning" in str(getattr(bad_effort.value, "errors", {}).get("effort", ""))
+
+
+def test_a_configured_plugin_runs_its_turns_and_lease_declares_ai_stop_internal_and_stops_in_a_shutdown_hook(tmp_path: Any) -> None:
+    """Ownership and restart (A6): the plugin is loaded, its lease and scan run, the events ``ai:stop`` and ``ai:decided`` are internal, and the shutdown
+    hook runs the lease's shutdown, the runner's dispose and the store's close without error."""
+
+    def configure(b: Any) -> None:
+        b.add_connection_type({"id": "ai-test", "title": "Test model", "kind": "ai", "fields": []})
+        b.add_connection("main", type="ai-test")
+        b.add_plugin(ai_entry, {"connection": "main", "model": "test-model"})
+
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    with TestClient(result.app) as client:
+        assert states(result)["ai"]["status"] == "loaded"
+        for event_type in ("ai:stop", "ai:decided"):
+            declared = result.event_catalog.find(event_type)
+            assert declared is not None and declared.audience == "internal"
+        hooks = [fn for name, fn in result.builder.restart._hooks if name == "ai"]
+        assert len(hooks) == 1
+        assert client.portal.call(hooks[0]) is None
+
+
+def test_a_deleted_account_takes_its_conversations_with_it_through_the_real_event_bus(tmp_path: Any) -> None:
+    from qodalis_server_ai.memory_store import MemoryAiStore
+
+    store = MemoryAiStore()
+
+    def configure(b: Any) -> None:
+        b.add_connection_type({"id": "ai-test", "title": "Test model", "kind": "ai", "fields": []})
+        b.add_connection("main", type="ai-test")
+        b.add_plugin(ai_entry, {"connection": "main", "model": "test-model", "store": store})
+
+    result = create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+    with TestClient(result.app) as client:
+        async def scenario() -> list[Any]:
+            now = "2026-12-30T10:00:00.000Z"
+            for cid, uid in (("c-a", "u-del"), ("c-b", "u-keep")):
+                await store.conversations.create({"id": cid, "userId": uid, "userName": uid, "title": "", "status": "idle", "auth": {}, "providerType": "test", "model": "m", "grants": [], "loadedTools": [],
+                                                  "lastSeq": 0, "tokens": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "createdAt": now, "updatedAt": now})
+            await result.event_bus.publish("user:deleted", {"userId": "u-del"})
+            import asyncio
+            for _ in range(50):
+                if await store.conversations.get("c-a") is None:
+                    break
+                await asyncio.sleep(0.02)
+            return [await store.conversations.get("c-a"), await store.conversations.get("c-b")]
+
+        gone, kept = client.portal.call(scenario)
+        assert gone is None and kept is not None

@@ -105,6 +105,16 @@ class StreamState:
         self.forwarded = False
 
 
+def _options(title: str) -> Any:
+    """The subscription options of the real event bus (``None`` for a bus that takes none, as the test bus)."""
+    try:
+        from qodalis_server_abstractions.events import QdEventSubscribeOptions
+
+        return QdEventSubscribeOptions(title=title, system=True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class AiTurnDeps:
     """What the runner needs: ``store``, ``tools`` (the tool service), ``providers``, ``settings()``, ``connection()``; and optionally ``now``,
     ``idle_timeout_ms``, ``retry_delay_ms(attempt, error)``, ``guide``, ``instructions(input)``, ``server_info(caller)``, ``on_event(id, type)``,
@@ -160,8 +170,8 @@ class AiTurnRunner:
         if deps.lease is not None:
             deps.lease.bind(self)
         if deps.bus is not None:
-            self._unsubscribe.append(deps.bus.subscribe(AI_STOP_EVENT, self._on_stop_event))
-            self._unsubscribe.append(deps.bus.subscribe(AI_DECIDED_EVENT, self._on_decided_event))
+            self._unsubscribe.append(deps.bus.subscribe(AI_STOP_EVENT, self._on_stop_event, _options("Stops the turn of a conversation this copy runs")))
+            self._unsubscribe.append(deps.bus.subscribe(AI_DECIDED_EVENT, self._on_decided_event, _options("Goes on with the turn of a conversation this copy runs after an approval was decided")))
 
     # ---- what the lease asks of the runner (AiLeaseHandlers) ----------------------------------------------------------------------------------------
 
