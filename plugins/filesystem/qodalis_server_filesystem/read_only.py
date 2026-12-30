@@ -8,7 +8,7 @@ from typing import AsyncIterator
 from .errors import FileStoragePermissionError
 from .i_file_storage_provider import IFileStorageProvider
 from .models import FileEntry, FileRoot, FileStat, SearchOptions, SearchResult, WriteCondition
-from .provider_defaults import storage_ops
+from .provider_defaults import open_stream, storage_ops
 
 
 class ReadOnlyFileStorage(IFileStorageProvider):
@@ -35,8 +35,7 @@ class ReadOnlyFileStorage(IFileStorageProvider):
         return await self.inner.exists(path)
 
     async def get_download_stream(self, path: str) -> AsyncIterator[bytes]:
-        async for chunk in self.inner.get_download_stream(path):
-            yield chunk
+        return await open_stream(self.inner, path)
 
     async def roots(self) -> list[FileRoot]:
         return [FileRoot(path=r.path, name=r.name, writable=False) for r in await self._ops.roots()]

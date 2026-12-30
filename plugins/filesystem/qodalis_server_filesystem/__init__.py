@@ -37,6 +37,7 @@ from .provider_defaults import (
     default_etag,
     default_search,
     join_path,
+    open_stream,
     storage_ops,
     with_path_lock,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "entry_dict",
     "get_file_usage_registry",
     "join_path",
+    "open_stream",
     "kind_of_mime",
     "mime_of",
     "register_file_usage_provider",

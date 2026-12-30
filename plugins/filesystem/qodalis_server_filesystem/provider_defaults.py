@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import time
 import weakref
 from typing import Any, AsyncIterator
@@ -66,6 +67,15 @@ def with_path_lock(owner: object, key: str) -> _PathLock:
     """``async with with_path_lock(owner, key):`` runs the block after every earlier one for the same ``(owner, key)`` finished
     (a per-path lock of this process)."""
     return _PathLock(owner, key)
+
+
+async def open_stream(provider: Any, path: str) -> AsyncIterator[bytes]:
+    """The download stream of a file: ``provider.get_download_stream(path)``, awaited when the provider's is a coroutine (the original
+    members answer a stream from a coroutine; an async generator is accepted too)."""
+    stream = provider.get_download_stream(path)
+    if inspect.isawaitable(stream):
+        stream = await stream
+    return stream
 
 
 async def _buffer_of(stream: AsyncIterator[bytes], limit: int) -> bytes:
@@ -177,14 +187,15 @@ class StorageOps:
         return self._default_range(path, start, end)
 
     async def _default_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
-        async for chunk in _slice_stream(self.provider.get_download_stream(path), start, end):
+        source = await open_stream(self.provider, path)
+        async for chunk in _slice_stream(source, start, end):
             yield chunk
 
     async def read_bytes(self, path: str, max_bytes: int) -> bytes:
         native = self._native("read_bytes")
         if native is not None:
             return await native(path, max_bytes)
-        return await _buffer_of(self.provider.get_download_stream(path), max_bytes)
+        return await _buffer_of(await open_stream(self.provider, path), max_bytes)
 
     async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
         """Writes the file when the condition holds, else raises ``FileStorageConflictError`` (``if_match`` differs, or the file is
