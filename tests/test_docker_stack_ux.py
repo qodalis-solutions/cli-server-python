@@ -356,6 +356,47 @@ def test_a_stack_whose_containers_are_all_hidden_does_not_exist_even_when_its_fo
     assert a.get("/stacks/shop/logs").status_code == 404
 
 
+# -- a folder whose compose file runs as a project of another name ---------------------------------------------------------
+
+
+def _gone(a: Any) -> None:
+    assert "analytics" not in stack_names(a)
+    assert a.get("/stacks/analytics").json() == {"error": "no such stack: analytics"}
+    assert a.get("/stacks/analytics/logs").status_code == 404
+
+
+def test_the_label_of_a_running_project_of_another_name_that_names_the_folders_file_claims_it_not_listed_404_on_the_stack_and_its_logs(docker: Any) -> None:
+    a = docker()
+    assert "analytics" in stack_names(a)
+    a.h.engine.set_config_files_label(f" ,{a.h.compose_root}/analytics/compose.yaml, ")
+    assert "shop" in stack_names(a)
+    _gone(a)
+
+
+def test_a_label_that_names_another_file_does_not_claim_it_the_folder_stays_down(docker: Any) -> None:
+    a = docker()
+    a.h.engine.set_config_files_label(f"{a.h.compose_root}/shop/docker-compose.yml")
+    assert "analytics" in stack_names(a)
+    assert a.get("/stacks/analytics").json()["stack"]["state"] == "down"
+    assert a.get("/stacks/analytics/logs").json()["lines"] == []
+
+
+def test_hidden_containers_claim_the_file_too(docker: Any) -> None:
+    a = docker()
+    a.h.engine.set_config_files_label(f"{a.h.compose_root}/analytics/compose.yaml")
+    a.h.settings.hide = ["web", "db", "cache", "scheduler"]
+    _gone(a)
+
+
+def test_a_path_through_a_link_that_resolves_to_the_file_claims_it(docker: Any) -> None:
+    a = docker()
+    with tempfile.TemporaryDirectory(prefix="qd-link-") as directory:
+        link = os.path.join(directory, "linked.yaml")
+        os.symlink(os.path.join(a.h.compose_root, "analytics", "compose.yaml"), link)
+        a.h.engine.set_config_files_label(link)
+        _gone(a)
+
+
 # -- 14.4 volumes and networks -------------------------------------------------------------------------------------------
 
 

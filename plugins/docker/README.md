@@ -274,7 +274,7 @@ text of `GET /compose`).
   checked the same way: absolute, `.yml`/`.yaml`, real path under a root, regular file, at most 256 KB. A folder directly
   under a root with one of those files and a valid name (`^[a-z0-9][a-z0-9_-]{0,62}$`) is a stack even without containers:
   it is listed with the state `down` (at most 200 folders per root); a project that has containers, hidden ones too, is never
-  `down`, and a project whose containers are all hidden does not exist (`GET /stacks/<name>` is 404).
+  `down`, and a project whose containers are all hidden does not exist (`GET /stacks/<name>` is 404). A folder whose compose file already runs as a project of another name (`name:` in the file or `-p`: a container of that project has the file in its `config_files` label) is not listed a second time under the folder's name, and `GET /stacks/<folder>` and its `/logs` are 404.
 - `PUT .../compose` checks the content with `<composeCommand> --project-name=<name> --file=<temp file in the same folder> config --quiet`
   (a failure is 400 with compose's message, the temp file's path replaced by `compose.yaml`; nothing changes), then renames
   the temp file over the target: the existing file (it keeps the file's mode; a new file is 0644), or
