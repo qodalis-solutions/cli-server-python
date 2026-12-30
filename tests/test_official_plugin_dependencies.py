@@ -93,6 +93,7 @@ def test_declare_only_what_was_verified_in_their_code():
     source = {"optional": {"data-explorer": "*"}}
     assert declared == {
         "content": {"optional": {"databases": "*"}},
+        "site": {"optional": {"databases": "*", "jobs": "*"}},
         "data-explorer-elasticsearch": source,
         "data-explorer-mongo": source,
         "data-explorer-mssql": source,
