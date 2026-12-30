@@ -1,0 +1,199 @@
+"""MCP tools of the site plugin (``site_*``), registered on the server's MCP tool registry when the plugin is mounted.
+Imported lazily (needs ``qodalis_server``).  The tools that change something are left out in read-only mode."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Awaitable, Callable
+
+from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_schema
+
+from .model import SiteError, SitePermissions
+from .service import SiteService
+from .service_base import SYSTEM_CALLER, SiteCaller
+
+READ_ONLY = {"readOnlyHint": True}
+
+Handler = Callable[[dict[str, Any], SiteCaller], Awaitable[McpToolResult]]
+
+PAGING = {
+    "page": {"type": "integer", "description": "Page, from 1", "default": 1},
+    "size": {"type": "integer", "description": "Items per page (1-100)", "default": 20},
+}
+
+
+def caller_of(context: McpCallContext) -> SiteCaller:
+    """The signed-in user with their permissions, or (a server without sign-in) the caller who may do everything."""
+    auth = context.auth
+    if auth is None:
+        return SYSTEM_CALLER
+    user = getattr(auth, "user", None)
+    name = getattr(user, "name", None) if user is not None else getattr(auth, "user_name", None)
+    user_id = getattr(user, "id", None) if user is not None else getattr(auth, "user_id", None)
+    can = getattr(auth, "can", None)
+    return SiteCaller(name=name or None, user_id=str(user_id) if user_id else None, signed_in=True,
+                      can=(lambda permission: bool(can(permission))) if callable(can) else (lambda permission: False))
+
+
+def _guarded(fn: Handler) -> Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
+    async def call(args: dict[str, Any], context: McpCallContext) -> McpToolResult:
+        try:
+            return await fn(args, caller_of(context))
+        except SiteError as exc:
+            return McpToolResult.error(exc.message)
+        except Exception as exc:  # noqa: BLE001 - the tool's error
+            return McpToolResult.error(str(exc))
+
+    return call
+
+
+def _json(value: Any, text: str | None = None) -> McpToolResult:
+    return McpToolResult(text=text if text is not None else json.dumps(value, indent=2, ensure_ascii=False), structured=value)
+
+
+def _paging(args: dict[str, Any]) -> dict[str, str]:
+    """``page`` and ``size`` as the strings of a query string (the service reads them like the routes do)."""
+    result: dict[str, str] = {}
+    for key in ("page", "size"):
+        value = args.get(key)
+        if value is None:
+            continue
+        result[key] = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+    return result
+
+
+def _str_filters(args: dict[str, Any], *keys: str) -> dict[str, Any]:
+    return {k: args[k] for k in keys if isinstance(args.get(k), str) and args[k]}
+
+
+def _ids(value: Any) -> list[str]:
+    return [i for i in value if isinstance(i, str)] if isinstance(value, list) else []
+
+
+class SiteMcpToolProvider:
+    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog`` (``site:read``) and
+    ``site_form_submissions_list`` (``site:forms``) are read-only; ``site_page_create`` and ``site_page_update``
+    (``site:edit``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
+    change data and are left out of a read-only server."""
+
+    name = "site"
+
+    def __init__(self, service: SiteService) -> None:
+        self.service = service
+
+    def get_tools(self, context: McpCallContext) -> list[McpTool]:
+        s = self.service
+
+        async def sites_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            result = await s.list_sites(_paging(args))
+            return _json(result, "\n".join(f"{x['id']} {x['name']} {x['url']}" for x in result["items"]) or "No sites")
+
+        async def pages_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            query = {**_paging(args), **_str_filters(args, "state", "q")}
+            result = await s.list_pages(str(args.get("siteId") or ""), query)
+            return _json(result, "\n".join(f"{p['id']} {p['state'].ljust(9)} {p['path']}: {p['title']}" for p in result["items"]) or "No pages")
+
+        async def page_get(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            return _json(await s.get_page(str(args.get("id") or "")))
+
+        async def blocks_catalog(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            return _json(s.catalog())
+
+        async def page_create(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            body = {k: v for k, v in args.items() if k != "siteId"}
+            page = await s.create_page(str(args.get("siteId") or ""), body, caller)
+            return _json(page, f"Created page {page['id']} ({page['path']})")
+
+        async def page_update(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            body = {k: v for k, v in args.items() if k != "id"}
+            page = await s.update_page(str(args.get("id") or ""), body, caller)
+            return _json(page, f"Saved page {page['id']}: revision {page['revision']}")
+
+        async def publish(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            body: dict[str, Any] = {"publish": _ids(args.get("publish")), "unpublish": _ids(args.get("unpublish"))}
+            if isinstance(args.get("note"), str):
+                body["note"] = args["note"]
+            version = await s.publish(str(args.get("siteId") or ""), body, caller)
+            return _json(version, f"Version {version['number']} is live ({version['fileCount']} files)")
+
+        async def submissions_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            query = {**_paging(args), **_str_filters(args, "status")}
+            result = await s.list_submissions(str(args.get("formId") or ""), query, caller)
+            return _json(result, "\n".join(f"{x['id']} {x['status']} {x['createdAt']} {json.dumps(x['data'])}" for x in result["items"]) or "No submissions")
+
+        layouts = {"type": "string", "enum": ["default", "narrow", "landing"]}
+        return [
+            McpTool(
+                "site_sites_list",
+                "Lists the sites: id, name, address, hosts, page count and whether a version is live",
+                object_schema({**PAGING}),
+                _guarded(sites_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_pages_list",
+                "Lists the pages of a site in tree order: id, path, title, state (draft, published, changed) and layout. Filter by state or a text in the title or path",
+                object_schema({"siteId": {"type": "string", "description": "The site id"},
+                               "state": {"type": "string", "description": "draft, published or changed"},
+                               "q": {"type": "string", "description": "Text to search"}, **PAGING}, ["siteId"]),
+                _guarded(pages_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_page_get",
+                "One page with its block document, SEO fields, state and revision (send the revision back to update it)",
+                object_schema({"id": {"type": "string", "description": "The page id"}}, ["id"]),
+                _guarded(page_get), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_blocks_catalog",
+                "The block catalogue: every block type with its category, whether it holds other blocks, and its settings (name, type, required, limits, options). A page document is `{ version: 1, blocks: [{ id, type, settings, children? }] }`",
+                object_schema({}),
+                _guarded(blocks_catalog), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_page_create",
+                "Creates a draft page: a title, optionally a parent page id, a slug, a layout (default, narrow, landing), a template (blank, landing, about, pricing, contact, faq) or a document",
+                object_schema({
+                    "siteId": {"type": "string", "description": "The site id"},
+                    "title": {"type": "string"},
+                    "parentId": {"type": "string", "description": "The parent page id; empty for the root"},
+                    "slug": {"type": "string"},
+                    "layout": dict(layouts),
+                    "template": {"type": "string", "description": "blank, landing, about, pricing, contact or faq"},
+                    "document": {"type": "object", "description": "A page document (see site_blocks_catalog); overrides the template"},
+                }, ["siteId", "title"]),
+                _guarded(page_create), [SitePermissions.EDIT],
+            ),
+            McpTool(
+                "site_page_update",
+                "Saves a page: the revision you read is required (a newer one is a conflict); send the fields to change: title, slug, layout, document, seo, inSitemap",
+                object_schema({
+                    "id": {"type": "string", "description": "The page id"},
+                    "revision": {"type": "integer", "description": "The revision you read"},
+                    "title": {"type": "string"},
+                    "slug": {"type": "string"},
+                    "layout": dict(layouts),
+                    "document": {"type": "object", "description": "The whole page document"},
+                    "seo": {"type": "object", "description": "{ title, description, ogImageMediaId, canonicalUrl, noindex }"},
+                    "inSitemap": {"type": "boolean"},
+                }, ["id", "revision"]),
+                _guarded(page_update), [SitePermissions.EDIT],
+            ),
+            McpTool(
+                "site_publish",
+                "Publishes a site: builds the whole site and makes it the live version. Name the pages to publish and to unpublish (both may be empty to publish the site again). Not available where the server cannot render",
+                object_schema({
+                    "siteId": {"type": "string", "description": "The site id"},
+                    "publish": {"type": "array", "items": {"type": "string"}, "description": "Page ids to publish at their current revision"},
+                    "unpublish": {"type": "array", "items": {"type": "string"}, "description": "Page ids to take off the site"},
+                    "note": {"type": "string", "description": "A note kept with the version"},
+                }, ["siteId"]),
+                _guarded(publish), [SitePermissions.PUBLISH],
+            ),
+            McpTool(
+                "site_form_submissions_list",
+                "The submissions of a form, newest first: time, status (new, read, spam), page and the data. Filter by status",
+                object_schema({"formId": {"type": "string", "description": "The form id"},
+                               "status": {"type": "string", "description": "new, read or spam"}, **PAGING}, ["formId"]),
+                _guarded(submissions_list), [SitePermissions.FORMS], dict(READ_ONLY),
+            ),
+        ]

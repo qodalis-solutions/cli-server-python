@@ -1,0 +1,130 @@
+"""The site plugin's MCP tools: schemas, permissions and hints, reads, page create/update/conflict, publish on a server
+that does not render, form submissions, permissions of the caller (ported from the Node ``site-commands-mcp.test.ts``)."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from qodalis_server.mcp import McpCallContext
+from qodalis_server.mcp.core import is_read_only_tool
+from qodalis_server_site.media_files import MemoryMediaFiles
+from qodalis_server_site.memory_store import MemorySiteStore
+from qodalis_server_site.mcp_tools import SiteMcpToolProvider
+from qodalis_server_site.service import SiteService
+from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
+
+NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
+         "site_form_submissions_list"]
+READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_blocks_catalog", "site_form_submissions_list"]
+PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_blocks_catalog": "site:read",
+               "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_form_submissions_list": "site:forms"}
+
+
+def doc(*blocks: tuple[str, str]) -> dict[str, Any]:
+    return {"version": 1, "blocks": [{"id": i, "type": "richText", "settings": {"body": body}} for i, body in blocks]}
+
+
+class Rig:
+    def __init__(self) -> None:
+        self.audit: list[dict] = []
+
+        async def audit(entry: dict) -> None:
+            self.audit.append(entry)
+
+        self.service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=MemoryMediaFiles(), audit=audit))
+        self.tools = {t.name: t for t in SiteMcpToolProvider(self.service).get_tools(McpCallContext())}
+
+    async def call(self, name: str, args: dict[str, Any] | None = None, permissions: list[str] | None = None):
+        auth = None if permissions is None else SimpleNamespace(user_name="ann", user_id="u1", can=lambda p: p in permissions)
+        return await self.tools[name].call(args or {}, McpCallContext(auth=auth))
+
+
+@pytest.fixture
+async def rig():
+    r = Rig()
+    await r.service.store.ready()
+    r.site = await r.service.create_site({"name": "Demo"}, SYSTEM_CALLER)
+    r.about = await r.service.create_page(r.site["id"], {"title": "About", "document": doc(("b1", "About us"))}, SYSTEM_CALLER)
+    return r
+
+
+def test_the_eight_tools_have_schemas_permissions_and_hints() -> None:
+    tools = Rig().tools
+    assert sorted(tools) == sorted(NAMES)
+    for name, t in tools.items():
+        assert t.input_schema["type"] == "object" and t.input_schema["additionalProperties"] is False
+        assert t.required_permissions == [PERMISSIONS[name]]
+        assert len(t.description) > 20
+        assert is_read_only_tool(t) == (name in READS)
+        assert (t.annotations or None) == ({"readOnlyHint": True} if name in READS else None)
+    assert tools["site_pages_list"].input_schema["required"] == ["siteId"]
+    assert tools["site_page_update"].input_schema["required"] == ["id", "revision"]
+    assert tools["site_page_create"].input_schema["properties"]["layout"]["enum"] == ["default", "narrow", "landing"]
+    assert tools["site_publish"].input_schema["properties"]["publish"]["items"] == {"type": "string"}
+
+
+async def test_lists_sites_and_pages_reads_a_page_and_the_catalogue(rig: Rig) -> None:
+    sites = await rig.call("site_sites_list", {"size": 5})
+    assert not sites.is_error and sites.structured["total"] == 1 and sites.structured["items"][0]["id"] == rig.site["id"]
+    assert (await rig.call("site_sites_list", {"page": 1, "size": 0})).is_error
+    pages = await rig.call("site_pages_list", {"siteId": rig.site["id"], "q": "about"})
+    assert [p["id"] for p in pages.structured["items"]] == [rig.about["id"]]
+    assert "/about" in pages.text
+    page = await rig.call("site_page_get", {"id": rig.about["id"]})
+    assert page.structured["id"] == rig.about["id"] and page.structured["revision"] == 1 and page.structured["document"]["version"] == 1
+    assert json.loads(page.text)["id"] == rig.about["id"]
+    catalog = await rig.call("site_blocks_catalog")
+    assert "hero" in [b["type"] for b in catalog.structured["blocks"]]
+    assert (await rig.call("site_page_get", {"id": "nope"})).is_error
+    assert (await rig.call("site_pages_list", {})).is_error
+
+
+async def test_empty_lists_say_so() -> None:
+    r = Rig()
+    assert (await r.call("site_sites_list")).text == "No sites"
+
+
+async def test_creates_and_updates_a_page(rig: Rig) -> None:
+    created = await rig.call("site_page_create", {"siteId": rig.site["id"], "title": "From MCP", "template": "landing"})
+    assert not created.is_error
+    page = created.structured
+    assert page["title"] == "From MCP" and page["state"] == "draft" and page["revision"] == 1
+    assert created.text == f"Created page {page['id']} ({page['path']})"
+    updated = await rig.call("site_page_update", {"id": page["id"], "revision": 1, "title": "Renamed", "inSitemap": False})
+    assert updated.structured["title"] == "Renamed" and updated.structured["revision"] == 2 and updated.structured["inSitemap"] is False
+    stale = await rig.call("site_page_update", {"id": page["id"], "revision": 1, "title": "Late"})
+    assert stale.is_error and "changed by someone else" in stale.text
+    assert "site.page.create" in [e["event"] for e in rig.audit]
+
+
+async def test_publish_is_an_error_where_the_server_does_not_render(rig: Rig) -> None:
+    res = await rig.call("site_publish", {"siteId": rig.site["id"], "publish": [rig.site["homePageId"]], "note": "by mcp"})
+    assert res.is_error and "does not render sites" in res.text
+    assert (await rig.call("site_publish", {"siteId": "nope"})).is_error
+
+
+async def test_lists_form_submissions_with_a_status_filter(rig: Rig) -> None:
+    form = await rig.service.create_form(rig.site["id"], {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}, SYSTEM_CALLER)
+    await rig.service.submit_form(form["id"], {"a": "via form"}, "10.0.0.1")
+    res = await rig.call("site_form_submissions_list", {"formId": form["id"], "status": "new"})
+    assert res.structured["total"] == 1 and res.structured["items"][0]["data"] == {"a": "via form"}
+    assert "via form" in res.text
+    assert (await rig.call("site_form_submissions_list", {"formId": form["id"], "status": "spam"})).structured["total"] == 0
+    assert (await rig.call("site_form_submissions_list", {"formId": form["id"], "status": "spam"})).text == "No submissions"
+    assert (await rig.call("site_form_submissions_list", {"formId": form["id"], "status": "bogus"})).is_error
+
+
+async def test_a_caller_needs_the_permissions(rig: Rig) -> None:
+    args = {"id": rig.about["id"], "revision": 1, "title": "x"}
+    refused = await rig.call("site_page_update", args, ["site:read"])
+    assert refused.is_error and "site:edit" in refused.text
+    ok = await rig.call("site_page_update", args, ["site:read", "site:edit"])
+    assert not ok.is_error
+    assert (await rig.call("site_publish", {"siteId": rig.site["id"]}, ["site:edit"])).text.find("site:publish") >= 0
+    form = await rig.service.create_form(rig.site["id"], {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}, SYSTEM_CALLER)
+    assert (await rig.call("site_form_submissions_list", {"formId": form["id"]}, ["site:read"])).is_error
+    assert not (await rig.call("site_form_submissions_list", {"formId": form["id"]}, ["site:forms"])).is_error
