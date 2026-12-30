@@ -531,6 +531,26 @@ catalog, group Server). Errors are `{ "error": "..." }`.
 | PUT | `/installed/{name}` | `{ version?, force? }`: 202 with `previousVersion` and `installed` (200 `changed: false` when it already is that version); 409 `{ code: "breaks-dependents", plan }` unless `force` |
 | DELETE | `/installed/{name}?force=true` | 202 with the removed plugin; 409 `{ code: "has-dependents", dependents }` while installed plugins require it, unless `force` |
 
+### Tools for the Plugin store plugins (`plugins_*`)
+
+The plugin gives the MCP endpoint and the AI assistant tools to find, install and configure server plugins. They call the same services as the
+`admin plugins` command and the routes above. Reading needs `admin:access`; every change also needs `plugins:install`, and the settings tools need
+`config:read` or `config:write` besides.
+
+| Tool | Class | Does |
+|---|---|---|
+| `plugins_search`, `plugins_info`, `plugins_installed` | read | Search the Plugin store's server plugins (`platform`: `this`, `all`, `node`, `python`, `dotnet`); one plugin with its versions; what is installed, with its status |
+| `plugins_plan` | read | What installing, updating or removing a plugin would do (the plugins installed or updated with it, conflicts, dependents); changes nothing |
+| `plugins_install`, `plugins_update` | change | Install or update a plugin (with what it requires unless `withDependencies` is false; `force` for an update that breaks a dependent). It runs after a restart. |
+| `plugins_remove` | destructive | Remove an installed plugin (`force` to remove one that others require) |
+| `plugins_settings_get` | read | A plugin's settings as `<section>.<key>`, with value, default and type. A secret shows only `{ secret: true, set }`. |
+| `plugins_settings_set` | change | Change settings (`null` resets to the default). A secret setting takes only a `secret://` reference to a vault secret, never a value. |
+
+`plugins_install`, `plugins_update` and `plugins_remove` have a **preview**: the dependency plan as blocks, shown to the person before the call. A preview
+changes nothing. `plugins_settings_set` refuses the settings of the assistant's own plugins (`ai`, `ai-*`) with "The assistant cannot change its own
+settings." Restarting stays the command `admin restart`, marked `destructive`. The AI assistant asks for approval for `plugins_install` and
+`plugins_update` every time by default (its setting `alwaysAsk`).
+
 ## Updates
 
 With the plugin store on, the admin plugin checks for updates every 6 hours (a job `updates:check` of the jobs plugin

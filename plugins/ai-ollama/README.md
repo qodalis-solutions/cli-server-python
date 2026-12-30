@@ -67,3 +67,13 @@ Errors map to the contract: `401`, `402` and `403` are `auth`; `429` is `rate_li
 `unavailable` (the assistant retries it).
 
 A stop of the turn ends the call at once, also while it waits for the server or for the next bytes of the stream.
+
+## What leaves the server
+
+Every request goes from the server to the base URL of the connection (`http://localhost:11434` by default) and nowhere else:
+
+- `POST /api/chat`: the conversation (the person's messages, the assistant's, the **results of the tools**, images), the assistant's instructions (which name the server, its version and installed plugins, the person's name and language and the page they are on) and the definitions of the tools the person may use.
+- `GET /api/tags` and `POST /api/show`: the model names only.
+- The optional key goes only in the `Authorization: Bearer` header of those requests. Secret values are redacted from tool results before they are sent.
+
+With Ollama on the same machine or in the same network, the data stays there. With a remote Ollama, a proxy in front of it or the hosted API at `https://ollama.com`, it goes to that address. The person never talks to Ollama directly: the Console and the terminal talk to the Qodalis server only.
