@@ -14,11 +14,13 @@ from qodalis_server.mcp import McpTool, McpToolResult, object_schema
 from qodalis_server.tools import QD_TOOLS_SERVICE
 from qodalis_server_abstractions import QdResolvedConnection, get_qd_tool_origin, register_secret_redaction
 
+from qodalis_server_ai.completion import AiCompletion
 from qodalis_server_ai.identity import AiIdentity
 from qodalis_server_ai.lease import AiLease
 from qodalis_server_ai.memory_store import MemoryAiStore
 from qodalis_server_ai.model import AiProviderError
 from qodalis_server_ai.providers import AiProviders
+from qodalis_server_ai.service import AiService
 from qodalis_server_ai.testing import scripted_provider
 from qodalis_server_ai.tools_adapter import AiToolsAdapter
 from qodalis_server_ai.turn import AiTurnDeps, AiTurnRunner
@@ -208,10 +210,15 @@ class Harness:
         self.lease = AiLease(store=self.store, now=now, owner_id=lease_options.get("ownerId"), retention_days=lambda: lease_options.get("retentionDays", 0)) if lease_options is not None else None
         self.settings = {**DEFAULT_SETTINGS, **(o.get("settings") or {})}
         retry = o.get("retry_delay_ms") or (lambda _attempt, _error: 0)
+        # The model calls without tools (title, summary, `complete`): only when asked, as in Node's `completion: true`
+        self.completion = AiCompletion(store=self.store, providers=self.providers, settings=lambda: self.settings, connection=lambda: CONNECTION, now=o.get("now"), retry_delay_ms=retry) if o.get("completion") else None
+        self.service = AiService(self.providers)
+        if self.completion is not None:
+            self.service.bind(self.completion)
         self.runner = AiTurnRunner(AiTurnDeps(
             store=self.store, tools=self.tools, providers=self.providers, settings=lambda: self.settings, connection=lambda: CONNECTION, retry_delay_ms=retry, now=o.get("now"),
             idle_timeout_ms=o.get("idle_timeout_ms"), guide=o.get("guide"), audit=o.get("audit"), logger=o.get("logger"), identity=o.get("identity"), lease=self.lease,
-            bus=o.get("bus"), shell=o.get("shell"), shutdown_grace_ms=o.get("shutdown_grace_ms")))
+            bus=o.get("bus"), shell=o.get("shell"), shutdown_grace_ms=o.get("shutdown_grace_ms"), completion=self.completion))
         self.caller: dict[str, Any] = o.get("caller") or dict(ANN)
         self._counter = 0
 

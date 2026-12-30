@@ -24,8 +24,9 @@ from .approvals import args_hash, decide_approval
 from .budget import budget_problem, iso, used_today_by
 from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, run_builtin
 from .errors import AiError
+from .completion import UNKNOWN_CAPABILITIES
 from .guard import OWN_SETTINGS_MESSAGE, targets_own_settings
-from .history import to_model_messages
+from .history import estimate_tokens, fit_history, to_model_messages
 from .identity import AiIdentity
 from .instructions import build_instructions
 from .lease import AI_DECIDED_EVENT, AI_STOP_EVENT, AiLease
@@ -34,6 +35,7 @@ from .providers import AiProviders
 from .results import EVENT_RESULT_LIMIT, MODEL_RESULT_LIMIT, STORED_RESULT_LIMIT, close_open_calls, is_plain_object, redact_deep, store_result
 from .sentences import SENTENCES
 from .store import AiStore
+from .title import make_title
 from .tool_list import AiToolInfo, filter_visible, select_tools
 
 __all__ = ["AiError", "AiTurnRunner", "EVENT_RESULT_LIMIT", "MAX_TURNS_PER_USER", "MODEL_RESULT_LIMIT", "STORED_RESULT_LIMIT"]
@@ -48,6 +50,8 @@ MAX_OUTPUT_TOKENS = 16_384
 HALT_FORCE_S = 10.0
 RETRYABLE = {"rate_limited", "overloaded", "unavailable"}
 NO_SERVER = {"name": "Qodalis server", "version": "", "plugins": []}
+SUMMARY_SYSTEM = ("Summarise the conversation so far for the assistant that will continue it: what the person wants, what was decided, what was done (with the names and ids of "
+                  "things), and what is still open. Be complete and brief. Answer with the summary only.")
 
 
 class IdentityEnded(Exception):
@@ -123,14 +127,16 @@ def _options(title: str) -> Any:
 class AiTurnDeps:
     """What the runner needs: ``store``, ``tools`` (the tool service), ``providers``, ``settings()``, ``connection()``; and optionally ``now``,
     ``idle_timeout_ms``, ``retry_delay_ms(attempt, error)``, ``guide``, ``instructions(input)``, ``server_info(caller)``, ``on_event(id, type)``,
-    ``audit(entry)``, ``logger``, ``identity``, ``lease``, ``bus``, ``shell`` and ``shutdown_grace_ms``."""
+    ``audit(entry)``, ``logger``, ``identity``, ``lease``, ``bus``, ``shell``, ``shutdown_grace_ms`` and ``completion`` (the model calls
+    without tools: with it a long history is summarised and a conversation gets its title)."""
 
     def __init__(self, *, store: AiStore, tools: Any, providers: AiProviders, settings: Callable[[], dict[str, Any]], connection: Callable[[], Any],
                  now: Optional[Callable[[], datetime]] = None, idle_timeout_ms: Optional[int] = None, retry_delay_ms: Optional[Callable[[int, AiProviderError], float]] = None,
                  guide: Optional[list[dict[str, str]]] = None, instructions: Optional[Callable[[dict[str, Any]], str]] = None, server_info: Optional[Callable[[Any], Any]] = None,
                  on_event: Optional[Callable[[str, str], None]] = None, audit: Optional[Callable[[dict[str, Any]], None]] = None, logger: Any = None,
-                 identity: Optional[AiIdentity] = None, lease: Optional[AiLease] = None, bus: Any = None, shell: Any = None, shutdown_grace_ms: Optional[int] = None) -> None:
+                 identity: Optional[AiIdentity] = None, lease: Optional[AiLease] = None, bus: Any = None, shell: Any = None, shutdown_grace_ms: Optional[int] = None, completion: Any = None) -> None:
         self.store = store
+        self.completion = completion
         self.tools = tools
         self.providers = providers
         self.settings = settings
@@ -171,6 +177,8 @@ class AiTurnRunner:
         self.halting = False
         #: The work after a turn that nobody waits for: ``idle`` and ``dispose`` wait for it.
         self._background: set[asyncio.Task[Any]] = set()
+        #: Set by ``dispose``: the calls of the work in the background (titles) stop.
+        self.background_signal = asyncio.Event()
         self._unsubscribe: list[Callable[[], None]] = []
         if deps.lease is not None:
             deps.lease.bind(self)
@@ -550,6 +558,7 @@ class AiTurnRunner:
         runs = list(self.runs.values())
         for run in runs:
             run.controller.set()
+        self.background_signal.set()
         tasks = [r.task for r in runs if r.task is not None] + list(self._background)
         if tasks:
             await asyncio.wait(tasks)
@@ -701,6 +710,9 @@ class AiTurnRunner:
             self.release(run)
 
         await self.locked(run.conversation_id, go)
+        # After the first completed turn the conversation gets its title (the turn is over for the person; this goes on in the background of the run)
+        if status == "completed":
+            self._track(make_title(self, run))
 
     async def end_batch(self, run: Run) -> bool:
         """Waits when an approval of the batch is pending.  A decision another copy made between the read of the pending approvals and the write of
@@ -851,6 +863,7 @@ class AiTurnRunner:
         conversation = await self.deps.store.conversations.get(run.conversation_id)
         stored = await self.deps.store.messages.all(run.conversation_id)
         request = await self.build_request(run, model, stored, conversation)
+        squeezed = False
         state = StreamState()
         failure: Optional[BaseException] = None
         try:
@@ -860,6 +873,15 @@ class AiTurnRunner:
                     await self.stream(run, model, request, state, used_before)
                     break
                 except Exception as error:  # noqa: BLE001
+                    # The provider says the request is too long: summarise the oldest turns (once) and ask again
+                    if (isinstance(error, AiProviderError) and error.code == "context_too_long" and not squeezed and self.deps.completion is not None and not state.forwarded
+                            and not run.controller.is_set() and not self.halted(run)):
+                        squeezed = True
+                        squeeze = {"changed": False}
+                        smaller = await self.build_request(run, model, stored, conversation, squeeze)
+                        if squeeze["changed"]:
+                            request = smaller
+                            continue
                     retry = (isinstance(error, AiProviderError) and error.code in RETRYABLE and attempt < MODEL_TRIES and not state.forwarded
                              and not run.controller.is_set() and not self.halted(run))
                     if not retry:
@@ -1041,8 +1063,9 @@ class AiTurnRunner:
             for w in waits:
                 w.cancel()
 
-    async def build_request(self, run: Run, model: dict[str, Any], stored: list[dict[str, Any]], conversation: dict[str, Any]) -> dict[str, Any]:
-        """The request of a model call: the instructions, the history and the tools."""
+    async def build_request(self, run: Run, model: dict[str, Any], stored: list[dict[str, Any]], conversation: dict[str, Any], squeeze: Optional[dict[str, bool]] = None) -> dict[str, Any]:
+        """The request of a model call: the instructions, the history (summarised when it is too big) and the tools.  ``squeeze``: the provider said it was too long;
+        its ``changed`` is set when a summary made the request smaller."""
         settings = self.deps.settings()
         last_user = next((m for m in reversed(stored) if m["role"] == "user"), None)
         context = last_user.get("context") if last_user else None
@@ -1063,9 +1086,35 @@ class AiTurnRunner:
         capabilities = model["capabilities"] or {}
         request: dict[str, Any] = {"model": settings["model"], "system": system, "messages": to_model_messages(stored, model["provider"].type), "tools": tools,
                                    "maxOutputTokens": min(capabilities.get("maxOutput") or 4096, MAX_OUTPUT_TOKENS)}
+        if self.deps.completion is not None:
+            fitted = await self.fit_summary(run, model, stored, conversation, estimate_tokens(len(system) + len(json.dumps(tools, separators=(",", ":"), ensure_ascii=False))), squeeze is not None)
+            if fitted is not None:
+                request["messages"] = fitted["messages"]
+                if squeeze is not None:
+                    squeeze["changed"] = fitted.get("summaryUpTo") != conversation.get("summaryUpTo")
         if settings.get("effort") and capabilities.get("reasoning"):
             request["effort"] = settings["effort"]
         return request
+
+    async def fit_summary(self, run: Run, model: dict[str, Any], stored: list[dict[str, Any]], conversation: dict[str, Any], overhead_tokens: int, force: bool) -> Optional[dict[str, Any]]:
+        """The history for the call, with the oldest turns summarised (and the summary stored) when it is too big for the model; ``None`` when that failed."""
+        completion = self.deps.completion
+
+        async def summarise(text: str) -> str:
+            return (await completion.generate(purpose="summary", user_id=run.user_id, conversation_id=run.conversation_id, which="small", system=SUMMARY_SYSTEM,
+                                              messages=[{"role": "user", "parts": [{"kind": "text", "text": text}]}], max_output_tokens=1500, signal=run.controller))["text"]
+
+        try:
+            fitted = await fit_history(messages=stored, summary=conversation.get("summary"), summary_up_to=conversation.get("summaryUpTo"),
+                                       context_window=(model["capabilities"] or UNKNOWN_CAPABILITIES)["contextWindow"], summarise=summarise, provider_type=model["provider"].type,
+                                       overhead_tokens=overhead_tokens, force=force)
+            if fitted.get("summaryUpTo") is not None and fitted["summaryUpTo"] != conversation.get("summaryUpTo"):
+                await self.deps.store.conversations.update(run.conversation_id, {"summary": fitted["summary"], "summaryUpTo": fitted["summaryUpTo"]}, self.owner())
+            return fitted
+        except Exception as error:  # noqa: BLE001
+            # No summary (a budget, a provider that fails): the call goes on with the whole history and the provider may refuse it
+            self._debug(f"ai: the history of conversation {run.conversation_id} could not be summarised: {error}")
+            return None
 
     # ---- step 4: the calls --------------------------------------------------------------------------------------------------------------------------
 
