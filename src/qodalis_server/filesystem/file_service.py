@@ -5,6 +5,7 @@ live)."""
 from __future__ import annotations
 
 import dataclasses
+import errno
 import functools
 import logging
 from dataclasses import dataclass, field
@@ -445,7 +446,14 @@ class FileService:
             listed = self._list_usages(used)
             if not force and listed:
                 raise FsApiError(409, "in_use", f"The file is used: {', '.join(u['path'] for u in listed)}", {"usages": listed})
-        await self.provider.remove(target, recursive)
+        try:
+            await self.provider.remove(target, recursive)
+        except (FileStorageNotADirectoryError, OSError) as err:
+            # A folder with content, asked to go without ``recursive``: the contract's code is ``is_a_directory``
+            not_empty = isinstance(err, FileStorageNotADirectoryError) or getattr(err, "errno", None) in (errno.ENOTEMPTY, errno.EEXIST)
+            if stat.type == "directory" and not recursive and not_empty:
+                raise FileStorageIsADirectoryError(target) from None
+            raise
         for provider, mapping in used:
             for used_path in mapping:
                 try:
