@@ -486,7 +486,7 @@ async def list_anthropic_models(connection: QdResolvedConnection, client: Option
             url = f"{_url_of(connection, '/models')}?limit={MODELS_PAGE_SIZE}{cursor}"
             try:
                 response = await http.get(url, headers=_headers(key, False), timeout=MODELS_TIMEOUT_S)
-            except (httpx.HTTPError, OSError) as error:
+            except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
                 raise _network_error(error, url, key) from None
             if response.status_code >= 300 or response.status_code < 200:
                 raise _http_error(response.status_code, response.headers, response.text, key)
@@ -542,7 +542,7 @@ class AnthropicProvider:
                     response = await or_abort(http.send(http_request, stream=True), signal)
                 except Aborted:
                     return
-                except (httpx.HTTPError, OSError) as error:
+                except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
                     if signal.is_set():
                         return
                     raise _network_error(error, url, key) from None

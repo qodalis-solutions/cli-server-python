@@ -489,7 +489,7 @@ async def list_ollama_tags(connection: QdResolvedConnection, client: Optional[ht
         try:
             response = await _send(http, http.build_request("GET", f"{base}/api/tags", headers=_headers(key, "application/json", False)), None, TAGS_TIMEOUT_S)
             text = response.text if response.status_code >= 300 else ""
-        except (httpx.HTTPError, OSError, asyncio.TimeoutError) as error:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, asyncio.TimeoutError) as error:
             raise _network_error(error, base, key) from None
         if not 200 <= response.status_code < 300:
             raise _http_error(response.status_code, response.headers, text, key)
@@ -509,12 +509,12 @@ async def _read_show(connection: QdResolvedConnection, model: str, http: httpx.A
     """``POST /api/show`` for a model: its answer, ``None`` when it is not readable.  A refusal that says something about the connection or the model (auth, a
     missing model, a busy or broken server) is raised, so a chat does not start on a model that cannot answer.  A stop raises ``Aborted``."""
     base, key = _base_of(connection), _key_of(connection)
-    request = http.build_request("POST", f"{base}/api/show", headers=_headers(key, "application/json", True), content=json.dumps({"model": model}).encode("utf-8"))
     try:
+        request = http.build_request("POST", f"{base}/api/show", headers=_headers(key, "application/json", True), content=json.dumps({"model": model}).encode("utf-8"))
         response = await _send(http, request, signal, SHOW_TIMEOUT_S)
     except Aborted:
         raise
-    except (httpx.HTTPError, OSError, asyncio.TimeoutError) as error:
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, asyncio.TimeoutError) as error:
         if signal is not None and signal.is_set():
             raise Aborted() from None
         raise _network_error(error, base, key) from None
@@ -575,7 +575,7 @@ class OllamaProvider:
                 response = await _send(http, http_request, signal, None, stream=True)
             except Aborted:
                 return
-            except (httpx.HTTPError, OSError) as error:
+            except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
                 if signal.is_set():
                     return
                 raise _network_error(error, base, key) from None

@@ -527,7 +527,7 @@ async def list_openai_models(connection: QdResolvedConnection, client: Optional[
     try:
         try:
             response = await http.get(url, headers=_headers(connection, key, "application/json", False), timeout=MODELS_TIMEOUT_S)
-        except (httpx.HTTPError, OSError) as error:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
             raise _network_error(error, url, key) from None
         if not 200 <= response.status_code < 300:
             raise _http_error(response.status_code, response.headers, response.text, key)
@@ -580,7 +580,7 @@ class OpenAiProvider:
                 response = await or_abort(http.send(http_request, stream=True), signal)
             except Aborted:
                 return
-            except (httpx.HTTPError, OSError) as error:
+            except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
                 if signal.is_set():
                     return
                 raise _network_error(error, url, key) from None
