@@ -19,6 +19,7 @@ from .common import (
 )
 from .console_page import content_page
 from .controller import create_content_router
+from .site_source import CONTENT_SITE_SOURCE_SERVICE, SITE_DATA_CHANGED, create_content_site_source
 from .importer import ContentImporter, Fetcher, ImportHook, register_publish_job
 from .memory_store import MemoryContentStore
 from .public import create_public_router
@@ -67,6 +68,13 @@ CONTENT_EVENTS = [QdEventDeclaration(
     CONTENT_CHANGED_EVENT, "Content changed (an article, category or comment): cached public answers are dropped", "Content", audience="internal", triggers=False,
     sample={"kind": "article", "action": "publish", "slug": "hello"}, schema=event_fields({"kind": "string", "action": "string", "slug": "string"}),
 )]
+
+
+async def _publish_site_data_changed(bus: Any) -> None:
+    try:
+        await bus.publish(SITE_DATA_CHANGED, {"source": "content", "collection": "articles"})
+    except Exception:  # noqa: BLE001 - a site that does not listen is no reason to fail a write
+        pass
 
 
 #: The store methods that change content: after each of them the cached public answers are dropped.
@@ -152,6 +160,8 @@ class QdContentPlugin:
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None and not services.has("content"):
             services.set("content", self)
+        if services is not None and not services.has(CONTENT_SITE_SOURCE_SERVICE):
+            services.set(CONTENT_SITE_SOURCE_SERVICE, create_content_site_source(self.service))
         self.find_scheduler()
         self.start_in_background()
 
@@ -492,6 +502,8 @@ class QdContentBuilder:
                     await bus.publish(CONTENT_CHANGED_EVENT, data)
                 except Exception:  # noqa: BLE001
                     pass
+                # Sites that show articles drop the rows they kept (the site plugin declares this event)
+                await _publish_site_data_changed(bus)
 
         service.changed = changed
 
@@ -508,6 +520,7 @@ class QdContentBuilder:
                     await plugin.event_bus.publish(CONTENT_CHANGED_EVENT, {"kind": "content", "action": method})
                 except Exception:  # noqa: BLE001
                     pass
+                await _publish_site_data_changed(plugin.event_bus)
 
         write_hook.append(written)
         return plugin
