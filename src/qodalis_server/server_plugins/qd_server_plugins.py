@@ -57,6 +57,8 @@ from qodalis_server_abstractions.plugin_dependencies import (
     resolve_plugin_dependencies,
 )
 
+from .qd_setup_answers import QdSetupAnswers
+from .setup_apply import SetupApplyHost, apply_kept_answers, finish_kept_answers
 from ..connections.connection_upgrade import legacy_connection_settings, upgrade_plugin_settings
 from ..models.qd_installed_plugin import QdInstalledPlugin, short_plugin_name
 
@@ -183,6 +185,13 @@ class QdServerPlugins:
         self._host_packages: list[dict[str, Any]] = []
         #: Which plugin shared a service (``context.provide``).
         self._providers: dict[str, str] = {}
+        #: The setup wizard's answers for plugins that have not loaded yet: applied inside ``context.settings(...)``.
+        self.setup_answers = QdSetupAnswers(self.dir)
+
+    @staticmethod
+    def is_early_order(order: int) -> bool:
+        """A plugin of this load order loads before the settings store and the vault settle: it gets no setup answers before its first load."""
+        return order <= QD_PLUGIN_LOAD_ORDER.CONFIG_STORE
 
     def attach(self, host: QdServerPluginsHost) -> None:
         """Set by the server; :meth:`ready` (the app's startup) loads the plugins."""
@@ -590,6 +599,12 @@ class QdServerPlugins:
         missing: list[list[str]] = []
         #: The settings providers this plugin registered: ``context.connections.for_setting`` reads their ``connection`` settings.
         own_providers: list[QdStoredConfigProvider] = []
+        # The setup wizard's kept answers of this plugin (installed ones only, never for a plugin that loads before the store and the vault settle)
+        early = self.is_early_order(resolved.effective_order if resolved is not None else candidate.order)
+        kept_host = SetupApplyHost(
+            config=host.config, answers=self.setup_answers, logger=logger, secrets=getattr(host.builder, "secrets", None),
+        )
+        apply_kept = candidate.source == "marketplace" and not early
 
         async def settings(
             *, settings: Optional[list[Any]] = None, sections: Optional[list[Any]] = None, id: Optional[str] = None,
@@ -612,6 +627,12 @@ class QdServerPlugins:
             own_providers.append(provider)
             state.settings = provider_id
             await host.config.ready()
+            # The kept setup answers go in before anything reads a value (the plugin's own ``context.settings`` result)
+            if apply_kept:
+                try:
+                    await apply_kept_answers(kept_host, candidate.name, provider_id, provider_sections)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("%s: applying the setup answers failed: %s", candidate.name, exc)
             # The per-plugin upgrade of old connection settings: only for a version that declares it, once the connections service exists
             connections = getattr(host.builder, "connections", None)
             if connections is not None and (legacy_source or legacy_connection_settings(provider_sections)):
@@ -691,6 +712,11 @@ class QdServerPlugins:
             for added in getattr(host.builder, "data_explorer_registrations", []):
                 if added.options.name not in sources_before and added.origin != "code":
                     added.origin = "plugin"
+            # Whatever no ``settings`` call claimed is dropped now; an early plugin takes none before its first load
+            if candidate.source == "marketplace":
+                await finish_kept_answers(
+                    kept_host, candidate.name, "the plugin loads before the settings store and the vault settle" if early else None,
+                )
             # A plugin waiting for its settings registers nothing, whatever it returned
             if not missing:
                 self._register(host, result, candidate.package)
