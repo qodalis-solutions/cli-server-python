@@ -390,6 +390,15 @@ output: result.body.id         # optional; default: the whole result
   flow's row is written at a run's start and end only; on PostgreSQL, MySQL and SQL Server the claim counts the slots under a lock
   on the flows concerned, so `maxConcurrentRuns` holds across instances. Event waits still live in the memory of one instance.
 
+## Flows made for something (scope)
+
+A flow made for a thing another plugin owns (a site, ...) carries `scope: { plugin, id }` in its definition (after `limits`, before `runners`; YAML: a `scope` map after `runners`).
+`plugin` matches `^[a-z][a-z0-9-]{0,39}$`, `id` is 1 to 100 characters without white space or control characters; anything else is `invalid_field` on `scope` (a malformed
+value is kept as written and the row has `scope: null`).  List rows carry `scope`; `GET /flows?scope=<plugin>:<id>` filters (split at the first colon, a malformed value is 400
+`invalid_field` on `scope`).  The store keeps it in the columns `ScopePlugin` and `ScopeId` (migration 12).  `service.disable_scope({plugin, id}, by)` disables the enabled flows
+of a scope that a person switches (flows a definition source switches are left alone) and answers how many: audit `flows.disable`, event `flow:disabled`.  A step name of a
+plugin may have up to three dot-separated segments (`site.page.unpublish`).
+
 ## Tracing and debugging a run
 
 - **Why a run waits** (every run): `GET /runs/{id}` and each item of `GET /runs` carry `waitingFor` while a run is `queued` or
