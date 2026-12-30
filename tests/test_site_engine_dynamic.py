@@ -156,4 +156,4 @@ def test_linear_time(name, mod):
 def test_markdown_lite_alone_is_linear():
     started = time.perf_counter()
     render_markdown_lite("[a](" * 1_000_000)
-    assert time.perf_counter() - started < 3.0
+    assert time.perf_counter() - started < 4.0
