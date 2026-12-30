@@ -19,15 +19,15 @@ SITE_TABLES = (
 )
 
 _TYPES = {
-    "postgres": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+    "postgres": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "slug": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
                  "long": "text", "time": "varchar(30)", "int": "integer"},
-    "mysql": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
+    "mysql": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "slug": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
               "long": "longtext", "time": "varchar(30)", "int": "int"},
     # nvarchar(n) counts UTF-16 units and the validation code points: the free-text kinds are 2x the validated length (short 200 -> 400, title 500 -> 1000,
-    # url 700 -> 1400); ids, content types, language tags and paths are ASCII-validated and keep their width (the primary key (VersionId, Path) stays under 900 bytes)
-    "mssql": {"key": "nvarchar(32)", "ctype": "nvarchar(100)", "short": "nvarchar(400)", "title": "nvarchar(1000)", "path": "nvarchar(400)", "url": "nvarchar(1400)",
+    # url 700 -> 1400); the slug is ASCII-validated and stays single width (nvarchar(200), indexed; step 3 never alters it); ids, content types, language tags and paths are ASCII-validated and keep their width (the primary key (VersionId, Path) stays under 900 bytes)
+    "mssql": {"key": "nvarchar(32)", "ctype": "nvarchar(100)", "short": "nvarchar(400)", "slug": "nvarchar(200)", "title": "nvarchar(1000)", "path": "nvarchar(400)", "url": "nvarchar(1400)",
               "long": "nvarchar(max)", "time": "varchar(30)", "int": "int"},
-    "sqlite": {"key": "TEXT", "ctype": "TEXT", "short": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
+    "sqlite": {"key": "TEXT", "ctype": "TEXT", "short": "TEXT", "slug": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
 }
 
 
@@ -58,7 +58,7 @@ SPECS: dict[str, dict[str, Any]] = {
     },
     "SitePages": {
         "cols": [
-            _c("Id", "key"), _c("SiteId", "key"), _c("ParentId", "key"), _c("Slug", "short", False, True), _c("Title", "short"), _c("Position", "int"),
+            _c("Id", "key"), _c("SiteId", "key"), _c("ParentId", "key"), _c("Slug", "slug", False, True), _c("Title", "short"), _c("Position", "int"),
             _c("Layout", "key"), _c("Document", "long"), _c("SeoTitle", "short"), _c("SeoDescription", "title"), _c("SeoOgImageMediaId", "key", True),
             _c("SeoCanonicalUrl", "url"), _c("SeoNoindex", "int"), _c("InSitemap", "int"), _c("Status", "key"), _c("PublishedRevision", "int", True),
             _c("PublishedAt", "time", True), _c("Revision", "int"), _c("CreatedAt", "time"), _c("UpdatedAt", "time"), _c("CreatedBy", "short", True),

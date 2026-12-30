@@ -51,6 +51,9 @@ async def test_16b_every_free_text_column_is_2x_its_limit_wide_on_sql_server_and
         free = column not in ("Language", "Slug", "ItemCollection", "Source")
         assert [table, column, w >= (limit * 2 if free else limit)] == [table, column, True]
     assert any(re.search(r'ADD \[?"?ItemCollection\]?"? nvarchar\(400\)', s) for s in db.sql)
+    # the slug is ASCII-validated: single width (it is indexed), and step 3 never alters it; path columns are never doubled
+    assert width("SitePages", "Slug") == 200
+    assert width("SiteRedirects", "FromPath") == 400
     # ids, content types and paths keep their width
     assert re.search(r'\[Id\] nvarchar\(32\)', ddl) and re.search(r'\[ContentType\] nvarchar\(100\)', ddl) and re.search(r'\[Path\] nvarchar\(400\) COLLATE', ddl)
 
@@ -61,6 +64,7 @@ async def test_16b_every_free_text_column_is_2x_its_limit_wide_on_sql_server_and
         altered.append(session.sql)
     assert altered[0] == altered[1]
     assert len(altered[0]) > 20
+    assert not any(re.search(r'ALTER COLUMN \[?"?(Slug|Path|FromPath|PathPrefix)\]?"? ', s) for s in altered[0])
     assert all(re.search(r"ALTER COLUMN .* nvarchar\((400|1000|1400)\)( COLLATE \S+)? (NOT )?NULL$", s) for s in altered[0])
     assert any("Name" in s and re.search(r"nvarchar\(400\) NOT NULL", s) for s in altered[0])
     # a table or column that is not there is skipped
