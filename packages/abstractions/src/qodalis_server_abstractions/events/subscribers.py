@@ -72,7 +72,7 @@ class QdEventSubscribersRegistrar(Protocol):
 #: The ids of the official plugins (contract 32), each server's list names the plugins that server has: ``system`` is honoured for the core and for these, never for a name
 #: prefix.  The distribution of an official plugin is ``qodalis-server-plugin-<id>``.
 OFFICIAL_PLUGIN_IDS = frozenset({
-    "admin", "audit", "aws", "cache-redis", "config-redis", "content", "data-explorer", "data-explorer-elasticsearch", "data-explorer-mongo",
+    "admin", "ai", "audit", "aws", "cache-redis", "config-redis", "content", "data-explorer", "data-explorer-elasticsearch", "data-explorer-mongo",
     "data-explorer-mssql", "data-explorer-mysql", "data-explorer-postgres", "data-explorer-redis", "data-explorer-sql", "databases", "docker", "docs",
     "events-database", "events-rabbitmq", "filesystem", "filesystem-json", "filesystem-s3", "filesystem-sqlite", "flows", "identity", "identity-github",
     "jobs", "logs-seq", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
