@@ -246,3 +246,19 @@ it the plugin works the same, only without the page.
 
 See `src/__tests__/site-contract.test.ts` for what must be identical, and the notes in the final report of the Node
 implementation: choices where the spec was silent are listed in `CHOICES.md` next to this file.
+
+## Testing against real databases
+
+`tests/test_site_real_databases.py` runs the store on a real PostgreSQL, MySQL or SQL Server when `QD_TEST_POSTGRES`, `QD_TEST_MYSQL` or `QD_TEST_MSSQL` is set (connection strings as the databases plugin takes them) and is skipped otherwise. Each case gets its own table prefix and drops its tables.
+
+```bash
+docker run -d --name qd-site-verify-py-pg    -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=site -p 127.0.0.1:56432:5432 postgres:17
+docker run -d --name qd-site-verify-py-mysql -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=site -p 127.0.0.1:56306:3306 mysql:8.4
+docker run -d --name qd-site-verify-py-mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Verify_Pass1' -p 127.0.0.1:56433:1433 mcr.microsoft.com/mssql/server:2022-latest
+# SQL Server: docker exec qd-site-verify-py-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Verify_Pass1 -C -Q "CREATE DATABASE site"
+export QD_TEST_POSTGRES='postgres://postgres:pw@127.0.0.1:56432/site' QD_TEST_MYSQL='mysql://root:pw@127.0.0.1:56306/site'
+export QD_TEST_MSSQL='Server=127.0.0.1,56433;Database=site;User Id=sa;Password=Verify_Pass1;TrustServerCertificate=true;Encrypt=false'
+QD_TEST_REPORT=/tmp/step3.txt pytest tests/test_site_real_databases.py -p no:xdist   # QD_TEST_REPORT: the SQL Server step 3 before/after list
+docker rm -f -v qd-site-verify-py-pg qd-site-verify-py-mysql qd-site-verify-py-mssql
+```
+Run the file alone and serially against SQL Server in an emulated container (an arm64 host runs the amd64 image).
