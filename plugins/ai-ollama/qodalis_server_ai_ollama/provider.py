@@ -562,7 +562,7 @@ class OllamaProvider:
     async def chat(self, request: AiChatRequest, connection: QdResolvedConnection, signal: asyncio.Event) -> AsyncIterator[AiChatEvent]:
         base, key = _base_of(connection), _key_of(connection)
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=httpx.Timeout(None, connect=30.0))
+        http = self._client or httpx.AsyncClient(timeout=None)
         response: Optional[httpx.Response] = None
         try:
             try:

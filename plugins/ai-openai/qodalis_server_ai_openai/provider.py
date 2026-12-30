@@ -572,7 +572,7 @@ class OpenAiProvider:
         streaming = not (known and known.get("streaming") is False)
         body = json.dumps(to_openai_body(request, stream=streaming), ensure_ascii=False, separators=(",", ":"))
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=30.0))
+        http = self._client or httpx.AsyncClient(timeout=None)
         response: Optional[httpx.Response] = None
         try:
             try:

@@ -531,7 +531,7 @@ class AnthropicProvider:
         url = _url_of(connection, "/messages")
         body = json.dumps(to_anthropic_body(request), ensure_ascii=False, separators=(",", ":"))
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=30.0))
+        http = self._client or httpx.AsyncClient(timeout=None)
         response: Optional[httpx.Response] = None
         try:
             # At most one retry, and only before anything was yielded: the rejection comes as the HTTP answer, ahead of the stream

@@ -574,3 +574,22 @@ def test_without_the_ai_plugin_it_does_not_load(tmp_path: Any) -> None:
     result = start(tmp_path, with_ai=False)
     with TestClient(result.app):
         assert states(result)["ai-openai"]["status"] != "loaded"
+
+
+# --- fix round 1: the client's timeouts, a malformed base URL, a response that is not left open ----------------------------------------------------------
+
+async def test_the_client_the_provider_makes_has_no_timeout_at_all_as_fetch_has_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Any] = []
+    real = httpx.AsyncClient
+
+    class Spy(real):  # type: ignore[valid-type, misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            seen.append(kwargs.get("timeout", "httpx default"))
+            super().__init__(*args, transport=httpx.MockTransport(lambda _r: httpx.Response(200)), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", Spy)
+    await collect(openai_provider().chat(request(), connection(apiKey=KEY), new_signal()))
+    assert seen, "the provider made no client of its own"
+    assert seen == [None] * len(seen)  # timeout=None: no connect, read, write or pool timeout
+
+
