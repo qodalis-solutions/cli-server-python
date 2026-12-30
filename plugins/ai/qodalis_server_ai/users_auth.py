@@ -32,13 +32,14 @@ class UsersServerAuth:
         token_id = context.get("tokenId")
         if token_id:
             record = await auth.api_token_store.get_token(token_id)
-            if record is None:
+            # The token must still exist and belong to the person the turn runs as
+            if record is None or record.user_id != context.get("userId"):
                 return None
             try:
                 fresh = await auth.context_for_api_token(record)
             except Exception:  # noqa: BLE001 - expired, or its user is gone
                 return None
-            if getattr(fresh, "is_host_token", False):
+            if getattr(fresh, "is_host_token", False) or getattr(fresh.user, "must_change_password", False):
                 return None
             return self._context(fresh.user, list(fresh.groups or []), list(fresh.permissions or []), token_id=token_id, access=auth.server_access.caller_has_access(list(fresh.permissions or [])))
         session_id = context.get("sessionId")
@@ -48,7 +49,7 @@ class UsersServerAuth:
         if session is None or session.user_id != context.get("userId") or auth.is_expired(session):
             return None
         user = await auth.user_store.get_user(session.user_id)
-        if user is None or user.disabled:
+        if user is None or user.disabled or user.must_change_password:
             return None
         groups = list(user.groups or [])
         permissions = await auth.effective_permissions(groups)
