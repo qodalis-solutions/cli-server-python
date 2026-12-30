@@ -26,6 +26,7 @@ from .auth.jwt_service import JwtService
 from .auth.auth_middleware import create_auth_dependency, create_users_auth_dependency
 from .auth.auth_controller import create_auth_router
 from .commands.admin_command import AdminCommandDeps, AdminModule, CliAdminCommandProcessor
+from .commands.admin_error_pages_command import ErrorPagesCommandDeps
 from .controllers.status_controller import create_status_router, status_snapshot
 from .controllers.plugins_controller import create_plugins_router, plugin_states
 from .services.plugin_dependency_graph import plugin_dependency_graph
@@ -784,6 +785,11 @@ class QdAdminBuilder:
             ),
             plugin_states=lambda: plugin_states(deps.builder),
             updates=updates,
+            error_pages=ErrorPagesCommandDeps(
+                config=lambda: getattr(deps.builder, "config", None),
+                error_pages=lambda: error_pages,
+                files=lambda: services.get("filesystem.files"),
+            ),
         ))
 
         return QdAdminPlugin(

@@ -26,6 +26,7 @@ from qodalis_server_abstractions.logs import QD_LOG_MAX_LIMIT, QdLogQueryOptions
 
 from ..controllers.status_controller import DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES
 from .admin_console_command import AdminConsoleProcessor
+from .admin_error_pages_command import ErrorPagesCommandDeps, error_page_processors
 from .admin_output import JSON_PARAM, confirmed, yes_param
 from .admin_plugin_show_command import MODULE_TONES, AdminPluginShowDeps, AdminPluginsShowProcessor
 from .admin_restart_command import AdminRestartProcessor
@@ -71,6 +72,8 @@ class AdminCommandDeps:
     updates: Any = None
     #: The log store a plugin published (``logs.store``), looked up at each run: ``admin logs`` reads its history from it, else from the buffer.
     log_store: Optional[Callable[[], Any]] = None
+    #: The settings of the pages the server answers itself and of maintenance (``admin maintenance``, ``admin error-pages``); ``None``: not offered.
+    error_pages: Optional[ErrorPagesCommandDeps] = None
 
 
 def _json(value: Any) -> str:
@@ -583,6 +586,8 @@ class CliAdminCommandProcessor(CliCommandProcessor):
             self._processors.append(AdminRestartProcessor(deps.restart))
         if deps.updates is not None:
             self._processors.append(AdminUpdatesProcessor(deps.updates))
+        if deps.error_pages is not None:
+            self._processors.extend(error_page_processors(deps.error_pages))
 
     @property
     def processors(self) -> list[ICliCommandProcessor]:

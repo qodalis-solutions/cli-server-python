@@ -153,3 +153,16 @@ def test_theme_show_presets_apply_preset_set_validation_permission(penv: Env):
     assert "usage: site theme set" in penv.plain("site theme set Demo")
     assert "site not found" in penv.plain("site theme show nothing")
     penv.refused(f"site theme apply-preset Demo {presets[0]['id']}", penv.tokens["reader"], "site:design")
+
+
+def test_sites_list_is_a_table_with_the_address_and_state_and_the_bare_group_is_the_list(env: Env):
+    from .command_helpers import run_command
+
+    other = env.make_site("One", pathPrefix="/one")
+    env.publish_live(other["id"], [other["homePageId"]])
+    res = run_command(env.client, env.cli, "site sites list", env.tokens.get("root"), output_version=2)
+    table = next(o for o in res.body["outputs"] if o["type"] == "table")
+    assert len(table["rows"]) == 2
+    assert "One" in res.plain and "live" in res.plain
+    assert "One" in env.plain("site sites")
+    assert "No sites" not in env.plain("site sites list")
