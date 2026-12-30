@@ -5,6 +5,9 @@
     "ids": [
       "admin",
       "ai",
+      "ai-anthropic",
+      "ai-ollama",
+      "ai-openai",
       "audit",
       "aws",
       "cache-redis",

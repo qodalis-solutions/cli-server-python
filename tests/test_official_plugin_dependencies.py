@@ -91,7 +91,12 @@ def test_declare_only_what_was_verified_in_their_code():
         if n["requires"] or n["optional"] or n["requiresCapability"] or n["provides"]
     }
     source = {"optional": {"data-explorer": "*"}}
+    ai_provider = {"requires": {"ai": "*"}}
     assert declared == {
+        "ai": {"optional": {"databases": "*", "users": "*"}},
+        "ai-anthropic": ai_provider,
+        "ai-ollama": ai_provider,
+        "ai-openai": ai_provider,
         "content": {"optional": {"databases": "*"}},
         "site": {"optional": {"databases": "*", "jobs": "*", "filesystem": "*"}},
         "data-explorer-elasticsearch": source,
