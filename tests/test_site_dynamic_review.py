@@ -444,7 +444,7 @@ async def test_12k_migration_step_2_can_run_again_after_a_part_way_failure():
         raw2 = sqlite3.connect(":memory:", check_same_thread=False)
         try:
             conn2 = sqlite_connection(raw2)
-            one2, two2 = await site_migrations(names).load()
+            one2, two2, _three2 = await site_migrations(names).load()
             async with conn2.session() as db:
                 await one2.up(db)
                 await db.exec(f'INSERT INTO "{names["SiteSites"]}" ("Id","Name","PathPrefix","Hosts","BaseUrl","Language","Title","Description","FooterText","Indexable","Theme","HomePageId","Revision","CreatedAt","UpdatedAt") '
