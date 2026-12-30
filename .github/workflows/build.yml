@@ -43,6 +43,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Syntax of the oldest supported Python (3.10)
+        run: |
+          python3 scripts/check_py310_syntax.py
+          # `uvx` runs a 3.10 interpreter that is not installed on the runner
+          pip install uv && uv run --no-project --python 3.10 python -m compileall -q src plugins packages
+
       - name: Install dependencies
         run: |
           pip install -e packages/abstractions/

@@ -204,7 +204,8 @@ async def resolve_site(c: Ctx, ref: str) -> Json:
         if len(tier) == 1:
             return tier[0]
         if len(tier) > 1:
-            raise SiteError(f'"{ref}" names more than one site: {_candidates(tier, lambda s: f"{s["name"]} ({s["id"]})")}; use the id', 409, None, "ambiguous")
+            listed = _candidates(tier, lambda s: f"{s['name']} ({s['id']})")
+            raise SiteError(f'"{ref}" names more than one site: {listed}; use the id', 409, None, "ambiguous")
     raise SiteError(f"site not found: {ref}", 404)
 
 

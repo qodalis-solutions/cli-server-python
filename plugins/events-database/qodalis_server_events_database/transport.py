@@ -94,7 +94,10 @@ def events_migrations(names: dict[str, str], schema: Optional[str] = None, table
             table = names[base]
             if await table_exists(db, table, schema):
                 return
-            await db.exec(f"CREATE TABLE {qt(base)} ({', '.join([*columns, f'CONSTRAINT {q(f'PK_{table}')} PRIMARY KEY ({', '.join(q(c) for c in primary_key)})'])})")
+            pk_columns = ", ".join(q(c) for c in primary_key)
+            pk_name = q(f"PK_{table}")
+            definitions = ", ".join([*columns, f"CONSTRAINT {pk_name} PRIMARY KEY ({pk_columns})"])
+            await db.exec(f"CREATE TABLE {qt(base)} ({definitions})")
             for statement in indexes or []:
                 await db.exec(statement)
 
@@ -102,7 +105,7 @@ def events_migrations(names: dict[str, str], schema: Optional[str] = None, table
             "Events",
             [col("Id", t["short"]), col("Type", t["short"]), col("Source", t["short"]), col("Timestamp", t["time"]), col("DataJson", t["long"]), col("AudienceJson", t["long"]),
              col("CorrelationId", t["short"], True), col("CausationId", t["short"], True), col("Hops", t["int"]), col("CreatedAt", t["time"])],
-            ["Id"], [f"CREATE INDEX {q(f'IX_{names['Events']}_CreatedAt')} ON {qt('Events')} ({q('CreatedAt')})"],
+            ["Id"], [f"CREATE INDEX {q('IX_' + names['Events'] + '_CreatedAt')} ON {qt('Events')} ({q('CreatedAt')})"],
         )
         await create(
             "EventGroups",
@@ -114,8 +117,8 @@ def events_migrations(names: dict[str, str], schema: Optional[str] = None, table
             [col("Id", t["key"]), col("EventId", t["short"]), col("GroupName", t["short"]), col("Status", t["key"]), col("Attempts", t["int"]), col("AvailableAt", t["time"]),
              col("ClaimToken", t["key"], True), col("LeaseUntil", t["time"], True), col("Error", t["long"], True), col("FailedAt", t["time"], True)],
             ["Id"],
-            [f"CREATE UNIQUE INDEX {q(f'UX_{names['EventDeliveries']}_Event_Group')} ON {qt('EventDeliveries')} ({q('EventId')}, {q('GroupName')})",
-             f"CREATE INDEX {q(f'IX_{names['EventDeliveries']}_Group_Status_Available')} ON {qt('EventDeliveries')} ({q('GroupName')}, {q('Status')}, {q('AvailableAt')})"],
+            [f"CREATE UNIQUE INDEX {q('UX_' + names['EventDeliveries'] + '_Event_Group')} ON {qt('EventDeliveries')} ({q('EventId')}, {q('GroupName')})",
+             f"CREATE INDEX {q('IX_' + names['EventDeliveries'] + '_Group_Status_Available')} ON {qt('EventDeliveries')} ({q('GroupName')}, {q('Status')}, {q('AvailableAt')})"],
         )
 
     async def down(db: QdSqlSession) -> None:

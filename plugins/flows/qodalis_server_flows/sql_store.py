@@ -288,7 +288,8 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
     async def down_scope(db: QdSqlSession) -> None:
         d = db.dialect
         on = f" ON {quote_table(d, names['Flows'], schema)}" if d in ("mysql", "mssql") else ""
-        await db.exec(f"DROP INDEX {quote_ident(d, f'IX_{names['Flows']}_Scope')}{on}")
+        scope_index = quote_ident(d, f"IX_{names['Flows']}_Scope")
+        await db.exec(f"DROP INDEX {scope_index}{on}")
         await drop_columns(db, [("Flows", "ScopeId"), ("Flows", "ScopePlugin")])
 
     return code_source(FLOWS_MIGRATION_SOURCE, [
