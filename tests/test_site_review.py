@@ -198,7 +198,8 @@ def _reference_unsafe_html(html):
     """The first implementation (regular expressions, ASCII classes): the reference of the verdicts."""
     import re
 
-    ws = r"[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
+    wsc = r" \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"  # the scanner's _WS (service_publish.py): the JS whitespace set
+    ws = f"[{wsc}]"
     flags = re.I | re.A
     hosts = ("https://www.youtube-nocookie.com/", "https://player.vimeo.com/")
     if re.search(rf"<script(?:{ws}|[>/]|$)", html, flags):
@@ -211,7 +212,7 @@ def _reference_unsafe_html(html):
         return "a javascript: address"
     # the tag's attributes (14d): whole names (to whitespace, "=", "/" or ">"), values "..." / '...' / a run without whitespace; the first
     # attribute named src counts
-    attribute = re.compile(rf"(?:{ws}|/)*([^\s=/>]*){ws}*(?:=({ws}*)(?:\"([^\"]*)\"?|'([^']*)'?|([^\s]*)))?", flags)
+    attribute = re.compile(rf"(?:{ws}|/)*([^{wsc}=/>]*){ws}*(?:=({ws}*)(?:\"([^\"]*)\"?|'([^']*)'?|([^{wsc}]*)))?", flags)
     for m in re.finditer(r"<iframe\b[^>]*>", html, flags):
         tag = m.group(0)[len("<iframe"):-1]
         value, pos = "", 0
@@ -245,7 +246,7 @@ def test_11a_a_2_mb_adversarial_page_is_judged_quickly_and_the_verdicts_are_the_
     import random
 
     pieces = ["<meta ", "http-equiv", "=", "\"", "'", " ", ">", "<base", "<base ", "<script", "<iframe ", "src=", "https://player.vimeo.com/v",
-              "https://evil.example/", "javascript:", "JavaScript:", "a", "x-y", ":", "-", "\n", "<", "href", "onclick"]
+              "https://evil.example/", "javascript:", "JavaScript:", "a", "x-y", ":", "-", "\n", "<", "href", "onclick", "\u00a0", "\ufeff", "\u2028", "\u3000", "\x0b"]
     rng = random.Random(12345)
     unsafe = 0
     for _ in range(1000):

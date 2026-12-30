@@ -221,7 +221,11 @@ def _clean_collection(c: Any) -> Record:
     return out
 
 
-async def _maybe(value: Any) -> Any:
+async def _maybe(fn: Any, *args: Any) -> Any:
+    """Calls a source method: an ``async`` one on the loop, a synchronous one in a worker thread (it must not block the event loop)."""
+    if inspect.iscoroutinefunction(fn):
+        return await fn(*args)
+    value = await asyncio.to_thread(fn, *args)
     return await value if inspect.isawaitable(value) else value
 
 
@@ -243,6 +247,10 @@ class SiteData:
         #: Bumped by every drop of the whole cache: a fetch that started before a drop does not store its result as fresh.
         self._epoch = 0
         self._generations: dict[str, int] = {}
+        #: Bumped by every drop of any scope: the allowed map and a source's listing are stored only when it did not change while they were worked out.
+        self._drops = 0
+        #: Listings of external sources under way, one per source (callers share the call); a drop removes it.
+        self._listings: dict[str, asyncio.Future] = {}
         self._warned: dict[str, float] = {}
 
     # -- cache -------------------------------------------------------------------------------------------------------------------
@@ -251,8 +259,10 @@ class SiteData:
         """Drops what is cached: everything, or only the entries of a source (and collection).  A fetch under way is not joined by later requests and does
         not store its rows."""
         self._allowed_cache.clear()
+        self._drops += 1
         if not source:
             self._epoch += 1
+            self._listings.clear()
             self._row_cache.clear()
             self._source_cache.clear()
             self._inflight.clear()
@@ -269,6 +279,7 @@ class SiteData:
         gen = f"{source}/{collection}" if collection else f"{source}/"
         self._generations[gen] = self._generations.get(gen, 0) + 1
         self._source_cache.pop(source, None)
+        self._listings.pop(source, None)
 
     def _version(self, key: str) -> str:
         source = key[: key.index("/") + 1]
@@ -295,14 +306,30 @@ class SiteData:
         cached = self._source_cache.get(source.id)
         if self._fresh(cached):
             return cached.value  # type: ignore[union-attr]
+        running = self._listings.get(source.id)
+        if running is None:
+            running = asyncio.ensure_future(self._list_collections(source, self._drops))
+            self._listings[source.id] = running
+            running.add_done_callback(lambda task, key=source.id: self._listing_done(key, task))
+        # shielded: a caller that is cancelled does not cancel the call the others wait for
+        return await asyncio.shield(running)
+
+    def _listing_done(self, key: str, task: asyncio.Future) -> None:
+        if self._listings.get(key) is task:
+            del self._listings[key]
+        if not task.cancelled():
+            task.exception()
+
+    async def _list_collections(self, source: Any, drops: int) -> list[Record]:
         listed: list[Record] = []
         try:
-            raw = await _maybe(source.collections())
+            raw = await _maybe(source.collections)
             listed = [_clean_collection(c) for c in (raw if isinstance(raw, list) else [])
                       if isinstance(c, dict) and SITE_COLLECTION_ID_PATTERN.fullmatch(str(c.get("id"))) and isinstance(c.get("fields"), list)]
         except Exception as err:  # noqa: BLE001 - a source may fail in any way
             self._warn_once(f"{source.id}/", f"site: the data source {source.id} failed to list its collections: {err}")
-        self._source_cache[source.id] = _Entry(self.options.now(), listed)
+        if drops == self._drops:
+            self._source_cache[source.id] = _Entry(self.options.now(), listed)
         return listed
 
     def _external_sources(self) -> list[Any]:
@@ -369,13 +396,13 @@ class SiteData:
         cached = self._allowed_cache.get(site["id"])
         if cached is not None and cached.signature == signature and self._fresh(cached):
             return cached.value
-        epoch = self._epoch
+        drops = self._drops
         listed = set(site["dataCollections"])
         found: dict[str, OfferedCollection] = {}
         for c in await self.offered(site["id"]):
             if c.source == FORMS_SOURCE or c.id in listed:
                 found[c.id] = c
-        if epoch == self._epoch and self.options.cache_seconds() > 0:
+        if drops == self._drops and self.options.cache_seconds() > 0:
             self._allowed_cache[site["id"]] = _Entry(self.options.now(), found, signature)
         return found
 
@@ -444,7 +471,7 @@ class SiteData:
         source = next((s for s in self._external_sources() if s.id == c.source), None)
         if source is None:
             raise SourceUnavailableError(f"the source {c.source} is not there")
-        raw = await _maybe(source.rows(c.collection, cap))
+        raw = await _maybe(source.rows, c.collection, cap)
         if not isinstance(raw, (list, tuple)):
             raise SourceUnavailableError(f"the source {c.source} did not answer a list")
         return list(raw)
@@ -492,7 +519,7 @@ class SiteData:
             source = next((s for s in self._external_sources() if s.id == collection.source), None)
             getter = getattr(source, "get", None) if source is not None else None
             if callable(getter):
-                raw = await _maybe(getter(collection.collection, key))
+                raw = await _maybe(getter, collection.collection, key)
                 return coerce_row(raw, collection.fields) if raw else None
         if collection.source == FORMS_SOURCE:
             s = await self.options.store.get_submission(key)

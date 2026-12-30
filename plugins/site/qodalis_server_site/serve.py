@@ -3,6 +3,7 @@ never ``/api/``, ``/ws/`` or ``/qd/``; what no site serves goes on to the host a
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -12,6 +13,8 @@ from urllib.parse import parse_qs, unquote
 from starlette.responses import RedirectResponse, Response
 
 from .data import SourceUnavailableError, is_site_key
+from .inputs import whatwg_href
+from .regions import scan_regions
 from .service import SiteService
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
@@ -21,47 +24,43 @@ SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; style-src 'self'; 
 _SURROGATES = re.compile("[\ud800-\udfff]")
 _REGION_CACHE: dict[str, Optional[list[str]]] = {}
 _REGION_CACHE_MAX = 2000
+_REGION_PENDING: dict[str, "asyncio.Future[Optional[list[str]]]"] = {}
 
 
-def _scan_regions(text: str) -> list[str]:
-    """The collections named by the regions ``<!--qs:list {json}-->`` and ``<!--qs:item {json}-->`` of a file (the JSON escapes ``-``, ``<`` and ``>``, so a region
-    never holds ``-->`` itself).  Linear: every search goes forward only."""
+def _collections_of(text: str) -> Optional[list[str]]:
+    """The collections the regions of a file name (None: the file has no regions); a region that is not well formed fills to nothing."""
+    if "<!--qs:" not in text:
+        return None
     names: dict[str, None] = {}
-    i = 0
-    while True:
-        at = text.find("<!--qs:", i)
-        if at == -1:
-            break
-        head = at + len("<!--qs:")
-        kind = text[head:head + 5]
-        if kind not in ("list ", "item ") or text[head + 5:head + 6] != "{":
-            i = head
-            continue
-        end = text.find("}-->", head + 6)
-        if end == -1:
-            break
-        try:
-            collection = json.loads(text[head + 5:end + 1]).get("collection")
-            if isinstance(collection, str):
-                names[collection] = None
-        except Exception:  # noqa: BLE001  # an invalid region fills to nothing
-            pass
-        i = end + 4
+    for region in scan_regions(text).regions:
+        collection = json.loads(region.json).get("collection")
+        if isinstance(collection, str):
+            names[collection] = None
     return list(names)
 
 
-def region_collections(file: dict) -> Optional[list[str]]:
-    """The collections the regions of a file name (None: the file has no regions), worked out once per etag (at most 2000 kept)."""
+async def region_collections(file: dict) -> Optional[list[str]]:
+    """The collections the regions of a file name (None: the file has no regions), worked out once per etag (at most 2000 kept); requests that arrive together
+    for a file not seen yet share one pending parse."""
     etag = file["etag"]
     if etag in _REGION_CACHE:
         return _REGION_CACHE[etag]
-    text = file["content"]
-    text = text.decode("utf-8", "replace") if isinstance(text, (bytes, bytearray)) else str(text)
-    result = _scan_regions(text) if "<!--qs:" in text else None
+    pending = _REGION_PENDING.get(etag)
+    if pending is None:
+        text = file["content"]
+        text = text.decode("utf-8", "replace") if isinstance(text, (bytes, bytearray)) else str(text)
+        pending = _REGION_PENDING[etag] = asyncio.ensure_future(asyncio.to_thread(_collections_of, text))
+        pending.add_done_callback(lambda done, key=etag: _region_done(key, done))
+    return await asyncio.shield(pending)
+
+
+def _region_done(etag: str, done: "asyncio.Future[Optional[list[str]]]") -> None:
+    _REGION_PENDING.pop(etag, None)
+    if done.cancelled() or done.exception() is not None:
+        return
     if len(_REGION_CACHE) > _REGION_CACHE_MAX:
         _REGION_CACHE.clear()
-    _REGION_CACHE[etag] = result
-    return result
+    _REGION_CACHE[etag] = done.result()
 
 
 _RESERVED = re.compile(r"^/(api|ws|qd)(/|$)")
@@ -131,9 +130,11 @@ class SiteRootMiddleware:
 
     async def _answer(self, scope: dict) -> Optional[Response]:
         service = self.service
-        path: str = scope["path"]
+        decoded_path: str = scope["path"]
         raw_path = scope.get("raw_path")
-        raw = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else path
+        raw = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else decoded_path
+        # as in Node (``req.path``), the site, the files, the redirects and the item keys are matched on the path as sent (a percent sign is never in a key)
+        path: str = raw
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         raw_host = headers.get("host", "")
         if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
@@ -158,7 +159,7 @@ class SiteRootMiddleware:
         # an item page's own file (``<path>/[key]``) is a template: never sent as it is
         file = None if unsafe or rel.endswith("/[key]") else await service.store.get_version_file(site["activeVersionId"], rel)
         if file:
-            collections = region_collections(file)
+            collections = await region_collections(file)
             if collections is not None:
                 return await self._send_filled(scope, site, file, collections, None, head, headers)
             out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
@@ -170,6 +171,8 @@ class SiteRootMiddleware:
         if redirect:
             internal = redirect["toPath"].startswith("/")
             target = site["pathPrefix"] + redirect["toPath"] if internal else redirect["toPath"]
+            if not internal and re.match(r"https?://", target, re.I):
+                target = whatwg_href(target) or ""  # sent as the WHATWG serialisation (punycode host, percent-encoded path), so clients that are not browsers follow it
             if is_safe_internal_location(target) if internal else re.match(r"https?://", target, re.I):
                 return RedirectResponse(target, status_code=301, headers=_base_headers(max_age))
         if not unsafe:
@@ -177,7 +180,7 @@ class SiteRootMiddleware:
             key = rel[slash + 1:]
             template = await service.store.get_version_file(site["activeVersionId"], f"{rel[:slash]}/[key]") if slash >= 0 and is_site_key(key) else None
             if template:
-                collections = region_collections(template)
+                collections = await region_collections(template)
                 if collections is not None:
                     return await self._send_filled(scope, site, template, collections, key, head, headers)
         if site["pathPrefix"] == "" and not site["hosts"]:
@@ -218,14 +221,13 @@ class SiteRootMiddleware:
         row = None
         if key is not None:
             cid = ""
-            if text.startswith("<!--qs:item {"):
-                end = text.find("}-->", len("<!--qs:item {"))
-                if end != -1:
-                    try:
-                        value = json.loads(text[len("<!--qs:item "):end + 1]).get("collection")
-                        cid = "" if value is None else str(value)
-                    except Exception:  # noqa: BLE001
-                        cid = ""
+            first = scan_regions(text).regions[:1] if text.startswith("<!--qs:item {") else []
+            if first:
+                try:
+                    value = json.loads(first[0].json).get("collection")
+                    cid = "" if value is None else str(value)
+                except Exception:  # noqa: BLE001
+                    cid = ""
             found = None
             down = site is None or not cid or fetched.get(cid) is None
             if not down:

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -94,3 +95,47 @@ def test_the_source_answers_nothing_for_another_collection():
         source = cli.builder.plugin_services.get("site.sources:content")
         assert c.portal.call(source.rows, "other", 10) == []
         assert c.portal.call(source.get, "other", "x") is None
+
+
+def test_16d_get_answers_no_row_only_for_a_missing_article_any_other_failure_propagates_and_is_not_cached_as_a_404():
+    import pytest
+
+    from qodalis_server_content.common import ContentError
+    from qodalis_server_content.site_source import ContentSiteSource
+    from qodalis_server_site.data import SourceUnavailableError
+
+    def source_with(error):
+        async def public_article(_slug):
+            if error is None:
+                return None
+            raise error
+
+        async def list_categories():
+            return []
+
+        return ContentSiteSource(SimpleNamespace(public_article=public_article, store=SimpleNamespace(list_categories=list_categories)))
+
+    async def run():
+        assert await source_with(None).get("articles", "x") is None
+        assert await source_with(ContentError(404, "article not found")).get("articles", "x") is None
+        with pytest.raises(RuntimeError, match="database is down"):
+            await source_with(RuntimeError("database is down")).get("articles", "x")
+        with pytest.raises(ContentError, match="boom"):
+            await source_with(ContentError(500, "boom")).get("articles", "x")
+        # through the data layer: a failure is "unavailable" (the site answers 503) and nothing is kept as a missing row
+        state = {"fail": True}
+
+        class Flaky(ContentSiteSource):
+            async def get(self, collection, key):
+                if state["fail"]:
+                    raise RuntimeError("database is down")
+                return None
+
+        data = SiteData(SiteDataOptions(store=MemorySiteStore(), sources=lambda: [Flaky(None)], cache_seconds=lambda: 300))
+        s = site(["content/articles"])
+        with pytest.raises(SourceUnavailableError):
+            await data.row(s, "content/articles", "x")
+        state["fail"] = False
+        assert await data.row(s, "content/articles", "x") is None
+
+    asyncio.run(run())

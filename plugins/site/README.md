@@ -224,11 +224,11 @@ A page can show rows of **collections**: articles of the content plugin, data se
 the approved submissions of the site's own forms (the form's `publicFields`), or anything another plugin shares as a service named
 `site.sources:<id>` (`SiteDataSource` in `qodalis_server_abstractions`). The site names the collections it may use in `dataCollections`
 (`site:admin`), the blocks `data-list`, `data-text` and `data-image` show them, and an **item page** (`kind: "item"`, one collection with a
-key field) serves `<parent path>/<key>` under its parent page, for example `/blog/<slug>`.
+key field) serves `<parent path>/<key>` under its parent page, for example `/blog/<slug>`. Page writes run one at a time per site in a process; across processes the one-item-page-per-parent check is best effort (two servers can briefly create two item pages under one parent; serving then uses the oldest).
 
 Python renders on the client only: the engine (in the Console or `site-engine publish`) builds the page shell and writes the regions into the
 files; this server fills them on every request, with the rows cached for `dataCacheSeconds` per process and dropped on `site:data-changed`.
-A source that is down shows "unavailable" in a list and a 503 on an item page. Settings `dataMaxRows` (1000) and `dataCacheSeconds` (30).
+A source that is down shows "unavailable" in a list and a 503 on an item page. A synchronous source method runs in a worker thread so it never blocks the event loop (the contract still recommends `async`). Settings `dataMaxRows` (1000) and `dataCacheSeconds` (30).
 Every rule is in the Node plugin's `CHOICES.md`, "Dynamic data".
 
 ```python

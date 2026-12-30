@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from .common import iso
+from .common import ContentError, iso
 
 Record = dict[str, Any]
 
@@ -77,8 +77,11 @@ class ContentSiteSource:
             if article is None:
                 return None
             return _row(article, await self._category_names())
-        except Exception:  # noqa: BLE001
-            return None
+        except ContentError as err:
+            # Only "not found" is a missing row; any other failure (the database is down) propagates, so the site answers 503 and never caches a 404 for it
+            if err.status == 404:
+                return None
+            raise
 
 
 def create_content_site_source(service: Any) -> ContentSiteSource:
