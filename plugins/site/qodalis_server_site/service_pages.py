@@ -255,7 +255,14 @@ class SitePagesMixin:
 
     # -- create
 
+    # The page writes that look at the siblings (one item page per parent, slugs) run one at a time per site in this process; across processes the
+    # one-item-page check stays best effort (the unique index of the slug still holds).  The permission comes first, outside the lock.
     async def create_page(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        async with self.locked(f"pages:{site_id}"):  # type: ignore[attr-defined]
+            return await self._create_page_unlocked(site_id, body, caller)
+
+    async def _create_page_unlocked(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
@@ -327,6 +334,12 @@ class SitePagesMixin:
     # -- update
 
     async def update_page(self, page_id: str, body: Any, caller: SiteCaller, action: str = "update") -> Json:
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        _, first_site = await self.require_page(page_id)  # type: ignore[attr-defined]
+        async with self.locked(f"pages:{first_site['id']}"):  # type: ignore[attr-defined]
+            return await self._update_page_unlocked(page_id, body, caller, action)
+
+    async def _update_page_unlocked(self, page_id: str, body: Any, caller: SiteCaller, action: str) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
@@ -415,6 +428,12 @@ class SitePagesMixin:
                          {"siteId": site["id"], "pageId": page_id})
 
     async def move_page(self, page_id: str, body: Any, caller: SiteCaller) -> Json:
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        _, first_site = await self.require_page(page_id)  # type: ignore[attr-defined]
+        async with self.locked(f"pages:{first_site['id']}"):  # type: ignore[attr-defined]
+            return await self._move_page_unlocked(page_id, body, caller)
+
+    async def _move_page_unlocked(self, page_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
@@ -475,6 +494,12 @@ class SitePagesMixin:
         return await self._page_view(page)
 
     async def duplicate_page(self, page_id: str, caller: SiteCaller) -> Json:
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        _, first_site = await self.require_page(page_id)  # type: ignore[attr-defined]
+        async with self.locked(f"pages:{first_site['id']}"):  # type: ignore[attr-defined]
+            return await self._duplicate_page_unlocked(page_id, caller)
+
+    async def _duplicate_page_unlocked(self, page_id: str, caller: SiteCaller) -> Json:
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         page, site = await self.require_page(page_id)  # type: ignore[attr-defined]
         if page["id"] == site["homePageId"]:

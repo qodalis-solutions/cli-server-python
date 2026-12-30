@@ -631,7 +631,7 @@ async def test_migration_step_2_adds_columns_once_reruns_and_goes_down():
 
     names = table_names()
     steps = {m.id: m for m in await site_migrations(names).load()}
-    assert list(steps) == ["1", "2"]
+    assert list(steps) == ["1", "2", "3"]
 
     def columns(raw, base):
         return {r[1] for r in raw.execute(f'PRAGMA table_info("{names[base]}")')}

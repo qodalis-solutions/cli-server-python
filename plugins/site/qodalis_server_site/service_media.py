@@ -189,7 +189,7 @@ class SiteMediaMixin:
                 or ".." in from_path.split("/")):
             raise SiteError("fromPath must be a path like /old-page", 400, "fromPath")
         internal = (to_path.startswith("/") and "//" not in to_path and not re.search(r"[\s\\\x00-\x1f\x7f]", to_path))
-        if not internal and not v.is_absolute_http_url(to_path):
+        if not internal and not (re.match(r"https?://", to_path, re.I) and v.is_absolute_http_url(to_path)):
             raise SiteError("toPath must be a path starting with / or an absolute http(s) URL", 400, "toPath")
         if to_path == from_path:
             raise SiteError("a redirect cannot point at itself", 400, "toPath")

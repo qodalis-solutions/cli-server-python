@@ -23,7 +23,9 @@ _TYPES = {
                  "long": "text", "time": "varchar(30)", "int": "integer"},
     "mysql": {"key": "varchar(32)", "ctype": "varchar(100)", "short": "varchar(200)", "title": "varchar(500)", "path": "varchar(400)", "url": "varchar(700)",
               "long": "longtext", "time": "varchar(30)", "int": "int"},
-    "mssql": {"key": "nvarchar(32)", "ctype": "nvarchar(100)", "short": "nvarchar(200)", "title": "nvarchar(500)", "path": "nvarchar(400)", "url": "nvarchar(700)",
+    # nvarchar(n) counts UTF-16 units and the validation code points: the free-text kinds are 2x the validated length (short 200 -> 400, title 500 -> 1000,
+    # url 700 -> 1400); ids, content types, language tags and paths are ASCII-validated and keep their width (the primary key (VersionId, Path) stays under 900 bytes)
+    "mssql": {"key": "nvarchar(32)", "ctype": "nvarchar(100)", "short": "nvarchar(400)", "title": "nvarchar(1000)", "path": "nvarchar(400)", "url": "nvarchar(1400)",
               "long": "nvarchar(max)", "time": "varchar(30)", "int": "int"},
     "sqlite": {"key": "TEXT", "ctype": "TEXT", "short": "TEXT", "title": "TEXT", "path": "TEXT", "url": "TEXT", "long": "TEXT", "time": "TEXT", "int": "INTEGER"},
 }
@@ -187,6 +189,23 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
             if SPECS[base].get("since") and not await table_exists(db, names[base], schema):
                 await create_table(db, base)
 
+    async def up3(db: QdSqlSession) -> None:
+        # Only SQL Server needs it (the other dialects count characters).  Re-runnable: altering a column to the width it has is harmless.
+        d = db.dialect
+        if d != "mssql":
+            return
+        columns = [(base, col) for base in SITE_TABLES for col in SPECS[base]["cols"]] + list(STEP2_COLUMNS)
+        for base, (name, kind, nullable, cs) in columns:
+            if kind not in ("short", "title", "url"):
+                continue
+            if not await table_exists(db, names[base], schema) or not await column_exists(db, names[base], name, schema):
+                continue
+            type_ = _case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ALTER COLUMN {quote_ident(d, name)} {type_} {'NULL' if nullable else 'NOT NULL'}")
+
+    async def down3(db: QdSqlSession) -> None:
+        return None
+
     async def down2(db: QdSqlSession) -> None:
         d = db.dialect
         if await table_exists(db, names["SiteDatasets"], schema):
@@ -203,5 +222,6 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
     return code_source(
         SITE_MIGRATION_SOURCE,
         [QdMigration("1", "site tables", up, down),
-         QdMigration("2", "site dynamic data: page kinds, collections, public fields, data sets", up2, down2)],
+         QdMigration("2", "site dynamic data: page kinds, collections, public fields, data sets", up2, down2),
+         QdMigration("3", "sql server text columns hold the validated length in UTF-16 units", up3, down3)],
     ).owning(names.values())

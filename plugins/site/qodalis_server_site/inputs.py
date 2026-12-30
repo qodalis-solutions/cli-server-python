@@ -191,3 +191,138 @@ def query_string(query: Any, name: str) -> Optional[str]:
     if not isinstance(raw, str):
         raise SiteError(f"{name} must be a single value", 400, name)
     return raw
+
+
+# -- the WHATWG serialisation of an absolute http(s) URL (``new URL(value).href`` in Node), for the Location of an external redirect
+
+_C0_SPACE = "".join(chr(c) for c in range(0x21))
+_C0 = {chr(c) for c in range(0x20)} | {"\x7f"}
+_PATH_ENCODE = _C0 | set(" \"#<>?`{}")
+_QUERY_ENCODE = _C0 | set(" \"#<>'")
+_FRAGMENT_ENCODE = _C0 | set(" \"<>`")
+_USERINFO_ENCODE = _PATH_ENCODE | set("/:;=@[\\]^|")
+_DEFAULT_PORTS = {"http": "80", "https": "443"}
+
+
+def _percent_encode(value: str, encode: set[str]) -> str:
+    out: list[str] = []
+    for ch in value:
+        if ch in encode or ord(ch) > 0x7E:
+            out.extend(f"%{b:02X}" for b in ch.encode("utf-8", "replace"))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _ipv4_serialise(labels: list[str]) -> Optional[str]:
+    numbers = [_ipv4_number(x) for x in labels]
+    if len(numbers) > 4 or any(n is None for n in numbers):
+        return None
+    ints = [n for n in numbers if n is not None]
+    if any(n > 255 for n in ints[:-1]) or ints[-1] >= 256 ** (5 - len(ints)):
+        return None
+    total = ints[-1]
+    for i, n in enumerate(ints[:-1]):
+        total += n * 256 ** (3 - i)
+    return ".".join(str((total >> (8 * k)) & 255) for k in (3, 2, 1, 0))
+
+
+def _serialise_host(host: str) -> Optional[str]:
+    from urllib.parse import unquote_to_bytes
+
+    try:
+        decoded = unquote_to_bytes(host).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if decoded == "" or _FORBIDDEN_HOST.search(decoded):
+        return None
+    if decoded.isascii():
+        ascii_host = decoded.lower()
+    else:
+        try:
+            import idna  # the UTS 46 mapping of the URL standard, when it is installed
+
+            ascii_host = idna.encode(decoded, uts46=True, transitional=False).decode("ascii")
+        except ImportError:
+            try:
+                ascii_host = decoded.encode("idna").decode("ascii")
+            except UnicodeError:
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+    labels = ascii_host.split(".")
+    trailing_dot = labels[-1] == "" and len(labels) > 1
+    last = labels[-2] if trailing_dot else labels[-1]
+    if last != "" and (_ipv4_number(last) is not None or re.fullmatch(r"0[xX][0-9a-fA-F]*", last)):
+        return _ipv4_serialise(labels[:-1] if trailing_dot else labels)
+    return ascii_host
+
+
+def _normalise_path(path: str) -> str:
+    out: list[str] = []
+    segments = path.replace("\\", "/").split("/")[1:]
+    for i, seg in enumerate(segments):
+        low = seg.lower()
+        last = i == len(segments) - 1
+        if low in ("..", ".%2e", "%2e.", "%2e%2e"):
+            if out:
+                out.pop()
+            if last:
+                out.append("")
+        elif low in (".", "%2e"):
+            if last:
+                out.append("")
+        else:
+            out.append(seg)
+    return "/" + "/".join(out)
+
+
+def whatwg_href(value: str) -> Optional[str]:
+    """``new URL(value).href`` for an absolute http or https URL: the lower-case scheme, the host in punycode (or the dotted IPv4 or the IPv6 address), no
+    default port, dot segments resolved, and the path, query and fragment percent-encoded.  None when the URL parser would reject it."""
+    if not is_absolute_http_url(value):
+        return None
+    text = re.sub(r"[\t\n\r]", "", value.strip(_C0_SPACE))
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", text)
+    assert m is not None
+    scheme = m.group(1).lower()
+    rest = re.sub(r"^[/\\]+", "", text[m.end():])
+    split = re.search(r"[/\\?#]", rest)
+    authority, tail = (rest, "") if split is None else (rest[:split.start()], rest[split.start():])
+    userinfo = ""
+    if "@" in authority:
+        userinfo, authority = authority.rsplit("@", 1)
+    if authority.startswith("["):
+        import ipaddress
+
+        end = authority.find("]")
+        host = "[" + ipaddress.IPv6Address(authority[1:end]).compressed + "]"
+        port = authority[end + 1:]
+    else:
+        raw_host, _, port = authority.partition(":")
+        port = ":" + port if ":" in authority else ""
+        serialised = _serialise_host(raw_host)
+        if serialised is None:
+            return None
+        host = serialised
+    port = port[1:] if port.startswith(":") else ""
+    port = str(int(port)) if port else ""
+    if port == _DEFAULT_PORTS[scheme]:
+        port = ""
+    fragment = ""
+    if "#" in tail:
+        tail, fragment = tail.split("#", 1)
+    query: Optional[str] = None
+    if "?" in tail:
+        tail, query = tail.split("?", 1)
+    path = _normalise_path(_percent_encode(tail, _PATH_ENCODE)) if tail else "/"
+    out = f"{scheme}://"
+    if userinfo:
+        user, _, password = userinfo.partition(":")
+        out += _percent_encode(user, _USERINFO_ENCODE) + (":" + _percent_encode(password, _USERINFO_ENCODE) if password else "") + "@"
+    out += host + (":" + port if port else "") + path
+    if query is not None:
+        out += "?" + _percent_encode(query, _QUERY_ENCODE)
+    if fragment:
+        out += "#" + _percent_encode(fragment, _FRAGMENT_ENCODE)
+    return out

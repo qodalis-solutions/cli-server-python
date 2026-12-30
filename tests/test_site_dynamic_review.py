@@ -424,7 +424,7 @@ async def test_12k_migration_step_2_can_run_again_after_a_part_way_failure():
     try:
         conn = sqlite_connection(raw)
         names = table_names()
-        one, two = await site_migrations(names).load()
+        one, two, _three = await site_migrations(names).load()
 
         async def columns(db, base="SitePages"):
             return [r["name"] for r in await db.query(f'PRAGMA table_info("{names[base]}")')]

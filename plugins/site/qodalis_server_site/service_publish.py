@@ -14,6 +14,7 @@ from . import inputs as v
 from .bundle import collect_refs, sha256_hex, stamp_of
 from .documents import load_catalog, validate_document
 from .engine import ENGINE, engine_version
+from .regions import scan_regions
 from .model import (
     LIMITS, SITE_PUBLIC_PREFIX, Record, SiteError, SitePermissions, StoreConflictError, new_id, snapshot_of,
 )
@@ -367,6 +368,9 @@ class SitePublishMixin:
                 problem = unsafe_html(f["content"])
                 if problem:
                     raise bad(f"the page {path} contains {problem}, which a site never has")
+                scanned = scan_regions(f["content"])
+                if scanned.error:
+                    raise bad(f"the page {path}: {scanned.error}")
             if "status" in f and (isinstance(f["status"], bool) or f["status"] != 404 or path != "/404"):
                 raise bad(f"status is only allowed as 404 on /404 ({path})")
             try:
