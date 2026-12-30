@@ -10,6 +10,7 @@ from typing import Any, Awaitable, Callable
 
 from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_schema
 from qodalis_server.security import auth_can
+from qodalis_server_abstractions import redact_secret_values
 
 from .model import MESSAGE_STATUSES, MESSAGING_ADMIN, MESSAGING_READ, MESSAGING_SEND, MessagingError
 from .service import SYSTEM_CALLER, MessagingCaller, MessagingService
@@ -64,6 +65,38 @@ class MessagingMcpToolProvider:
             result = await s.send(dict(args), caller)
             return _json(result, f"Message {result['id']}: {result['status']}")
 
+        async def send_preview(args: dict[str, Any], context: McpCallContext) -> dict[str, Any]:
+            try:
+                # The checks of the send and the message as it would go out; nothing is queued, no provider is called
+                m = await s.check_send(dict(args), caller_of(context))
+                if m.get("duplicateOf"):
+                    return {"blocks": [{"type": "callout", "tone": "warning", "title": "Already sent",
+                                        "value": f"The idempotency key was used within the last 24 hours: the message already sent as {m['duplicateOf']} is the answer, and nothing new would be sent."}]}
+
+                def shown(text: str | None) -> str:
+                    return "" if text is None else redact_secret_values(text)
+
+                entries = [{"key": "Channel", "value": m["channel"]}, {"key": "To", "value": ", ".join(m["to"])}]
+                if m["subject"] is not None:
+                    entries.append({"key": "Subject", "value": shown(m["subject"])})
+                if m["template"]:
+                    entries.append({"key": "Template", "value": m["template"]})
+                entries.append({"key": "Priority", "value": m["priority"]})
+                if m["sendAt"]:
+                    entries.append({"key": "Send at", "value": m["sendAt"]})
+                blocks: list[dict[str, Any]] = [{"type": "key-value", "entries": entries}]
+                if m["text"]:
+                    blocks.append({"type": "code", "value": shown(m["text"]), "language": "text", "title": "Text"})
+                if m["html"]:
+                    blocks.append({"type": "code", "value": shown(m["html"]), "language": "html", "title": "HTML"})
+                if m["dropped"]:
+                    blocks.append({"type": "callout", "tone": "warning", "title": "Would not be sent to", "value": "\n".join(m["dropped"])})
+                blocks.append({"type": "callout", "tone": "info", "value": "Nothing is sent until the message is approved: a sent message cannot be taken back."})
+                return {"blocks": blocks}
+            except Exception as exc:  # noqa: BLE001 - the dry run's answer
+                text = exc.message if isinstance(exc, MessagingError) else str(exc)
+                return {"blocks": [{"type": "callout", "tone": "danger", "value": redact_secret_values(text)}]}
+
         async def log(args: dict[str, Any], caller: MessagingCaller) -> McpToolResult:
             query = s.parse_query({k: (args or {}).get(k) for k in ("status", "channel", "to", "template", "page", "size")})
             result = await s.list_messages(caller, query)
@@ -90,7 +123,7 @@ class MessagingMcpToolProvider:
                     "priority": {"type": "string", "description": "normal or high"},
                     "idempotencyKey": {"type": "string", "description": "The same key within 24 hours returns the first message"},
                 }, ["channel", "to"]),
-                _guarded(send), [MESSAGING_SEND], dict(DESTRUCTIVE),
+                _guarded(send), [MESSAGING_SEND], dict(DESTRUCTIVE), preview=send_preview,
             ),
             McpTool(
                 "messaging_log",

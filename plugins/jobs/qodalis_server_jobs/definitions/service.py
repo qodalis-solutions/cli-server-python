@@ -510,11 +510,34 @@ class JobDefinitionsService:
         await self._register(definition, "ui", record["revision"], record["version"])
         return record
 
+    async def _check_definition(self, caller: JobsCaller, definition: Record, before: Optional[Record] = None) -> list[Record]:
+        """What every save of a definition checks, new or replacing: the definition itself (its warnings are answered) and the permissions the saver must hold."""
+        warnings = self._check(definition)
+        await self._check_escalation(caller, definition, before)
+        return warnings
+
+    async def check_save(self, caller: JobsCaller, raw: Any, expected_revision: Optional[int] = None) -> Record:
+        """What a save checks before it writes, whether it creates the job or replaces it (as the tool ``jobs_definitions_save`` decides by the name): the
+        permission, the definition, the permissions the saver must hold, a free name.  The canonical definition, the warnings and the job as it is saved now
+        (``None`` for a new one).  Writes nothing."""
+        self._require(caller, JOBS_PERMISSIONS["edit"])
+        definition = self._definition_of(raw)
+        try:
+            _view, record = await self._find(definition["name"])
+        except JobDefinitionError as err:
+            if err.code != "not_found":
+                raise
+            return {"definition": definition, "warnings": await self._check_definition(caller, definition), "current": None}
+        if not record:
+            raise JobDefinitionError.code_job()
+        if expected_revision is not None and record["revision"] != expected_revision:
+            raise JobDefinitionError.conflict(record["revision"])
+        return {"definition": definition, "warnings": await self._check_definition(caller, definition, record["definition"]), "current": record["definition"]}
+
     async def create(self, caller: JobsCaller, body: Record) -> Record:
         self._require(caller, JOBS_PERMISSIONS["edit"])
         definition = self._definition_of(body.get("definition"))
-        self._check(definition)
-        await self._check_escalation(caller, definition)
+        await self._check_definition(caller, definition)
         taken = self.runtimes.get(definition["name"])
         if taken is not None and taken.origin == "file":
             raise JobDefinitionError.name_taken(definition["name"])
@@ -536,8 +559,7 @@ class JobDefinitionsService:
             raise JobDefinitionError.invalid_field("name", "a job cannot be renamed: duplicate it under the new name")
         if record["revision"] != expected:
             raise JobDefinitionError.conflict(record["revision"])
-        self._check(definition)
-        await self._check_escalation(caller, definition, record["definition"])
+        await self._check_definition(caller, definition, record["definition"])
         saved = await self._save(caller, definition, record, None)
         await self._audit("jobs.definition.update", caller, saved["name"], f"Updated job {saved['name']} (version {saved['version']})", {"version": saved["version"]})
         await self._publish("job:updated", {"jobId": view["id"], "name": saved["name"], "version": saved["version"]})

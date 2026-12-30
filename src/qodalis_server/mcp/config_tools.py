@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Awaitable, Callable
 
-from qodalis_server_abstractions.config import QdConfigError, QdConfigPermissions, IQdConfigService
+from qodalis_server_abstractions.config import QD_CONFIG_SECRET_MASK, QdConfigError, QdConfigPermissions, IQdConfigService
 
 from ..config.config_command import config_context_of_auth
 from .core import TIER_BUILTIN, McpCallContext, McpTool, McpToolResult, object_schema
@@ -90,6 +90,61 @@ class ConfigMcpToolProvider:
                 return _json(result)
             return await _run(run)
 
+        async def config_set_preview(args: dict[str, Any], ctx: McpCallContext) -> dict[str, Any]:
+            """The dry run of ``config_set``: for each key the value now and the one it would get, a secret (or any sensitive setting) as the mask on both sides
+            (never a value, not even the old one), and whether a restart is needed.  It runs the same refusals as the call (permission, anonymous callers, an
+            unknown or fixed setting, a stale version) as an error callout.  Nothing is saved."""
+            def danger(value: str) -> dict[str, Any]:
+                return {"blocks": [{"type": "callout", "tone": "danger", "value": value}]}
+
+            def text(value: Any) -> str:
+                return "(not set)" if value is None else value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+            try:
+                context = config_context_of_auth(ctx.auth, "mcp")
+                service.check_write(context)
+                provider = await service.get(str(args.get("provider")), context)
+                section = next((s for s in provider["sections"] if s["id"] == args.get("section")), None)
+                if section is None:
+                    return danger(f"unknown config section: {provider['id']}.{args.get('section')}")
+                if section.get("mutable") is False:
+                    return danger(f"the section {provider['id']}.{section['id']} cannot be changed")
+                version = args.get("version")
+                if isinstance(version, str) and section.get("version") is not None and section["version"] != version:
+                    return danger(f"the section was changed since version {version}; read it again with config_get")
+                changes = args.get("changes")
+                if not isinstance(changes, dict):
+                    changes = {}
+                rows: list[list[str]] = []
+                problems: list[str] = []
+                restart = False
+                for key, new in changes.items():
+                    entry = next((e for e in section["entries"] if e["key"] == key), None)
+                    if entry is None:
+                        if not section.get("allowCustomKeys"):
+                            problems.append(f"unknown setting: {provider['id']}.{section['id']}.{key}")
+                        else:
+                            rows.append([key, "(not set)", text(new)])
+                        continue
+                    if entry.get("mutable") is False:
+                        problems.append(f"{key} cannot be changed")
+                        continue
+                    restart = restart or entry.get("requiresRestart") is True
+                    if entry.get("type") == "secret" or entry.get("sensitive"):
+                        rows.append([key, QD_CONFIG_SECRET_MASK if entry.get("isSet") else "(not set)", "(cleared)" if new is None or new == "" else QD_CONFIG_SECRET_MASK])
+                    else:
+                        rows.append([key, text(entry.get("value")), f"{text(entry.get('default'))} (default)" if new is None else text(new)])
+                if problems:
+                    return danger("\n".join(problems))
+                blocks: list[dict[str, Any]] = [{"type": "table", "headers": ["Setting", "Now", "New"], "rows": rows}]
+                if restart:
+                    blocks.append({"type": "callout", "tone": "warning", "title": "Restart required", "value": "At least one of these settings takes effect after the server restarts."})
+                return {"blocks": blocks}
+            except Exception as exc:  # noqa: BLE001 - a preview never raises: whatever refused is the reason shown
+                if isinstance(exc, QdConfigError):
+                    return danger(exc.to_dict().get("error") or str(exc))
+                return danger(str(exc))
+
         return [
             McpTool(
                 name="config_list",
@@ -140,6 +195,7 @@ class ConfigMcpToolProvider:
                     ["provider", "section", "changes"],
                 ),
                 call=config_set,
+                preview=config_set_preview,
                 required_permissions=[QdConfigPermissions.WRITE],
                 annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
             ),

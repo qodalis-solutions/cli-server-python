@@ -278,6 +278,7 @@ from .permission_names import *  # noqa: F401,F403
 from .permission_names import __all__ as _permission_names_all
 from . import previous_names  # noqa: F401
 from .secrets import *  # noqa: F401,F403 (the secrets vault)
+from .diff_block import diff_block  # noqa: F401 (the diff output block of a preview)
 from .secrets import __all__ as _secrets_all
 from .secret_backends import *  # noqa: F401,F403 (external secret backends and mounts)
 from .secret_backends import __all__ as _secret_backends_all
@@ -336,6 +337,7 @@ __all__ = [
     "package_source",
     "sanitize_source_id",
     *_secrets_all,
+    "diff_block",
     *_secret_backends_all,
     *_connections_all,
     "ConnectionTarget", "connection_target", "describe_connection_error", "preflight_connection",

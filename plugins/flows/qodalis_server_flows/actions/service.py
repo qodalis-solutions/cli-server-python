@@ -124,6 +124,11 @@ class FlowActionsService:
         if lacking:
             raise FlowsError.permission_escalation(lacking)
 
+    async def _check_definition(self, caller: Any, definition: dict[str, Any]) -> None:
+        """What every save of a definition checks, new or replacing: the saver holds its permissions and may start the flow an action of kind flow runs."""
+        self._check_permissions(caller, definition)
+        await self._check_runner(caller, definition)
+
     async def _check_runner(self, caller: Any, definition: dict[str, Any]) -> None:
         """An action of kind flow starts its flow as the flow's caller: the saver must be allowed to start it themselves."""
         flow = definition["run"].get("flow") if definition["run"].get("type") == "flow" else None
@@ -222,11 +227,27 @@ class FlowActionsService:
         self._require(caller, "flows:read")
         return {"issues": validate_action(body.get("definition") if isinstance(body, dict) else None)}
 
+    async def check_save(self, caller: Any, body: Any) -> Record:
+        """What a save checks before it writes, whether it creates the action or replaces it: the permission, the definition, the permissions the saver must hold,
+        the flow an action of kind flow starts, a name a code action holds.  ``definition`` is the action as it would be saved, ``current`` the one stored now
+        (``None`` for a new one).  Writes nothing."""
+        self._require(caller, "flows:edit")
+        definition = self._definition_of(body)
+        await self._check_definition(caller, definition)
+        if definition["name"] in self.code:
+            raise FlowsError.code_action()
+        try:
+            current = (await self._find(definition["name"]))[0]
+        except FlowsError as err:
+            if err.code != "not_found":
+                raise
+            current = None
+        return {"definition": definition, "current": current}
+
     async def create(self, caller: Any, body: Any) -> Record:
         self._require(caller, "flows:edit")
         definition = self._definition_of(body)
-        self._check_permissions(caller, definition)
-        await self._check_runner(caller, definition)
+        await self._check_definition(caller, definition)
         if definition["name"] in self.code:
             raise FlowsError.action_name_taken(definition["name"])
         now, who = self._now(), self._actor(caller)
@@ -253,8 +274,7 @@ class FlowActionsService:
         definition = self._definition_of(body)
         if definition["name"] != current["name"]:
             raise FlowsError.invalid_field("name", "the name of an action cannot change")
-        self._check_permissions(caller, definition)
-        await self._check_runner(caller, definition)
+        await self._check_definition(caller, definition)
         assert record is not None
         updated = {**record, "title": definition.get("title") or definition["name"], "group": definition.get("group") or DEFAULT_ACTION_GROUP, "definition": definition,
                    "updatedAt": self._now(), "updatedBy": self._actor(caller)}

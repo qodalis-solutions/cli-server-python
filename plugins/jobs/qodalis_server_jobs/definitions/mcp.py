@@ -7,6 +7,7 @@ import json
 from typing import Any, Awaitable, Callable, Dict
 
 from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_schema
+from qodalis_server_abstractions import diff_block
 
 from .controller import caller_from_auth
 from .errors import JobDefinitionError
@@ -64,8 +65,8 @@ class JobDefinitionsMcpToolProvider:
         async def check_yaml(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(await s.yaml_check(caller(ctx), {"yaml": args.get("yaml")}))
 
-        async def save(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
-            c = caller(ctx)
+        async def read_definition(c: Any, args: Dict[str, Any]) -> Any:
+            """The reading of the arguments the call and the preview share: the definition, or the one job of the YAML."""
             definition = args.get("definition")
             if definition is None and isinstance(args.get("yaml"), str):
                 read = await s.yaml_check(c, {"yaml": args["yaml"]})
@@ -74,6 +75,36 @@ class JobDefinitionsMcpToolProvider:
                 if len(read["jobs"]) != 1:
                     raise JobDefinitionError.invalid_field("yaml", "yaml must hold exactly one job")
                 definition = read["jobs"][0]["definition"]
+            return definition
+
+        async def save_preview(args: Dict[str, Any], ctx: McpCallContext) -> Dict[str, Any]:
+            try:
+                c = caller(ctx)
+                definition = await read_definition(c, args)
+                checked = await s.check_save(c, definition, args["expectedRevision"] if isinstance(args.get("expectedRevision"), int) and not isinstance(args.get("expectedRevision"), bool) else None)
+                name = checked["definition"]["name"]
+                before = (await s.to_yaml(c, {"ids": [name]}))["yaml"] if checked["current"] else ""
+                after = (await s.to_yaml(c, {"definition": checked["definition"]}))["yaml"]
+                if checked["warnings"]:
+                    check = {"type": "callout", "tone": "warning", "title": "The job is valid, with warnings",
+                             "value": "\n".join(f"{w.get('field')}: {w['message']} ({w['code']})" for w in checked["warnings"])}
+                else:
+                    check = {"type": "callout", "tone": "success", "value": f"The job {name} is valid"}
+                return {"blocks": [check, diff_block(before, after, "yaml")]}
+            except Exception as err:  # noqa: BLE001 - the dry run's answer
+                body = err.to_body() if isinstance(err, JobDefinitionError) else {}
+                errors = body.get("errors") or body.get("issues")
+                detail = ""
+                if errors:
+                    detail = "\n" + "\n".join(
+                        f"{str(e['line']) + ':' + str(e.get('column', 1)) + ' ' if e.get('line') is not None else (e['field'] + ': ' if e.get('field') else '')}{e.get('message') or e.get('code') or ''}"
+                        for e in errors
+                    )
+                return {"blocks": [{"type": "callout", "tone": "danger", "value": f"{err}{detail}"}]}
+
+        async def save(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            c = caller(ctx)
+            definition = await read_definition(c, args)
             wanted = definition.get("name") if isinstance(definition, dict) else None
             exists = False
             if isinstance(wanted, str):
@@ -108,7 +139,8 @@ class JobDefinitionsMcpToolProvider:
                     "Check the YAML first with jobs_definitions_check_yaml",
                     object_schema({"definition": {"type": "object", "description": "The definition as JSON (camelCase keys)"},
                                    "yaml": {"type": "string", "description": "The definition as YAML, instead of definition"},
-                                   "expectedRevision": {"type": "integer", "description": "The revision you read, to replace a job"}}), _guarded(save), [P["edit"]]),
+                                   "expectedRevision": {"type": "integer", "description": "The revision you read, to replace a job"}}), _guarded(save), [P["edit"]],
+                    preview=save_preview),
             McpTool("jobs_definitions_delete", "Deletes a job defined at runtime (its run history stays)", object_schema({"name": name}, ["name"]), _guarded(delete), [P["edit"]],
                     {"destructiveHint": True}),
             McpTool("jobs_definitions_test", "Runs a job now, outside its schedule and its history, as itself, and answers the finished run with its log (at most the job's timeout)",

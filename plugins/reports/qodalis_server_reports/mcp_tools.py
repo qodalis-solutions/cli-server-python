@@ -8,6 +8,7 @@ import json
 from typing import Any, Awaitable, Callable, Dict
 
 from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_schema
+from qodalis_server_abstractions import diff_block
 
 from .controller import caller_from_auth
 from .model import ReportError
@@ -31,6 +32,37 @@ def _reads(args: dict[str, Any], context: Any) -> str:
     return "read"
 
 Handler = Callable[[Dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
+Preview = Callable[[Dict[str, Any], McpCallContext], Awaitable[Dict[str, Any]]]
+
+#: What the server stamps on every save: the diff of a definition leaves it out.
+STAMPS = ("version", "createdAt", "updatedAt", "updatedBy", "origin", "originSource", "originTitle", "originDetail")
+
+
+def _definition_text(definition: Any) -> str:
+    """A definition as the text the diff compares: pretty JSON without what the server stamps on every save."""
+    body = {k: v for k, v in definition.items() if k not in STAMPS} if isinstance(definition, dict) else {}
+    return json.dumps(body, indent=2, ensure_ascii=False)
+
+
+def _callout(tone: str, value: str) -> Dict[str, Any]:
+    return {"type": "callout", "tone": tone, "value": value}
+
+
+def _valid_callout(d: Dict[str, Any]) -> Dict[str, Any]:
+    return _callout("success", f'The definition of "{d["id"]}" is valid: {len(d.get("parameters") or [])} parameter(s), {len(d.get("datasets") or [])} dataset(s), {len(d.get("blocks") or [])} block(s)')
+
+
+def _previewed(fn: Callable[[Dict[str, Any], McpCallContext], Awaitable[list[Dict[str, Any]]]]) -> Preview:
+    """A preview that never raises: a refusal is an error callout, with the path of a definition error as the call says it."""
+    async def preview(args: Dict[str, Any], context: McpCallContext) -> Dict[str, Any]:
+        try:
+            return {"blocks": await fn(args, context)}
+        except ReportError as e:
+            return {"blocks": [_callout("danger", f"{e.extra.get('path') or e.code}: {e.message}")]}
+        except Exception as e:  # noqa: BLE001 - the dry run's answer
+            return {"blocks": [_callout("danger", str(e))]}
+
+    return preview
 
 
 def _json(value: Any, text: str | None = None) -> McpToolResult:
@@ -129,10 +161,24 @@ class ReportsMcpToolProvider:
         async def create(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             return _json(await s.create_report(args.get("definition"), caller(ctx)))
 
-        async def update(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+        def update_target(args: Dict[str, Any]) -> tuple[str, Any]:
             definition = args.get("definition")
             rid = str(args.get("id") or (definition or {}).get("id") or "") if isinstance(definition, dict) else str(args.get("id") or "")
+            return rid, definition
+
+        async def update(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
+            rid, definition = update_target(args)
             return _json(await s.update_report(rid, definition, caller(ctx)))
+
+        async def create_preview(args: Dict[str, Any], ctx: McpCallContext) -> list[Dict[str, Any]]:
+            # The checks of the save (permission, definition, sources, free id); the datasets are not run
+            d = await s.check_create(args.get("definition"), caller(ctx))
+            return [_valid_callout(d), diff_block("", _definition_text(d), "json")]
+
+        async def update_preview(args: Dict[str, Any], ctx: McpCallContext) -> list[Dict[str, Any]]:
+            rid, definition = update_target(args)
+            d, current = await s.check_update(rid, definition, caller(ctx))
+            return [_valid_callout(d), diff_block(_definition_text(current), _definition_text(d), "json")]
 
         async def delete(args: Dict[str, Any], ctx: McpCallContext) -> McpToolResult:
             await s.delete_report(str(args.get("id") or ""), caller(ctx))
@@ -191,9 +237,9 @@ class ReportsMcpToolProvider:
             McpTool("reports_origins", "The report definition sources (configuration, files, directories, packages, URLs, host-made): id, title, kind, mode, number of reports, last load and the last error",
                     object_schema({}), _guarded(origins), [P.ADMIN], dict(READ_ONLY)),
             McpTool("reports_create", "Creates a report from a full definition (validated like the API: an error names the path to fix)",
-                    object_schema({"definition": definition}, ["definition"]), _guarded(create), [P.WRITE]),
+                    object_schema({"definition": definition}, ["definition"]), _guarded(create), [P.WRITE], preview=_previewed(create_preview)),
             McpTool("reports_update", "Replaces a report with a full definition; it must carry the current version (409 stale_version otherwise)",
-                    object_schema({"id": rid, "definition": definition}, ["definition"]), _guarded(update), [P.WRITE]),
+                    object_schema({"id": rid, "definition": definition}, ["definition"]), _guarded(update), [P.WRITE], preview=_previewed(update_preview)),
             McpTool("reports_delete", "Deletes a report made in the Console or here, with its runs and schedules", object_schema({"id": rid}, ["id"]),
                     _guarded(delete), [P.WRITE], dict(DESTRUCTIVE)),
             McpTool("reports_preview", f"Runs an unsaved definition (the first {MCP_ROWS} rows of each dataset), to check it before saving",

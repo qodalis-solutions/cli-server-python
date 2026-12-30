@@ -483,19 +483,26 @@ class ReportsService:
             out["updatedBy"] = caller.name
         return out
 
-    async def create_report(self, body: Any, caller: ReportsCaller) -> Json:
+    async def check_create(self, body: Any, caller: ReportsCaller) -> Json:
+        """What ``create_report`` checks before it writes: the permission, the definition, the sources the caller may use and a free id.  Writes nothing."""
         self.require(caller, P.WRITE)
         d = validate_definition(upgrade_definition(body))
         await self._check_datasets(d, caller)
         if await self.find_definition(d["id"]):
             raise ReportError.of("id_taken", f'the id "{d["id"]}" is taken')
+        return d
+
+    async def create_report(self, body: Any, caller: ReportsCaller) -> Json:
+        d = await self.check_create(body, caller)
         saved = self._stamp(d, caller, 1)
         if not await self.store.save_definition(saved):
             raise ReportError.of("id_taken", f'the id "{d["id"]}" is taken')
         await self._audit("reports.report.create", caller, f"reports:report/{d['id']}", f"Report created: {d['title']}", {"id": d["id"]})
         return saved
 
-    async def update_report(self, id_: str, body: Any, caller: ReportsCaller) -> Json:
+    async def check_update(self, id_: str, body: Any, caller: ReportsCaller) -> tuple[Json, Json]:
+        """What ``update_report`` checks before it writes (a code report, a missing one, the definition, a stale version, the sources): the definition and the
+        saved one.  Writes nothing."""
         self.require(caller, P.WRITE)
         if id_ in self.code_reports:
             raise ReportError.of("code_report", f'"{id_}" comes from code and cannot be changed here')
@@ -507,6 +514,10 @@ class ReportsService:
         if isinstance(version, bool) or not isinstance(version, int) or version != current["version"]:
             raise ReportError.of("stale_version", "the report was changed by someone else; reload it and apply your change again", {"version": current["version"]})
         await self._check_datasets(d, caller)
+        return d, current
+
+    async def update_report(self, id_: str, body: Any, caller: ReportsCaller) -> Json:
+        d, current = await self.check_update(id_, body, caller)
         saved = self._stamp(d, caller, current["version"] + 1, current.get("createdAt"))
         if not await self.store.save_definition(saved, current["version"]):
             raise ReportError.of("stale_version", "the report was changed by someone else; reload it and apply your change again")
