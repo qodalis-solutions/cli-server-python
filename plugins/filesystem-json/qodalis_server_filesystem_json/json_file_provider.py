@@ -129,9 +129,10 @@ def _bytes_of(node: _FileNode) -> bytes:
     return node.content.encode("utf-8")
 
 
-def _etag_of(node: _FileNode) -> str:
-    """The etag of a file node: its change counter in hex, raised by every write."""
-    return format(node.rev or 0, "x")
+def _etag_of(node: _FileNode, generation: str) -> str:
+    """The etag of a file node: the generation of the storage (made when it is created, saved with the tree, so a storage made again never repeats an etag)
+    and its change counter in hex, raised by every write."""
+    return f"{generation}-{format(node.rev or 0, 'x')}"
 
 
 def _normalize_path(path: str) -> str:
@@ -166,8 +167,15 @@ class JsonFileStorageProvider(IFileStorageProvider):
         self._file_path = options.file_path
         #: The last change counter handed out.
         self._counter = 0
+        #: Made when the storage is created and saved with the tree.
+        self._generation = ""
         self._root = self._load()
-        if self._number_files(self._root):
+        fresh = not self._generation
+        if fresh:
+            import time
+
+            self._generation = format(time.time_ns() // 1_000_000, "x")
+        if self._number_files(self._root) or fresh and os.path.exists(self._file_path):
             self._save()
 
     def _number_files(self, node: _FileNode) -> bool:
@@ -200,6 +208,8 @@ class JsonFileStorageProvider(IFileStorageProvider):
         if isinstance(data, dict) and "root" in data and "type" not in data:
             counter = data.get("counter")
             self._counter = counter if isinstance(counter, int) and not isinstance(counter, bool) else 0
+            generation = data.get("generation")
+            self._generation = generation if isinstance(generation, str) else ""
             root = _FileNode.from_dict(data["root"])
         else:
             root = _FileNode.from_dict(data)  # the format before counters
@@ -216,7 +226,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
         if parent_dir:
             os.makedirs(parent_dir, exist_ok=True)
         with open(self._file_path, "w", encoding="utf-8") as f:
-            json.dump({"counter": self._counter, "root": self._root.to_dict()}, f, indent=2, ensure_ascii=False)
+            json.dump({"generation": self._generation, "counter": self._counter, "root": self._root.to_dict()}, f, indent=2, ensure_ascii=False)
 
     @property
     def name(self) -> str:
@@ -238,7 +248,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
                     size=child.size,
                     modified=child.modified_at,
                     permissions=child.permissions,
-                    etag=_etag_of(child) if child.type == "file" else None,
+                    etag=_etag_of(child, self._generation) if child.type == "file" else None,
                 )
             )
         return entries
@@ -299,7 +309,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
             raise FileStorageNotFoundError(path)
         if node.type == "directory":
             raise FileStorageIsADirectoryError(path)
-        return _etag_of(node)
+        return _etag_of(node, self._generation)
 
     async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
         """Checks the condition and writes in one step (no await between them); returns the new etag."""
@@ -307,7 +317,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
         node = self._resolve(norm)
         if node is not None and node.type == "directory":
             raise FileStorageIsADirectoryError(path)
-        current = _etag_of(node) if node is not None else None
+        current = _etag_of(node, self._generation) if node is not None else None
         if condition.if_none_match == "*" and current is not None:
             raise FileStorageExistsError(path)
         if condition.if_match is not None and (current is None or current != condition.if_match):
@@ -315,7 +325,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
         self._write_sync(path, content)
         written = self._resolve(norm)
         assert written is not None
-        return _etag_of(written)
+        return _etag_of(written, self._generation)
 
     async def read_bytes(self, path: str, max_bytes: int) -> bytes:
         """At most ``max_bytes`` from the start of the file."""
@@ -345,7 +355,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
             created=node.created_at,
             modified=node.modified_at,
             permissions=node.permissions,
-            etag=_etag_of(node) if node.type == "file" else None,
+            etag=_etag_of(node, self._generation) if node.type == "file" else None,
         )
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:

@@ -143,9 +143,10 @@ def _normalize_path(path: str) -> str:
     return "/" + "/".join(parts) if parts else "/"
 
 
-def _etag_of(row: sqlite3.Row) -> str:
-    """The etag of a file row: its id (never reused, AUTOINCREMENT) and its change counter, which every write raises."""
-    return f"{row['id']:x}-{(row['revision'] or 0):x}"
+def _etag_of(row: sqlite3.Row, generation: str) -> str:
+    """The etag of a file row: the generation of the database (the creation time of its root, so a database made again never repeats an etag), the row id
+    (never reused, AUTOINCREMENT) and its change counter, which every write raises."""
+    return f"{generation}-{row['id']:x}-{(row['revision'] or 0):x}"
 
 
 def _text_of(content: str | bytes | None) -> str:
@@ -230,6 +231,8 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         self._runner = QdMigrationRunner(
             "files", QdMigrationDatabaseOptions(self.connection, table_prefix=options.table_prefix),
         ).add_source(self.migration_source)
+        #: The creation time of the root row in hex (set when the database is ready).
+        self._generation = "0"
         self._ready = False
         self._ready_lock: asyncio.Lock | None = None
 
@@ -255,6 +258,13 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             now = _now_iso()
             self._conn.execute(self._insert, ("/", "", "directory", None, 0, "drwxr-xr-x", now, now, None))
             self._conn.commit()
+        created = self._conn.execute(f"SELECT {self._created} AS created FROM {self._t} WHERE path = ?", ("/",)).fetchone()["created"]
+        try:
+            from datetime import datetime
+
+            self._generation = format(int(datetime.fromisoformat(str(created).replace("Z", "+00:00")).timestamp() * 1000), "x")
+        except Exception:  # noqa: BLE001
+            self._generation = "0"
 
     def _get(self, path: str) -> sqlite3.Row | None:
         return self._conn.execute(f"SELECT {self._row} FROM {self._t} WHERE path = ?", (path,)).fetchone()
@@ -284,7 +294,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
                 size=r["size"],
                 modified=r["modified_at"],
                 permissions=r["permissions"],
-                etag=_etag_of(r) if r["type"] == "file" else None,
+                etag=_etag_of(r, self._generation) if r["type"] == "file" else None,
             )
             for r in rows
         ]
@@ -353,7 +363,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             raise FileStorageNotFoundError(path)
         if row["type"] == "directory":
             raise FileStorageIsADirectoryError(path)
-        return _etag_of(row)
+        return _etag_of(row, self._generation)
 
     async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
         """Checks the condition and writes in one immediate transaction; returns the new etag."""
@@ -364,7 +374,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             row = self._get(norm)
             if row is not None and row["type"] == "directory":
                 raise FileStorageIsADirectoryError(path)
-            current = _etag_of(row) if row is not None else None
+            current = _etag_of(row, self._generation) if row is not None else None
             if condition.if_none_match == "*" and current is not None:
                 raise FileStorageExistsError(path)
             if condition.if_match is not None and (current is None or current != condition.if_match):
@@ -372,7 +382,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             self._write_sync(path, content)
             written = self._get(norm)
             assert written is not None
-            etag = _etag_of(written)
+            etag = _etag_of(written, self._generation)
             self._conn.commit()
             return etag
         except BaseException:
@@ -409,7 +419,7 @@ class SqliteFileStorageProvider(IFileStorageProvider):
             created=row["created_at"],
             modified=row["modified_at"],
             permissions=row["permissions"],
-            etag=_etag_of(row) if row["type"] == "file" else None,
+            etag=_etag_of(row, self._generation) if row["type"] == "file" else None,
         )
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:

@@ -165,7 +165,7 @@ async def test_json_stores_non_text_as_base64_text_as_text(tmp_path):
     assert '"encoding": "base64"' in raw
     assert "héllo" in raw
     saved = json.loads(raw)
-    assert set(saved) == {"counter", "root"}
+    assert set(saved) == {"generation", "counter", "root"}
     nodes = {n["name"]: n for n in saved["root"]["children"]}
     assert nodes["pic.bin"]["encoding"] == "base64"
     assert "encoding" not in nodes["note.txt"]
@@ -242,3 +242,35 @@ async def test_sqlite_database_without_revision_column_is_upgraded(tmp_path):
     first = await provider.etag("/old.txt")
     await provider.write_file("/old.txt", "newer")
     assert await provider.etag("/old.txt") != first
+
+
+async def test_a_storage_made_again_never_repeats_an_etag_for_a_path_with_other_bytes(kind, tmp_path):
+    import os
+    import time
+
+    first = await _open(kind, tmp_path)
+    await first.write_file("/a.png", "one")
+    before = await first.etag("/a.png")
+    if hasattr(first, "close"):
+        first.close()
+    for name in ("fs.json", "fs.db", "fs.db-wal", "fs.db-shm"):
+        if os.path.exists(tmp_path / name):
+            os.remove(tmp_path / name)
+    time.sleep(0.005)
+    again = await _open(kind, tmp_path)
+    await again.write_file("/a.png", "two, other bytes")
+    assert await again.etag("/a.png") != before
+
+
+async def test_a_deleted_and_created_again_file_gets_another_etag_and_a_reopened_storage_keeps_etags(kind, tmp_path):
+    p = await _open(kind, tmp_path)
+    await p.write_file("/a.txt", "one")
+    first = await p.etag("/a.txt")
+    await p.remove("/a.txt")
+    await p.write_file("/a.txt", "two")
+    second = await p.etag("/a.txt")
+    assert second != first
+    if hasattr(p, "close"):
+        p.close()
+    reopened = await _open(kind, tmp_path)
+    assert await reopened.etag("/a.txt") == second

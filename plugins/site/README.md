@@ -268,6 +268,11 @@ it the plugin works the same, only without the page.
 See `src/__tests__/site-contract.test.ts` for what must be identical, and the notes in the final report of the Node
 implementation: choices where the spec was silent are listed in `CHOICES.md` next to this file.
 
+Python differences (with the reason):
+- A Files move or rename refreshes the stored etag of a link when the size is equal (`file_moved`): the in-memory storage gives a moved file a new etag, which would otherwise show the link as `changed`.
+- A route that raises `HTTPException(404)` outside `/api` also gets the server's 404 page for a browser (Starlette routes errors through one handler).
+- Python does not render: publish, unpublish and rebuild (route and flow steps) answer 409 `render_on_client`; the client builds and uploads versions.
+
 ## Testing against real databases
 
 `tests/test_site_real_databases.py` runs the store on a real PostgreSQL, MySQL or SQL Server when `QD_TEST_POSTGRES`, `QD_TEST_MYSQL` or `QD_TEST_MSSQL` is set (connection strings as the databases plugin takes them) and is skipped otherwise. Each case gets its own table prefix and drops its tables. With the variables set, `STORES` of the test helpers also holds the real engines, so every site test file that runs on memory and SQLite runs on them too (`pytest tests/test_site_*.py -k postgres`, `-k mysql`, `-k mssql`; one engine at a time, SQL Server serially).

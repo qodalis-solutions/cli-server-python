@@ -336,6 +336,12 @@ class FileService:
         if size > limit:
             raise FsApiError(413, "too_large", f"File too large: the upload limit is {limit} bytes", {"limit": limit})
 
+    async def _ensure_parents(self, path: str) -> None:
+        """A write to a path whose parent folders are missing creates them (the names were checked by ``_check_new_parents``), on every storage."""
+        parent = parent_of(path)
+        if parent != "/" and not await self.provider.exists(parent):
+            await self.provider.mkdir(parent, True)
+
     async def write(self, path: str, content: bytes, precondition: WritePrecondition) -> dict[str, Any]:
         """Writes a file.  ``If-Match`` (an etag): 412 ``conflict`` (with the current ``etag``, ``None`` when the file is gone) when it
         differs; ``If-None-Match: *``: 409 ``exists`` when the file is there; neither (and not ``unconditional``): 428
@@ -346,6 +352,7 @@ class FileService:
         self._check_size(len(content))
         existed = True
         if precondition.unconditional and precondition.if_match is None and precondition.if_none_match is None:
+            await self._ensure_parents(path)
             existed = await self.provider.exists(path)
             await self.provider.write_file(path, content)
             etag = await self.ops.etag(path)
@@ -362,6 +369,8 @@ class FileService:
             if precondition.if_none_match is not None and precondition.if_none_match != "*":
                 raise FsApiError(400, "invalid_request", "If-None-Match must be *", {"field": "If-None-Match"})
             existed = if_match is not None
+            if not existed:
+                await self._ensure_parents(path)
             etag = await self.ops.write_file_if(path, content, WriteCondition(if_match, precondition.if_none_match))
         if existed:
             await self._notify([path], "on_changed")
@@ -547,6 +556,7 @@ class FileService:
         path = clean_path(path)
         await self._check_new_parents(path)
         self._check_size(size)
+        await self._ensure_parents(path)
         existed = self.usage.size > 0 and await self.provider.exists(path)
         await self.ops.write_stream(path, stream(), size)
         if existed:
@@ -578,6 +588,8 @@ class FileService:
                 current is None or (precondition.if_match != "*" and precondition.if_match != current)
             ):
                 raise FsApiError(412, "conflict", "The file changed since it was read", {"etag": current})
+            if current is None:
+                await self._ensure_parents(path)
             await self.ops.write_stream(path, stream(), size)
             existed = current is not None
         if existed:

@@ -226,3 +226,22 @@ async def test_write_11_if_match_quoted_weak_or_bare(ctx):
         res = await c.put("/fs/write", params={"path": h.p("q.txt")}, headers={"If-Match": form(etag), **TEXT}, content=f"v{i}-{'x' * (i * 17 + 3)}".encode())
         assert res.status_code == 200, i
         etag = res.json()["etag"]
+
+
+async def test_write_parents_a_write_or_an_upload_to_a_path_whose_parent_folders_are_missing_creates_them(ctx):
+    h = ctx.h
+    c = ctx.client()
+    res = await c.put("/fs/write", params={"path": h.p("np/q/new.txt")}, headers={"If-None-Match": "*", **TEXT}, content=b"hello")
+    assert res.status_code == 200
+    assert await h.provider.read_file(h.p("np/q/new.txt")) == "hello"
+    assert (await h.provider.stat(h.p("np/q"))).type == "directory"
+    legacy = await c.post("/fs/upload", data={"path": h.p("up/r/legacy.txt")}, files={"file": ("legacy.txt", b"L")})
+    assert legacy.status_code == 200
+    assert await h.provider.read_file(h.p("up/r/legacy.txt")) == "L"
+    rel = await c.post("/fs/upload", data={"path": h.p(), "relativePath": "nu/v/rel.txt"}, files={"file": ("rel.txt", b"R")})
+    assert rel.status_code == 200
+    assert await h.provider.read_file(h.p("nu/v/rel.txt")) == "R"
+    # a failed If-Match creates nothing
+    refused = await c.put("/fs/write", params={"path": h.p("zz/yy/f.txt")}, headers={"If-Match": '"nope"', **TEXT}, content=b"x")
+    assert refused.status_code in (404, 412)
+    assert not await h.provider.exists(h.p("zz"))
