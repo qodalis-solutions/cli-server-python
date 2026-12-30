@@ -111,6 +111,15 @@ class SiteMcpToolProvider:
         async def page_get(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             return _json(await s.get_page(str(args.get("id") or "")))
 
+        async def parts_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            query = {**_paging(args), **_str_filters(args, "kind", "q")}
+            result = await s.list_parts(str(args.get("siteId") or ""), query)
+            return _json(result, "\n".join(f"{p['id']} {p['kind'].ljust(8)} {p['name']} (revision {p['revision']})" for p in result["items"]) or "No parts")
+
+        async def part_get(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            part_id = str(args.get("id") or "")
+            return _json({**await s.get_part(part_id), "usage": await s.part_usage(part_id)})
+
         async def blocks_catalog(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             return _json(s.catalog())
 
@@ -157,6 +166,20 @@ class SiteMcpToolProvider:
                 "One page with its block document, SEO fields, state and revision (send the revision back to update it)",
                 object_schema({"id": {"type": "string", "description": "The page id"}}, ["id"]),
                 _guarded(page_get), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_parts_list",
+                "The parts of a site: headers, footers, shared sections (shown through the shared block), snippets (saved blocks) and templates (saved pages). Filter by kind or part of the name",
+                object_schema({"siteId": {"type": "string", "description": "The site id"},
+                               "kind": {"type": "string", "description": "header, footer, shared, snippet or template"},
+                               "q": {"type": "string", "description": "Part of the name"}, **PAGING}, ["siteId"]),
+                _guarded(parts_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_part_get",
+                "One part with its block document and revision, and where it is used (the site header or footer, pages, other parts)",
+                object_schema({"id": {"type": "string", "description": "The part id"}}, ["id"]),
+                _guarded(part_get), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_blocks_catalog",

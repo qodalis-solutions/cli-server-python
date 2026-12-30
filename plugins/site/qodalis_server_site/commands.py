@@ -1,4 +1,4 @@
-"""Terminal commands: ``site`` — ``sites list``, ``pages list|publish|unpublish|rm``, ``publish``, ``versions list|activate``,
+"""Terminal commands: ``site`` — ``sites list``, ``pages list|publish|unpublish|rm``, ``parts list|show|rm``, ``publish``, ``versions list|activate``,
 ``redirects list|add|rm``, ``forms list|submissions``, ``media list|rm``, ``data collections|sets`` and ``export`` (the Node plugin's ``commands.ts``).  Each
 subcommand declares the permission it needs; the service checks the finer ones with the caller of the shell user.  Lists take
 ``--skip`` / ``--take`` and ``--json``.  A server that does not render (always the case in Python) refuses the publishing commands."""
@@ -230,6 +230,73 @@ class _PagesRm(_Sub):
 class _PagesGroup(_Group):
     command = "pages"
     description = "Pages: list, publish, unpublish, rm"
+
+
+class _PartsList(_Sub):
+    command = "list"
+    description = "Lists the parts of a site: headers, footers, shared sections, snippets and templates"
+    required_permissions = [SitePermissions.READ]
+    parameters = [CliCommandParameterDescriptor("kind", "header, footer, shared, snippet or template", False, "string"),
+                  CliCommandParameterDescriptor("q", "Part of the name", False, "string"), _JSON, *QdPaging.parameters()]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        site_id = self.one(command, "name the site: site parts list <site>")
+        page, query = self.paging(command)
+        kind, q = _arg(command, "kind"), _arg(command, "q")
+        result = await self.service.list_parts(site_id, {**query, **({"kind": kind} if kind else {}), **({"q": q} if q else {})})
+        if _flag(command, "json"):
+            return _print_json(out, result)
+        items = result["items"]
+        if not items:
+            out.info("No parts.")
+            return 0
+        out.table(
+            [[p["id"], p["kind"], p["name"], p["revision"], p["updatedAt"]] for p in items],
+            [col.code("Id"), col.text("Kind"), col.text("Name"), col.number("Revision"), col.datetime("Updated")],
+            page=page, total=result["total"], row_command=[f"site parts show {p['id']}" for p in items],
+        )
+        return 0
+
+
+class _PartsShow(_Sub):
+    command = "show"
+    description = "Shows a part with its document and where it is used"
+    required_permissions = [SitePermissions.READ]
+    parameters = [_JSON]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        part_id = self.one(command, "name the part: site parts show <part>")
+        part = await self.service.get_part(part_id)
+        usage = await self.service.part_usage(part_id)
+        if _flag(command, "json"):
+            out.text(json.dumps({**part, "usage": usage}, indent=2, ensure_ascii=False))
+            return 0
+        out.text(f"{part['name']} ({part['kind']}), revision {part['revision']}, {part['updatedAt']}")
+        used = ([f"site {f}" for f in usage["siteFields"]] + [f"page {p['path']} ({', '.join(p['uses'])})" for p in usage["pages"]]
+                + [f"part {p['name']}" for p in usage["parts"]])
+        out.text(f"Used by: {'; '.join(used) or 'nothing'}")
+        out.text(json.dumps(part["document"], indent=2, ensure_ascii=False))
+        return 0
+
+
+class _PartsRm(_Sub):
+    command = "rm"
+    description = "Deletes parts (a part that is used cannot be deleted)"
+    required_permissions = [SitePermissions.EDIT]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        ids = get_positionals(command)
+        if not ids:
+            raise SiteError("name the parts: site parts rm <part>...")
+        for part_id in ids:
+            await self.service.delete_part(part_id, terminal_caller())
+        out.success(f"Deleted {len(ids)} part(s).")
+        return 0
+
+
+class _PartsGroup(_Group):
+    command = "parts"
+    description = "Parts (headers, footers, shared sections, snippets, templates): list, show, rm"
 
 
 class _Publish(_Sub):
@@ -506,7 +573,7 @@ class _Export(_Sub):
 
 
 class CliSiteCommandProcessor(CliCommandProcessor):
-    """``site``: ``sites list``, ``pages list|publish|unpublish|rm``, ``publish``, ``versions list|activate``, ``redirects list|add|rm``,
+    """``site``: ``sites list``, ``pages list|publish|unpublish|rm``, ``parts list|show|rm``, ``publish``, ``versions list|activate``, ``redirects list|add|rm``,
     ``forms list|submissions``, ``media list|rm``, ``data collections|sets``, ``export``."""
 
     command = "site"
@@ -526,6 +593,7 @@ class CliSiteCommandProcessor(CliCommandProcessor):
                 _PagesUnpublish(service),
                 _PagesRm(service),
             ]),
+            _PartsGroup([_PartsList(service), _PartsShow(service), _PartsRm(service)]),
             _Publish(service),
             _VersionsGroup([_VersionsList(service), _VersionsActivate(service)]),
             _RedirectsGroup([_RedirectsList(service), _RedirectsAdd(service), _RedirectsRm(service)]),
