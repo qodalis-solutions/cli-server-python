@@ -445,4 +445,12 @@ class QdSiteBuilder:
             _background=self._background,
         )
         holder["plugin"] = plugin
+        # A live site at the root wins over the Console redirect of ``/`` (service ``server.root``), whatever order the plugins mount in
+        root = self._services.get("server.root") if self._services is not None and callable(getattr(self._services, "get", None)) else None
+        if root is not None:
+            async def owns_root(scope: Any) -> bool:
+                host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
+                return await service.serves_root(host)
+
+            root.owners.append(owns_root)
         return plugin

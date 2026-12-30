@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .service_base import SYSTEM_CALLER, SiteCaller, SiteServiceBase, SiteServiceOptions, change_of, explorer_caller, item_address, single_statement  # noqa: F401
+from .service_admin import SiteAdminMixin
 from .service_data import SiteDataMixin
 from .service_media import SiteMediaMixin
 from .service_menus_forms import SiteMenusFormsMixin
@@ -10,5 +11,5 @@ from .service_pages import SitePagesMixin
 from .service_publish import SitePublishMixin
 
 
-class SiteService(SiteDataMixin, SitePagesMixin, SitePublishMixin, SiteMenusFormsMixin, SiteMediaMixin, SiteServiceBase):
+class SiteService(SiteAdminMixin, SiteDataMixin, SitePagesMixin, SitePublishMixin, SiteMenusFormsMixin, SiteMediaMixin, SiteServiceBase):
     pass

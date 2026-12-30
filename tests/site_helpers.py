@@ -144,6 +144,7 @@ def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure
         lazy = real_lazy_connection(kind)
         real = (kind, prefix)
         builder.use_connection(lazy, table_prefix=prefix)
+    builder.use_services(cli.builder.plugin_services)
     if configure:
         configure(builder)
     plugin = builder.build()

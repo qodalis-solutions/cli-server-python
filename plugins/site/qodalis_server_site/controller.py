@@ -127,6 +127,13 @@ def create_site_router(service: SiteService) -> APIRouter:
     async def create_site(request: Request) -> Any:
         return ok(await service.create_site(await json_body(request), caller_of(request)), 201)
 
+    # Registered before ``/sites/{site_id}``: the check saves nothing and needs no more than the permission to read
+    @router.post("/sites/address-check")
+    @guarded
+    async def check_address(request: Request) -> Any:
+        origin = f"{request.url.scheme}://{request.headers.get('host') or 'localhost'}"
+        return ok(await service.check_site_address(await json_body(request), origin))
+
     @router.get("/sites/{site_id}")
     @guarded
     async def get_site(site_id: str) -> Any:
