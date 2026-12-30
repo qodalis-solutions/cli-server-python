@@ -628,6 +628,18 @@ class DataExplorerFacade:
             raise SavedQueryError(400, f'More than one saved query is called "{name}": run it by "id".', "ambiguous_name")
         return matches[0]
 
+    async def saved_statement(self, args: dict[str, Any], call: DataCall) -> tuple[str, str] | None:
+        """The ``(source, query)`` a ``saved_run`` with these arguments would run, found the way it finds it: ``None`` when they cannot be told (no such query,
+        not visible to the caller, not tied to a source, no saved queries).  Runs nothing."""
+        try:
+            if (args.get("id") is None) == (args.get("name") is None):
+                return None
+            query = await self._saved_to_run(self._saved_service(), args, call)
+            source = query.source or (args["source"] if isinstance(args.get("source"), str) and args["source"] else None)
+            return (source, query.query) if source else None
+        except Exception:  # noqa: BLE001 - whatever refuses the run makes the statement unknown
+            return None
+
     async def saved_run(self, args: dict[str, Any], call: DataCall) -> DataAnswer:
         """Runs a saved query by ``id`` or ``name``, as :meth:`execute` does (the same confirmation rule)."""
 

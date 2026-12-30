@@ -33,7 +33,7 @@ from .sql_masks import masked_scan, sql_mask_structure_error, sql_statistics_err
 from .sql_objects import sql_objects_or_none, sql_unfollowable
 from .sql_restricted import identifier_name_error, restricted_mask_check, restricted_objects_check, unmodelled_statement_error
 from .sql_read_only import sql_outside_access_in, sql_query_text_in, sql_read_only_error
-from .sql_statements import sql_statement_kind, sql_write_estimate
+from .sql_statements import sql_irreversible, sql_statement_kind, sql_write_estimate
 
 _MONGO = ("shell", "json")
 
@@ -287,6 +287,28 @@ def restricted_query_error(language: Any, query: str, token_sets: list[list[SqlT
     if lang in _MONGO:
         return mongo_restricted_error(query)
     return None
+
+
+def statement_irreversible(language: Any, statement: str, dialect: str | None = None) -> bool:
+    """Whether one statement cannot be undone, or cannot be told to (only meaningful for a statement that writes): SQL ``DROP``, ``TRUNCATE``,
+    ``ALTER ... DROP``, ``DELETE`` and ``UPDATE`` with no condition (see :func:`~.sql_statements.sql_irreversible`); Mongo ``deleteMany`` / ``updateMany``
+    (and any ``delete*`` / ``update*`` but the ``One`` forms) with an empty or missing filter, and a text the Mongo reader refuses.  Other languages: False."""
+    lang = language_name(language)
+    if lang == "sql":
+        return sql_irreversible(statement, dialect)
+    if lang in _MONGO:
+        parsed = parse_mongo_query(statement)
+        if "error" in parsed:
+            return True
+        if parsed.get("kind") != "call":
+            return False
+        operation = str(parsed.get("operation") or "")
+        if not (operation.startswith("delete") or operation.startswith("update")) or operation in ("deleteOne", "updateOne"):
+            return False
+        args = parsed.get("args") or []
+        flt = args[0] if args else None
+        return not isinstance(flt, dict) or len(flt) == 0
+    return False
 
 
 def statement_kind(language: Any, statement: str, dialect: str | None = None) -> DataExplorerStatementKind:
