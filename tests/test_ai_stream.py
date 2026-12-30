@@ -189,3 +189,26 @@ def test_a_shutdown_writes_restarting_to_an_open_stream_and_ends_it_without_wait
         assert [e["event"] for e in tail].count("restarting") == 1
         assert [e for e in tail if e["event"] == "restarting"][0]["data"] == {}
         assert not s.thread.is_alive()
+
+
+def test_a_flow_or_job_cannot_be_triggered_by_the_conversation_update_event_and_it_is_published_to_the_owner_alone() -> None:
+    from qodalis_server_abstractions.events.policy import QdNormalizedDeclaration, normalize_event_audience, trigger_requirement
+
+    with api_world(sse=FAST) as s:
+        declaration = next(e for e in s.plugin.events if e.type == "ai:conversation-updated")
+        audience, _ = normalize_event_audience(declaration)
+        required = trigger_requirement(QdNormalizedDeclaration(type=declaration.type, description=declaration.description, group=declaration.group, audience=audience))
+        assert required["ok"] is False and "single user" in required["reason"]
+        seen: list[Any] = []
+        s.run(_subscribe(s, seen))
+        id_ = s.conversation("ann")
+        for _ in range(100):
+            if seen:
+                break
+            time.sleep(0.05)
+        owner = s.run(s.store.conversations.get(id_))["userId"]
+        assert seen and seen[0].data == {"conversationId": id_} and seen[0].audience.user_id == owner
+
+
+async def _subscribe(s: Any, seen: list[Any]) -> None:
+    s.cli.event_bus.subscribe("ai:conversation-updated", seen.append)
