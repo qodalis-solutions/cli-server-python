@@ -59,3 +59,13 @@ def test_the_config_block_is_what_node_writes_for_the_same_settings() -> None:
     assert qd_plugin_config_manifest([QdConfigSettingDefinition(key="x", type="string", required=True, default="v")]) == {
         "entries": [{"key": "x", "type": "string", "default": "v", "required": True}],
     }
+
+
+def test_a_plugin_with_a_setup_block_but_no_settings_keeps_its_file() -> None:
+    class Entry:
+        order = None
+
+    current = {"setup": {"intro": "Hello"}}
+    assert sync.expected_manifest(current, Entry()) == current
+    assert sync.expected_manifest(None, Entry()) is None
+    assert sync.expected_manifest({"config": {"entries": []}, "order": 3}, Entry()) is None

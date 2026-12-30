@@ -50,10 +50,16 @@ def manifest_of_wheel(archive: zipfile.ZipFile, entry_values: list[str], where: 
             info = archive.getinfo(name)
         except KeyError:
             continue
-        if info.file_size > QD_PLUGIN_MANIFEST_MAX_BYTES:
+        try:
+            with archive.open(info) as f:
+                data = f.read(QD_PLUGIN_MANIFEST_MAX_BYTES + 1)
+        except Exception as exc:  # noqa: BLE001  (BadZipFile, zlib.error, RuntimeError, ...: an install never fails because of the manifest)
+            logger.warning("%s: %s cannot be read (%s): ignored", where, QD_PLUGIN_MANIFEST_FILE, exc)
+            return None
+        if len(data) > QD_PLUGIN_MANIFEST_MAX_BYTES:
             logger.warning("%s: %s is larger than %d bytes: ignored", where, QD_PLUGIN_MANIFEST_FILE, QD_PLUGIN_MANIFEST_MAX_BYTES)
             return None
-        return parse_manifest_bytes(archive.read(info), where)
+        return parse_manifest_bytes(data, where)
     return None
 
 
@@ -67,10 +73,13 @@ def manifest_of_distribution(dist: Any, group: str, where: str) -> Optional[dict
             path = dist.locate_file(f"{top}/{QD_PLUGIN_MANIFEST_FILE}")
             if not path.is_file():
                 continue
-            if path.stat().st_size > QD_PLUGIN_MANIFEST_MAX_BYTES:
+            with open(path, "rb") as f:
+                data = f.read(QD_PLUGIN_MANIFEST_MAX_BYTES + 1)
+            if len(data) > QD_PLUGIN_MANIFEST_MAX_BYTES:
                 logger.warning("%s: %s is larger than %d bytes: ignored", where, QD_PLUGIN_MANIFEST_FILE, QD_PLUGIN_MANIFEST_MAX_BYTES)
                 return None
-            return parse_manifest_bytes(path.read_bytes(), where)
-        except OSError:
+            return parse_manifest_bytes(data, where)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s: %s cannot be read (%s): ignored", where, QD_PLUGIN_MANIFEST_FILE, exc)
             continue
     return None

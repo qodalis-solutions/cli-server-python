@@ -106,6 +106,10 @@ class PluginSetupService:
         return record, manifest
 
     @staticmethod
+    def _groups_read_only(users: Any) -> bool:
+        return users is not None and bool(getattr(getattr(users.auth_service, "options", None), "read_only_groups", False))
+
+    @staticmethod
     def _manifest_entries(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
         seen: set[str] = set()
         out = []
@@ -131,7 +135,8 @@ class PluginSetupService:
     async def _build(self, record: Mapping[str, Any], manifest: Mapping[str, Any], caller: PluginSetupCaller) -> dict[str, Any]:
         setup = parse_plugin_setup_manifest(manifest.get("setup"))
         users = self.deps.users()
-        can_groups = has_qd_permission(caller.permissions, GROUPS_UPDATE)
+        # Groups the host manages cannot be changed here: no permissions step (a PUT with grants answers 501)
+        can_groups = has_qd_permission(caller.permissions, GROUPS_UPDATE) and not self._groups_read_only(users)
         plan = plugin_setup_plan(manifest, users_plugin=users is not None, can_update_groups=can_groups, held=caller.permissions)
         provider = self._loaded_provider(record)
         answers = getattr(self.plugins.server_plugins, "setup_answers", None)
@@ -483,6 +488,8 @@ class PluginSetupService:
         users = self.deps.users()
         if users is None:
             raise ConsoleMarketplaceError(400, "this server has no users plugin: there are no groups to grant to")
+        if self._groups_read_only(users):
+            raise ConsoleMarketplaceError(501, "Groups are managed by the host application")
         if not has_qd_permission(caller.permissions, GROUPS_UPDATE):
             raise ConsoleMarketplaceError(403, f"forbidden: missing permission {GROUPS_UPDATE}")
         setup = parse_plugin_setup_manifest(manifest.get("setup"))
@@ -502,8 +509,6 @@ class PluginSetupService:
         for permission in names:
             for group in grants[permission]:
                 by_group.setdefault(group, []).append(permission)
-        if getattr(getattr(users.auth_service, "options", None), "read_only_groups", False):
-            raise ConsoleMarketplaceError(501, "Groups are managed by the host application")
         ctx = users.caller_context(caller.user_id, caller.user_name, caller.permissions)
         done: list[str] = []
         for group_name, add in by_group.items():
