@@ -1,0 +1,198 @@
+"""The site plugin's storage contract (the Node plugin's ``store.ts``): records are dicts with the API's camelCase keys,
+times are ISO text, every method is async.  :class:`MemorySiteStore` and :class:`SqlSiteStore` implement it."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import Optional
+
+from .model import Record
+
+
+class SiteStore(ABC):
+    #: ``memory`` or ``database``.
+    kind = "memory"
+
+    async def ready(self) -> None:
+        """Prepares the store (creates the schema); called once before use."""
+
+    # -- sites
+    @abstractmethod
+    async def get_site(self, site_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_sites(self) -> list[Record]: ...
+
+    @abstractmethod
+    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+        """Inserts (``create``) or updates; an update with ``expected_revision`` only applies when the stored revision
+        is that one, else raises RevisionConflictError."""
+
+    @abstractmethod
+    async def delete_site(self, site_id: str) -> None:
+        """Removes the site and every row it owns."""
+
+    @abstractmethod
+    async def routing_table(self) -> list[Record]:
+        """``[{siteId, pathPrefix, hosts, activeVersionId}]`` of the sites that have an active version."""
+
+    @abstractmethod
+    async def count_sites(self) -> int: ...
+
+    # -- pages
+    @abstractmethod
+    async def get_page(self, page_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_pages(self, site_id: str) -> list[Record]:
+        """Every page of the site (at most 2000), ordered by parent, position, slug."""
+
+    @abstractmethod
+    async def count_pages(self, site_id: Optional[str] = None) -> int: ...
+
+    @abstractmethod
+    async def save_page(self, page: Record, *, create: bool, keep_revisions: int, revision: Optional[Record] = None,
+                        expected_revision: Optional[int] = None) -> None:
+        """Writes the page and, with ``revision``, its revision (older ones beyond ``keep_revisions`` are dropped, the
+        published one stays).  With ``expected_revision`` the update only applies when the stored revision is that one
+        (else RevisionConflictError).  A second page with the same (site, parent, slug) raises StoreConflictError."""
+
+    @abstractmethod
+    async def move_pages(self, moves: list[Record], updated_at: str, updated_by: Optional[str]) -> None:
+        """``moves``: ``[{id, parentId, position, touch}]`` set in one transaction (a move renumbers the siblings)."""
+
+    @abstractmethod
+    async def delete_page(self, page_id: str) -> None: ...
+
+    # -- revisions
+    @abstractmethod
+    async def list_revisions(self, page_id: str, skip: int, take: int) -> dict:
+        """``{items: [{revision, createdAt, createdBy}], total}``, newest first."""
+
+    @abstractmethod
+    async def get_revision(self, page_id: str, revision: int) -> Optional[Record]: ...
+
+    # -- menus
+    @abstractmethod
+    async def list_menus(self, site_id: str) -> list[Record]: ...
+
+    @abstractmethod
+    async def get_menu(self, menu_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def save_menu(self, menu: Record, *, create: bool) -> None: ...
+
+    @abstractmethod
+    async def delete_menu(self, menu_id: str) -> None: ...
+
+    # -- forms and submissions
+    @abstractmethod
+    async def list_forms(self, site_id: str) -> list[Record]: ...
+
+    @abstractmethod
+    async def get_form(self, form_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def save_form(self, form: Record, *, create: bool) -> None: ...
+
+    @abstractmethod
+    async def delete_form(self, form_id: str) -> None:
+        """Removes the form and its submissions."""
+
+    @abstractmethod
+    async def submission_counts(self, form_ids: list[str]) -> dict[str, Record]:
+        """``{formId: {total, new}}`` (every id of ``form_ids`` is a key)."""
+
+    @abstractmethod
+    async def new_submission_count(self) -> int: ...
+
+    @abstractmethod
+    async def get_submission(self, submission_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def save_submission(self, submission: Record) -> None: ...
+
+    @abstractmethod
+    async def set_submission_status(self, submission_id: str, status: str) -> None: ...
+
+    @abstractmethod
+    async def delete_submission(self, submission_id: str) -> None: ...
+
+    @abstractmethod
+    async def list_submissions(self, form_id: str, status: Optional[str], skip: int, take: int) -> dict:
+        """``{items, total}``, newest first."""
+
+    @abstractmethod
+    async def all_submissions(self, form_id: str) -> list[Record]:
+        """Every submission of the form, oldest first (CSV export)."""
+
+    @abstractmethod
+    async def count_submissions_by_ip(self, form_id: str, ip_hash: str, since: str) -> int: ...
+
+    @abstractmethod
+    async def purge_submissions(self, form_id: str, before: str) -> int:
+        """Removes the form's submissions created before ``before``; returns how many."""
+
+    # -- media (the bytes are kept by the service's MediaFiles)
+    @abstractmethod
+    async def get_media(self, media_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_media(self, site_id: str, q: Optional[str], skip: int, take: int) -> dict: ...
+
+    @abstractmethod
+    async def all_media(self, site_id: str) -> list[Record]: ...
+
+    @abstractmethod
+    async def save_media(self, media: Record, *, create: bool) -> None: ...
+
+    @abstractmethod
+    async def delete_media(self, media_id: str) -> None: ...
+
+    # -- versions
+    @abstractmethod
+    async def get_version(self, version_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_versions(self, site_id: str, skip: int, take: int) -> dict: ...
+
+    @abstractmethod
+    async def last_version_number(self, site_id: str) -> int: ...
+
+    @abstractmethod
+    async def get_version_file(self, version_id: str, path: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_version_files(self, version_id: str) -> list[Record]: ...
+
+    @abstractmethod
+    async def delete_version(self, version_id: str) -> None: ...
+
+    @abstractmethod
+    async def set_active_version(self, site_id: str, version_id: Optional[str], updated_at: str) -> None: ...
+
+    @abstractmethod
+    async def commit_publish(self, commit: Record) -> list[str]:
+        """The publish transaction.  ``commit``: ``{siteId, version, files, publish: [{pageId, revision, at}],
+        unpublish: [pageId], redirectsToSave, redirectIdsToDelete, keepVersions}``.  A version number taken meanwhile
+        raises StoreConflictError.  Returns the ids of the versions it pruned."""
+
+    # -- redirects
+    @abstractmethod
+    async def list_redirects(self, site_id: str, skip: int, take: int) -> dict: ...
+
+    @abstractmethod
+    async def all_redirects(self, site_id: str) -> list[Record]: ...
+
+    @abstractmethod
+    async def get_redirect(self, redirect_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def find_redirect(self, site_id: str, from_path: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def save_redirect(self, redirect: Record) -> None:
+        """Inserts; a redirect from the same path already there raises StoreConflictError."""
+
+    @abstractmethod
+    async def delete_redirect(self, redirect_id: str) -> None: ...
