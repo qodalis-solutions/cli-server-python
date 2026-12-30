@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from . import inputs as v
 from .bundle import collect_refs
+from .data import FORMS_SOURCE, RESERVED_FORM_COLUMNS
 from .model import LIMITS, SUBMISSION_STATUSES, SiteError, SitePermissions, Record, new_id
 from .service_base import FIELD_NAME, FIELD_TYPES, ID_PATTERN, RESERVED_FIELD_NAMES, SiteCaller
 
@@ -201,7 +202,7 @@ class SiteMenusFormsMixin:
             "id": f["id"], "siteId": f["siteId"], "name": f["name"], "fields": f["fields"],
             "submitLabel": f["submitLabel"], "successMessage": f["successMessage"],
             "errorMessage": f["errorMessage"], "consentLabel": f["consentLabel"], "notify": f["notify"],
-            "retentionDays": f["retentionDays"], "updatedAt": f["updatedAt"],
+            "retentionDays": f["retentionDays"], "publicFields": f["publicFields"], "updatedAt": f["updatedAt"],
             "submissionCount": c["total"], "newCount": c["new"],
         }
 
@@ -242,14 +243,31 @@ class SiteMenusFormsMixin:
             "retentionDays": retention if retention is not None else (current["retentionDays"] if current else 0),
         }
 
+    def _read_public_fields(self, body: Json, fields: list[Json], current: Optional[list[str]] = None) -> list[str]:
+        """``publicFields``: names of fields of the form (at most 30, no repeats); absent: kept, and names of fields that no longer
+        exist are dropped."""
+        names = {f["name"] for f in fields}
+        if "publicFields" not in body:
+            return [n for n in (current or []) if n in names and n not in RESERVED_FORM_COLUMNS]
+        value = body["publicFields"]
+        if (not isinstance(value, list) or len(value) > LIMITS.MAX_PUBLIC_FIELDS
+                or any(not isinstance(n, str) or n not in names or n in RESERVED_FORM_COLUMNS for n in value)):
+            raise SiteError(f"publicFields must be a list of at most {LIMITS.MAX_PUBLIC_FIELDS} field names of the form, other than id and createdAt",
+                            400, "publicFields")
+        return list(dict.fromkeys(value))
+
     async def create_form(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)
         await self.require_site(site_id)
-        form = {"id": new_id(), "siteId": site_id, **self._read_form_flat(body),
-                "fields": self._read_form_fields(body.get("fields")), "updatedAt": self.iso()}
+        flat = self._read_form_flat(body)
+        form_fields = self._read_form_fields(body.get("fields"))
+        form = {"id": new_id(), "siteId": site_id, **flat, "fields": form_fields,
+                "publicFields": self._read_public_fields(body, form_fields), "updatedAt": self.iso()}
         await self.store.save_form(form, create=True)
+        if form["publicFields"]:
+            await self._data_changed(FORMS_SOURCE)
         await self.audit("site.form.create", caller, f"form:{form['id']}", f'Form "{form["name"]}" created',
                          {"siteId": site_id})
         return await self._form_json(form)
@@ -259,10 +277,13 @@ class SiteMenusFormsMixin:
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)
         current = await self._require_form(form_id)
-        form = {**current, **self._read_form_flat(body, current),
-                "fields": current["fields"] if "fields" not in body else self._read_form_fields(body["fields"]),
-                "updatedAt": self.iso()}
+        flat = self._read_form_flat(body, current)
+        form_fields = current["fields"] if "fields" not in body else self._read_form_fields(body["fields"])
+        form = {**current, **flat, "fields": form_fields,
+                "publicFields": self._read_public_fields(body, form_fields, current["publicFields"]), "updatedAt": self.iso()}
         await self.store.save_form(form, create=False)
+        if form["publicFields"] or current["publicFields"]:
+            await self._data_changed(FORMS_SOURCE)
         await self.audit("site.form.update", caller, f"form:{form_id}", f'Form "{form["name"]}" changed',
                          {"siteId": form["siteId"]})
         return await self._form_json(form)
@@ -274,6 +295,8 @@ class SiteMenusFormsMixin:
         if usage["pages"]:
             raise SiteError("the form is used by a page", 409, None, "in_use", {"usage": usage})
         await self.store.delete_form(form_id)
+        if form["publicFields"]:
+            await self._data_changed(FORMS_SOURCE)
         await self.audit("site.form.delete", caller, f"form:{form_id}", f'Form "{form["name"]}" deleted',
                          {"siteId": form["siteId"]})
 
@@ -334,12 +357,20 @@ class SiteMenusFormsMixin:
         if not status:
             raise SiteError("status is required", 400, "status")
         await self.store.set_submission_status(submission_id, status)
+        if (status == "approved") != (s["status"] == "approved"):
+            approved = status == "approved"
+            await self.audit(f"site.submission.{'approve' if approved else 'unapprove'}", caller, f"submission:{submission_id}",
+                             "Submission approved" if approved else "Submission no longer approved",
+                             {"siteId": s["siteId"], "formId": s["formId"]})
+            await self._data_changed(FORMS_SOURCE)
         return self._submission_json({**s, "status": status})
 
     async def delete_submission(self, submission_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.FORMS)
         s = await self._require_submission(submission_id)
         await self.store.delete_submission(submission_id)
+        if s["status"] == "approved":
+            await self._data_changed(FORMS_SOURCE)
         await self.audit("site.submission.delete", caller, f"submission:{submission_id}", "Submission deleted",
                          {"siteId": s["siteId"], "formId": s["formId"]})
 

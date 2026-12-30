@@ -17,7 +17,7 @@ from .engine import ENGINE, engine_version
 from .model import (
     LIMITS, SITE_PUBLIC_PREFIX, Record, SiteError, SitePermissions, StoreConflictError, new_id, snapshot_of,
 )
-from .service_base import BUILD_PATH, BUILD_TYPES, ID_PATTERN, SiteCaller, actor_name
+from .service_base import BUILD_PATH, BUILD_TYPES, ID_PATTERN, SiteCaller, actor_name, item_address
 from .slug import slugify
 from .zip_writer import make_zip
 
@@ -169,14 +169,17 @@ class SitePublishMixin:
             seen[path] = page_id
         menus, forms, media = await asyncio.gather(
             self.store.list_menus(site["id"]), self.store.list_forms(site["id"]), self.store.all_media(site["id"]))
+        collections = await self.data.bundle_collections(site)
+        item_pages = {p["id"]: p["itemCollection"] for p in pages if p["kind"] == "item" and p["itemCollection"]}
         refs = {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages]}
+                "pageIds": [p["id"] for p in pages], "collections": collections, "itemPages": item_pages}
         errors: list[Json] = []
         used_media = {x for x in (site["logoMediaId"], site["faviconMediaId"]) if x}
         catalog = load_catalog()
         for entry in chosen.values():
             snapshot = entry["snapshot"]
-            for e in validate_document(snapshot["document"], catalog, refs):
+            page_context = {"kind": entry["page"]["kind"], "itemCollection": entry["page"]["itemCollection"] or None}
+            for e in validate_document(snapshot["document"], catalog, refs, page_context):
                 errors.append({**e, "pageId": entry["page"]["id"]})
             used_media |= collect_refs(snapshot["document"])["media"]
             if snapshot["seo"].get("ogImageMediaId"):
@@ -205,7 +208,8 @@ class SitePublishMixin:
                 "document": snapshot["document"],
                 "seo": {"title": seo["title"], "description": seo["description"], "ogImageMediaId": seo["ogImageMediaId"],
                         "canonicalUrl": seo["canonicalUrl"], "noindex": seo["noindex"]},
-                "inSitemap": snapshot["inSitemap"], "updatedAt": entry["updatedAt"]})
+                "inSitemap": snapshot["inSitemap"], "updatedAt": entry["updatedAt"], "kind": page["kind"],
+                "itemCollection": page["itemCollection"] if page["kind"] == "item" else None})
         bundle_pages.sort(key=lambda p: p["path"])
         bundle = {
             "engine": ENGINE,
@@ -222,6 +226,7 @@ class SitePublishMixin:
                        "submitLabel": f["submitLabel"], "successMessage": f["successMessage"],
                        "errorMessage": f["errorMessage"], "consentLabel": f["consentLabel"]} for f in forms],
             "media": bundle_media,
+            "collections": collections,
         }
         return {"bundle": bundle, "pageIds": set(chosen), "pages": pages}
 
@@ -300,7 +305,9 @@ class SitePublishMixin:
         paths: set[str] = set()
         for f in files:
             path = f["path"]
-            if (not BUILD_PATH.fullmatch(path) or "//" in path or len(path) > LIMITS.MAX_PATH_LENGTH
+            # An item page's file ends in the segment `[key]` (and only that segment may hold brackets)
+            shown = (path[:-len("/[key]")] or "/") if path.endswith("/[key]") else path
+            if (not BUILD_PATH.fullmatch(shown) or "//" in path or len(path) > LIMITS.MAX_PATH_LENGTH
                     or ".." in path.split("/")):
                 raise bad(f'the file path "{path}" is not allowed')
             if path in paths:
@@ -337,7 +344,10 @@ class SitePublishMixin:
             page = page_by_id.get(r["pageId"])
             if not page:
                 raise bad(f"the route of {r['pageId']} names a page that is not in the bundle", "routes")
-            if page["path"] != r["path"] or r["path"] not in paths:
+            # An item page's own path (its name in the tree, which the engine takes in the bundle) is in no address: its route
+            # is `<parent path>/[key]`
+            expected = item_address(page["path"]) if page["kind"] == "item" else page["path"]
+            if expected != r["path"] or r["path"] not in paths:
                 raise bad(f"the route {r['path']} has no file or is not the page's path", "routes")
 
     async def _publish_with(self, site_id: str, body: Json, caller: SiteCaller, produce) -> Json:
@@ -361,7 +371,7 @@ class SitePublishMixin:
             moved: dict[str, str] = {}
             for r in routes:
                 was = old_path.get(r["pageId"])
-                if was and was != r["path"]:
+                if was and was != r["path"] and not was.endswith("/[key]") and not r["path"].endswith("/[key]"):
                     moved[was] = r["path"]
             for source, target in moved.items():
                 if source in live_paths:
@@ -402,8 +412,10 @@ class SitePublishMixin:
                     "redirectIdsToDelete": [i for i in to_delete if i not in saved_ids],
                     "keepVersions": max(1, self.options.keep_versions or 20),
                 })
-            except StoreConflictError:
-                raise SiteError("another publish was made at the same moment; try again", 409, None, "conflict") from None
+            except StoreConflictError as err:
+                if err.what == "version number":
+                    raise SiteError("another publish was made at the same moment; try again", 409, None, "conflict") from None
+                raise SiteError(f"the version could not be saved: a {err.what} exists already", 409, None, "conflict") from None
         await self.audit("site.publish", caller, f"site:{site_id}",
                          f'Site "{site["name"]}" published as version {version["number"]}',
                          {"siteId": site_id, "versionId": version["id"], "number": version["number"]})

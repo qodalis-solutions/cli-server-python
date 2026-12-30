@@ -14,7 +14,7 @@ from .model import (
     LIMITS, PAGE_LAYOUTS, RESERVED_ROOT_SLUGS, Record, RevisionConflictError, SiteError, SitePermissions,
     StoreConflictError, join_path, new_id, snapshot_of, state_of,
 )
-from .service_base import SiteCaller, actor_name
+from .service_base import SiteCaller, actor_name, item_address
 from .slug import SLUG_PATTERN, slugify, unique_slug
 
 Json = dict[str, Any]
@@ -94,8 +94,10 @@ class SitePagesMixin:
 
     def _summary(self, p: Record, path: str, child_count: int) -> Json:
         return {
-            "id": p["id"], "siteId": p["siteId"], "parentId": p["parentId"] or None, "slug": p["slug"], "path": path,
-            "title": p["title"], "position": p["position"], "layout": p["layout"], "state": state_of(p),
+            "id": p["id"], "siteId": p["siteId"], "parentId": p["parentId"] or None, "slug": p["slug"],
+            "path": item_address(path) if p["kind"] == "item" else path,
+            "title": p["title"], "position": p["position"], "layout": p["layout"], "kind": p["kind"],
+            "itemCollection": p["itemCollection"] or None, "state": state_of(p),
             "publishedAt": p["publishedAt"], "updatedAt": p["updatedAt"], "updatedBy": p["updatedBy"],
             "childCount": child_count,
         }
@@ -162,14 +164,37 @@ class SitePagesMixin:
         if len(join_path(parent_path, slug)) > LIMITS.MAX_PATH_LENGTH:
             raise SiteError(f"the page path is longer than {LIMITS.MAX_PATH_LENGTH} characters", 400, "slug", "path_too_long")
 
+    def _read_page_kind(self, body: Json, current: Optional[Json] = None) -> Json:
+        """``kind`` (``page`` or ``item``) and ``itemCollection`` (``<source>/<collection>``, only for an item page) of a request;
+        absent: the current values."""
+        kind = v.one_of(body, "kind", ("page", "item")) or (current["kind"] if current else "page")
+        item_collection = current["itemCollection"] if current else ""
+        if "itemCollection" in body:
+            raw = body["itemCollection"]
+            if raw is not None and not isinstance(raw, str):
+                raise SiteError("itemCollection must be a collection like content/articles or null", 400, "itemCollection")
+            item_collection = raw or ""
+            if len(item_collection) > 100:
+                raise SiteError("itemCollection is at most 100 characters", 400, "itemCollection")
+        return {"kind": kind, "itemCollection": item_collection if kind == "item" else ""}
+
+    def _check_one_item_page(self, pages: list[Record], parent_id: str, except_id: str, field: str) -> None:
+        """A parent has at most one item page (its children's keys are what its address ``<parent path>/<key>`` shows): 409
+        ``item_page_exists``."""
+        if any(p["kind"] == "item" and p["parentId"] == parent_id and p["id"] != except_id for p in pages):
+            raise SiteError("this place already has an item page", 409, field, "item_page_exists")
+
     async def _refs_of(self, site_id: str) -> Json:
         media = await self.store.all_media(site_id)  # type: ignore[attr-defined]
         forms = await self.store.list_forms(site_id)  # type: ignore[attr-defined]
         pages = await self.store.list_pages(site_id)  # type: ignore[attr-defined]
+        site = await self.store.get_site(site_id)  # type: ignore[attr-defined]
+        collections = await self.data.bundle_collections(site) if site else {}  # type: ignore[attr-defined]
+        item_pages = {p["id"]: p["itemCollection"] for p in pages if p["kind"] == "item" and p["itemCollection"]}
         return {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages]}
+                "pageIds": [p["id"] for p in pages], "collections": collections, "itemPages": item_pages}
 
-    async def _check_document(self, site_id: str, value: Any) -> Json:
+    async def _check_document(self, site_id: str, value: Any, page: Optional[Json] = None) -> Json:
         """Normalizes a document and checks it against the catalogue and the site's own references (400
         ``invalid_document`` with ``errors``)."""
         if not isinstance(value, dict):
@@ -177,7 +202,8 @@ class SitePagesMixin:
                             {"errors": [{"path": "", "code": "invalid_document", "message": "document must be an object"}]})
         catalog = load_catalog()
         doc = normalize_document(value, catalog)
-        errors = validate_document(doc, catalog, await self._refs_of(site_id))
+        errors = validate_document(doc, catalog, await self._refs_of(site_id),
+                                   {"kind": page["kind"], "itemCollection": page["itemCollection"] or None} if page else None)
         if errors:
             raise SiteError("the document is not valid", 400, "document", "invalid_document", {"errors": errors})
         return doc
@@ -222,8 +248,10 @@ class SitePagesMixin:
                                        expected_revision=expected_revision)
         except RevisionConflictError:
             raise SiteError("the page was changed by someone else; reload it", 409, "revision", "conflict") from None
-        except StoreConflictError:
-            raise SiteError("another page in this place has this slug", 409, "slug", "slug_taken") from None
+        except StoreConflictError as err:
+            if err.what == "page slug":
+                raise SiteError("another page in this place has this slug", 409, "slug", "slug_taken") from None
+            raise SiteError(f"the page could not be saved: a {err.what} exists already", 409, None, "conflict") from None
 
     # -- create
 
@@ -262,14 +290,20 @@ class SitePagesMixin:
                 lambda s: any(p["slug"] == s for p in siblings) or (parent_id == "" and s in RESERVED_ROOT_SLUGS))
             self._check_slug(slug, parent_id, parent_path)
         layout = self._read_layout(body) or "default"
+        kind_info = self._read_page_kind(body)
+        kind, item_collection = kind_info["kind"], kind_info["itemCollection"]
+        if kind == "item":
+            self._check_one_item_page(pages, parent_id, "", "kind")
+        if parent and parent["kind"] == "item":
+            raise SiteError("an item page has no child pages", 400, "parentId", "invalid_parent")
         if "document" in body:
-            document = await self._check_document(site_id, body["document"])
+            document = await self._check_document(site_id, body["document"], kind_info)
         else:
             template_id = v.text(body, "template", 50) or "blank"
             known = [t["id"] for t in templates()]
             if template_id not in known:
                 raise SiteError(f"template must be one of: {', '.join(known)}", 400, "template")
-            document = await self._check_document(site_id, template_document(template_id))
+            document = await self._check_document(site_id, template_document(template_id), kind_info)
         seo = await self._read_seo(site_id, body, {"title": "", "description": "", "ogImageMediaId": None,
                                                     "canonicalUrl": "", "noindex": False})
         in_sitemap = v.boolean(body, "inSitemap")
@@ -280,7 +314,7 @@ class SitePagesMixin:
             "position": max((p["position"] + 1 for p in siblings), default=0), "layout": layout, "document": document,
             "seoTitle": seo["title"], "seoDescription": seo["description"], "seoOgImageMediaId": seo["ogImageMediaId"],
             "seoCanonicalUrl": seo["canonicalUrl"], "seoNoindex": seo["noindex"], "inSitemap": in_sitemap,
-            "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
+            "kind": kind, "itemCollection": item_collection, "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
             "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
         }
         await self._write_page(page, create=True, revision={
@@ -323,8 +357,23 @@ class SitePagesMixin:
         layout = self._read_layout(body)
         if layout:
             nxt["layout"] = layout
-        if "document" in body:
-            nxt["document"] = await self._check_document(site["id"], body["document"])
+        page_kind = self._read_page_kind(body, {"kind": page["kind"], "itemCollection": page["itemCollection"]})
+        kind_changed = page_kind["kind"] != page["kind"] or page_kind["itemCollection"] != page["itemCollection"]
+        if kind_changed and page_kind["kind"] == "item":
+            if page["id"] == site["homePageId"]:
+                raise SiteError("the home page cannot be an item page", 400, "kind", "home_page")
+            everything = await self.store.list_pages(site["id"])  # type: ignore[attr-defined]
+            if any(p["parentId"] == page["id"] for p in everything):
+                raise SiteError("a page with child pages cannot be an item page", 409, "kind", "has_children")
+            if page["kind"] != "item":
+                self._check_one_item_page(everything, page["parentId"], page["id"], "kind")
+        nxt["kind"] = page_kind["kind"]
+        nxt["itemCollection"] = page_kind["itemCollection"]
+        # A changed kind or collection checks the (possibly unchanged) document again: data-text and data-image belong to item
+        # pages, tokens to their collection
+        if "document" in body or kind_changed:
+            nxt["document"] = await self._check_document(
+                site["id"], body["document"] if "document" in body else nxt["document"], page_kind)
         seo = await self._read_seo(site["id"], body, {
             "title": page["seoTitle"], "description": page["seoDescription"], "ogImageMediaId": page["seoOgImageMediaId"],
             "canonicalUrl": page["seoCanonicalUrl"], "noindex": page["seoNoindex"]})
@@ -385,6 +434,8 @@ class SitePagesMixin:
             raise SiteError("the parent page does not exist in this site", 400, "parentId", "unknown_page")
         if parent and parent["id"] == site["homePageId"]:
             raise SiteError("the home page cannot have child pages", 400, "parentId", "home_page")
+        if parent and parent["kind"] == "item":
+            raise SiteError("an item page has no child pages", 400, "parentId", "invalid_parent")
         walker, hops = parent, 0
         while walker and hops < 100:
             if walker["id"] == page["id"]:
@@ -397,6 +448,8 @@ class SitePagesMixin:
 
         if (self._depth_of(by_id, parent) if parent else 0) + height(page) > LIMITS.MAX_DEPTH:
             raise SiteError(f"pages are at most {LIMITS.MAX_DEPTH} levels deep", 400, "parentId", "too_deep")
+        if page["kind"] == "item":
+            self._check_one_item_page(pages, parent_id, page["id"], "parentId")
         paths = self._paths_of(pages)
         parent_path = paths[parent["id"]] if parent else "/"
         self._check_slug(page["slug"], parent_id, parent_path)
@@ -429,6 +482,9 @@ class SitePagesMixin:
         pages = await self.store.list_pages(site["id"])  # type: ignore[attr-defined]
         if len(pages) >= LIMITS.MAX_PAGES_PER_SITE:
             raise SiteError(f"a site has at most {LIMITS.MAX_PAGES_PER_SITE} pages", 409, None, "too_many_pages")
+        # The copy lands under the same parent, so copying an item page is always refused (409 item_page_exists)
+        if page["kind"] == "item":
+            self._check_one_item_page(pages, page["parentId"], "", "kind")
         siblings = [p for p in pages if p["parentId"] == page["parentId"]]
         slug = await unique_slug(page["slug"], lambda s: any(p["slug"] == s for p in siblings))
         now = self.iso()  # type: ignore[attr-defined]

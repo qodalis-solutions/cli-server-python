@@ -16,7 +16,10 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Union
 
 from . import inputs as v
+from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
+
 from .bundle import canonical_json
+from .data import SiteData, SiteDataOptions, explorer_of, sources_of
 from .documents import load_catalog
 from .engine import ENGINE, default_theme, engine_version, template_document, validate_theme
 from .media_files import MediaFiles
@@ -30,12 +33,16 @@ from .store import SiteStore
 Json = dict[str, Any]
 
 ROUTING_TTL_SECONDS = 5.0
-ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable")
+ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections")
 DESIGN_FIELDS = ("name", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId",
                  "footerMenuId", "footerText", "theme")
 #: FROZEN (never rename): the prefix of the hash that identifies a visitor's address in stored submissions; a changed
 #: byte makes every stored hash unmatched.
 SITE_IP_HASH_PREFIX = "qd-site:"
+#: At most 32 characters: the column of the id is 32 wide on every database. (A collection id may be longer, which is why a
+#: data set's id is the shorter.)
+DATASET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}", re.ASCII)
+COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.ASCII)
 PREFIX_PATTERN = re.compile(r"(/[a-z0-9][a-z0-9-]{0,62}){1,3}", re.ASCII)
 HOST_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", re.ASCII)
 BUILD_PATH = re.compile(r"/[A-Za-z0-9._~/-]*", re.ASCII)
@@ -43,6 +50,9 @@ BUILD_TYPES = ("text/html", "text/css", "application/xml", "text/plain")
 BLOCK_ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}", re.ASCII)
+# JavaScript's \s (what ``String.prototype.trim`` strips)
+_JS_WS = (" \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
+          "\u202f\u205f\u3000\ufeff")
 RESERVED_FIELD_NAMES = ("website", "_page", "_block", "_consent")
 FIELD_TYPES = ("text", "email", "tel", "url", "number", "date", "textarea", "select", "checkbox")
 MAX_ACTOR_LENGTH = 200
@@ -60,6 +70,48 @@ class SiteCaller:
     can: Callable[[str], bool] = lambda permission: True
     #: The client's address, for the form rate limit (hashed before it is stored).
     ip: Optional[str] = None
+    #: The caller as the data explorer service knows them (``can_query``): data sets are written and tested only on
+    #: sources this caller may query.  ``None``: the system.
+    explorer: Any = None
+
+
+def explorer_caller(user_id: Optional[str], user_name: Optional[str], has_permission: Optional[Callable[[str], bool]],
+                    remote_address: Optional[str] = None) -> Any:
+    """The caller as the data explorer service knows them, from the signed-in account (what ``can_query`` judges)."""
+    from qodalis_server_abstractions import DataExplorerCaller
+    return DataExplorerCaller(user_id=user_id, user_name=user_name, remote_address=remote_address,
+                              has_permission=has_permission)
+
+
+def change_of(event: str) -> Json:
+    """The kind and action of a ``site:changed`` event from the name of an audit entry: ``site.<kind>.<action>`` is kind
+    ``<kind>``, action ``<action>`` (``site.page.update``: page, update); ``site.<action>`` (``site.publish``) is kind ``site``,
+    action ``<action>``.  Anything else: kind ``site``, the whole name as the action."""
+    parts = event.split(".")
+    if parts[0] != "site" or len(parts) < 2:
+        return {"kind": "site", "action": event}
+    if len(parts) == 2:
+        return {"kind": "site", "action": parts[1]}
+    return {"kind": parts[1], "action": ".".join(parts[2:])}
+
+
+def item_address(path: str) -> str:
+    """The address pattern of an item page named ``path`` in the tree: its parent's path and ``[key]`` (``/blog/post`` is
+    ``/blog/[key]``, ``/post`` is ``/[key]``)."""
+    return f"{path[:path.rfind('/')]}/[key]"
+
+
+def single_statement(query: str) -> str:
+    """A data set's query is one statement: one trailing ``;`` is cut, any other ``;`` is refused (400, field ``query``), also
+    inside a string literal (the rule is textual, so the three servers agree)."""
+    text = query.strip(_JS_WS)
+    if text.endswith(";"):
+        text = text[:-1]
+    if ";" in text:
+        raise SiteError("a data set query is one statement: no semicolons (not even inside a text)", 400, "query")
+    if not text:
+        raise SiteError("query is required", 400, "query")
+    return text
 
 
 #: The caller of code (jobs, startup): may do everything.
@@ -77,6 +129,16 @@ class SiteServiceOptions:
     cache_seconds: int = 60
     submissions_per_hour: int = 10
     keep_versions: int = 20
+    #: Setting ``dataMaxRows`` (default 1000, at most 5000): rows fetched of a collection.
+    data_max_rows: int = 1000
+    #: Setting ``dataCacheSeconds`` (default 30; 0: no cache).
+    data_cache_seconds: float = 30
+    #: The plugin services (``IQdPluginServices``): where ``site.sources:<id>`` and ``data-explorer`` are looked up, on every use.
+    services: Any = None
+    #: ``() -> [site data source]``, the sources other plugins share; default: the ones of ``services``.
+    sources: Optional[Callable[[], list]] = None
+    #: ``() -> the data explorer service or None``; default: the one of ``services``.
+    explorer: Optional[Callable[[], Any]] = None
     #: ``async (entry: dict) -> None``; entry: ``{event, username, actor, target, details, properties}``.
     audit: Optional[Callable[[dict], Awaitable[None]]] = None
     #: ``async (event, properties) -> None``, called after every change (an audited action).
@@ -99,6 +161,11 @@ class SiteServiceBase:
         self.store = options.store
         self.files = options.files
         self._now = options.now or (lambda: datetime.now(timezone.utc))
+        services = options.services
+        self.data = SiteData(SiteDataOptions(
+            store=options.store, sources=options.sources or sources_of(services), explorer=options.explorer or explorer_of(services),
+            max_rows=lambda: self.data_max_rows, cache_seconds=lambda: self.data_cache_seconds,
+            now=lambda: self._now().timestamp() * 1000, warn=self._warn))
         self._routing: Optional[tuple[float, list[Record]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
 
@@ -119,6 +186,26 @@ class SiteServiceBase:
     @property
     def cache_seconds(self) -> int:
         return self.options.cache_seconds
+
+    @property
+    def data_max_rows(self) -> int:
+        return min(LIMITS.MAX_DATA_MAX_ROWS, max(1, round(self.options.data_max_rows)))
+
+    @property
+    def data_cache_seconds(self) -> float:
+        return max(0, self.options.data_cache_seconds)
+
+    async def _data_changed(self, source: str, collection: Optional[str] = None) -> None:
+        """Own writes that change rows: drops this process's cache and tells the other copies (``site:data-changed``)."""
+        self.data.invalidate(source, collection)
+        try:
+            if self.options.publish_event:
+                result = self.options.publish_event(SITE_DATA_CHANGED_EVENT,
+                                                    {"source": source, **({"collection": collection} if collection else {})})
+                if asyncio.iscoroutine(result):
+                    await result
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"site: publishing the event failed: {err}")
 
     @asynccontextmanager
     async def locked(self, key: str):
@@ -221,7 +308,8 @@ class SiteServiceBase:
             "language": s["language"], "title": s["title"], "description": s["description"],
             "logoMediaId": s["logoMediaId"], "faviconMediaId": s["faviconMediaId"], "headerMenuId": s["headerMenuId"],
             "footerMenuId": s["footerMenuId"], "footerText": s["footerText"], "indexable": s["indexable"],
-            "theme": s["theme"], "homePageId": s["homePageId"], "activeVersionId": s["activeVersionId"],
+            "theme": s["theme"], "homePageId": s["homePageId"], "dataCollections": s["dataCollections"],
+            "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
         }
@@ -295,6 +383,18 @@ class SiteServiceBase:
             raise SiteError("the theme is not valid", 400, "theme", "invalid_theme", {"errors": errors})
         return body["theme"]
 
+    def _read_data_collections(self, body: Json) -> Optional[list[str]]:
+        """``dataCollections``: a list of ``<source>/<collection>`` (at most 100, no repeats); what the sources offer is not
+        checked here, a source may load later."""
+        if "dataCollections" not in body:
+            return None
+        value = body["dataCollections"]
+        if (not isinstance(value, list) or len(value) > LIMITS.MAX_DATA_COLLECTIONS
+                or any(not isinstance(x, str) or not COLLECTION_ID.fullmatch(x) for x in value)):
+            raise SiteError(f"dataCollections must be a list of at most {LIMITS.MAX_DATA_COLLECTIONS} collections like content/articles",
+                            400, "dataCollections")
+        return list(dict.fromkeys(value))
+
     async def create_site(self, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
@@ -317,14 +417,14 @@ class SiteServiceBase:
                 "id": home_id, "siteId": site_id, "parentId": "", "slug": "", "title": name, "position": 0,
                 "layout": "default", "document": template_document("blank"), "seoTitle": "", "seoDescription": "",
                 "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
-                "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
+                "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
                 "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
             }
             site = {
                 "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
                 "language": language, "title": title, "description": description, "logoMediaId": None,
                 "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
-                "indexable": indexable, "theme": theme, "homePageId": home_id, "activeVersionId": None, "revision": 1,
+                "indexable": indexable, "theme": theme, "homePageId": home_id, "dataCollections": [], "activeVersionId": None, "revision": 1,
                 "createdAt": now, "updatedAt": now,
             }
             await self.store.save_site(site, create=True)
@@ -359,6 +459,7 @@ class SiteServiceBase:
         set_("footerText", v.text(body, "footerText", 2000, keep_whitespace=True))
         set_("indexable", v.boolean(body, "indexable"))
         set_("theme", self._read_theme(body))
+        set_("dataCollections", self._read_data_collections(body))
         for key in ("logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId"):
             if key not in body:
                 continue
