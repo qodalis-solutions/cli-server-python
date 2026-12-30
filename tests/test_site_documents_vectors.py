@@ -23,7 +23,7 @@ def canonical(value):
 
 
 def test_vector_files_are_not_empty():
-    assert len(VALIDATION) >= 273
+    assert len(VALIDATION) >= 465
     assert len(NORMALIZE) > 0
 
 
@@ -53,7 +53,7 @@ def test_document_that_is_not_a_dict():
     for value in (None, [], "x", 1, True):
         assert pairs(validate_document(value, load_catalog())) == [("", "invalid_document")]
     assert normalize_document(None) is None
-    assert normalize_document([1, "a\x00b"]) == [1, "ab"]
+    assert normalize_document([1, "a\x00b"]) == [1, "a\x00b"]  # like the engine: only an object is normalized
 
 
 def test_bool_is_not_a_version():
@@ -93,6 +93,7 @@ def test_very_deep_nesting_stops_at_too_deep_without_recursion_error():
     # 5001 nested blocks: over the block count, refused before any block is checked
     assert pairs(validate_document(doc)) == [("blocks", "too_many_blocks")]
     assert normalize_document(doc)["blocks"][0]["id"] == "c4999"
+    assert normalize_document(doc)["blocks"][0]["id"] == "c4999"
 
     # deep but few blocks is impossible; deep values inside an unknown setting are ignored by the validator
     deep = []
@@ -103,10 +104,10 @@ def test_very_deep_nesting_stops_at_too_deep_without_recursion_error():
     assert normalize_document({"version": 1, "blocks": [block]})["blocks"][0]["settings"]["x"] is not deep
 
     # nesting beyond the limit with a handful of blocks stops at too_deep
-    chain = {"id": "d4", "type": "richText", "settings": {}}
-    for i in (3, 2, 1):
+    chain = {"id": "d7", "type": "richText", "settings": {}}
+    for i in (6, 5, 4, 3, 2, 1):
         chain = {"id": f"d{i}", "type": "columns", "settings": {}, "children": [chain]}
-    assert ("blocks[0].children[0].children[0].children", "too_deep") in pairs(
+    assert ("blocks[0]" + ".children[0]" * 5 + ".children", "too_deep") in pairs(
         validate_document({"version": 1, "blocks": [chain]}))
 
 
@@ -119,8 +120,8 @@ def test_trailing_newline_is_not_a_valid_id_anchor_or_url():
     assert not documents._is_valid_address("/x\n")
 
 
-def test_load_catalog_has_the_21_blocks():
-    assert len(load_catalog()["blocks"]) == 21
+def test_load_catalog_has_the_38_blocks():
+    assert len(load_catalog()["blocks"]) == 38
 
 
 def test_page_context_and_collection_refs():

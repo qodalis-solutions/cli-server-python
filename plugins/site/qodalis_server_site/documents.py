@@ -1,8 +1,9 @@
 """Page documents of the site builder: normalization and validation.
 
-A re-implementation of ``normalizeDocument`` and ``validateDocument`` of ``@qodalis/site-engine`` (see its README,
-"Validation rules"), proven by the engine's vectors. Servers normalize a document, validate the result and store the
-normalized form.
+A re-implementation of ``normalizeDocument``, ``validateDocument``, ``validateChrome`` and ``validateParts`` of
+``@qodalis/site-engine`` (see its README, "Validation rules", "Normalization", "Parts" and "Portability rules for
+ports"), proven by the engine's vectors. Servers normalize a document, validate the result and store the normalized
+form.
 """
 
 from __future__ import annotations
@@ -14,12 +15,26 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any, Optional
 
-MAX_BLOCKS = 300
-MAX_DEPTH = 3
-MAX_BYTES = 512 * 1024
+MAX_BLOCKS = 500
+MAX_DEPTH = 6
+MAX_SHARED_BLOCKS = 20
+MAX_DOCUMENT_BYTES = 512 * 1024
+MAX_BYTES = MAX_DOCUMENT_BYTES
+MAX_REF_LENGTH = 64
+# The render budgets of a page (the engine's catalogue constants; the renderer and the publish step use them).
+MAX_RENDERED_BLOCKS = 2000
+MAX_PAGE_BYTES = 2 * 1024 * 1024
+MAX_TABLE_ROWS = 100
+MAX_TABLE_COLUMNS = 12
+MAX_URL_LENGTH = 2000
 
 _FORBIDDEN_KEYS = frozenset(("__proto__", "constructor", "prototype"))
 _ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
+_PART_ID = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
+_PALETTE_REF = re.compile(r"palette:[a-z0-9-]{1,32}", re.ASCII)
+_PART_KINDS = ("header", "footer", "shared")
+_BREAKPOINTS = ("base", "tablet", "mobile")
+_HERO_LAYOUT_TO_VARIANT = {"centered": "centered", "split": "image-right", "image-background": "image-behind"}
 _ANCHOR = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
 _HIDE_ON = ("mobile", "tablet", "desktop")
 _URL_SCHEMES = ("http://", "https://", "mailto:", "tel:")
@@ -66,11 +81,12 @@ def _sanitize(value: Any) -> Any:
     while stack:
         src, dst = stack.pop()
         if isinstance(src, dict):
-            for key, item in src.items():
-                key = _strip_nul(key) if isinstance(key, str) else key
+            # the raw keys sorted by code point: of keys that become equal the last one wins, whatever the input's order
+            for raw in sorted(src):
+                key = _strip_nul(raw) if isinstance(raw, str) else raw
                 if key in _FORBIDDEN_KEYS:
                     continue
-                dst[key] = _copy_child(item, stack)
+                dst[key] = _copy_child(src[raw], stack)
         else:
             for item in src:
                 dst.append(_copy_child(item, stack))
@@ -106,13 +122,78 @@ def _filter_fields(value: Any, fields: list) -> Any:
     return kept
 
 
+def _is_empty_value(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and value == "")
+
+
+def hide_on_to_style(hide_on: Any) -> Optional[dict]:
+    """``hideOn`` as a ``style`` (desktop is ``base.hidden``; tablet and mobile override it when they differ from the
+    width above); None when ``hideOn`` is not a list of the three names."""
+    if not isinstance(hide_on, list) or not all(isinstance(v, str) and v in _HIDE_ON for v in hide_on):
+        return None
+    d, t, m = "desktop" in hide_on, "tablet" in hide_on, "mobile" in hide_on
+    out: dict = {}
+    if d:
+        out["base"] = {"hidden": True}
+    if t != d:
+        out["tablet"] = {"hidden": t}
+    if m != t:
+        out["mobile"] = {"hidden": m}
+    return out
+
+
+def _move_hide_on(node: dict) -> None:
+    if "hideOn" not in node:
+        return
+    legacy = hide_on_to_style(node["hideOn"])
+    if legacy is None:
+        return
+    if not legacy:
+        del node["hideOn"]
+        return
+    style = node.get("style") if "style" in node else None
+    if "style" in node and not isinstance(style, dict):
+        return  # the hideOn stays for the validator
+    del node["hideOn"]
+    style = dict(style) if isinstance(style, dict) else {}
+    for bp in _BREAKPOINTS:
+        hidden = legacy.get(bp)
+        if hidden is None:
+            continue
+        existing = style.get(bp)
+        if bp in style and not isinstance(existing, dict):
+            continue
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        if "hidden" not in merged:
+            merged["hidden"] = hidden["hidden"]
+        style[bp] = merged
+    node["style"] = style
+
+
+def _move_hero_layout(node: dict) -> None:
+    settings = node.get("settings")
+    if node.get("type") != "hero" or not isinstance(settings, dict):
+        return
+    layout = settings.get("layout")
+    if not isinstance(layout, str) or layout not in _HERO_LAYOUT_TO_VARIANT:
+        return
+    if not _is_empty_value(settings.get("variant")):
+        return
+    del settings["layout"]
+    settings["variant"] = _HERO_LAYOUT_TO_VARIANT[layout]
+
+
 def normalize_document(doc: Any, catalog: Optional[dict] = None) -> Any:
-    """A copy of ``doc`` without settings keys the catalogue does not define (also inside list rows), without NUL
-    characters and without the keys ``__proto__``, ``constructor`` and ``prototype``. Nothing else changes: invalid
-    values stay for the validator. The input is not modified."""
+    """A copy of ``doc`` that is the normal form the validator and the renderer work on: NUL characters removed from
+    strings and keys, the keys ``__proto__``, ``constructor`` and ``prototype`` never copied (of keys that become equal
+    the last one in code point order wins, so the result does not depend on key order), the settings of every block of
+    a catalogue type reduced to the keys the catalogue defines (also inside list rows), ``hideOn`` moved into ``style``
+    and a hero's ``layout`` moved into ``variant``. Invalid values stay for the validator. The input is not modified."""
     definitions = _definitions(catalog if catalog is not None else load_catalog())
+    if not isinstance(doc, dict):
+        return doc
     result = _sanitize(doc)
-    if not isinstance(result, dict) or not isinstance(result.get("blocks"), list):
+    if not isinstance(result.get("blocks"), list):
         return result
 
     stack = list(result["blocks"])
@@ -123,6 +204,8 @@ def normalize_document(doc: Any, catalog: Optional[dict] = None) -> Any:
         definition = definitions.get(block.get("type")) if isinstance(block.get("type"), str) else None
         if definition is not None and isinstance(block.get("settings"), dict):
             block["settings"] = _filter_fields(block["settings"], definition.get("fields", []))
+        _move_hide_on(block)
+        _move_hero_layout(block)
         children = block.get("children")
         if isinstance(children, list):
             stack.extend(children)
@@ -208,6 +291,47 @@ def _count_blocks(blocks: list, limit: int) -> int:
     return count
 
 
+def _count_blocks_of_type(blocks: list, block_type: str) -> int:
+    count = 0
+    stack = [blocks]
+    while stack:
+        for entry in stack.pop():
+            if isinstance(entry, dict):
+                if entry.get("type") == block_type:
+                    count += 1
+                if isinstance(entry.get("children"), list):
+                    stack.append(entry["children"])
+    return count
+
+
+def _cell_count(line: str) -> int:
+    start, end = 0, len(line)
+    while start < end and line[start] in " \t":
+        start += 1
+    while end > start and line[end - 1] in " \t":
+        end -= 1
+    pipes = 0
+    i = start
+    while i < end:
+        if line[i] == "\\":
+            i += 1
+        elif line[i] == "|":
+            pipes += 1
+        i += 1
+    if start < end and line[start] == "|":
+        pipes -= 1
+    if end - 1 > start and line[end - 1] == "|" and line[end - 2] != "\\":
+        pipes -= 1
+    return max(1, pipes + 1)
+
+
+def table_too_big(body: str) -> bool:
+    """A Markdown table of more than 100 rows (lines with a ``|`` besides the header and the delimiter) or 12 columns."""
+    lines = [line for line in body.split("\n") if "|" in line]
+    columns = max((_cell_count(line) for line in lines), default=0)
+    return max(0, len(lines) - 2) > MAX_TABLE_ROWS or columns > MAX_TABLE_COLUMNS
+
+
 _COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.ASCII)
 _FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}", re.ASCII)
 
@@ -228,6 +352,10 @@ class _Validator:
         self.ids: set = set()
         self.anchors: set = set()
         self.media_ids = self.form_ids = self.page_ids = None
+        self.menu_ids: Optional[set] = None
+        self.palette_ids: Optional[set] = None
+        self.parts: Optional[dict] = None
+        self.styles = (catalog.get("styles") or load_catalog().get("styles") or {}).get("keys", {})
         self.collections: Optional[dict] = None
         self.item_pages: Optional[dict] = None
         if refs is not None:
@@ -238,6 +366,10 @@ class _Validator:
             self.media_ids = _ref_set(refs, "mediaIds")
             self.form_ids = _ref_set(refs, "formIds")
             self.page_ids = _ref_set(refs, "pageIds")
+            self.menu_ids = None if refs.get("menuIds") is None else _ref_set(refs, "menuIds")
+            self.palette_ids = None if refs.get("paletteIds") is None else _ref_set(refs, "paletteIds")
+            parts = refs.get("parts")
+            self.parts = parts if isinstance(parts, dict) else None
         self.page: dict = page if isinstance(page, dict) else {}
         self.block_id: Optional[str] = None
         self.definition: Optional[dict] = None
@@ -282,13 +414,13 @@ class _Validator:
             return
 
         block_id = block.get("id")
-        if isinstance(block_id, str) and _ID.fullmatch(block_id):
+        if isinstance(block_id, str) and _ID.fullmatch(block_id) and not block_id.startswith("builtin-"):
             self.block_id = block_id
             if block_id in self.ids:
                 self.error(f"{path}.id", "duplicate_id", "The id is used by another block")
             self.ids.add(block_id)
         else:
-            self.error(f"{path}.id", "invalid_id", "The id must be 1 to 32 letters, digits, '_' or '-'")
+            self.error(f"{path}.id", "invalid_id", "A block id has 1 to 32 characters of A-Z, a-z, 0-9, _ and -, and does not start with \"builtin-\".")
 
         block_type = block.get("type")
         definition = self.definitions.get(block_type) if isinstance(block_type, str) else None
@@ -298,6 +430,10 @@ class _Validator:
 
         if definition.get("itemPageOnly") and self.page.get("kind") != "item":
             self.error(f"{path}.type", "item_block_outside_item_page", f"A {block_type} block belongs on an item page")
+
+        if block_type == "shared" and self.page.get("part"):
+            self.error(f"{path}.type", "shared_in_part",
+                       "A shared block cannot be placed in a header, a footer or a shared part.")
 
         if parent is not None:
             allowed = parent.get("allowedChildren")
@@ -312,6 +448,10 @@ class _Validator:
                 for k, entry in enumerate(hide_on):
                     if not isinstance(entry, str) or entry not in _HIDE_ON:
                         self.error(f"{path}.hideOn[{k}]", "invalid_option", "Use mobile, tablet or desktop")
+
+        style = block.get("style")
+        if style is not None:
+            self.check_style(style, f"{path}.style", definition)
 
         settings = block.get("settings")
         if not isinstance(settings, dict):
@@ -333,12 +473,66 @@ class _Validator:
             return
         elif not definition.get("container"):
             self.error(f"{path}.children", "not_container", f"A {block_type} cannot have children")
-        elif depth >= MAX_DEPTH:
-            self.error(f"{path}.children", "too_deep", f"Blocks can be nested {MAX_DEPTH} levels deep")
+        elif depth + 1 > MAX_DEPTH:
+            self.error(f"{path}.children", "too_deep", "Blocks can be nested six levels deep.")
         else:
             for k, child in enumerate(children):
                 self.block(child, f"{path}.children[{k}]", depth + 1, definition)
                 self.block_id = None
+
+    def style_value_ok(self, key: str, value: Any) -> bool:
+        spec = self.styles.get(key)
+        if spec is None:
+            return False
+        kind = spec.get("kind")
+        if kind == "enum":
+            return isinstance(value, str) and value in spec["values"]
+        if kind == "color":
+            return isinstance(value, str) and (value in spec["values"] or _PALETTE_REF.fullmatch(value) is not None)
+        if kind == "media":
+            return isinstance(value, str) and value != "" and len(value) <= MAX_REF_LENGTH
+        if kind == "boolean":
+            return isinstance(value, bool)
+        return False
+
+    def check_style(self, style: Any, path: str, definition: dict) -> None:
+        """``style``: ``base``, ``tablet`` and ``mobile`` sets (any other key: ``unknown_style``), each with the style keys
+        the block takes (``unknown_style`` for any other) and a value of the key (``invalid_style``; ``backgroundImage``
+        only in ``base``; unknown media id: ``unknown_media``). Fixed order: the breakpoints, then other keys sorted by
+        code point, and inside a set the keys sorted by code point."""
+        if not isinstance(style, dict):
+            self.error(path, "invalid_type", "The style must be an object.")
+            return
+        allowed = definition.get("styles") or []
+        known = [bp for bp in _BREAKPOINTS if bp in style]
+        others = sorted(k for k in style if k not in _BREAKPOINTS)
+        for bp in known + others:
+            if bp not in _BREAKPOINTS:
+                self.error(f"{path}.{bp}", "unknown_style", "A style has base, tablet and mobile.")
+                continue
+            style_set = style[bp]
+            if style_set is None:
+                continue
+            if not isinstance(style_set, dict):
+                self.error(f"{path}.{bp}", "invalid_type", "A style set must be an object.")
+                continue
+            for key in sorted(style_set):
+                p = f"{path}.{bp}.{key}"
+                value = style_set[key]
+                if key not in self.styles or key not in allowed:
+                    self.error(p, "unknown_style", f"{definition.get('title', definition['type'])} has no style \"{key}\".")
+                elif _is_empty(value):
+                    continue
+                elif not self.style_value_ok(key, value):
+                    self.error(p, "invalid_style", f"Not a value of \"{key}\".")
+                elif key == "backgroundImage":
+                    if bp != "base":
+                        self.error(p, "invalid_style", "A background image is set for every width, not for tablet or mobile.")
+                    elif self.media_ids is not None and value not in self.media_ids:
+                        self.error(p, "unknown_media", "The background image does not exist.")
+                elif isinstance(value, str) and value.startswith("palette:") and self.palette_ids is not None \
+                        and value[8:] not in self.palette_ids:
+                    self.error(p, "invalid_style", "The theme has no palette colour with that id.")
 
     def check_data_list(self, settings: dict, path: str) -> None:
         if settings.get("paged") is True:
@@ -389,16 +583,16 @@ class _Validator:
                 self.error(path, "required", f"{field.get('label', field['name'])} is required.")
             return
 
-        if kind == "string":
-            if not isinstance(value, str) or "\n" in value or "\r" in value:
-                self.error(path, "invalid_type", "Expected a single line of text")
-            elif len(value) > field.get("maxLength", _DEFAULT_MAX_LENGTH["string"]):
-                self.error(path, "too_long", "The text is too long")
-        elif kind in ("text", "markdown"):
+        if kind in ("string", "text", "markdown"):
             if not isinstance(value, str):
                 self.error(path, "invalid_type", "Expected text")
+            elif kind == "string" and ("\n" in value or "\r" in value):
+                self.error(path, "invalid_type", "Expected a single line of text")
             elif len(value) > field.get("maxLength", _DEFAULT_MAX_LENGTH[kind]):
                 self.error(path, "too_long", "The text is too long")
+            elif field.get("table") and table_too_big(value):
+                self.error(path, "too_many_items",
+                           f"At most {MAX_TABLE_ROWS} rows and {MAX_TABLE_COLUMNS} columns.")
         elif kind == "anchor":
             self.anchor(value, path)
         elif kind == "number":
@@ -418,6 +612,10 @@ class _Validator:
                 self.error(path, "invalid_option", "Not one of the options")
         elif kind in ("media", "form"):
             self.reference(value, path, kind)
+        elif kind == "menu":
+            self.menu(value, path)
+        elif kind == "part":
+            self.part(value, path)
         elif kind == "collection":
             self.collection(value, path)
         elif kind == "datafield":
@@ -426,6 +624,27 @@ class _Validator:
             self.link(value, path)
         elif kind == "list":
             self.list(value, field, path)
+
+    def menu(self, value: Any, path: str) -> None:
+        if not isinstance(value, str):
+            self.error(path, "invalid_type", "Expected an id")
+        elif len(value) > MAX_REF_LENGTH:
+            self.error(path, "too_long", "Not a valid id")
+        elif self.menu_ids is not None and value not in self.menu_ids:
+            self.error(path, "unknown_menu", "The menu does not exist.")
+
+    def part(self, value: Any, path: str) -> None:
+        if not isinstance(value, str):
+            self.error(path, "invalid_type", "Expected an id")
+        elif len(value) > MAX_REF_LENGTH:
+            self.error(path, "too_long", "Not a valid id")
+        elif self.parts is not None:
+            if value not in self.parts:
+                self.error(path, "unknown_part", "The part does not exist.")
+            else:
+                info = self.parts[value]
+                if not isinstance(info, dict) or info.get("kind") != "shared":
+                    self.error(path, "wrong_part_kind", "That is not a shared part.")
 
     def collection(self, value: Any, path: str) -> None:
         if not isinstance(value, str):
@@ -465,7 +684,7 @@ class _Validator:
     def reference(self, value: Any, path: str, kind: str) -> None:
         if not isinstance(value, str):
             self.error(path, "invalid_type", "Expected an id")
-        elif len(value) > 64:
+        elif len(value) > MAX_REF_LENGTH:
             self.error(path, "too_long", "The id is too long")
         else:
             known, code = (self.media_ids, "unknown_media") if kind == "media" else (self.form_ids, "unknown_form")
@@ -487,7 +706,7 @@ class _Validator:
             url = value.get("url")
             if not isinstance(url, str) or not _is_valid_address(url):
                 self.error(f"{path}.url", "invalid_link", "Not a valid address")
-            elif len(url) > 2000:
+            elif len(url) > MAX_URL_LENGTH:
                 self.error(f"{path}.url", "too_long", "The address is too long")
         else:
             self.error(f"{path}.type", "invalid_type", "The link type must be page or url")
@@ -507,7 +726,7 @@ class _Validator:
                 self.field(row.get(item_field["name"]), item_field, f"{path}[{i}].{item_field['name']}")
 
 
-_REF_KEYS = ("mediaIds", "formIds", "pageIds", "collections", "itemPages")
+_REF_KEYS = ("mediaIds", "formIds", "pageIds", "menuIds", "parts", "paletteIds", "collections", "itemPages")
 
 
 def _as_refs(refs: Any) -> Optional[dict]:
@@ -526,8 +745,12 @@ def validate_document(
     ``mediaIds``, ``formIds``, ``pageIds`` (any iterable of ids; ``unknown_media``, ``unknown_form``, ``unknown_page``),
     ``collections`` (``{"<source>/<collection>": {"keyField": str|None, "fields": [{"name", "type", "label"?}]}}``;
     ``unknown_collection``, ``unknown_field``, ``not_an_item_collection``) and ``itemPages`` (``{pageId: collectionId}``,
-    the item pages of the site; for the ``not_an_item_collection`` check of a list's item page). ``page`` is the page
-    that holds the document (``{"kind": "page"|"item", "itemCollection": str|None}``, absent: an ordinary page); its
+    the item pages of the site; for the ``not_an_item_collection`` check of a list's item page), ``menuIds`` (iterable;
+    ``unknown_menu`` at a ``menu`` field; absent or None: not checked), ``parts`` (``{partId: {"kind": "header"|"footer"|
+    "shared"}}``; ``unknown_part`` / ``wrong_part_kind`` at a ``part`` field; absent: not checked) and ``paletteIds``
+    (iterable; a ``palette:<id>`` style value not in it is ``invalid_style``; absent: not checked). ``page`` is the page
+    that holds the document (``{"kind": "page"|"item", "itemCollection": str|None, "part": "header"|"footer"|"shared"}``,
+    absent: an ordinary page; ``part`` set: the document is a part's, so a ``shared`` block is ``shared_in_part``); its
     own errors (path ``kind`` or ``itemCollection``) come first."""
     validator = _Validator(catalog if catalog is not None else load_catalog(), _as_refs(refs), page)
     if page:
@@ -543,12 +766,75 @@ def validate_document(
         validator.error("blocks", "invalid_document", "blocks must be a list")
         return validator.errors
     if _json_size(doc, MAX_BYTES) > MAX_BYTES:
-        validator.error("", "too_long", "The document is over 512 KB")
+        validator.error("", "too_long", "The document is larger than 512 KB.")
         return validator.errors
     if _count_blocks(blocks, MAX_BLOCKS) > MAX_BLOCKS:
         validator.error("blocks", "too_many_blocks", f"A page holds at most {MAX_BLOCKS} blocks")
         return validator.errors
+    if _count_blocks_of_type(blocks, "shared") > MAX_SHARED_BLOCKS:
+        validator.error("blocks", "too_many_shared", f"A document has at most {MAX_SHARED_BLOCKS} shared blocks.")
 
     for i, block in enumerate(blocks):
         validator.block(block, f"blocks[{i}]", 1, None)
     return validator.errors
+
+
+def validate_chrome(chrome: Any, parts: Optional[dict] = None, site: bool = False) -> list:
+    """The ``header`` and ``footer`` of a page (``default`` and ``none`` allowed) or, with ``site=True``, of the site
+    (absent: the built-in one, or the id of a part). ``parts`` is ``{partId: {"kind": ...}}`` (absent: only the form is
+    checked). Errors at ``header`` or ``footer``, header first: not text ``invalid_type``, over 64 code points
+    ``too_long``, not a part ``unknown_part``, a part of another kind ``wrong_part_kind``. None and ``''`` are absent."""
+    errors: list = []
+    value = chrome if isinstance(chrome, dict) else {}
+    for kind in ("header", "footer"):
+        item = value.get(kind)
+        if _is_empty(item):
+            continue
+        if not isinstance(item, str):
+            errors.append({"path": kind, "code": "invalid_type", "message": f"The {kind} must be text."})
+        elif not site and item in ("default", "none"):
+            continue
+        elif len(item) > MAX_REF_LENGTH:
+            errors.append({"path": kind, "code": "too_long", "message": f"The {kind} is not a valid id."})
+        elif isinstance(parts, dict):
+            if item not in parts:
+                errors.append({"path": kind, "code": "unknown_part", "message": f"The {kind} does not exist."})
+            elif not isinstance(parts[item], dict) or parts[item].get("kind") != kind:
+                errors.append({"path": kind, "code": "wrong_part_kind", "message": f"That part is not a {kind}."})
+    return errors
+
+
+def validate_parts(parts: Any) -> list:
+    """The list of parts of a site: not a list ``invalid_type`` at ``parts``; per entry at ``parts[i]``: not an object
+    ``invalid_type``; ``id`` missing ``required``, not text ``invalid_type``, outside ``[A-Za-z0-9_-]{1,64}``
+    ``invalid_id``, used before ``duplicate_id``; ``kind`` missing ``required``, not header, footer or shared
+    ``invalid_option``. None is no list at all (valid)."""
+    errors: list = []
+    if parts is None:
+        return errors
+    if not isinstance(parts, list):
+        return [{"path": "parts", "code": "invalid_type", "message": "The parts must be a list."}]
+    seen: set = set()
+    for i, part in enumerate(parts):
+        base = f"parts[{i}]"
+        if not isinstance(part, dict):
+            errors.append({"path": base, "code": "invalid_type", "message": "A part must be an object."})
+            continue
+        part_id, kind = part.get("id"), part.get("kind")
+        if _is_empty(part_id):
+            errors.append({"path": f"{base}.id", "code": "required", "message": "id is required."})
+        elif not isinstance(part_id, str):
+            errors.append({"path": f"{base}.id", "code": "invalid_type", "message": "id must be text."})
+        elif not _PART_ID.fullmatch(part_id):
+            errors.append({"path": f"{base}.id", "code": "invalid_id",
+                           "message": "An id has 1 to 64 characters of a-z, A-Z, 0-9, _ and -."})
+        elif part_id in seen:
+            errors.append({"path": f"{base}.id", "code": "duplicate_id", "message": f"The id \"{part_id}\" is used twice."})
+        else:
+            seen.add(part_id)
+        if _is_empty(kind):
+            errors.append({"path": f"{base}.kind", "code": "required", "message": "kind is required."})
+        elif not isinstance(kind, str) or kind not in _PART_KINDS:
+            errors.append({"path": f"{base}.kind", "code": "invalid_option",
+                           "message": "A part is a header, a footer or a shared part."})
+    return errors
