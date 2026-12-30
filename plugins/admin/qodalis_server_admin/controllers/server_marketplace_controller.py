@@ -18,11 +18,16 @@ installing, updating and removing ``plugins:install``.  Every change takes effec
 - ``PUT /installed/{name}`` ``{ version?, force? }`` — 202 (200 with ``changed: false`` when it already is that
   version); 409 ``breaks-dependents`` with the plan unless ``force``
 - ``DELETE /installed/{name}?force=true`` — 202, the removed plugin; 409 ``has-dependents`` with them unless ``force``
+- ``GET /installed/{name}/setup`` — the setup wizard's plan and state (``plugins:install``); 404 ``no-setup`` for a plugin without setup
+- ``PUT /installed/{name}/setup`` ``{ values?, grants?, finish? }`` — saves the answers and grants of a step; ``finish`` marks it done
+  (400 ``setup-incomplete`` with the top-level ``missing`` keys while a required setting has no value); 400 with ``errors`` per key;
+  409 ``needs-load`` / ``vault-read-only``
+- ``POST /installed/{name}/setup/skip`` — marks the wizard skipped
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -30,11 +35,14 @@ from fastapi.responses import JSONResponse
 from qodalis_server_abstractions.config import has_qd_permission
 
 from ..services.console_marketplace import ConsoleMarketplaceActor, ConsoleMarketplaceError
+from ..services.plugin_setup_service import PluginSetupCaller, PluginSetupService
 from ..services.server_plugin_marketplace import PLUGINS_INSTALL_PERMISSION, ServerPluginMarketplace
 from .console_marketplace_controller import _body, _caller, _error, _int_param, _json
 
 
-def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_dependency: Any) -> APIRouter:
+def create_server_marketplace_router(
+    marketplace: ServerPluginMarketplace, auth_dependency: Any, setup: Optional[PluginSetupService] = None,
+) -> APIRouter:
     """The server marketplace routes, to be included at ``/server/marketplace`` below the API prefix."""
     router = APIRouter()
 
@@ -43,6 +51,15 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
         if not has_qd_permission(permissions, PLUGINS_INSTALL_PERMISSION):
             return _json({"error": f"forbidden: missing permission {PLUGINS_INSTALL_PERMISSION}"}, 403)
         return actor
+
+    def setup_caller(request: Request, user: Any) -> PluginSetupCaller | JSONResponse:
+        actor, permissions = _caller(request, user)
+        if not has_qd_permission(permissions, PLUGINS_INSTALL_PERMISSION):
+            return _json({"error": f"forbidden: missing permission {PLUGINS_INSTALL_PERMISSION}"}, 403)
+        return PluginSetupCaller(
+            user_name=actor.user_name, user_id=actor.user_id, anonymous=actor.anonymous, permissions=list(permissions),
+            language=request.headers.get("accept-language"),
+        )
 
     @router.get("")
     @router.get("/")
@@ -103,6 +120,38 @@ def create_server_marketplace_router(marketplace: ServerPluginMarketplace, auth_
             ), 202)
         except Exception as exc:  # noqa: BLE001
             return _error(exc)
+
+    # The setup wizard of an installed plugin (``name`` may hold a ``/``); before the routes that take the whole path as the name
+    if setup is not None:
+        @router.get("/installed/{name:path}/setup")
+        async def setup_view(name: str, request: Request, user: Any = Depends(auth_dependency)) -> JSONResponse:
+            caller = setup_caller(request, user)
+            if isinstance(caller, JSONResponse):
+                return caller
+            try:
+                return _json(await setup.view(name, caller))
+            except Exception as exc:  # noqa: BLE001
+                return _error(exc)
+
+        @router.put("/installed/{name:path}/setup")
+        async def setup_save(name: str, request: Request, user: Any = Depends(auth_dependency)) -> JSONResponse:
+            caller = setup_caller(request, user)
+            if isinstance(caller, JSONResponse):
+                return caller
+            try:
+                return _json(await setup.save(name, await _body(request), caller))
+            except Exception as exc:  # noqa: BLE001
+                return _error(exc)
+
+        @router.post("/installed/{name:path}/setup/skip")
+        async def setup_skip(name: str, request: Request, user: Any = Depends(auth_dependency)) -> JSONResponse:
+            caller = setup_caller(request, user)
+            if isinstance(caller, JSONResponse):
+                return caller
+            try:
+                return _json(await setup.skip(name, caller))
+            except Exception as exc:  # noqa: BLE001
+                return _error(exc)
 
     @router.put("/installed/{name:path}")
     async def update(name: str, request: Request, user: Any = Depends(auth_dependency)) -> JSONResponse:

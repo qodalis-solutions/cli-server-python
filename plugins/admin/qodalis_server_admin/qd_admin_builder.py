@@ -40,6 +40,7 @@ from .services.console_marketplace import (
     ConsoleMarketplaceOptions,
     resolve_console_plugins_dir,
 )
+from .services.plugin_setup_service import PluginSetupDeps, PluginSetupService
 from .services.server_plugin_marketplace import (
     DEFAULT_PYPI_URL,
     PLUGINS_INSTALL_PERMISSION,
@@ -587,11 +588,20 @@ class QdAdminBuilder:
                 publish=publish_server,
                 anonymous_allowed=anonymous_admin_allowed,
                 folder_hint=server_folder_hint,
+                secrets=lambda: getattr(deps.builder, "secrets", None),
+            ))
+            # The setup wizard of an installed plugin: its settings, vault, connections and the users plugin's groups, read when asked (they start after this plugin)
+            setup_service = PluginSetupService(PluginSetupDeps(
+                marketplace=server_marketplace,
+                config=lambda: getattr(deps.builder, "config", None),
+                secrets=lambda: getattr(deps.builder, "secrets", None),
+                connections=lambda: getattr(deps.builder, "connections", None),
+                users=lambda: (lambda services: services.get("users") if services is not None else None)(getattr(deps.builder, "plugin_services", None)),
             ))
             server_plugins.upgrade_install = lambda name: server_marketplace.install_plugin(name, None, ConsoleMarketplaceActor(user_name="upgrade"))
             server_plugins.upgrade_uninstall = lambda package: uninstall_from(server_plugins.dir, package)
             router.include_router(
-                create_server_marketplace_router(server_marketplace, auth_dep), prefix="/server/marketplace",
+                create_server_marketplace_router(server_marketplace, auth_dep, setup_service), prefix="/server/marketplace",
             )
 
         # Updates: the marketplace's newer versions and the server package's, checked every 6 hours and on demand

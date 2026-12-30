@@ -45,6 +45,11 @@ from qodalis_server_abstractions.plugin_entry import (
     QD_SERVER_PLUGIN_ENTRY_GROUP,
     QD_SERVER_PLUGIN_KIND,
 )
+from qodalis_server_abstractions.plugin_setup import (
+    parse_plugin_setup_manifest,
+    plugin_setup_plan,
+    qd_plugin_setup_secret_prefix,
+)
 from qodalis_server_abstractions.plugin_dependencies import (
     normalize_plugin_dependencies,
     plugin_dependency_entries,
@@ -53,6 +58,7 @@ from qodalis_server_abstractions.plugin_dependencies import (
     satisfies_plugin_version_range,
 )
 
+from .plugin_manifest import manifest_of_distribution, manifest_of_wheel
 from .store_list_cache import StoreListCache
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
 from .console_marketplace import (
@@ -174,6 +180,8 @@ class ServerPluginMarketplaceDeps:
     anonymous_allowed: Callable[[], bool] = lambda: False
     #: What to do when the plugins folder cannot be written (default: set ``data_dir`` or ``QD_DATA_DIR``).
     folder_hint: Optional[str] = None
+    #: The unscoped vault: the typed secret answers of the setup wizard of a removed plugin are deleted with it.
+    secrets: Callable[[], Any] = lambda: None
 
 
 def is_valid_server_plugin_name(name: Any) -> bool:
@@ -373,6 +381,8 @@ class WheelInfo:
     summary: Optional[str]
     requires: list[str]
     entry_points: list[str]
+    #: The manifest the package ships (``<import package>/qodalis.json``), ``None`` when it has none or it is unusable.
+    manifest: Optional[dict[str, Any]] = None
 
 
 def read_wheel(data: bytes) -> WheelInfo:
@@ -390,6 +400,7 @@ def read_wheel(data: bytes) -> WheelInfo:
             raise ConsoleMarketplaceError(502, "invalid wheel: a path outside the package")
     message = Parser().parsestr(archive.read(meta).decode("utf-8", "replace"))
     entries: list[str] = []
+    values: list[str] = []
     ep_path = meta.rsplit("/", 1)[0] + "/entry_points.txt"
     if ep_path in names:
         section = None
@@ -401,12 +412,14 @@ def read_wheel(data: bytes) -> WheelInfo:
                 section = line[1:-1].strip()
             elif section == QD_SERVER_PLUGIN_ENTRY_GROUP and "=" in line:
                 entries.append(line.split("=", 1)[0].strip())
+                values.append(line.split("=", 1)[1].strip())
     return WheelInfo(
         name=str(message.get("Name") or ""),
         version=str(message.get("Version") or ""),
         summary=message.get("Summary"),
         requires=[str(r) for r in message.get_all("Requires-Dist") or []],
         entry_points=entries,
+        manifest=manifest_of_wheel(archive, values, str(message.get("Name") or "the wheel")),
     )
 
 
@@ -956,7 +969,90 @@ class ServerPluginMarketplace:
             out["dependents"] = dependents
         if record.get("auto") is True:
             out["auto"] = True
+        setup = record.get("setup")
+        if isinstance(setup, dict) and setup.get("state") in ("pending", "skipped", "done"):
+            out["setup"] = setup["state"]
         return out
+
+    # ------------------------------------------------------------------ what the setup wizard reads
+
+    def installed_record(self, name: Any) -> Optional[dict[str, Any]]:
+        """The installed record of a plugin."""
+        return self._record_of(name)
+
+    def package_manifest(self, record: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+        """The manifest of an installed package (``<import package>/qodalis.json``), read from disk so it is there before the
+        plugin ever loads; ``None`` when the package has none or it is unreadable."""
+        package = record["package"]
+        if record.get("bundled") is True:
+            dist = self._bundled(package)
+        else:
+            dist = next(iter(metadata.distributions(name=package, path=[self._plugins.dir])), None)
+        if dist is None:
+            return None
+        return manifest_of_distribution(dist, QD_SERVER_PLUGIN_ENTRY_GROUP, package)
+
+    @property
+    def server_plugins(self) -> Any:
+        """The server's runtime plugins (the installed list, what this process loaded, the kept setup answers)."""
+        return self._plugins
+
+    def loaded_state(self, name: str) -> Any:
+        """What this process loaded for an installed plugin (whatever its status), ``None`` when it did not load it."""
+        return self._loaded_of(name)
+
+    def restart_pending_for(self, name: str) -> bool:
+        """True when the installed list differs from what this process runs for the plugin (a restart brings it in)."""
+        return self._restart_pending(name)
+
+    def run_exclusive(self, fn: Callable[[], Awaitable[Any]]) -> Awaitable[Any]:
+        """Runs a change of the installed list after the changes in progress, one at a time (the wizard's state shares it with installs)."""
+        async def run() -> Any:
+            async with self._exclusive():
+                return await fn()
+
+        return run()
+
+    async def audit_setup(self, actor: ConsoleMarketplaceActor, record: Mapping[str, Any], properties: dict[str, Any], details: str) -> None:
+        """What the audit log records for a plugin's setup (never a value)."""
+        sink = self._deps.audit()
+        if sink is None:
+            return
+        try:
+            result = sink(AuditEntry(
+                timestamp=int(time.time() * 1000),
+                event="server.plugin.setup",
+                username=actor.user_name,
+                user_id=actor.user_id,
+                actor=actor.user_name,
+                actor_id=actor.user_id,
+                target=record["name"],
+                details=details,
+                properties={"name": record["name"], "package": record["package"], "version": record["version"], **properties},
+            ))
+            if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+                await result
+        except Exception as exc:  # noqa: BLE001 - the change is made; the audit failing is logged
+            logger.error("audit of a server plugin setup failed: %s", exc)
+
+    async def _forget_setup(self, name: str) -> None:
+        """Removes the kept setup answers of a plugin and every ``setup:<id>:*`` secret in the vault."""
+        try:
+            answers = getattr(self._plugins, "setup_answers", None)
+            if answers is not None:
+                await answers.delete(name)
+            vault = self._deps.secrets()
+            if vault is not None:
+                from qodalis_server_abstractions.secrets import QdSecretFilter
+
+                prefix = qd_plugin_setup_secret_prefix(name)
+                listed = await vault.list(QdSecretFilter(owner=name, size=200))
+                for item in listed["items"]:
+                    item_name = item["name"] if isinstance(item, dict) else item.name
+                    if item_name.startswith(prefix):
+                        await vault.delete(item_name)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("removing the setup answers of a plugin failed: %s", exc)
 
     async def installed(self, check_updates: bool = False) -> list[dict[str, Any]]:
         """``GET /installed``: the installed plugins, then the removed ones still running; ``updateAvailable`` when
@@ -1094,6 +1190,11 @@ class ServerPluginMarketplace:
             record = await self._install_package(plugin, own, target, actor, current)
             if current.get("auto") is True:
                 record["auto"] = True
+            # Updating keeps where the wizard stands (a new version that asks for more shows ``needs-configuration``, the wizard reopens by hand)
+            if current.get("setup"):
+                record["setup"] = current["setup"]
+            else:
+                record.pop("setup", None)
             self._plugins.save([record if r["name"] == record["name"] else r for r in self._plugins.records()])
             restart_required = self._sync_restart(
                 record["name"], f"Update {record['name']} {current['version']} -> {record['version']}",
@@ -1129,6 +1230,7 @@ class ServerPluginMarketplace:
                 await asyncio.to_thread(uninstall_from, self._plugins.dir, current["package"])
                 self._remove_wheel(current)
             self._plugins.save([r for r in self._plugins.records() if r["name"] != current["name"]])
+            await self._forget_setup(current["name"])
             restart_required = self._sync_restart(current["name"], f"Remove {current['name']} {current['version']}")
             await self._changed("remove", current, actor)
             view = self.view(current)
@@ -1516,7 +1618,18 @@ class ServerPluginMarketplace:
         record["installedBy"] = actor.user_name
         # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
         record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
+        self._start_setup(record, manifest_of_distribution(dist, QD_SERVER_PLUGIN_ENTRY_GROUP, own["package"]), actor)
         return record
+
+    def _start_setup(self, record: dict[str, Any], manifest: Optional[Mapping[str, Any]], actor: ConsoleMarketplaceActor) -> None:
+        """A package that needs setup (its manifest, ``plugin_setup_plan``) starts ``pending``; one that does not has no ``setup``."""
+        if manifest is None:
+            return
+        if manifest.get("setup") is not None:
+            parse_plugin_setup_manifest(manifest["setup"], lambda reason: logger.warning(
+                "%s: the setup block of qodalis.json is ignored: %s", record["package"], reason))
+        if plugin_setup_plan(manifest).has_setup:
+            record["setup"] = {"state": "pending", "at": _now_iso(), "by": actor.user_name}
 
     async def _install_package(
         self, plugin: Mapping[str, Any], own: Mapping[str, Any], target: Mapping[str, Any],
@@ -1611,6 +1724,7 @@ class ServerPluginMarketplace:
         record["installedBy"] = actor.user_name
         # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
         record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
+        self._start_setup(record, info.manifest, actor)
         return record
 
     def _dependency_plan(self, requires: list[str], target: Mapping[str, Any], directory: str) -> dict[str, Any]:

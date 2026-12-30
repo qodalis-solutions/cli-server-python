@@ -265,7 +265,7 @@ class FakeServerNet:
         }
         for v in versions:
             data = wheel(v) if wheel else make_wheel(v)
-            filename = f"{HELLO_MODULE}-{v}-py3-none-any.whl"
+            filename = f"{package.replace('-', '_')}-{v}-py3-none-any.whl"
             url = f"{FILES}/{filename}"
             self.files[url] = data
             self.releases[(package, v)] = {"info": {"name": package, "version": v}, "urls": [{
