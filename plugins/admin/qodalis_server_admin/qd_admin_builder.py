@@ -178,6 +178,8 @@ class QdAdminPlugin:
     allow_framing: list[str] = field(default_factory=list)
     #: Whether the server's root address redirects to the Console now (the ``console`` config provider's ``address.redirectRoot``).
     redirect_root: Callable[[], bool] | None = None
+    #: The plugin service ``server.root`` (who answers ``/``): a live site at the root wins over the redirect.
+    root_service: Any = None
     #: Holds the server options read by ``GET /auth/mode`` (see on_mount).
     _server: dict = field(default_factory=dict, repr=False)
 
@@ -226,7 +228,8 @@ class QdAdminPlugin:
             # Outermost, so a server protected by the users plugin still sends a visitor of ``/`` to the Console's sign-in
             from starlette.middleware import Middleware
 
-            app.user_middleware.insert(0, Middleware(RootRedirect, enabled=self.redirect_root, prefix=self.console_prefix))
+            app.user_middleware.insert(0, Middleware(RootRedirect, enabled=self.redirect_root, prefix=self.console_prefix,
+                                                   owners=lambda: list(getattr(self.root_service, "owners", None) or [])))
             app.middleware_stack = None
             self._server["redirect_root"] = True
         if self.status_history is not None and router is not None and not self._server.get("sampling"):
@@ -399,6 +402,7 @@ class QdAdminBuilder:
         start_time = time.time()
 
         users_plugin = self._users_plugin or deps.users_plugin
+        root_service = (getattr(deps.builder, "plugin_services", None) or _NoServices()).get("server.root")
         config = AdminConfig(
             username=self._username,
             password=self._password,
@@ -669,6 +673,8 @@ class QdAdminBuilder:
         # The ``console`` config provider (settings of the Console for every user): ``navigation.hiddenPages`` marks
         # pages ``menu: false`` in the extensions list
         console_config = create_console_config_provider(self._redirect_root).set_store(self._config_store)
+        if root_service is not None:
+            root_service.console_redirect = console_config.redirect_root
 
         plugins_router = create_plugins_router(
             module_registry, auth_dep, deps.builder, marketplace, hidden_pages=console_config.hidden_pages,
@@ -746,6 +752,7 @@ class QdAdminBuilder:
             status_history=status_history,
             allow_framing=list(self._allow_framing),
             redirect_root=console_config.redirect_root,
+            root_service=root_service,
             route_permissions=[
                 QdRoutePermission(path="/api/v1/qd/status/services", read="admin:access", write="admin:access"),
                 QdRoutePermission(path="/api/v1/qd/attention", read="admin:access", write="admin:access"),
@@ -789,3 +796,8 @@ def _with_update_checks(checker: UpdateChecker, lifespan: Callable[[Any], Any]) 
                 await checker.stop()
 
     return wrapped
+
+
+class _NoServices:
+    def get(self, name: str) -> Any:
+        return None

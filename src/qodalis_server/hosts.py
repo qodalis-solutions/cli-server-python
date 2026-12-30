@@ -136,3 +136,21 @@ class AllowedHostsMiddleware:
                 await send({"type": "http.response.body", "body": body})
                 return
         await self.app(scope, receive, send)
+
+
+class ServerRootService:
+    """The plugin service ``server.root``: who answers ``GET /``.
+
+    The admin plugin sets ``console_redirect`` (true while "Open the Console at the server's address" is on); a plugin that serves pages at the
+    root adds an owner to ``owners`` (``async def owns(scope) -> bool``, true when it answers that request).  An owner wins over the redirect,
+    whatever order the plugins are mounted in."""
+
+    def __init__(self) -> None:
+        self.console_redirect: Optional[Callable[[], bool]] = None
+        self.owners: list[Callable[[Any], Any]] = []
+
+    def redirects_to_console(self) -> bool:
+        try:
+            return bool(self.console_redirect and self.console_redirect() is True)
+        except Exception:  # noqa: BLE001 - a setting that cannot be read leaves the root to the host
+            return False

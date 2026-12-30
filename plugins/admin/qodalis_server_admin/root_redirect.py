@@ -12,13 +12,15 @@ from typing import Any, Callable
 class RootRedirect:
     """ASGI middleware: ``/`` -> ``<root_path><console_prefix>/`` (302) while ``enabled()`` is true."""
 
-    def __init__(self, app: Any, enabled: Callable[[], bool], prefix: str = "/qd/admin") -> None:
+    def __init__(self, app: Any, enabled: Callable[[], bool], prefix: str = "/qd/admin",
+                 owners: Callable[[], list] | None = None) -> None:
+        self.owners = owners
         self.app = app
         self.enabled = enabled
         self.prefix = "/" + prefix.strip("/")
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope.get("path") == "/" and scope.get("method") in ("GET", "HEAD") and self._on():
+        if scope["type"] == "http" and scope.get("path") == "/" and scope.get("method") in ("GET", "HEAD") and self._on() and not await self._owned(scope):
             # Behind a proxy that serves the app under a path (``root_path``) the Console is under it too
             target = (scope.get("root_path") or "").rstrip("/") + self.prefix + "/"
             await send({"type": "http.response.start", "status": 302, "headers": [
@@ -33,3 +35,13 @@ class RootRedirect:
             return self.enabled() is True
         except Exception:  # noqa: BLE001 - a setting that cannot be read leaves the root to the host
             return False
+
+    async def _owned(self, scope: Any) -> bool:
+        """A plugin that serves a site at the root (service ``server.root``, ``owners``) wins over the redirect."""
+        for owns in (self.owners() if self.owners else []):
+            try:
+                if await owns(scope):
+                    return True
+            except Exception:  # noqa: BLE001 - an owner that fails does not own
+                continue
+        return False

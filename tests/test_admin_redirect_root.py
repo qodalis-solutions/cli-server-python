@@ -105,3 +105,28 @@ async def test_behind_a_proxy_path_the_redirect_keeps_it():
     app = RootRedirect(never, lambda: True, "/qd/admin")
     await app({"type": "http", "method": "GET", "path": "/", "root_path": "/tools/"}, None, send)
     assert dict(sent[0]["headers"])[b"location"] == b"/tools/qd/admin/"
+
+
+def test_an_owner_of_the_root_wins_over_the_redirect_whatever_the_order():
+    result = create_qd_server(QdServerOptions())
+    root = result.builder.plugin_services.get("server.root")
+    assert root is not None and root.owners == [] and root.console_redirect is None
+    builder = QdAdminBuilder().set_credentials("admin", "adminpass").set_jwt_secret("redirect-root-test").set_redirect_root(True)
+    admin = builder.build(AdminBuildDeps(registry=result.registry, event_socket_manager=result.event_socket_manager, builder=result.builder))
+    result.mount_plugin(admin)
+    calls: list[str] = []
+
+    async def owner(scope: Any) -> bool:
+        calls.append(dict(scope["headers"]).get(b"host", b"").decode())
+        return dict(scope["headers"]).get(b"host", b"").decode() == "owned.localhost"
+
+    try:
+        assert root.redirects_to_console() is True
+        root.owners.append(owner)
+        with TestClient(result.app) as client:
+            assert client.get("/", follow_redirects=False).status_code == 302  # testserver: nobody owns it
+            res = client.get("/", headers={"host": "owned.localhost"}, follow_redirects=False)
+            assert res.status_code == 404  # the owner wins: the request goes on to the host (no site mounted here)
+        assert "owned.localhost" in calls
+    finally:
+        admin.log_buffer.uninstall_handler()

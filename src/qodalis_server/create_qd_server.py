@@ -85,7 +85,7 @@ from .process_metrics import CpuMeter, cpu_cores, memory_usage_mb
 from qodalis_server_abstractions.cache import CACHE_SERVICE, DEFAULT_CACHE_MAX_BYTES, DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRY_BYTES, DEFAULT_CACHE_TTL_SECONDS, MemoryCacheStore
 from .events import CORE_EVENT_DECLARATIONS, EVENTS_CATALOG_SERVICE, QdEventCatalog, QdEventCatalogReader, QdEventSubscribersRegistry
 from .events.custom_types import CustomEventTypes
-from .hosts import AllowedHostsMiddleware, HostPolicy, parse_allowed_hosts
+from .hosts import AllowedHostsMiddleware, HostPolicy, ServerRootService, parse_allowed_hosts
 from .models.qd_installed_plugin import distribution_of
 from .processors.cache_processor import CliCacheCommandProcessor
 from .processors.events_processor import CliEventsCommandProcessor
@@ -1363,6 +1363,11 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     builder.plugin_services.set(CACHE_SERVICE, QdCachePluginService(cache))
     # Plugins list what they depend on outside the process in the health list (contract 37): ``register_plugin_health(services, id, name, description)``
     builder.plugin_services.set(HEALTH_SERVICE, builder.service_health)
+    # Plugin service ``server.hosts``: which host names the server answers (the site plugin tells an address whose host would be refused)
+    builder.plugin_services.set("server.hosts", host_policy)
+    # Plugin service ``server.root``: who answers ``GET /``.  The admin plugin sets ``console_redirect`` (true while its setting is on); a plugin
+    # that serves pages at the root adds an owner (``async (scope) -> bool``) and wins over the redirect, whatever order the plugins mount in.
+    builder.plugin_services.set("server.root", ServerRootService())
     # The attention list is this machine's health: kept in the process-memory cache, one computation at a time (contract 35.5)
     builder.attention.use_cache(lambda: cache.local.namespace("attention"))
     # Notifications: set up before the host's code (configure) and the plugins publish
