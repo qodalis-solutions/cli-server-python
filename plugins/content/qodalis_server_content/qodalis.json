@@ -1,0 +1,81 @@
+{
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps the content; empty: the default SQL connection; None: in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        }
+      },
+      {
+        "key": "publicBaseUrl",
+        "label": "Public base URL",
+        "description": "Where the articles live on the site (https://example.com/blog): feed and sitemap links are <url>/<slug>",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "pattern": "^(|https?://\\S+)$"
+        },
+        "requiresRestart": true,
+        "placeholder": "https://example.com/blog"
+      },
+      {
+        "key": "publicApiBaseUrl",
+        "label": "Public API base URL",
+        "description": "The server's address from outside (https://api.example.com): the feeds' self links; empty: taken from the request",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "pattern": "^(|https?://\\S+)$"
+        },
+        "requiresRestart": true,
+        "placeholder": "https://api.example.com"
+      },
+      {
+        "key": "cacheSeconds",
+        "label": "Cache (seconds)",
+        "description": "max-age of the public API's responses",
+        "type": "number",
+        "default": 60,
+        "validation": {
+          "min": 0,
+          "max": 86400
+        },
+        "requiresRestart": true,
+        "unit": "seconds"
+      },
+      {
+        "key": "feedTitle",
+        "label": "Feed title",
+        "description": "The title of the RSS and Atom feeds",
+        "type": "string",
+        "default": "Articles",
+        "validation": {
+          "max": 200
+        },
+        "requiresRestart": true
+      },
+      {
+        "key": "feedDescription",
+        "label": "Feed description",
+        "description": "The RSS channel description (default: the title)",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "requiresRestart": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "order": 30,
+  "config": {
+    "entries": [
+      {
+        "key": "connection",
+        "label": "Database",
+        "description": "The database the migrations folder and \"apply on startup\" apply to; empty: the default SQL connection",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (needs a connection)",
+          "legacy": {
+            "from": "connectionString",
+            "typeFrom": "dialect",
+            "typeDefault": "postgres",
+            "nameFrom": "name",
+            "nameDefault": "main"
+          }
+        }
+      },
+      {
+        "key": "migrationsFolder",
+        "label": "Migrations folder",
+        "description": "NNNN_name.up.sql / .down.sql files (relative: the plugin data folder); empty: none",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "requiresRestart": true,
+        "placeholder": "migrations"
+      },
+      {
+        "key": "applyOnStartup",
+        "label": "Apply on startup",
+        "description": "Pending migrations run when the server starts",
+        "type": "boolean",
+        "default": false,
+        "requiresRestart": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "order": 40,
+  "config": {
+    "entries": [
+      {
+        "key": "connection",
+        "label": "Broker",
+        "description": "The RabbitMQ connection (kind rabbitmq). Empty: the environment variable QD_RABBITMQ_URL, else the default RabbitMQ connection",
+        "type": "connection",
+        "default": null,
+        "required": true,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "rabbitmq",
+          "optional": true,
+          "noneLabel": "None (the events stay in memory)",
+          "legacy": {
+            "from": "url",
+            "type": "rabbitmq"
+          }
+        }
+      },
+      {
+        "key": "secret",
+        "label": "Signing secret",
+        "description": "Signs every event message (HMAC-SHA256) so a copy never acts on a message it did not get from a copy of this server; at least 32 characters, the same on every copy. Default: the environment variable QD_EVENTS_SECRET",
+        "type": "secret",
+        "default": null,
+        "required": true,
+        "requiresRestart": true,
+        "sensitive": true
+      },
+      {
+        "key": "exchange",
+        "label": "Exchange",
+        "description": "The topic exchange (and the prefix of the queues). Default qd.events.<id> (the deployment id, QD_DEPLOYMENT_ID, is `default` when not set). Every deployment that shares this broker needs its own",
+        "type": "string",
+        "default": "qd.events",
+        "validation": {
+          "max": 100
+        },
+        "requiresRestart": true,
+        "placeholder": "qd.events.default"
+      },
+      {
+        "key": "scheduleDatabase",
+        "label": "Database for delayed events",
+        "description": "The database where delayed events (publish with a delay) wait until they are due; empty: the default SQL connection; None: a delayed publish is refused (409 delay_needs_database)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (delayed events refused)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        }
+      },
+      {
+        "key": "prefetch",
+        "label": "Prefetch",
+        "description": "Deliveries of a group one copy handles at the same time when the group sets no limit of its own",
+        "type": "number",
+        "default": 10,
+        "validation": {
+          "min": 1,
+          "max": 200
+        },
+        "requiresRestart": true
+      }
+    ],
+    "needsConfiguration": true
+  }
+}

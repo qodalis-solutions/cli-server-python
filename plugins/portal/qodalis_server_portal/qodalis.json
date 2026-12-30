@@ -1,0 +1,43 @@
+{
+  "order": 60,
+  "config": {
+    "entries": [
+      {
+        "key": "path",
+        "label": "Path",
+        "description": "Where the portal is served (/ for the root)",
+        "type": "string",
+        "default": "/qd/portal",
+        "validation": {
+          "pattern": "^(/|(/[A-Za-z0-9._~-]+)+)$",
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "name",
+        "label": "Name",
+        "type": "string",
+        "default": "Documentation",
+        "validation": {
+          "max": 80,
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "logoUrl",
+        "label": "Logo",
+        "description": "An http(s) URL or a root-relative path; empty: none",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 2000
+        },
+        "requiresRestart": true
+      }
+    ]
+  }
+}

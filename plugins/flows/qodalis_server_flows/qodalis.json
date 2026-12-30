@@ -1,0 +1,172 @@
+{
+  "order": 60,
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps flows and runs; empty: the default SQL connection; None: in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        },
+        "group": "Storage"
+      },
+      {
+        "key": "definitionFiles",
+        "label": "Definition files",
+        "description": "Paths or globs (*, **) of *.flow.yaml files, relative to the server data directory; flows are reloaded when the files change",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "flows/*.flow.yaml",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionDirectory",
+        "label": "Definition directory",
+        "description": "A directory whose *.flow.yaml files are flows (relative to the server data directory); empty: none",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "flows",
+        "group": "Definitions"
+      },
+      {
+        "key": "definitionMode",
+        "label": "Definition mode",
+        "description": "code: the flows of these files are read-only and follow the file; seed: new flows are imported once as editable flows",
+        "type": "enum",
+        "default": "code",
+        "validation": {
+          "options": [
+            "code",
+            "seed"
+          ]
+        },
+        "group": "Definitions",
+        "visibleWhen": {
+          "key": "definitionFiles",
+          "anyOf": [
+            {
+              "key": "definitionFiles",
+              "notEmpty": true
+            },
+            {
+              "key": "definitionDirectory",
+              "notEmpty": true
+            }
+          ]
+        }
+      },
+      {
+        "key": "httpAllowedHosts",
+        "label": "HTTP allowed hosts",
+        "description": "Host names the HTTP step may call (entries may start with *.); empty: any public host",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "*.example.com",
+        "group": "Limits"
+      },
+      {
+        "key": "cacheNamespaces",
+        "label": "Cache namespaces flows may clear",
+        "description": "Cache namespaces besides flows.steps that the cache.invalidate step may name; empty: only flows.steps",
+        "type": "string[]",
+        "default": [],
+        "choices": {
+          "provider": "cache-namespaces",
+          "allowCustom": true
+        },
+        "placeholder": "billing.rates",
+        "group": "Limits"
+      },
+      {
+        "key": "maxRunSeconds",
+        "label": "Max run seconds",
+        "description": "A run that was active (since it started or was last resumed after a wait or a task) for longer than this ends timed_out",
+        "type": "number",
+        "default": 86400,
+        "validation": {
+          "min": 1,
+          "max": 31536000
+        },
+        "unit": "seconds",
+        "group": "Limits"
+      },
+      {
+        "key": "maxRunDays",
+        "label": "Max run days",
+        "description": "A run older than this, waits included, ends timed_out; a task due time or wait longer than this is an issue when a flow is published",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 1,
+          "max": 365
+        },
+        "unit": "days",
+        "group": "Limits"
+      },
+      {
+        "key": "maxRunSteps",
+        "label": "Max run steps",
+        "description": "The steps one run may enter (each pass of a loop counts); a run over it fails with step_limit",
+        "type": "number",
+        "default": 10000,
+        "validation": {
+          "min": 10,
+          "max": 100000
+        },
+        "unit": "steps",
+        "group": "Limits"
+      },
+      {
+        "key": "runRetentionDays",
+        "label": "Run retention days",
+        "description": "Finished runs are deleted after this many days (a daily job)",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 1,
+          "max": 3650
+        },
+        "unit": "days",
+        "group": "Limits"
+      },
+      {
+        "key": "workerIntervalMs",
+        "label": "Worker interval ms",
+        "description": "How often the worker looks for runs that are due",
+        "type": "number",
+        "default": 2000,
+        "validation": {
+          "min": 200,
+          "max": 60000
+        },
+        "unit": "ms",
+        "group": "Limits"
+      },
+      {
+        "key": "maxParallelRuns",
+        "label": "Max parallel runs",
+        "description": "Runs this server advances at the same time",
+        "type": "number",
+        "default": 10,
+        "validation": {
+          "min": 1,
+          "max": 100
+        },
+        "unit": "runs",
+        "group": "Limits"
+      }
+    ]
+  }
+}

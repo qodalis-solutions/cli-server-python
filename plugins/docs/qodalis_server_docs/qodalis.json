@@ -1,0 +1,56 @@
+{
+  "config": {
+    "entries": [
+      {
+        "key": "folder",
+        "label": "Folder",
+        "description": "The Markdown files (relative paths from the plugin's data directory)",
+        "type": "string",
+        "default": "pages",
+        "validation": {
+          "max": 500,
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "basePath",
+        "label": "Path",
+        "description": "Where the guides are served",
+        "type": "string",
+        "default": "/qd/docs",
+        "validation": {
+          "pattern": "^(/[A-Za-z0-9._~-]+)+$",
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "title",
+        "label": "Title",
+        "type": "string",
+        "default": "Guides",
+        "validation": {
+          "max": 100,
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "name",
+        "label": "Name",
+        "type": "string",
+        "default": "Documentation",
+        "validation": {
+          "max": 100,
+          "required": true
+        },
+        "required": true,
+        "requiresRestart": true
+      }
+    ]
+  }
+}

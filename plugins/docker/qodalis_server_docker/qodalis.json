@@ -1,0 +1,318 @@
+{
+  "config": {
+    "entries": [
+      {
+        "key": "endpoint",
+        "label": "Endpoint",
+        "description": "The default host: unix:///var/run/docker.sock, tcp://host:2375, tcp://host:2376 (TLS) or https://host:2376. The socket is root-equivalent, so there is no default.",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 500
+        },
+        "required": true,
+        "placeholder": "unix:///var/run/docker.sock",
+        "group": "Engine"
+      },
+      {
+        "key": "tlsCa",
+        "label": "TLS CA file",
+        "description": "Path of the PEM file of the CA of the default host",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "/etc/docker/certs/ca.pem",
+        "group": "TLS",
+        "visibleWhen": {
+          "key": "endpoint",
+          "notEmpty": true,
+          "startsWith": [
+            "tcp://",
+            "https://"
+          ]
+        }
+      },
+      {
+        "key": "tlsCert",
+        "label": "TLS certificate file",
+        "description": "Path of the PEM client certificate of the default host",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "/etc/docker/certs/cert.pem",
+        "group": "TLS",
+        "visibleWhen": {
+          "key": "endpoint",
+          "notEmpty": true,
+          "startsWith": [
+            "tcp://",
+            "https://"
+          ]
+        }
+      },
+      {
+        "key": "tlsKey",
+        "label": "TLS key file",
+        "description": "Path of the PEM client key of the default host",
+        "type": "string",
+        "default": null,
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "/etc/docker/certs/key.pem",
+        "group": "TLS",
+        "visibleWhen": {
+          "key": "endpoint",
+          "notEmpty": true,
+          "startsWith": [
+            "tcp://",
+            "https://"
+          ]
+        }
+      },
+      {
+        "key": "tlsVerify",
+        "label": "Verify the certificate",
+        "description": "Verify the certificate of the engine",
+        "type": "boolean",
+        "default": true,
+        "group": "TLS",
+        "visibleWhen": {
+          "key": "endpoint",
+          "notEmpty": true,
+          "startsWith": [
+            "tcp://",
+            "https://"
+          ]
+        }
+      },
+      {
+        "key": "hosts",
+        "label": "More hosts",
+        "description": "Other hosts as JSON: { \"<name>\": { \"endpoint\": \"...\", \"tlsCa\": \"...\", \"tlsCert\": \"...\", \"tlsKey\": \"...\", \"tlsVerify\": true } }; names are a-z, 0-9 and -, up to 32 characters, and local is the default host",
+        "type": "json",
+        "default": {},
+        "group": "Engine",
+        "items": {
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "type": "string",
+              "validation": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+              },
+              "required": true,
+              "placeholder": "staging"
+            },
+            {
+              "key": "endpoint",
+              "label": "Endpoint",
+              "type": "string",
+              "validation": {
+                "max": 500
+              },
+              "required": true,
+              "placeholder": "tcp://10.0.0.5:2376"
+            },
+            {
+              "key": "tlsCa",
+              "label": "TLS CA file",
+              "type": "string",
+              "validation": {
+                "max": 500
+              },
+              "placeholder": "/etc/docker/certs/ca.pem"
+            },
+            {
+              "key": "tlsCert",
+              "label": "TLS certificate file",
+              "type": "string",
+              "validation": {
+                "max": 500
+              },
+              "placeholder": "/etc/docker/certs/cert.pem"
+            },
+            {
+              "key": "tlsKey",
+              "label": "TLS key file",
+              "type": "string",
+              "validation": {
+                "max": 500
+              },
+              "placeholder": "/etc/docker/certs/key.pem"
+            },
+            {
+              "key": "tlsVerify",
+              "label": "Verify the certificate",
+              "type": "boolean",
+              "default": true
+            }
+          ],
+          "keyField": "name"
+        }
+      },
+      {
+        "key": "readOnly",
+        "label": "Read only",
+        "description": "Refuse every change (actions, pulls, exec, removals)",
+        "type": "boolean",
+        "default": false,
+        "group": "Safety"
+      },
+      {
+        "key": "hide",
+        "label": "Hidden containers",
+        "description": "Containers nobody sees: names with * wildcards (postgres*) or label:<key>[=<value>]",
+        "type": "string[]",
+        "default": [],
+        "choices": {
+          "provider": "docker.containers",
+          "allowCustom": true
+        },
+        "placeholder": "postgres*",
+        "group": "Safety"
+      },
+      {
+        "key": "protect",
+        "label": "Protected containers",
+        "description": "Containers that can be read but not changed: names with * wildcards or label:<key>[=<value>]",
+        "type": "string[]",
+        "default": [],
+        "choices": {
+          "provider": "docker.containers",
+          "allowCustom": true
+        },
+        "placeholder": "label:protected",
+        "group": "Safety"
+      },
+      {
+        "key": "composeRoots",
+        "label": "Compose folders",
+        "description": "Folders whose compose files may be shown on a stack (absolute paths); empty: no compose file is ever read",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "/srv/stacks",
+        "group": "Compose"
+      },
+      {
+        "key": "allowUnprotected",
+        "label": "Allow unprotected callers",
+        "description": "Serve callers that are not signed in (a server without the users plugin). The Docker socket is root-equivalent: leave it off unless the server is not reachable by anyone else",
+        "type": "boolean",
+        "default": false,
+        "group": "Safety"
+      },
+      {
+        "key": "bindMounts",
+        "label": "Bind-mountable folders",
+        "description": "Host folders a created or edited container may bind-mount (absolute paths); a bind source must be one of them or lie under one. The folders are on the engine's machine, so list only folders whose content the admins control. Empty: bind mounts are refused",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "/srv/data",
+        "group": "Safety"
+      },
+      {
+        "key": "allowPrivileged",
+        "label": "Allow privileged containers",
+        "description": "Allow a created or edited container to ask for power over the host: privileged, capAdd, devices, securityOpt and the host network, pid, ipc, userns and cgroupns modes. An edit keeps what the container already has",
+        "type": "boolean",
+        "default": false,
+        "group": "Safety"
+      },
+      {
+        "key": "composeCommand",
+        "label": "Compose command",
+        "description": "The compose CLI, words split like a shell line and run without a shell: docker compose (default) or docker-compose. It must be installed on the machine the server runs on",
+        "type": "string",
+        "default": "docker compose",
+        "validation": {
+          "max": 500
+        },
+        "placeholder": "docker compose",
+        "group": "Compose"
+      },
+      {
+        "key": "composeHosts",
+        "label": "Compose hosts",
+        "description": "The hosts compose may change (default: local only). Compose reads env_file, build contexts, file secrets and includes from the server's disk and sends them to the engine, so other hosts are off unless listed",
+        "type": "string[]",
+        "default": [
+          "local"
+        ],
+        "choices": {
+          "provider": "docker.hosts"
+        },
+        "group": "Compose"
+      },
+      {
+        "key": "composeEnv",
+        "label": "Compose environment",
+        "description": "Names of the server's environment variables the compose CLI may see (for ${VAR} in compose files); nothing else of the server's environment is passed, and names starting with DOCKER_ or COMPOSE_ are ignored",
+        "type": "string[]",
+        "default": [],
+        "placeholder": "TZ",
+        "group": "Compose"
+      },
+      {
+        "key": "composeTimeoutSeconds",
+        "label": "Compose time limit (seconds)",
+        "description": "Time limit of one compose up (down has 120 s)",
+        "type": "number",
+        "default": 900,
+        "validation": {
+          "min": 10,
+          "max": 3600
+        },
+        "unit": "seconds",
+        "group": "Compose"
+      },
+      {
+        "key": "statsIntervalSeconds",
+        "label": "Stats sampling interval (seconds)",
+        "description": "Seconds between two samples of the running containers (the Overview charts); 0 turns the sampler off, 1-4 are used as 5",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 0,
+          "max": 3600
+        },
+        "unit": "seconds",
+        "group": "Stats",
+        "advanced": true
+      },
+      {
+        "key": "statsHistoryHours",
+        "label": "Stats history (hours)",
+        "description": "How long samples and event counts are kept in memory",
+        "type": "number",
+        "default": 24,
+        "validation": {
+          "min": 1,
+          "max": 168
+        },
+        "unit": "hours",
+        "group": "Stats",
+        "advanced": true
+      },
+      {
+        "key": "timeoutSeconds",
+        "label": "Timeout (seconds)",
+        "description": "Timeout of one Engine API call (not of streams, pulls or exec)",
+        "type": "number",
+        "default": 15,
+        "validation": {
+          "min": 1,
+          "max": 120
+        },
+        "unit": "seconds",
+        "group": "Engine"
+      }
+    ],
+    "needsConfiguration": true
+  }
+}

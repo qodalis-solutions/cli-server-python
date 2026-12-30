@@ -1,0 +1,52 @@
+{
+  "order": 40,
+  "config": {
+    "entries": [
+      {
+        "key": "connection",
+        "label": "Redis",
+        "description": "The Redis connection (kind redis). Empty: the environment variable QD_CACHE_REDIS_URL, else the default Redis connection",
+        "type": "connection",
+        "default": null,
+        "required": true,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "redis",
+          "optional": true,
+          "noneLabel": "None (the cache stays in memory)",
+          "legacy": {
+            "from": "url",
+            "type": "redis"
+          }
+        }
+      },
+      {
+        "key": "keyPrefix",
+        "label": "Key prefix",
+        "description": "Prepended to every key: <prefix><key>. Default qd:cache:<id>: (the deployment id, QD_DEPLOYMENT_ID, is `default` when not set). Every deployment that shares this Redis needs its own",
+        "type": "string",
+        "default": "qd:cache:",
+        "validation": {
+          "max": 200
+        },
+        "requiresRestart": true,
+        "placeholder": "qd:cache:app:"
+      },
+      {
+        "key": "mode",
+        "label": "Mode",
+        "description": "`hybrid`: Redis with a small memory in front (other copies empty it through the event cache:invalidated); `redis`: Redis only. QD_CACHE_BACKEND overrides it",
+        "type": "enum",
+        "default": "hybrid",
+        "validation": {
+          "options": [
+            "hybrid",
+            "redis"
+          ]
+        },
+        "requiresRestart": true
+      }
+    ],
+    "needsConfiguration": true
+  }
+}

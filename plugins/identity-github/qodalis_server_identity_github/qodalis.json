@@ -1,0 +1,36 @@
+{
+  "order": 73,
+  "config": {
+    "entries": [
+      {
+        "key": "clientId",
+        "label": "Client ID",
+        "description": "Of the GitHub OAuth app (callback: <server>/api/v1/qd/identity/github/callback)",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "clientSecret",
+        "label": "Client secret",
+        "description": "Of the GitHub OAuth app (kept as a secret, never returned)",
+        "type": "secret",
+        "default": null,
+        "sensitive": true
+      },
+      {
+        "key": "enabled",
+        "label": "Enabled",
+        "description": "Offer \"Continue with GitHub\"",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "allowedOrganizations",
+        "label": "Allowed organizations",
+        "description": "Only members of these GitHub organizations may sign in; empty: anyone with a GitHub account",
+        "type": "string[]",
+        "default": []
+      }
+    ]
+  }
+}
