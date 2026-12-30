@@ -48,7 +48,7 @@ async def test_fs_1_every_route_refuses_what_the_storage_refuses(h, c, outside):
     assert (await c.request("DELETE", "/fs/rm", params={"path": secret})).status_code == 403
     assert os.path.exists(secret)
     # `..` is resolved by the storage before its check
-    assert (await c.get("/fs/cat", params={"path": f"{h.p()}/../outside/secret.txt"})).status_code == 400  # a . or .. segment is refused before the storage
+    assert (await c.get("/fs/cat", params={"path": f"{h.p()}/../outside/secret.txt"})).status_code == 403  # a . or .. segment is refused before the storage
 
 
 @pytest_asyncio.fixture

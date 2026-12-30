@@ -18,15 +18,12 @@ def normalize_path(path: str) -> str:
 
 
 def clean_path(path: str) -> str:
-    """``normalize_path`` for a path a caller sent: a ``.`` or ``..`` segment is refused (400 ``invalid_path``) on every storage, so no
+    """``normalize_path`` for a path a caller sent: a ``.`` or ``..`` segment is refused (403 ``forbidden``, the code of a path that leaves the storage) on every storage, so no
     storage ever sees one and a destination can always be compared with its source."""
     if not isinstance(path, str):
         raise FsApiError(400, "invalid_request", "path must be text", {"field": "path"})
-    segments = path.split("/")
-    if any(seg in (".", "..") for seg in segments):
-        if segments[-1] in (".", ".."):  # the name rule (write-8, mkdir): a file or folder cannot be named . or ..
-            raise FsApiError(400, "invalid_name", "Invalid name: it is . or ..")
-        raise FsApiError(400, "invalid_path", "A path cannot have a . or .. segment")
+    if any(seg in (".", "..") for seg in path.split("/")):
+        raise FsApiError(403, "forbidden", "Access denied: . and .. segments are not allowed in a path")
     return normalize_path(path)
 
 

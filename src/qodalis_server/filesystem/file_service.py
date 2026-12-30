@@ -340,8 +340,8 @@ class FileService:
         """Writes a file.  ``If-Match`` (an etag): 412 ``conflict`` (with the current ``etag``, ``None`` when the file is gone) when it
         differs; ``If-None-Match: *``: 409 ``exists`` when the file is there; neither (and not ``unconditional``): 428
         ``precondition_required``."""
-        path = clean_path(path)
         assert_valid_name(base_name_of(path))
+        path = clean_path(path)
         self._check_size(len(content))
         existed = True
         if precondition.unconditional and precondition.if_match is None and precondition.if_none_match is None:
@@ -542,8 +542,8 @@ class FileService:
 
     async def upload_at(self, path: str, size: int, stream: Callable[[], AsyncIterator[bytes]]) -> dict[str, Any]:
         """The upload of before: the file lands exactly at ``path``, replacing what is there."""
-        path = clean_path(path)
         assert_valid_name(base_name_of(path))
+        path = clean_path(path)
         self._check_size(size)
         existed = self.usage.size > 0 and await self.provider.exists(path)
         await self.ops.write_stream(path, stream(), size)
@@ -556,8 +556,8 @@ class FileService:
     ) -> dict[str, Any]:
         """``write`` for a body too large to hold (a spooled file): the condition is checked under the per-path lock of this process,
         then the stream is written.  (Small bodies go through ``write``, which uses a storage's native condition, e.g. S3's.)"""
-        path = clean_path(path)
         assert_valid_name(base_name_of(path))
+        path = clean_path(path)
         self._check_size(size)
         if precondition.if_match is None and precondition.if_none_match is None and not precondition.unconditional:
             raise FsApiError(428, "precondition_required", "Send If-Match with the etag you read, or If-None-Match: * to create a file")

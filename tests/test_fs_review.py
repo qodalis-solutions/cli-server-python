@@ -74,11 +74,11 @@ async def test_h2_dot_segments_are_refused_before_any_storage_sees_them(env):
     for url, kw in (("/fs/cat", {"params": {"path": h.p("a/./x.txt")}}), ("/fs/ls", {"params": {"path": h.p("a/../a")}}),
                     ("/fs/stat", {"params": {"path": h.p("a/../a/x.txt")}})):
         res = await c.get(url, **kw)
-        assert res.status_code == 400 and res.json()["code"] == "invalid_path", (url, res.text)
+        assert res.status_code == 403 and res.json()["code"] == "forbidden", (url, res.text)
     mk = await c.post("/fs/mkdir", json={"path": h.p("a/../b")})
-    assert mk.status_code == 400 and mk.json()["code"] == "invalid_path"
+    assert mk.status_code == 403 and mk.json()["code"] == "forbidden"
     moved = await c.post("/fs/move", json={"from": [h.p("a/x.txt")], "to": h.p("a/."), "overwrite": True})
-    assert moved.status_code == 400 and await exists(h, "a/x.txt")
+    assert moved.status_code == 403 and await exists(h, "a/x.txt")
 
 
 async def test_m2_the_root_cannot_be_deleted_on_a_virtual_storage(env):
