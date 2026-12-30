@@ -1,0 +1,105 @@
+{
+  "order": 60,
+  "config": {
+    "entries": [
+      {
+        "key": "database",
+        "label": "Database",
+        "description": "The database that keeps the sites; empty: the default SQL connection; None: in memory (lost on a restart)",
+        "type": "connection",
+        "default": null,
+        "requiresRestart": true,
+        "connection": {
+          "kind": "sql",
+          "optional": true,
+          "noneLabel": "None (in memory)",
+          "legacy": {
+            "emptyMeans": "none"
+          }
+        }
+      },
+      {
+        "key": "mediaDir",
+        "label": "Uploads directory",
+        "description": "Where uploaded files are kept; empty: <dataDir>/site/media",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "max": 500
+        },
+        "requiresRestart": true
+      },
+      {
+        "key": "maxUploadMb",
+        "label": "Largest upload",
+        "description": "The largest file a site accepts as an upload",
+        "type": "number",
+        "default": 10,
+        "validation": {
+          "min": 1,
+          "max": 1024
+        },
+        "requiresRestart": true,
+        "unit": "MB"
+      },
+      {
+        "key": "cacheSeconds",
+        "label": "Cache seconds",
+        "description": "Cache-Control max-age of the served pages",
+        "type": "number",
+        "default": 60,
+        "validation": {
+          "min": 0,
+          "max": 86400
+        },
+        "unit": "seconds"
+      },
+      {
+        "key": "submissionsPerHour",
+        "label": "Submissions per hour",
+        "description": "The most form posts per hour from one address to one form",
+        "type": "number",
+        "default": 10,
+        "validation": {
+          "min": 1,
+          "max": 10000
+        },
+        "unit": "per hour"
+      },
+      {
+        "key": "dataMaxRows",
+        "label": "Rows fetched per collection",
+        "description": "The most rows a site fetches of a collection of a data source",
+        "type": "number",
+        "default": 1000,
+        "validation": {
+          "min": 1,
+          "max": 5000
+        }
+      },
+      {
+        "key": "dataCacheSeconds",
+        "label": "Data cache seconds",
+        "description": "How long the rows of a collection are kept per process (0: not at all)",
+        "type": "number",
+        "default": 30,
+        "validation": {
+          "min": 0,
+          "max": 86400
+        },
+        "unit": "seconds"
+      },
+      {
+        "key": "keepVersions",
+        "label": "Versions kept",
+        "description": "The versions kept per site, newest first (the live one is never deleted)",
+        "type": "number",
+        "default": 20,
+        "validation": {
+          "min": 1,
+          "max": 1000
+        }
+      }
+    ]
+  }
+}
