@@ -353,11 +353,15 @@ async def create_plugin(context: Any) -> Any:
         return {"name": info["name"] if isinstance(info.get("name"), str) and info["name"] else "Qodalis server", "version": info["version"] if isinstance(info.get("version"), str) else "",
                 "plugins": [str(f) for f in features] if isinstance(features, list) else []}
 
+    # The running tool calls get this long before the conversations are left ``restarting`` and the streams end.  A restart gives uvicorn its drain
+    # timeout to end open connections, so the grace is shorter than that (Node's 10 s default would race it): the streams always get ``restarting``
+    drain_seconds = getattr(getattr(getattr(context, "restart", None), "_options", None), "drain_timeout", None)
+    grace_ms = context.options.get("shutdownGraceMs") or (max(1000, int((drain_seconds - 2) * 1000)) if isinstance(drain_seconds, (int, float)) else None)
     runner = None
     if tools is not None:
         shell = context.services.get("shell.runner") if context.services.has("shell.runner") else None
         runner = AiTurnRunner(AiTurnDeps(store=store, tools=tools, providers=service.providers, settings=ai_settings, connection=lambda: configured(), now=now, identity=identity,
-                                         lease=lease, bus=bus, shell=shell, logger=logger, completion=completion, server_info=server_info, on_event=on_event, audit=audit))
+                                         lease=lease, bus=bus, shell=shell, logger=logger, completion=completion, server_info=server_info, on_event=on_event, audit=audit, shutdown_grace_ms=grace_ms))
         lease.start()
 
     # An account that is deleted takes its conversations with it (its usage rows stay, with the user id)

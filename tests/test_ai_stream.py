@@ -212,3 +212,12 @@ def test_a_flow_or_job_cannot_be_triggered_by_the_conversation_update_event_and_
 
 async def _subscribe(s: Any, seen: list[Any]) -> None:
     s.cli.event_bus.subscribe("ai:conversation-updated", seen.append)
+
+
+def test_the_shutdown_grace_of_running_tools_is_shorter_than_the_drain_timeout_of_a_restart() -> None:
+    """Uvicorn ends open connections after the restart's drain timeout (10 s): the streams must get ``restarting`` before that, so the tool grace is shorter."""
+    with api_world(sse=FAST) as s:
+        drain = s.cli.builder.restart._options.drain_timeout
+        assert s.plugin.runner.deps.shutdown_grace_ms == int((drain - 2) * 1000)
+    with api_world(sse=FAST, config={"shutdownGraceMs": 1500}) as s:
+        assert s.plugin.runner.deps.shutdown_grace_ms == 1500
