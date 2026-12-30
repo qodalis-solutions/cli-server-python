@@ -1485,7 +1485,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     restart = builder.restart.configure(opts.restart, QdServerRestartServices(
         event_bus=lambda: event_bus,
         audit=lambda: builder.audit_sink,
-        is_protected=lambda: _requires_authentication(server_ref[0]) if server_ref else False,
+        is_protected=lambda: _requires_login(server_ref[0]) if server_ref else False,
         close_sockets=close_sockets,
         allow_anonymous_admin=lambda: bool(opts.allow_anonymous_admin),
     ))

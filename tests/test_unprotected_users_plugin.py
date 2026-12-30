@@ -12,7 +12,7 @@ from qodalis_server.tools import QD_TOOLS_SERVICE
 from qodalis_server.mcp import McpTool, McpToolResult, object_schema
 from qodalis_server_users import QdUsersBuilder
 
-from .command_helpers import ROOT_PASS, V1
+from .command_helpers import ROOT_PASS, V1, login
 
 
 def build(protect_server: bool, **options: Any) -> Any:
@@ -42,6 +42,19 @@ def test_an_anonymous_caller_is_refused_an_admin_route_unless_allow_anonymous_ad
     with TestClient(build(False, allow_anonymous_admin=True).app) as c:
         # past the refusal (the type does not exist)
         assert c.post(url, json=body).status_code != 403
+
+
+def test_an_anonymous_restart_is_refused_unless_allow_anonymous_admin_is_set_and_a_signed_in_account_still_restarts() -> None:
+    with TestClient(build(False).app) as c:
+        res = c.post(f"{V1}/server/restart")
+        assert res.status_code == 403 and res.json()["error"].startswith("restart needs sign-in"), res.text
+    # (an unprotected server does not identify a bearer token: its routes are open, as on Node; a signed-in account restarts on a protected one)
+    with TestClient(build(True).app) as c:
+        assert c.post(f"{V1}/server/restart").status_code == 401
+        token = login(c, "root", ROOT_PASS)
+        assert c.post(f"{V1}/server/restart", headers={"Authorization": f"Bearer {token}"}).status_code == 202
+    with TestClient(build(False, allow_anonymous_admin=True).app) as c:
+        assert c.post(f"{V1}/server/restart").status_code == 202
 
 
 async def test_the_tool_service_lists_tools_for_a_caller_less_call_on_an_unprotected_server_and_none_on_a_protected_one() -> None:
