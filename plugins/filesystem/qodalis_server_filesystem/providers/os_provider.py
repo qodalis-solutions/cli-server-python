@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import os
+import secrets
 import shutil
 import stat as stat_mod
 from dataclasses import dataclass, field
@@ -10,13 +13,21 @@ from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from ..errors import (
+    FileStorageConflictError,
+    FileStorageExistsError,
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     FileStoragePermissionError,
 )
 from ..i_file_storage_provider import IFileStorageProvider
-from ..models import FileEntry, FileStat
+from ..models import FileEntry, FileRoot, FileStat, WriteCondition
+from ..provider_defaults import with_path_lock
+
+
+def _etag_of(st: os.stat_result) -> str:
+    """The etag of a file on disk: size and modification time in nanoseconds (the finest the file system keeps)."""
+    return hashlib.sha256(f"{st.st_size}:{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:32]
 
 
 @dataclass
@@ -30,6 +41,15 @@ class OsProviderOptions:
     """
 
     allowed_paths: list[str] = field(default_factory=list)
+
+
+async def _aclose(stream: object) -> None:
+    close = getattr(stream, "aclose", None)
+    if close is not None:
+        try:
+            await close()
+        except Exception:  # noqa: BLE001 - a stream that already ended
+            pass
 
 
 class OsFileStorageProvider(IFileStorageProvider):
@@ -62,22 +82,27 @@ class OsFileStorageProvider(IFileStorageProvider):
         entries: list[FileEntry] = []
         for entry_name in sorted(os.listdir(resolved)):
             full = os.path.join(resolved, entry_name)
+            is_link = os.path.islink(full)
             try:
                 st = os.stat(full)
-                entry_type = "directory" if stat_mod.S_ISDIR(st.st_mode) else "file"
-                entries.append(
-                    FileEntry(
-                        name=entry_name,
-                        type=entry_type,
-                        size=st.st_size,
-                        modified=datetime.fromtimestamp(
-                            st.st_mtime, tz=timezone.utc
-                        ).isoformat(),
-                        permissions=stat_mod.filemode(st.st_mode),
-                    )
-                )
             except OSError:
+                if not is_link:
+                    continue  # removed between listing and stat
+                # a broken link is still listed, as a file
+                entries.append(FileEntry(name=entry_name, type="file", size=0, modified="", symlink=True))
                 continue
+            is_dir = stat_mod.S_ISDIR(st.st_mode)
+            entries.append(
+                FileEntry(
+                    name=entry_name,
+                    type="directory" if is_dir else "file",
+                    size=st.st_size,
+                    modified=datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+                    permissions=stat_mod.filemode(st.st_mode),
+                    etag=None if is_dir else _etag_of(st),
+                    symlink=is_link,
+                )
+            )
         return entries
 
     async def read_file(self, path: str) -> str:
@@ -127,7 +152,95 @@ class OsFileStorageProvider(IFileStorageProvider):
                 st.st_mtime, tz=timezone.utc
             ).isoformat(),
             permissions=stat_mod.filemode(st.st_mode),
+            etag=None if entry_type == "directory" else _etag_of(st),
         )
+
+    async def roots(self) -> list[FileRoot]:
+        return [FileRoot(path=p, name=os.path.basename(p) or p, writable=True) for p in self._allowed_paths]
+
+    async def etag(self, path: str) -> str:
+        resolved = self._validate(path)
+        try:
+            st = os.stat(resolved)
+        except OSError:
+            raise FileStorageNotFoundError(path) from None
+        if stat_mod.S_ISDIR(st.st_mode):
+            raise FileStorageIsADirectoryError(path)
+        return _etag_of(st)
+
+    def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        """The bytes ``start`` to ``end`` (both inclusive); the path is checked now, the file is read while iterating."""
+        resolved = self._validate(path)
+        if not os.path.exists(resolved):
+            raise FileStorageNotFoundError(path)
+        if os.path.isdir(resolved):
+            raise FileStorageIsADirectoryError(path)
+        return self._range_stream(resolved, start, end)
+
+    @staticmethod
+    async def _range_stream(resolved: str, start: int, end: int) -> AsyncIterator[bytes]:
+        with open(resolved, "rb") as fh:
+            fh.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = await asyncio.to_thread(fh.read, min(64 * 1024, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+                yield chunk
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        resolved = self._validate(path)
+        if not os.path.exists(resolved):
+            raise FileStorageNotFoundError(path)
+        if os.path.isdir(resolved):
+            raise FileStorageIsADirectoryError(path)
+
+        def _read() -> bytes:
+            with open(resolved, "rb") as fh:
+                return fh.read(max(max_bytes, 0))
+
+        return await asyncio.to_thread(_read)
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        resolved = self._validate(path)
+        async with with_path_lock(self, resolved):
+            current: str | None = None
+            try:
+                st = os.stat(resolved)
+                if stat_mod.S_ISDIR(st.st_mode):
+                    raise FileStorageIsADirectoryError(path)
+                current = _etag_of(st)
+            except OSError:
+                current = None
+            if condition.if_none_match == "*" and current is not None:
+                raise FileStorageExistsError(path)
+            if condition.if_match is not None and (current is None or current != condition.if_match):
+                raise FileStorageConflictError(path, current)
+            await self.write_file(path, content)
+            return await self.etag(path)
+
+    async def write_stream(self, path: str, content: AsyncIterator[bytes], size: int) -> None:
+        """Streams into ``<name>.<random>.qdtmp`` beside the target and renames it onto the target; a failing stream leaves
+        the old file and no temporary file."""
+        resolved = self._validate(path)
+        os.makedirs(os.path.dirname(resolved), exist_ok=True)
+        if os.path.isdir(resolved):
+            await _aclose(content)
+            raise FileStorageIsADirectoryError(path)
+        temp = f"{resolved}.{secrets.token_hex(6)}.qdtmp"
+        try:
+            with open(temp, "wb") as fh:
+                async for chunk in content:
+                    await asyncio.to_thread(fh.write, chunk)
+            os.replace(temp, resolved)
+        except BaseException:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            await _aclose(content)
+            raise
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:
         resolved = self._validate(path)

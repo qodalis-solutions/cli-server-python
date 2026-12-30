@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import itertools
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from ..errors import (
+    FileStorageConflictError,
     FileStorageExistsError,
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
+    FileStoragePermissionError,
 )
 from ..i_file_storage_provider import IFileStorageProvider
-from ..models import FileEntry, FileStat
+from ..models import FileEntry, FileRoot, FileStat, WriteCondition
 
 
 @dataclass
@@ -28,6 +32,8 @@ class _FileNode:
     modified_at: str = ""
     size: int = 0
     permissions: str | None = None
+    #: Taken from the provider's write counter on every write: the etag changes even for the same size and instant.
+    version: int = 0
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -38,6 +44,10 @@ class _FileNode:
             self.permissions = "drwxr-xr-x"
         else:
             self.permissions = "-rw-r--r--"
+
+
+def _etag_of(node: _FileNode) -> str:
+    return hashlib.sha256(f"{node.size}:{node.modified_at}:{node.version}".encode("utf-8")).hexdigest()[:32]
 
 
 def _now_iso() -> str:
@@ -68,6 +78,7 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
 
     def __init__(self) -> None:
         self._root = _FileNode(name="", type="directory")
+        self._versions = itertools.count(1)
 
     @property
     def name(self) -> str:
@@ -89,6 +100,7 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
                     size=child.size,
                     modified=child.modified_at,
                     permissions=child.permissions,
+                    etag=_etag_of(child) if child.type == "file" else None,
                 )
             )
         return entries
@@ -121,6 +133,7 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
             existing.content = raw
             existing.size = len(raw)
             existing.modified_at = now
+            existing.version = next(self._versions)
         else:
             parent.children[file_name] = _FileNode(
                 name=file_name,
@@ -129,6 +142,7 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
                 created_at=now,
                 modified_at=now,
                 size=len(raw),
+                version=next(self._versions),
             )
 
     async def stat(self, path: str) -> FileStat:
@@ -142,7 +156,46 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
             created=node.created_at,
             modified=node.modified_at,
             permissions=node.permissions,
+            etag=_etag_of(node) if node.type == "file" else None,
         )
+
+    async def roots(self) -> list[FileRoot]:
+        return [FileRoot(path="/", name="/", writable=True)]
+
+    def _file_node(self, path: str) -> _FileNode:
+        node = self._resolve(_normalize_path(path))
+        if node is None:
+            raise FileStorageNotFoundError(path)
+        if node.type == "directory":
+            raise FileStorageIsADirectoryError(path)
+        return node
+
+    async def etag(self, path: str) -> str:
+        return _etag_of(self._file_node(path))
+
+    def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        data = self._file_node(path).content[start : end + 1]
+
+        async def _stream() -> AsyncIterator[bytes]:
+            yield data
+
+        return _stream()
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        return bytes(self._file_node(path).content[: max(max_bytes, 0)])
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        # no await between the check and the write: one critical section of the event loop
+        node = self._resolve(_normalize_path(path))
+        if node is not None and node.type == "directory":
+            raise FileStorageIsADirectoryError(path)
+        current = _etag_of(node) if node is not None else None
+        if condition.if_none_match == "*" and current is not None:
+            raise FileStorageExistsError(path)
+        if condition.if_match is not None and (current is None or current != condition.if_match):
+            raise FileStorageConflictError(path, current)
+        await self.write_file(path, content)
+        return _etag_of(self._file_node(path))
 
     async def mkdir(self, path: str, recursive: bool = False) -> None:
         norm = _normalize_path(path)
@@ -278,6 +331,7 @@ class InMemoryFileStorageProvider(IFileStorageProvider):
             modified_at=now,
             size=node.size,
             permissions=node.permissions,
+            version=next(self._versions),
         )
         for child_name, child_node in node.children.items():
             copy.children[child_name] = self._deep_copy(child_node, child_name)
