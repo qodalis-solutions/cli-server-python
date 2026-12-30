@@ -1,0 +1,681 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "en",
+      "baseUrl": "https://example.com",
+      "basePath": "",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": "M3",
+      "faviconMediaId": "M5",
+      "headerMenuId": "MENU1",
+      "footerMenuId": "MENU2",
+      "footerText": "Copyright Acme.\nAll rights reserved.",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Home",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "hero1",
+              "type": "hero",
+              "settings": {
+                "eyebrow": "Welcome",
+                "title": "Everything in one page",
+                "text": "A **bold** claim with a [link](/about) and a [page](https://example.org).",
+                "image": "M1",
+                "layout": "split",
+                "primaryLabel": "About us",
+                "primaryLink": {
+                  "type": "page",
+                  "pageId": "P2"
+                },
+                "secondaryLabel": "Read more",
+                "secondaryLink": {
+                  "type": "url",
+                  "url": "#intro"
+                }
+              }
+            },
+            {
+              "id": "intro-s",
+              "type": "section",
+              "settings": {
+                "background": "surface",
+                "width": "normal",
+                "padding": "medium",
+                "anchor": "intro"
+              },
+              "children": [
+                {
+                  "id": "intro-h",
+                  "type": "heading",
+                  "settings": {
+                    "text": "Introduction",
+                    "level": "2",
+                    "align": "center",
+                    "anchor": "intro-heading"
+                  }
+                },
+                {
+                  "id": "intro-c",
+                  "type": "columns",
+                  "settings": {
+                    "count": "2",
+                    "gap": "large",
+                    "align": "center",
+                    "stackOn": "mobile"
+                  },
+                  "children": [
+                    {
+                      "id": "intro-t",
+                      "type": "richText",
+                      "settings": {
+                        "body": "# Title\n\nSome *text* with `code`.\n\n- one\n- two\n\n> quote\n\n[bad](javascript:alert(1))",
+                        "align": "left",
+                        "width": "normal"
+                      }
+                    },
+                    {
+                      "id": "intro-i",
+                      "type": "image",
+                      "settings": {
+                        "image": "M2",
+                        "caption": "Our team",
+                        "link": {
+                          "type": "url",
+                          "url": "/team"
+                        },
+                        "width": "normal",
+                        "rounded": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "intro-sp",
+                  "type": "spacer",
+                  "settings": {
+                    "size": "small",
+                    "divider": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "hero2",
+              "type": "hero",
+              "settings": {
+                "eyebrow": "Background",
+                "title": "A hero on an image",
+                "text": "Text over the picture.",
+                "image": "M1",
+                "layout": "image-background",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "https://example.org/go"
+                }
+              }
+            },
+            {
+              "id": "gallery1",
+              "type": "gallery",
+              "settings": {
+                "columns": "3",
+                "images": [
+                  {
+                    "image": "M1",
+                    "caption": "One"
+                  },
+                  {
+                    "image": "M2",
+                    "caption": "Two"
+                  },
+                  {
+                    "image": "M6"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "video1",
+              "type": "video",
+              "settings": {
+                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "title": "A YouTube video",
+                "caption": "Watch this"
+              }
+            },
+            {
+              "id": "video2",
+              "type": "video",
+              "settings": {
+                "url": "https://vimeo.com/76979871",
+                "title": "A Vimeo video"
+              }
+            },
+            {
+              "id": "video3",
+              "type": "video",
+              "settings": {
+                "url": "https://example.org/clip.mp4",
+                "title": "Another video"
+              }
+            },
+            {
+              "id": "cards1",
+              "type": "cards",
+              "settings": {
+                "title": "Cards",
+                "columns": "3",
+                "style": "elevated",
+                "items": [
+                  {
+                    "title": "First",
+                    "text": "Plain text\n\nwith a second paragraph",
+                    "image": "M2",
+                    "linkLabel": "Open",
+                    "link": {
+                      "type": "page",
+                      "pageId": "P2"
+                    }
+                  },
+                  {
+                    "title": "Second",
+                    "text": "Linked title",
+                    "link": {
+                      "type": "url",
+                      "url": "mailto:hello@example.org"
+                    }
+                  },
+                  {
+                    "title": "Third"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "features1",
+              "type": "features",
+              "settings": {
+                "title": "Features",
+                "text": "What you get.",
+                "columns": "3",
+                "items": [
+                  {
+                    "icon": "bolt",
+                    "title": "Fast",
+                    "text": "Very fast."
+                  },
+                  {
+                    "icon": "none",
+                    "title": "Plain"
+                  },
+                  {
+                    "icon": "shield",
+                    "title": "Safe",
+                    "text": "Very safe."
+                  }
+                ]
+              }
+            },
+            {
+              "id": "cta1",
+              "type": "cta",
+              "settings": {
+                "title": "Join us",
+                "text": "It is free.",
+                "primaryLabel": "Sign up",
+                "primaryLink": {
+                  "type": "url",
+                  "url": "/signup"
+                },
+                "secondaryLabel": "Call",
+                "secondaryLink": {
+                  "type": "url",
+                  "url": "tel:+40123456789"
+                },
+                "style": "band"
+              }
+            },
+            {
+              "id": "cta2",
+              "type": "cta",
+              "settings": {
+                "title": "Card style",
+                "style": "card",
+                "primaryLabel": "Go",
+                "primaryLink": {
+                  "type": "page",
+                  "pageId": "P1"
+                }
+              }
+            },
+            {
+              "id": "pricing1",
+              "type": "pricing",
+              "settings": {
+                "title": "Pricing",
+                "text": "Pick one.",
+                "plans": [
+                  {
+                    "name": "Free",
+                    "price": "$0",
+                    "period": "forever",
+                    "description": "To try",
+                    "features": "One\nTwo",
+                    "buttonLabel": "Start",
+                    "buttonLink": {
+                      "type": "url",
+                      "url": "/start"
+                    },
+                    "highlighted": false
+                  },
+                  {
+                    "name": "Pro",
+                    "price": "$20",
+                    "period": "per month",
+                    "features": "Everything\n\nSupport",
+                    "buttonLabel": "Buy",
+                    "buttonLink": {
+                      "type": "url",
+                      "url": "/buy"
+                    },
+                    "highlighted": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "faq1",
+              "type": "faq",
+              "settings": {
+                "title": "Questions",
+                "items": [
+                  {
+                    "question": "Is it free?",
+                    "answer": "Yes, **always**."
+                  },
+                  {
+                    "question": "How?",
+                    "answer": "## Steps\n\n1. One\n2. Two"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "testimonials1",
+              "type": "testimonials",
+              "settings": {
+                "title": "Kind words",
+                "columns": "2",
+                "items": [
+                  {
+                    "quote": "Great.\n\nReally great.",
+                    "name": "Ana",
+                    "role": "CEO",
+                    "photo": "M4"
+                  },
+                  {
+                    "quote": "Fine.",
+                    "name": "Ion"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "logos1",
+              "type": "logos",
+              "settings": {
+                "title": "Trusted by",
+                "grayscale": true,
+                "items": [
+                  {
+                    "image": "M3",
+                    "link": {
+                      "type": "url",
+                      "url": "https://example.org"
+                    }
+                  },
+                  {
+                    "image": "M3"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "stats1",
+              "type": "stats",
+              "settings": {
+                "columns": "3",
+                "items": [
+                  {
+                    "value": "10k",
+                    "label": "Users"
+                  },
+                  {
+                    "value": "99%",
+                    "label": "Happy"
+                  },
+                  {
+                    "value": "24/7",
+                    "label": "Support"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "heading1",
+              "type": "heading",
+              "settings": {
+                "text": "Contact",
+                "level": "3",
+                "align": "left"
+              }
+            },
+            {
+              "id": "form1",
+              "type": "form",
+              "settings": {
+                "form": "F1",
+                "title": "Write to us",
+                "text": "We answer in a day."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "Acme: everything",
+          "description": "The home page.",
+          "ogImageMediaId": "M1",
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/about",
+        "title": "About",
+        "layout": "narrow",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "a",
+              "type": "richText",
+              "settings": {
+                "body": "## About\n\nWe are Acme.",
+                "align": "center",
+                "width": "narrow"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P3",
+        "path": "/about/team",
+        "title": "Team",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "hero",
+              "type": "hero",
+              "settings": {
+                "title": "The team"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": false,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [
+      {
+        "id": "MENU1",
+        "items": [
+          {
+            "label": "Home",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          },
+          {
+            "label": "About",
+            "link": {
+              "type": "page",
+              "pageId": "P2"
+            },
+            "children": [
+              {
+                "label": "Team",
+                "link": {
+                  "type": "page",
+                  "pageId": "P3"
+                }
+              },
+              {
+                "label": "Blog",
+                "link": {
+                  "type": "url",
+                  "url": "/blog"
+                }
+              }
+            ]
+          },
+          {
+            "label": "Docs",
+            "link": {
+              "type": "url",
+              "url": "https://docs.example.org"
+            },
+            "newTab": true
+          },
+          {
+            "label": "Gone",
+            "link": {
+              "type": "page",
+              "pageId": "P99"
+            }
+          }
+        ]
+      },
+      {
+        "id": "MENU2",
+        "items": [
+          {
+            "label": "Privacy",
+            "link": {
+              "type": "url",
+              "url": "/privacy"
+            }
+          },
+          {
+            "label": "Contact",
+            "link": {
+              "type": "page",
+              "pageId": "P2"
+            }
+          },
+          {
+            "label": "Mail us",
+            "link": {
+              "type": "url",
+              "url": "mailto:hello@example.com"
+            }
+          }
+        ]
+      }
+    ],
+    "forms": [
+      {
+        "id": "F1",
+        "action": "/api/qd/site/public/forms/F1",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Your name",
+            "type": "text",
+            "required": true,
+            "maxLength": 100,
+            "placeholder": "Ana Pop"
+          },
+          {
+            "name": "email",
+            "label": "Email",
+            "type": "email",
+            "required": true
+          },
+          {
+            "name": "phone",
+            "label": "Phone",
+            "type": "tel",
+            "required": false
+          },
+          {
+            "name": "topic",
+            "label": "Topic",
+            "type": "select",
+            "required": true,
+            "options": [
+              "Sales",
+              "Support",
+              "Other"
+            ],
+            "placeholder": "Choose one"
+          },
+          {
+            "name": "message",
+            "label": "Message",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 2000
+          },
+          {
+            "name": "newsletter",
+            "label": "Send me the newsletter",
+            "type": "checkbox",
+            "required": false
+          }
+        ],
+        "submitLabel": "Send",
+        "successMessage": "Thank you, we will answer soon.",
+        "errorMessage": "Something went wrong. Please try again.",
+        "consentLabel": "I agree that you store my message."
+      }
+    ],
+    "media": {
+      "M1": {
+        "url": "/api/qd/site/public/media/M1/hero.jpg",
+        "alt": "A bright office",
+        "width": 1600,
+        "height": 900,
+        "contentType": "image/jpeg"
+      },
+      "M2": {
+        "url": "/api/qd/site/public/media/M2/team.webp",
+        "alt": "The team",
+        "width": 1200,
+        "height": 800,
+        "contentType": "image/webp"
+      },
+      "M3": {
+        "url": "/api/qd/site/public/media/M3/logo.png",
+        "alt": "Acme logo",
+        "width": 240,
+        "height": 80,
+        "contentType": "image/png"
+      },
+      "M4": {
+        "url": "/api/qd/site/public/media/M4/photo.avif",
+        "alt": "Portrait of Ana",
+        "width": 400,
+        "height": 400,
+        "contentType": "image/avif"
+      },
+      "M5": {
+        "url": "/api/qd/site/public/media/M5/fav.png",
+        "alt": "",
+        "width": 64,
+        "height": 64,
+        "contentType": "image/png"
+      },
+      "M6": {
+        "url": "/api/qd/site/public/media/M6/nosize.gif",
+        "alt": "No size known",
+        "width": null,
+        "height": null,
+        "contentType": "image/gif"
+      }
+    }
+  },
+  "files": {
+    "/": "89becb6bd7fd964cdda86e9aecdf640b034754fcbd75a38cacb05c05424124c3",
+    "/about": "1f40ca225928562b357b6545baf47f76efb7f5e3784bf035419d4a6f3f8ad99a",
+    "/about/team": "81fb6f72a19dbc80b2c0ae9dd11ef6e23b88aadda6efa9fa01a3c81413f2bd05",
+    "/404": "fe03d31c85cd1cbf48af7616f056d4c16cdf54a993d0210b4f84bd3c6b98ab37",
+    "/sitemap.xml": "36d2744401a0d47b830a65eb92957abfbde79b22801c9c40c79bf09d82f5efb8",
+    "/robots.txt": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2",
+    "/assets/site.d5bd86e43918.css": "d5bd86e43918f899e4beb31f73ff0cd849ae11a4cf5fe49c42ccda5ace67e179"
+  }
+}

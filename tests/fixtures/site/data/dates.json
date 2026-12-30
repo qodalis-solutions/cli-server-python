@@ -1,0 +1,372 @@
+[
+  {
+    "name": "a date",
+    "value": "2026-12-30",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "the day is not padded",
+    "value": "2026-01-05",
+    "text": "5 January 2026"
+  },
+  {
+    "name": "the year has four digits",
+    "value": "0500-03-04",
+    "text": "4 March 0500"
+  },
+  {
+    "name": "year 1",
+    "value": "0001-01-01",
+    "text": "1 January 0001"
+  },
+  {
+    "name": "year 9999",
+    "value": "9999-12-31",
+    "text": "31 December 9999"
+  },
+  {
+    "name": "year 0 is refused",
+    "value": "0000-01-01",
+    "text": null
+  },
+  {
+    "name": "leap day",
+    "value": "2024-02-29",
+    "text": "29 February 2024"
+  },
+  {
+    "name": "29 February in a year that is not a leap year",
+    "value": "2026-02-29",
+    "text": null
+  },
+  {
+    "name": "29 February 1900 (not a leap year)",
+    "value": "1900-02-29",
+    "text": null
+  },
+  {
+    "name": "29 February 2000 (a leap year)",
+    "value": "2000-02-29",
+    "text": "29 February 2000"
+  },
+  {
+    "name": "month 13",
+    "value": "2026-13-01",
+    "text": null
+  },
+  {
+    "name": "month 0",
+    "value": "2026-00-10",
+    "text": null
+  },
+  {
+    "name": "day 31 in a 30-day month",
+    "value": "2026-04-31",
+    "text": null
+  },
+  {
+    "name": "day 0",
+    "value": "2026-04-00",
+    "text": null
+  },
+  {
+    "name": "a date and time without an offset is UTC",
+    "value": "2026-12-30T10:20:30",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "time with Z",
+    "value": "2026-12-30T23:59:59Z",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "time without seconds",
+    "value": "2026-12-30T10:20",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "a fraction of a second",
+    "value": "2026-12-30T10:20:30.123456789Z",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "a space instead of T",
+    "value": "2026-12-30 10:20:30",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "an offset moves the day forward (UTC)",
+    "value": "2026-12-30T23:30:00-05:00",
+    "text": "31 December 2026"
+  },
+  {
+    "name": "an offset moves the day back",
+    "value": "2026-12-01T00:30:00+02:00",
+    "text": "30 November 2026"
+  },
+  {
+    "name": "an offset moves the month back",
+    "value": "2026-03-01T00:30:00+01:00",
+    "text": "28 February 2026"
+  },
+  {
+    "name": "an offset moves the year back",
+    "value": "2026-01-01T00:10:00+01:00",
+    "text": "31 December 2025"
+  },
+  {
+    "name": "an offset moves the year forward",
+    "value": "2026-12-31T23:30:00-01:00",
+    "text": "1 January 2027"
+  },
+  {
+    "name": "an offset without a colon",
+    "value": "2026-12-30T23:30:00-0500",
+    "text": "31 December 2026"
+  },
+  {
+    "name": "an offset with minutes",
+    "value": "2026-12-30T10:00:00+05:30",
+    "text": "30 December 2026"
+  },
+  {
+    "name": "the offset moves 29 February",
+    "value": "2024-03-01T00:30:00+01:00",
+    "text": "29 February 2024"
+  },
+  {
+    "name": "year 1 moved before year 1 is refused",
+    "value": "0001-01-01T00:00:00+01:00",
+    "text": null
+  },
+  {
+    "name": "year 9999 moved past 9999 is refused",
+    "value": "9999-12-31T23:30:00-01:00",
+    "text": null
+  },
+  {
+    "name": "hour 24",
+    "value": "2026-12-30T24:00:00",
+    "text": null
+  },
+  {
+    "name": "minute 60",
+    "value": "2026-12-30T10:60:00",
+    "text": null
+  },
+  {
+    "name": "second 60 (no leap seconds)",
+    "value": "2026-12-30T10:20:60",
+    "text": null
+  },
+  {
+    "name": "offset hours 24",
+    "value": "2026-12-30T10:20:00+24:00",
+    "text": null
+  },
+  {
+    "name": "offset minutes 60",
+    "value": "2026-12-30T10:20:00+01:60",
+    "text": null
+  },
+  {
+    "name": "a date alone takes no offset",
+    "value": "2026-12-30Z",
+    "text": null
+  },
+  {
+    "name": "a lower case t",
+    "value": "2026-12-30t10:20:30",
+    "text": null
+  },
+  {
+    "name": "a lower case z",
+    "value": "2026-12-30T10:20:30z",
+    "text": null
+  },
+  {
+    "name": "an offset with only hours",
+    "value": "2026-12-30T10:20:30+05",
+    "text": null
+  },
+  {
+    "name": "a comma as the decimal sign",
+    "value": "2026-12-30T10:20:30,5Z",
+    "text": null
+  },
+  {
+    "name": "a fraction without digits",
+    "value": "2026-12-30T10:20:30.Z",
+    "text": null
+  },
+  {
+    "name": "a date with slashes",
+    "value": "2026/12/30",
+    "text": null
+  },
+  {
+    "name": "a date with one-digit parts",
+    "value": "2026-1-5",
+    "text": null
+  },
+  {
+    "name": "a compact date",
+    "value": "20261230",
+    "text": null
+  },
+  {
+    "name": "text before the date",
+    "value": " 2026-12-30",
+    "text": null
+  },
+  {
+    "name": "text after the date",
+    "value": "2026-12-30 ",
+    "text": null
+  },
+  {
+    "name": "a line feed at the end",
+    "value": "2026-12-30\n",
+    "text": null
+  },
+  {
+    "name": "an empty string",
+    "value": "",
+    "text": null
+  },
+  {
+    "name": "not a date",
+    "value": "tomorrow",
+    "text": null
+  },
+  {
+    "name": "a number as text",
+    "value": "1767052800",
+    "text": null
+  },
+  {
+    "name": "Arabic-Indic digits are not digits here",
+    "value": "٢٠٢٦-١٢-٣٠",
+    "text": null
+  },
+  {
+    "name": "with month names of another language",
+    "value": "2026-03-09",
+    "months": [
+      "ianuarie",
+      "februarie",
+      "martie",
+      "aprilie",
+      "mai",
+      "iunie",
+      "iulie",
+      "august",
+      "septembrie",
+      "octombrie",
+      "noiembrie",
+      "decembrie"
+    ],
+    "text": "9 martie 2026"
+  },
+  {
+    "name": "an offset that crosses the month start goes back a day (floor, not truncation)",
+    "value": "2024-03-01T00:30+01:00",
+    "text": "29 February 2024"
+  },
+  {
+    "name": "an offset that crosses the year start",
+    "value": "2026-01-01T00:10+01:00",
+    "text": "31 December 2025"
+  },
+  {
+    "name": "an offset that crosses the month end",
+    "value": "2026-02-28T23:30-01:00",
+    "text": "1 March 2026"
+  },
+  {
+    "name": "the year before 0001 is refused",
+    "value": "0001-01-01T00:00+00:01",
+    "text": null
+  },
+  {
+    "name": "the year 0001 is fine",
+    "value": "0001-01-01T00:01+00:01",
+    "text": "1 January 0001"
+  },
+  {
+    "name": "year 9999 end is fine",
+    "value": "9999-12-31T23:59Z",
+    "text": "31 December 9999"
+  },
+  {
+    "name": "year 9999 pushed over by an offset is refused",
+    "value": "9999-12-31T23:59-00:01",
+    "text": null
+  },
+  {
+    "name": "the long s does not make T",
+    "value": "2026-01-01ſ00:00",
+    "text": null
+  },
+  {
+    "name": "Arabic-Indic digits are refused",
+    "value": "٢٠٢٦-01-01",
+    "text": null
+  },
+  {
+    "name": "month names are escaped",
+    "value": "2026-03-09",
+    "months": [
+      "j",
+      "f",
+      "<b>",
+      "a",
+      "m",
+      "j",
+      "j",
+      "a",
+      "s",
+      "o",
+      "n",
+      "d"
+    ],
+    "text": "9 &lt;b&gt; 2026"
+  },
+  {
+    "name": "twelve names are needed: eleven fall back to English",
+    "value": "2026-03-09",
+    "months": [
+      "ianuarie",
+      "februarie",
+      "martie",
+      "aprilie",
+      "mai",
+      "iunie",
+      "iulie",
+      "august",
+      "septembrie",
+      "octombrie",
+      "noiembrie"
+    ],
+    "text": "9 March 2026"
+  },
+  {
+    "name": "names must be strings: a number falls back to English",
+    "value": "2026-03-09",
+    "months": [
+      "ianuarie",
+      "februarie",
+      "martie",
+      "aprilie",
+      "mai",
+      "iunie",
+      "iulie",
+      "august",
+      "septembrie",
+      "octombrie",
+      "noiembrie",
+      5
+    ],
+    "text": "9 March 2026"
+  }
+]

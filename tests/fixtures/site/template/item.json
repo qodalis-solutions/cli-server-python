@@ -1,0 +1,278 @@
+[
+  {
+    "name": "the marker is removed and the tokens are filled",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><h1>{{title}}</h1><p>{{n}}</p>",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "<h1>Hello &lt;World&gt;</h1><p>12.5</p>"
+  },
+  {
+    "name": "every modifier on an item",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->{{day|date}}|{{slug|seg}}|{{body|md}}|{{body|text}}|{{img|url}}|{{tags}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "30 Dec 2026|hello%20world|<h2>Head</h2><p>Some <em>text</em>.</p>|<p># Head</p><p>Some *text*.</p>|/media/a.png|a, b"
+  },
+  {
+    "name": "the months come from the marker",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"ianuarie\",\"februarie\",\"martie\",\"aprilie\",\"mai\",\"iunie\",\"iulie\",\"august\",\"septembrie\",\"octombrie\",\"noiembrie\",\"decembrie\"]}-->{{day|date}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "30 decembrie 2026"
+  },
+  {
+    "name": "without months in the marker the names are English",
+    "html": "<!--qs:item {\"collection\":\"c/a\"}-->{{day|date}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "30 December 2026"
+  },
+  {
+    "name": "with months that are not twelve strings the names are English",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"a\"]}-->{{day|date}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "30 December 2026"
+  },
+  {
+    "name": "an invalid marker JSON still removes the marker and uses English",
+    "html": "<!--qs:item {nope-->{{day|date}}|{{title}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "30 December 2026|Hello &lt;World&gt;"
+  },
+  {
+    "name": "if on an item",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><!--qs:if note-->[{{note}}]<!--/qs:if--><!--qs:if img--><img src=\"{{img|url}}\"><!--/qs:if-->",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "<img src=\"/media/a.png\">"
+  },
+  {
+    "name": "a missing field is empty",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->[{{nope}}]",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "[]"
+  },
+  {
+    "name": "without a row every token is empty",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->[{{title}}]<!--qs:if title-->X<!--/qs:if-->",
+    "context": {
+      "row": null
+    },
+    "output": "[]"
+  },
+  {
+    "name": "with no row in the context every token is empty",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->[{{title}}]",
+    "context": {},
+    "output": "[]"
+  },
+  {
+    "name": "a marker that is not at the start is just a comment: tokens stay",
+    "html": "<p>{{title}}</p><!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "<p>{{title}}</p><!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->"
+  },
+  {
+    "name": "a marker after a space is not an item file",
+    "html": " <!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->{{title}}",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": " <!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->{{title}}"
+  },
+  {
+    "name": "a file without the marker is not filled even with a row",
+    "html": "<p>{{title}}</p>",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "<p>{{title}}</p>"
+  },
+  {
+    "name": "the doctype after the marker is kept",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><!doctype html><html><head><title>{{title}}</title></head><body>{{body|md}}</body></html>",
+    "context": {
+      "row": {
+        "title": "Hello <World>",
+        "body": "# Head\n\nSome *text*.",
+        "day": "2026-12-30T12:00:00Z",
+        "slug": "hello world",
+        "tags": [
+          "a",
+          "b"
+        ],
+        "img": "/media/a.png",
+        "note": "",
+        "n": 12.5
+      }
+    },
+    "output": "<!doctype html><html><head><title>Hello &lt;World&gt;</title></head><body><h2>Head</h2><p>Some <em>text</em>.</p></body></html>"
+  },
+  {
+    "name": "hostile item values",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><title>{{title}}</title><a href=\"{{img|url}}\">{{title}}</a>",
+    "context": {
+      "row": {
+        "title": "</title><script>alert(1)</script>",
+        "img": "javascript:alert(1)"
+      }
+    },
+    "output": "<title>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title><a href=\"\">&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</a>"
+  },
+  {
+    "name": "item values are never read again as templates",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}-->{{title}}|{{note}}",
+    "context": {
+      "row": {
+        "title": "{{note}}",
+        "note": "LEAK"
+      }
+    },
+    "output": "&#123;&#123;note}}|LEAK"
+  }
+]

@@ -1,0 +1,717 @@
+[
+  {
+    "name": "empty",
+    "markdown": "",
+    "html": ""
+  },
+  {
+    "name": "only blank lines",
+    "markdown": "\n  \n\t\n",
+    "html": ""
+  },
+  {
+    "name": "a paragraph",
+    "markdown": "Hello world",
+    "html": "<p>Hello world</p>"
+  },
+  {
+    "name": "two paragraphs",
+    "markdown": "One\n\nTwo",
+    "html": "<p>One</p><p>Two</p>"
+  },
+  {
+    "name": "a line break inside a paragraph stays a line feed",
+    "markdown": "a\nb",
+    "html": "<p>a\nb</p>"
+  },
+  {
+    "name": "lines lose leading and trailing spaces and tabs",
+    "markdown": "  a  \n\tb\t",
+    "html": "<p>a\nb</p>"
+  },
+  {
+    "name": "CRLF and CR are line feeds",
+    "markdown": "a\r\nb\r\rc",
+    "html": "<p>a\nb</p><p>c</p>"
+  },
+  {
+    "name": "many blank lines are one break",
+    "markdown": "a\n\n\n\nb",
+    "html": "<p>a</p><p>b</p>"
+  },
+  {
+    "name": "h1 becomes h2",
+    "markdown": "# Title",
+    "html": "<h2>Title</h2>"
+  },
+  {
+    "name": "h2 becomes h3",
+    "markdown": "## Title",
+    "html": "<h3>Title</h3>"
+  },
+  {
+    "name": "h5 becomes h6",
+    "markdown": "##### Title",
+    "html": "<h6>Title</h6>"
+  },
+  {
+    "name": "h6 stays h6",
+    "markdown": "###### Title",
+    "html": "<h6>Title</h6>"
+  },
+  {
+    "name": "seven hashes are a paragraph",
+    "markdown": "####### Title",
+    "html": "<p>####### Title</p>"
+  },
+  {
+    "name": "a heading needs a space after the hashes",
+    "markdown": "#Title",
+    "html": "<p>#Title</p>"
+  },
+  {
+    "name": "a heading with nothing after the hashes is a paragraph",
+    "markdown": "# ",
+    "html": "<p>#</p>"
+  },
+  {
+    "name": "a heading with inline markup",
+    "markdown": "# A **bold** [link](/x)",
+    "html": "<h2>A <strong>bold</strong> <a href=\"/x\">link</a></h2>"
+  },
+  {
+    "name": "trailing hashes stay",
+    "markdown": "# Title ##",
+    "html": "<h2>Title ##</h2>"
+  },
+  {
+    "name": "a heading interrupts a paragraph",
+    "markdown": "text\n# Title\nmore",
+    "html": "<p>text</p><h2>Title</h2><p>more</p>"
+  },
+  {
+    "name": "a rule with dashes",
+    "markdown": "---",
+    "html": "<hr>"
+  },
+  {
+    "name": "a rule with stars",
+    "markdown": "***",
+    "html": "<hr>"
+  },
+  {
+    "name": "a rule with underscores",
+    "markdown": "_____",
+    "html": "<hr>"
+  },
+  {
+    "name": "two dashes are a paragraph",
+    "markdown": "--",
+    "html": "<p>--</p>"
+  },
+  {
+    "name": "a rule with trailing spaces",
+    "markdown": "---  ",
+    "html": "<hr>"
+  },
+  {
+    "name": "a rule between paragraphs",
+    "markdown": "a\n---\nb",
+    "html": "<p>a</p><hr><p>b</p>"
+  },
+  {
+    "name": "a bullet list",
+    "markdown": "- a\n- b\n- c",
+    "html": "<ul><li>a</li><li>b</li><li>c</li></ul>"
+  },
+  {
+    "name": "bullet markers can differ",
+    "markdown": "- a\n* b\n+ c",
+    "html": "<ul><li>a</li><li>b</li><li>c</li></ul>"
+  },
+  {
+    "name": "a numbered list",
+    "markdown": "1. a\n2. b\n10. c",
+    "html": "<ol><li>a</li><li>b</li><li>c</li></ol>"
+  },
+  {
+    "name": "a numbered list always starts at one in the output",
+    "markdown": "5. a\n6. b",
+    "html": "<ol><li>a</li><li>b</li></ol>"
+  },
+  {
+    "name": "a list ends at a blank line",
+    "markdown": "- a\n\n- b",
+    "html": "<ul><li>a</li></ul><ul><li>b</li></ul>"
+  },
+  {
+    "name": "a bullet list followed by a numbered list",
+    "markdown": "- a\n1. b",
+    "html": "<ul><li>a</li></ul><ol><li>b</li></ol>"
+  },
+  {
+    "name": "a list item with inline markup",
+    "markdown": "- **a** and `b`",
+    "html": "<ul><li><strong>a</strong> and <code>b</code></li></ul>"
+  },
+  {
+    "name": "a dash without a space is a paragraph",
+    "markdown": "-a",
+    "html": "<p>-a</p>"
+  },
+  {
+    "name": "an empty list item",
+    "markdown": "- \n- b",
+    "html": "<ul><li></li><li>b</li></ul>"
+  },
+  {
+    "name": "a list does not nest: indented items are paragraph text after the list",
+    "markdown": "- a\n  - b",
+    "html": "<ul><li>a</li></ul><p>- b</p>"
+  },
+  {
+    "name": "a paragraph is interrupted by a list",
+    "markdown": "text\n- a\n- b",
+    "html": "<p>text</p><ul><li>a</li><li>b</li></ul>"
+  },
+  {
+    "name": "a number without a dot space is text",
+    "markdown": "1986 was a year",
+    "html": "<p>1986 was a year</p>"
+  },
+  {
+    "name": "a quote",
+    "markdown": "> hello",
+    "html": "<blockquote><p>hello</p></blockquote>"
+  },
+  {
+    "name": "a quote without the space",
+    "markdown": ">hello",
+    "html": "<blockquote><p>hello</p></blockquote>"
+  },
+  {
+    "name": "a quote of two lines",
+    "markdown": "> a\n> b",
+    "html": "<blockquote><p>a\nb</p></blockquote>"
+  },
+  {
+    "name": "a quote with two paragraphs",
+    "markdown": "> a\n>\n> b",
+    "html": "<blockquote><p>a</p><p>b</p></blockquote>"
+  },
+  {
+    "name": "an empty quote",
+    "markdown": ">",
+    "html": "<blockquote></blockquote>"
+  },
+  {
+    "name": "a quote with inline markup",
+    "markdown": "> **a** [b](/c)",
+    "html": "<blockquote><p><strong>a</strong> <a href=\"/c\">b</a></p></blockquote>"
+  },
+  {
+    "name": "a quote does not nest: a second > is text",
+    "markdown": "> > a",
+    "html": "<blockquote><p>&gt; a</p></blockquote>"
+  },
+  {
+    "name": "a quote with a list is text",
+    "markdown": "> - a",
+    "html": "<blockquote><p>- a</p></blockquote>"
+  },
+  {
+    "name": "a quote then a paragraph",
+    "markdown": "> a\nb",
+    "html": "<blockquote><p>a</p></blockquote><p>b</p>"
+  },
+  {
+    "name": "fenced code",
+    "markdown": "```\nconst a = 1;\n<b>x</b>\n```",
+    "html": "<pre><code>const a = 1;\n&lt;b&gt;x&lt;/b&gt;</code></pre>"
+  },
+  {
+    "name": "fenced code with an info string on the opening line is still code",
+    "markdown": "```js\nx\n```",
+    "html": "<pre><code>x</code></pre>"
+  },
+  {
+    "name": "unterminated fenced code runs to the end",
+    "markdown": "```\nx\ny",
+    "html": "<pre><code>x\ny</code></pre>"
+  },
+  {
+    "name": "fenced code keeps blank lines and markdown as text",
+    "markdown": "```\n# no\n\n**no**\n```",
+    "html": "<pre><code># no\n\n**no**</code></pre>"
+  },
+  {
+    "name": "a closing fence needs only backticks and spaces",
+    "markdown": "```\nx\n``` y\n```",
+    "html": "<pre><code>x\n``` y</code></pre>"
+  },
+  {
+    "name": "empty fenced code",
+    "markdown": "```\n```",
+    "html": "<pre><code></code></pre>"
+  },
+  {
+    "name": "fenced code is closed by the first closing fence",
+    "markdown": "```\na\n```\nb\n```\nc\n```",
+    "html": "<pre><code>a</code></pre><p>b</p><pre><code>c</code></pre>"
+  },
+  {
+    "name": "code interrupts a paragraph",
+    "markdown": "text\n```\ncode\n```",
+    "html": "<p>text</p><pre><code>code</code></pre>"
+  },
+  {
+    "name": "inline code",
+    "markdown": "Use `a < b` here",
+    "html": "<p>Use <code>a &lt; b</code> here</p>"
+  },
+  {
+    "name": "inline code keeps markdown as text",
+    "markdown": "`**no**`",
+    "html": "<p><code>**no**</code></p>"
+  },
+  {
+    "name": "an unterminated backtick is text",
+    "markdown": "a ` b",
+    "html": "<p>a ` b</p>"
+  },
+  {
+    "name": "empty backticks are text",
+    "markdown": "a `` b",
+    "html": "<p>a `` b</p>"
+  },
+  {
+    "name": "strong",
+    "markdown": "a **b** c",
+    "html": "<p>a <strong>b</strong> c</p>"
+  },
+  {
+    "name": "em",
+    "markdown": "a *b* c",
+    "html": "<p>a <em>b</em> c</p>"
+  },
+  {
+    "name": "em inside strong",
+    "markdown": "**a *b* c**",
+    "html": "<p><strong>a <em>b</em> c</strong></p>"
+  },
+  {
+    "name": "strong with spaces inside is text",
+    "markdown": "** a **",
+    "html": "<p>** a **</p>"
+  },
+  {
+    "name": "a star and a space at the start of a line is a bullet",
+    "markdown": "* a *",
+    "html": "<ul><li>a *</li></ul>"
+  },
+  {
+    "name": "em with spaces inside is text",
+    "markdown": "x * a * y",
+    "html": "<p>x * a * y</p>"
+  },
+  {
+    "name": "an unterminated strong is text",
+    "markdown": "**a",
+    "html": "<p>**a</p>"
+  },
+  {
+    "name": "an unterminated em is text",
+    "markdown": "*a",
+    "html": "<p>*a</p>"
+  },
+  {
+    "name": "a star between words",
+    "markdown": "2 * 3 * 4",
+    "html": "<p>2 * 3 * 4</p>"
+  },
+  {
+    "name": "underscores are not emphasis",
+    "markdown": "snake_case_name and _x_",
+    "html": "<p>snake_case_name and _x_</p>"
+  },
+  {
+    "name": "strong then em",
+    "markdown": "**a** *b*",
+    "html": "<p><strong>a</strong> <em>b</em></p>"
+  },
+  {
+    "name": "markup nested too deep falls back to text",
+    "markdown": "**a **b **c **d** c** b** a**",
+    "html": "<p>**a **b **c <strong>d</strong> c** b** a**</p>"
+  },
+  {
+    "name": "a link to https",
+    "markdown": "[site](https://example.org/a?b=1&c=2)",
+    "html": "<p><a href=\"https://example.org/a?b=1&amp;c=2\" rel=\"noopener\">site</a></p>"
+  },
+  {
+    "name": "a link to http",
+    "markdown": "[site](http://example.org)",
+    "html": "<p><a href=\"http://example.org\" rel=\"noopener\">site</a></p>"
+  },
+  {
+    "name": "a link with a capital scheme",
+    "markdown": "[site](HTTPS://example.org)",
+    "html": "<p><a href=\"HTTPS://example.org\" rel=\"noopener\">site</a></p>"
+  },
+  {
+    "name": "a link to mailto",
+    "markdown": "[mail](mailto:a@example.org)",
+    "html": "<p><a href=\"mailto:a@example.org\">mail</a></p>"
+  },
+  {
+    "name": "a root-relative link has no rel",
+    "markdown": "[page](/about)",
+    "html": "<p><a href=\"/about\">page</a></p>"
+  },
+  {
+    "name": "a link with markup in the label",
+    "markdown": "[a **b**](/x)",
+    "html": "<p><a href=\"/x\">a <strong>b</strong></a></p>"
+  },
+  {
+    "name": "the label of a link ends at the first closing bracket, so a link cannot hold a link",
+    "markdown": "[a [b](/y) c](/x)",
+    "html": "<p><a href=\"/y\">a [b</a> c](/x)</p>"
+  },
+  {
+    "name": "a link with a javascript address stays text",
+    "markdown": "[x](javascript:alert(1))",
+    "html": "<p>[x](javascript:alert(1))</p>"
+  },
+  {
+    "name": "a link with a data address stays text",
+    "markdown": "[x](data:text/html;base64,AAAA)",
+    "html": "<p>[x](data:text/html;base64,AAAA)</p>"
+  },
+  {
+    "name": "a link with a protocol-relative address stays text",
+    "markdown": "[x](//evil.example/a)",
+    "html": "<p>[x](//evil.example/a)</p>"
+  },
+  {
+    "name": "a link with /\\ stays text",
+    "markdown": "[x](/\\evil.example)",
+    "html": "<p>[x](/\\evil.example)</p>"
+  },
+  {
+    "name": "a link with a backslash stays text",
+    "markdown": "[x](/a\\b)",
+    "html": "<p>[x](/a\\b)</p>"
+  },
+  {
+    "name": "a link to tel stays text",
+    "markdown": "[x](tel:123)",
+    "html": "<p>[x](tel:123)</p>"
+  },
+  {
+    "name": "a link with an empty address stays text",
+    "markdown": "[x]()",
+    "html": "<p>[x]()</p>"
+  },
+  {
+    "name": "a link with an empty label stays text",
+    "markdown": "[](/x)",
+    "html": "<p>[](/x)</p>"
+  },
+  {
+    "name": "a link with a space in the address stays text",
+    "markdown": "[x](/a b)",
+    "html": "<p>[x](/a b)</p>"
+  },
+  {
+    "name": "a link with only the scheme stays text",
+    "markdown": "[x](https://)",
+    "html": "<p>[x](https://)</p>"
+  },
+  {
+    "name": "a link with quotes in the address is escaped",
+    "markdown": "[x](/a\"onmouseover=\"y)",
+    "html": "<p><a href=\"/a&quot;onmouseover=&quot;y\">x</a></p>"
+  },
+  {
+    "name": "an unclosed link is text",
+    "markdown": "[x](/a",
+    "html": "<p>[x](/a</p>"
+  },
+  {
+    "name": "brackets alone are text",
+    "markdown": "[a] (b)",
+    "html": "<p>[a] (b)</p>"
+  },
+  {
+    "name": "an image",
+    "markdown": "![alt text](https://example.org/a.png)",
+    "html": "<p><img src=\"https://example.org/a.png\" alt=\"alt text\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "a root-relative image",
+    "markdown": "![](/media/a.png)",
+    "html": "<p><img src=\"/media/a.png\" alt=\"\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "an image with a mailto address stays text",
+    "markdown": "![x](mailto:a@b.c)",
+    "html": "<p>![x](mailto:a@b.c)</p>"
+  },
+  {
+    "name": "an image with a javascript address stays text",
+    "markdown": "![x](javascript:alert(1))",
+    "html": "<p>![x](javascript:alert(1))</p>"
+  },
+  {
+    "name": "an image with quotes in the alt text",
+    "markdown": "![a \"b\" <c>](/x.png)",
+    "html": "<p><img src=\"/x.png\" alt=\"a &quot;b&quot; &lt;c&gt;\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "an image inside a link label is not supported: the label ends at the first closing bracket",
+    "markdown": "[![a](/i.png)](/x)",
+    "html": "<p><a href=\"/i.png\">![a</a>](/x)</p>"
+  },
+  {
+    "name": "a lone exclamation mark",
+    "markdown": "Hello! [not a link]",
+    "html": "<p>Hello! [not a link]</p>"
+  },
+  {
+    "name": "raw HTML is escaped",
+    "markdown": "<script>alert(1)</script> <b>x</b>",
+    "html": "<p>&lt;script&gt;alert(1)&lt;/script&gt; &lt;b&gt;x&lt;/b&gt;</p>"
+  },
+  {
+    "name": "raw HTML attributes are escaped",
+    "markdown": "<img src=x onerror=\"alert(1)\">",
+    "html": "<p>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;</p>"
+  },
+  {
+    "name": "an HTML comment is escaped",
+    "markdown": "<!-- c -->",
+    "html": "<p>&lt;!-- c --&gt;</p>"
+  },
+  {
+    "name": "an ampersand and quotes are escaped",
+    "markdown": "a & b \"c\" 'd'",
+    "html": "<p>a &amp; b &quot;c&quot; &#39;d&#39;</p>"
+  },
+  {
+    "name": "entities are not decoded",
+    "markdown": "&lt;b&gt; &amp;",
+    "html": "<p>&amp;lt;b&amp;gt; &amp;amp;</p>"
+  },
+  {
+    "name": "a backslash escapes a star",
+    "markdown": "\\*not em\\*",
+    "html": "<p>*not em*</p>"
+  },
+  {
+    "name": "a backslash escapes brackets",
+    "markdown": "\\[x\\](/y)",
+    "html": "<p>[x](/y)</p>"
+  },
+  {
+    "name": "a backslash escapes a backtick",
+    "markdown": "\\`a\\`",
+    "html": "<p>`a`</p>"
+  },
+  {
+    "name": "a backslash escapes a backslash",
+    "markdown": "a\\\\b",
+    "html": "<p>a\\b</p>"
+  },
+  {
+    "name": "a backslash before a letter stays",
+    "markdown": "a\\b",
+    "html": "<p>a\\b</p>"
+  },
+  {
+    "name": "a backslash at the end stays",
+    "markdown": "a\\",
+    "html": "<p>a\\</p>"
+  },
+  {
+    "name": "a table is a paragraph",
+    "markdown": "| a | b |\n|---|---|\n| 1 | 2 |",
+    "html": "<p>| a | b |\n|---|---|\n| 1 | 2 |</p>"
+  },
+  {
+    "name": "an autolink is text",
+    "markdown": "see <https://example.org> or https://example.org",
+    "html": "<p>see &lt;https://example.org&gt; or https://example.org</p>"
+  },
+  {
+    "name": "a template token in the text is text",
+    "markdown": "{{title}} <!--qs:each--> {{body|md}}",
+    "html": "<p>&#123;&#123;title}} &lt;!--qs:each--&gt; &#123;&#123;body|md}}</p>"
+  },
+  {
+    "name": "a comment close inside the text is escaped",
+    "markdown": "a --> b <!-- c",
+    "html": "<p>a --&gt; b &lt;!-- c</p>"
+  },
+  {
+    "name": "unicode is kept",
+    "markdown": "Привет 😀 **мир**",
+    "html": "<p>Привет 😀 <strong>мир</strong></p>"
+  },
+  {
+    "name": "a heading text may hold U+2028",
+    "markdown": "# a b",
+    "html": "<h2>a b</h2>"
+  },
+  {
+    "name": "a bullet text may hold U+2028",
+    "markdown": "- a b",
+    "html": "<ul><li>a b</li></ul>"
+  },
+  {
+    "name": "a numbered item may hold U+2029",
+    "markdown": "1. a b",
+    "html": "<ol><li>a b</li></ol>"
+  },
+  {
+    "name": "U+001C is not a blank after the hashes",
+    "markdown": "# \u001cx",
+    "html": "<h2>\u001cx</h2>"
+  },
+  {
+    "name": "U+FEFF is not a blank after the hashes",
+    "markdown": "# ﻿x",
+    "html": "<h2>﻿x</h2>"
+  },
+  {
+    "name": "U+00A0 is not a blank after the hashes",
+    "markdown": "#  x",
+    "html": "<h2> x</h2>"
+  },
+  {
+    "name": "U+00A0 is not a space for a bullet",
+    "markdown": "- a",
+    "html": "<p>- a</p>"
+  },
+  {
+    "name": "U+3000 is not trimmed from a line",
+    "markdown": "　a　",
+    "html": "<p>　a　</p>"
+  },
+  {
+    "name": "a tab after the hashes is not a space",
+    "markdown": "#\tx",
+    "html": "<p>#\tx</p>"
+  },
+  {
+    "name": "a tab and spaces before the text",
+    "markdown": "#  \t x",
+    "html": "<p>#  \t x</p>"
+  },
+  {
+    "name": "a line made of U+00A0 is not blank",
+    "markdown": " ",
+    "html": "<p> </p>"
+  },
+  {
+    "name": "only ASCII digits make a numbered list",
+    "markdown": "١. a",
+    "html": "<p>١. a</p>"
+  },
+  {
+    "name": "ten digits are not a numbered list",
+    "markdown": "1234567890. a",
+    "html": "<p>1234567890. a</p>"
+  },
+  {
+    "name": "nine digits are",
+    "markdown": "123456789. a",
+    "html": "<ol><li>a</li></ol>"
+  },
+  {
+    "name": "the scheme is matched without case",
+    "markdown": "[a](HTTPS://x.com) [b](HtTp://x.com) [c](MAILTO:a@b.c)",
+    "html": "<p><a href=\"HTTPS://x.com\" rel=\"noopener\">a</a> <a href=\"HtTp://x.com\" rel=\"noopener\">b</a> <a href=\"MAILTO:a@b.c\">c</a></p>"
+  },
+  {
+    "name": "the long s is not an s in a scheme",
+    "markdown": "[a](httpſ://x.com)",
+    "html": "<p>[a](httpſ://x.com)</p>"
+  },
+  {
+    "name": "the Kelvin sign is not a k",
+    "markdown": "[a](mailtoK:x)",
+    "html": "<p>[a](mailtoK:x)</p>"
+  },
+  {
+    "name": "an image scheme is matched without case",
+    "markdown": "![a](HTTP://x.com/a.png)",
+    "html": "<p><img src=\"HTTP://x.com/a.png\" alt=\"a\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "a lone surrogate is U+FFFD",
+    "markdown": "a\ud800b \udc00 \ud83d",
+    "html": "<p>a�b � �</p>"
+  },
+  {
+    "name": "a pair is kept",
+    "markdown": "😀",
+    "html": "<p>😀</p>"
+  },
+  {
+    "name": "a link needs text",
+    "markdown": "[](/x)",
+    "html": "<p>[](/x)</p>"
+  },
+  {
+    "name": "a link address may not hold a space",
+    "markdown": "[a](/x y)",
+    "html": "<p>[a](/x y)</p>"
+  },
+  {
+    "name": "a link label ends at the first closing bracket",
+    "markdown": "[a]b](/x)",
+    "html": "<p>[a]b](/x)</p>"
+  },
+  {
+    "name": "an opening bracket in a label is text",
+    "markdown": "[[a](/x)",
+    "html": "<p><a href=\"/x\">[a</a></p>"
+  },
+  {
+    "name": "an empty address is refused: the text stays",
+    "markdown": "[a]()",
+    "html": "<p>[a]()</p>"
+  },
+  {
+    "name": "only a scheme is refused",
+    "markdown": "[a](https://) [b](mailto:)",
+    "html": "<p>[a](https://) [b](mailto:)</p>"
+  },
+  {
+    "name": "a long unclosed link opener is text",
+    "markdown": "[a](xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "html": "<p>[a](xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</p>"
+  },
+  {
+    "name": "many openers",
+    "markdown": "[[[[[[ ![![![ [a](",
+    "html": "<p>[[[[[[ ![![![ [a](</p>"
+  },
+  {
+    "name": "a long run of spaces inside a paragraph is kept",
+    "markdown": "a                                        b",
+    "html": "<p>a                                        b</p>"
+  },
+  {
+    "name": "a long run of tabs and spaces around a line",
+    "markdown": " \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t a \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t  \t ",
+    "html": "<p>a</p>"
+  },
+  {
+    "name": "a long mixed document",
+    "markdown": "# Title\n\nIntro with **bold**, *em*, `code` and [a link](https://example.org).\n\n- one\n- two\n\n1. first\n2. second\n\n> quote\n\n```\ncode\n```\n\n---\n\n![pic](/a.png)",
+    "html": "<h2>Title</h2><p>Intro with <strong>bold</strong>, <em>em</em>, <code>code</code> and <a href=\"https://example.org\" rel=\"noopener\">a link</a>.</p><ul><li>one</li><li>two</li></ul><ol><li>first</li><li>second</li></ol><blockquote><p>quote</p></blockquote><pre><code>code</code></pre><hr><p><img src=\"/a.png\" alt=\"pic\" loading=\"lazy\" decoding=\"async\"></p>"
+  }
+]

@@ -7,7 +7,9 @@ dist/index.js (node)         -> plugins/site/qodalis_server_site/engine_data.jso
 dist/catalog.json            -> plugins/site/qodalis_server_site/catalog.json   (shipped in the wheel)
 package.json "version"       -> plugins/site/qodalis_server_site/engine_version.txt
 vectors/validation.json,
-vectors/normalize.json       -> tests/fixtures/site/
+vectors/normalize.json,
+vectors/markdown-lite.json,
+vectors/data/*, vectors/template/*, vectors/render/*   -> tests/fixtures/site/ (the same folders)
 """
 import json
 import os
@@ -43,6 +45,11 @@ with open(os.path.join(package_dir, 'engine_data.json'), 'w', encoding='utf-8', 
 print('templates and default theme -> ' + os.path.relpath(os.path.join(package_dir, 'engine_data.json'), root))
 
 os.makedirs(fixtures_dir, exist_ok=True)
+copies.append((os.path.join(engine, 'vectors', 'markdown-lite.json'), os.path.join(fixtures_dir, 'markdown-lite.json')))
+for folder in ('data', 'template', 'render'):
+    os.makedirs(os.path.join(fixtures_dir, folder), exist_ok=True)
+    for name in sorted(os.listdir(os.path.join(engine, 'vectors', folder))):
+        copies.append((os.path.join(engine, 'vectors', folder, name), os.path.join(fixtures_dir, folder, name)))
 for src, dest in copies:
     shutil.copyfile(src, dest)
     print(f'{os.path.relpath(src, engine)} -> {os.path.relpath(dest, root)}')

@@ -414,7 +414,8 @@
           "label": "Video address (YouTube or Vimeo)",
           "type": "string",
           "required": true,
-          "maxLength": 500
+          "maxLength": 500,
+          "tokens": false
         },
         {
           "name": "title",
@@ -1081,6 +1082,314 @@
           "name": "anchor",
           "label": "Anchor",
           "type": "anchor"
+        }
+      ]
+    },
+    {
+      "type": "data-list",
+      "title": "Data list",
+      "category": "content",
+      "fields": [
+        {
+          "name": "collection",
+          "label": "Collection",
+          "type": "collection",
+          "required": true
+        },
+        {
+          "name": "layout",
+          "label": "Layout",
+          "type": "select",
+          "options": [
+            {
+              "value": "cards",
+              "label": "Cards"
+            },
+            {
+              "value": "list",
+              "label": "List"
+            },
+            {
+              "value": "table",
+              "label": "Table"
+            }
+          ],
+          "default": "cards"
+        },
+        {
+          "name": "titleField",
+          "label": "Title field",
+          "type": "datafield",
+          "collectionFrom": "collection",
+          "fieldTypes": [
+            "text",
+            "number",
+            "date"
+          ],
+          "requiredWhen": {
+            "field": "layout",
+            "values": [
+              "cards",
+              "list"
+            ]
+          }
+        },
+        {
+          "name": "textField",
+          "label": "Text field",
+          "type": "datafield",
+          "collectionFrom": "collection",
+          "fieldTypes": [
+            "text",
+            "longtext",
+            "markdown"
+          ]
+        },
+        {
+          "name": "imageField",
+          "label": "Image field",
+          "type": "datafield",
+          "collectionFrom": "collection",
+          "fieldTypes": [
+            "image"
+          ]
+        },
+        {
+          "name": "dateField",
+          "label": "Date field",
+          "type": "datafield",
+          "collectionFrom": "collection",
+          "fieldTypes": [
+            "date"
+          ]
+        },
+        {
+          "name": "columns",
+          "label": "Table columns",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "field",
+              "label": "Field",
+              "type": "datafield",
+              "collectionFrom": "collection",
+              "required": true
+            },
+            {
+              "name": "label",
+              "label": "Label",
+              "type": "string",
+              "required": true,
+              "maxLength": 60,
+              "tokens": false
+            }
+          ],
+          "itemLabel": "label",
+          "maxItems": 8,
+          "requiredWhen": {
+            "field": "layout",
+            "values": [
+              "table"
+            ]
+          }
+        },
+        {
+          "name": "linkTo",
+          "label": "Link rows to",
+          "type": "select",
+          "options": [
+            {
+              "value": "none",
+              "label": "Nothing"
+            },
+            {
+              "value": "item",
+              "label": "An item page"
+            },
+            {
+              "value": "field",
+              "label": "A link field"
+            }
+          ],
+          "default": "none"
+        },
+        {
+          "name": "itemPage",
+          "label": "Item page",
+          "type": "link",
+          "requiredWhen": {
+            "field": "linkTo",
+            "values": [
+              "item"
+            ]
+          }
+        },
+        {
+          "name": "linkField",
+          "label": "Link field",
+          "type": "datafield",
+          "collectionFrom": "collection",
+          "fieldTypes": [
+            "url"
+          ],
+          "requiredWhen": {
+            "field": "linkTo",
+            "values": [
+              "field"
+            ]
+          }
+        },
+        {
+          "name": "filters",
+          "label": "Filters",
+          "type": "list",
+          "itemFields": [
+            {
+              "name": "field",
+              "label": "Field",
+              "type": "datafield",
+              "collectionFrom": "collection",
+              "required": true
+            },
+            {
+              "name": "op",
+              "label": "Operator",
+              "type": "select",
+              "options": [
+                {
+                  "value": "eq",
+                  "label": "Equals"
+                },
+                {
+                  "value": "ne",
+                  "label": "Does not equal"
+                },
+                {
+                  "value": "contains",
+                  "label": "Contains"
+                },
+                {
+                  "value": "gt",
+                  "label": "Greater than"
+                },
+                {
+                  "value": "lt",
+                  "label": "Less than"
+                },
+                {
+                  "value": "empty",
+                  "label": "Is empty"
+                },
+                {
+                  "value": "notEmpty",
+                  "label": "Is not empty"
+                }
+              ],
+              "default": "eq"
+            },
+            {
+              "name": "value",
+              "label": "Value",
+              "type": "string",
+              "maxLength": 200,
+              "tokens": false
+            }
+          ],
+          "itemLabel": "field",
+          "maxItems": 5
+        },
+        {
+          "name": "sortField",
+          "label": "Sort by",
+          "type": "datafield",
+          "collectionFrom": "collection"
+        },
+        {
+          "name": "sortDir",
+          "label": "Sort direction",
+          "type": "select",
+          "options": [
+            {
+              "value": "asc",
+              "label": "Ascending"
+            },
+            {
+              "value": "desc",
+              "label": "Descending"
+            }
+          ],
+          "default": "asc"
+        },
+        {
+          "name": "size",
+          "label": "Rows per page",
+          "type": "number",
+          "min": 1,
+          "max": 50,
+          "default": 10
+        },
+        {
+          "name": "paged",
+          "label": "Split into pages",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "heading",
+          "label": "Heading",
+          "type": "string",
+          "tokens": false
+        },
+        {
+          "name": "emptyText",
+          "label": "Text when there are no rows",
+          "type": "string",
+          "maxLength": 200,
+          "tokens": false
+        }
+      ]
+    },
+    {
+      "type": "data-text",
+      "title": "Data text",
+      "category": "content",
+      "itemPageOnly": true,
+      "fields": [
+        {
+          "name": "field",
+          "label": "Field",
+          "type": "datafield",
+          "fieldTypes": [
+            "longtext",
+            "markdown"
+          ],
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "data-image",
+      "title": "Data image",
+      "category": "media",
+      "itemPageOnly": true,
+      "fields": [
+        {
+          "name": "field",
+          "label": "Image field",
+          "type": "datafield",
+          "fieldTypes": [
+            "image"
+          ],
+          "required": true
+        },
+        {
+          "name": "altField",
+          "label": "Alternative text field",
+          "type": "datafield",
+          "fieldTypes": [
+            "text",
+            "longtext"
+          ]
         }
       ]
     },

@@ -1,0 +1,97 @@
+[
+  {
+    "name": "unreserved characters stay",
+    "value": "AZaz09-._~",
+    "text": "AZaz09-._~"
+  },
+  {
+    "name": "a space",
+    "value": "a b",
+    "text": "a%20b"
+  },
+  {
+    "name": "a slash",
+    "value": "a/b",
+    "text": "a%2Fb"
+  },
+  {
+    "name": "reserved characters",
+    "value": ":/?#[]@!$&'()*+,;=",
+    "text": "%3A%2F%3F%23%5B%5D%40%21%24%26%27%28%29%2A%2B%2C%3B%3D"
+  },
+  {
+    "name": "a percent sign",
+    "value": "50%",
+    "text": "50%25"
+  },
+  {
+    "name": "a quote and angle brackets",
+    "value": "\"<>",
+    "text": "%22%3C%3E"
+  },
+  {
+    "name": "non-ASCII letters (UTF-8, capital hex)",
+    "value": "café",
+    "text": "caf%C3%A9"
+  },
+  {
+    "name": "a character beyond the first plane",
+    "value": "😀",
+    "text": "%F0%9F%98%80"
+  },
+  {
+    "name": "the empty string",
+    "value": "",
+    "text": ""
+  },
+  {
+    "name": "a backslash",
+    "value": "a\\b",
+    "text": "a%5Cb"
+  },
+  {
+    "name": "a line feed",
+    "value": "a\nb",
+    "text": "a%0Ab"
+  },
+  {
+    "name": "a dot segment is kept as it is",
+    "value": "..",
+    "text": ".."
+  },
+  {
+    "name": "a plus sign",
+    "value": "a+b",
+    "text": "a%2Bb"
+  },
+  {
+    "name": "Cyrillic",
+    "value": "Привет",
+    "text": "%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82"
+  },
+  {
+    "name": "a tilde and a dash",
+    "value": "~-",
+    "text": "~-"
+  },
+  {
+    "name": "a lone high surrogate is U+FFFD",
+    "value": "\ud800",
+    "text": "%EF%BF%BD"
+  },
+  {
+    "name": "a lone low surrogate is U+FFFD",
+    "value": "a\udc00b",
+    "text": "a%EF%BF%BDb"
+  },
+  {
+    "name": "a pair is one character",
+    "value": "😀",
+    "text": "%F0%9F%98%80"
+  },
+  {
+    "name": "a reversed pair is two replacements",
+    "value": "\ude00\ud83d",
+    "text": "%EF%BF%BD%EF%BF%BD"
+  }
+]

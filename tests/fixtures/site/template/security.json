@@ -1,0 +1,447 @@
+[
+  {
+    "name": "hostile value 1 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "<script>alert(1)</script>",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&lt;script&gt;alert(1)&lt;/script&gt;\">&lt;script&gt;alert(1)&lt;/script&gt;</p><p>&lt;script&gt;alert(1)&lt;/script&gt;</p><p>&lt;script&gt;alert(1)&lt;/script&gt;</p>[][%3Cscript%3Ealert%281%29%3C%2Fscript%3E][]"
+  },
+  {
+    "name": "hostile value 2 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "\"onload=\"alert(1)",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&quot;onload=&quot;alert(1)\">&quot;onload=&quot;alert(1)</p><p>&quot;onload=&quot;alert(1)</p><p>&quot;onload=&quot;alert(1)</p>[][%22onload%3D%22alert%281%29][]"
+  },
+  {
+    "name": "hostile value 3 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "'><img src=x onerror=alert(1)>",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&#39;&gt;&lt;img src=x onerror=alert(1)&gt;\">&#39;&gt;&lt;img src=x onerror=alert(1)&gt;</p><p>&#39;&gt;&lt;img src=x onerror=alert(1)&gt;</p><p>&#39;&gt;&lt;img src=x onerror=alert(1)&gt;</p>[][%27%3E%3Cimg%20src%3Dx%20onerror%3Dalert%281%29%3E][]"
+  },
+  {
+    "name": "hostile value 4 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "--><!--qs:each-->",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"--&gt;&lt;!--qs:each--&gt;\">--&gt;&lt;!--qs:each--&gt;</p><p>--&gt;&lt;!--qs:each--&gt;</p><p>--&gt;&lt;!--qs:each--&gt;</p>[][--%3E%3C%21--qs%3Aeach--%3E][]"
+  },
+  {
+    "name": "hostile value 5 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "<!--qs:list {}-->",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&lt;!--qs:list &#123;}--&gt;\">&lt;!--qs:list &#123;}--&gt;</p><p>&lt;!--qs:list &#123;}--&gt;</p><p>&lt;!--qs:list &#123;}--&gt;</p>[][%3C%21--qs%3Alist%20%7B%7D--%3E][]"
+  },
+  {
+    "name": "hostile value 6 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "{{title}}",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&#123;&#123;title}}\">&#123;&#123;title}}</p><p>&#123;&#123;title}}</p><p>&#123;&#123;title}}</p>[][%7B%7Btitle%7D%7D][]"
+  },
+  {
+    "name": "hostile value 7 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "{{other|md}}",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&#123;&#123;other|md}}\">&#123;&#123;other|md}}</p><p>&#123;&#123;other|md}}</p><p>&#123;&#123;other|md}}</p>[][%7B%7Bother%7Cmd%7D%7D][]"
+  },
+  {
+    "name": "hostile value 8 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "</title></head><body>",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&lt;/title&gt;&lt;/head&gt;&lt;body&gt;\">&lt;/title&gt;&lt;/head&gt;&lt;body&gt;</p><p>&lt;/title&gt;&lt;/head&gt;&lt;body&gt;</p><p>&lt;/title&gt;&lt;/head&gt;&lt;body&gt;</p>[][%3C%2Ftitle%3E%3C%2Fhead%3E%3Cbody%3E][]"
+  },
+  {
+    "name": "hostile value 9 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "<!--/qs:each-->",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&lt;!--/qs:each--&gt;\">&lt;!--/qs:each--&gt;</p><p>&lt;!--/qs:each--&gt;</p><p>&lt;!--/qs:each--&gt;</p>[][%3C%21--%2Fqs%3Aeach--%3E][]"
+  },
+  {
+    "name": "hostile value 10 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "javascript:alert(1)",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"javascript:alert(1)\">javascript:alert(1)</p><p>javascript:alert(1)</p><p>javascript:alert(1)</p>[][javascript%3Aalert%281%29][]"
+  },
+  {
+    "name": "hostile value 11 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "\u0000\u001f",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"\u0000\u001f\">\u0000\u001f</p><p>\u0000\u001f</p><p>\u0000\u001f</p>[][%00%1F][]"
+  },
+  {
+    "name": "hostile value 12 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "&lt;b&gt;",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&amp;lt;b&amp;gt;\">&amp;lt;b&amp;gt;</p><p>&amp;lt;b&amp;gt;</p><p>&amp;lt;b&amp;gt;</p>[][%26lt%3Bb%26gt%3B][]"
+  },
+  {
+    "name": "hostile value 13 as text, in an attribute and as md and text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><p title=\"{{title}}\">{{title}}</p>{{title|md}}{{title|text}}[{{title|url}}][{{title|seg}}][{{title|date}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "<!--qs:if title-->x<!--/qs:if-->",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p title=\"&lt;!--qs:if title--&gt;x&lt;!--/qs:if--&gt;\">&lt;!--qs:if title--&gt;x&lt;!--/qs:if--&gt;</p><p>&lt;!--qs:if title--&gt;x&lt;!--/qs:if--&gt;</p><p>&lt;!--qs:if title--&gt;x&lt;!--/qs:if--&gt;</p>[][%3C%21--qs%3Aif%20title--%3Ex%3C%21--%2Fqs%3Aif--%3E][]"
+  },
+  {
+    "name": "a value with a token is inserted once and never read again",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{title}}|{{other}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "{{other}}",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "&#123;&#123;other}}|LEAK"
+  },
+  {
+    "name": "a value with a list region is not read as a region",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{title}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "other"
+          ],
+          "rows": [
+            {
+              "title": "<!--qs:list {\"collection\":\"c/a\",\"size\":5}--><!--qs:each-->{{other}}<!--/qs:each--><!--/qs:list-->",
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "&lt;!--qs:list &#123;&quot;collection&quot;:&quot;c/a&quot;,&quot;size&quot;:5}--&gt;&lt;!--qs:each--&gt;&#123;&#123;other}}&lt;!--/qs:each--&gt;&lt;!--/qs:list--&gt;"
+  },
+  {
+    "name": "a hostile list item",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{tags}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "tags",
+            "other"
+          ],
+          "rows": [
+            {
+              "tags": [
+                "<script>",
+                "{{other}}"
+              ],
+              "other": "LEAK"
+            }
+          ]
+        }
+      }
+    },
+    "output": "&lt;script&gt;, &#123;&#123;other}}"
+  },
+  {
+    "name": "md: links with hostile addresses stay text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{body|md}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "body"
+          ],
+          "rows": [
+            {
+              "body": "[a](javascript:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//e.example) [e](/\\e.example) ![f](javascript:x) ![g](data:image/svg+xml,x)"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p>[a](javascript:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//e.example) [e](/\\e.example) ![f](javascript:x) ![g](data:image/svg+xml,x)</p>"
+  },
+  {
+    "name": "md: an attribute break in an address is escaped",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{body|md}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "body"
+          ],
+          "rows": [
+            {
+              "body": "[a](https://e.example/\"onmouseover=\"x) ![b](/x\"onerror=\"y)"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p><a href=\"https://e.example/&quot;onmouseover=&quot;x\" rel=\"noopener\">a</a> <img src=\"/x&quot;onerror=&quot;y\" alt=\"b\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "md: raw html in labels and alt text is escaped",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{body|md}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "body"
+          ],
+          "rows": [
+            {
+              "body": "[<img src=x onerror=1>](/a) ![<b>](/b.png)"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p><a href=\"/a\">&lt;img src=x onerror=1&gt;</a> <img src=\"/b.png\" alt=\"&lt;b&gt;\" loading=\"lazy\" decoding=\"async\"></p>"
+  },
+  {
+    "name": "md: a closing comment and an each marker are escaped",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{body|md}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "body"
+          ],
+          "rows": [
+            {
+              "body": "--> <!--qs:each--> <!--/qs:list-->"
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p>--&gt; &lt;!--qs:each--&gt; &lt;!--/qs:list--&gt;</p>"
+  },
+  {
+    "name": "date month names are escaped when they come from the file",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"<script\\u003e\",\"f\",\"m\",\"a\",\"m\",\"j\",\"j\",\"a\",\"s\",\"o\",\"n\",\"d\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{day|date}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "day"
+          ],
+          "rows": [
+            {
+              "day": "2026-01-05"
+            }
+          ]
+        }
+      }
+    },
+    "output": "5 &lt;script&gt; 2026"
+  },
+  {
+    "name": "the item row is escaped",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><title>{{title}}</title><div>{{body|md}}</div>",
+    "context": {
+      "row": {
+        "title": "</title><script>alert(1)</script>",
+        "body": "<script>alert(1)</script>"
+      }
+    },
+    "output": "<title>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title><div><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>"
+  }
+]

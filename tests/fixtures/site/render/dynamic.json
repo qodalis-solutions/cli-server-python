@@ -1,0 +1,451 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "ro",
+      "baseUrl": "https://example.com/site",
+      "basePath": "/site",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": null,
+      "faviconMediaId": null,
+      "headerMenuId": "MENU1",
+      "footerMenuId": null,
+      "footerText": "",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Acasă",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "h",
+              "type": "hero",
+              "settings": {
+                "title": "Noutăți"
+              }
+            },
+            {
+              "id": "news",
+              "type": "data-list",
+              "settings": {
+                "collection": "content/articles",
+                "layout": "cards",
+                "heading": "Latest",
+                "titleField": "title",
+                "textField": "excerpt",
+                "imageField": "cover",
+                "dateField": "publishedAt",
+                "linkTo": "item",
+                "itemPage": {
+                  "type": "page",
+                  "pageId": "P2"
+                },
+                "filters": [
+                  {
+                    "field": "views",
+                    "op": "gt",
+                    "value": "-1"
+                  }
+                ],
+                "sortField": "publishedAt",
+                "sortDir": "desc",
+                "size": 6,
+                "paged": true,
+                "emptyText": "No articles yet."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/blog/post",
+        "title": "Article",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "t",
+              "type": "heading",
+              "settings": {
+                "text": "{{title}}",
+                "level": "2",
+                "anchor": "article-title"
+              }
+            },
+            {
+              "id": "meta",
+              "type": "richText",
+              "settings": {
+                "body": "Published {{publishedAt}} · tags: {{tags}} · {{views}} views · literal {{nope}} and {{"
+              }
+            },
+            {
+              "id": "img",
+              "type": "data-image",
+              "settings": {
+                "field": "cover",
+                "altField": "title"
+              }
+            },
+            {
+              "id": "txt",
+              "type": "data-text",
+              "settings": {
+                "field": "body"
+              }
+            },
+            {
+              "id": "rel",
+              "type": "data-list",
+              "settings": {
+                "collection": "content/articles",
+                "layout": "list",
+                "heading": "More",
+                "titleField": "title",
+                "dateField": "publishedAt",
+                "linkTo": "item",
+                "itemPage": {
+                  "type": "page",
+                  "pageId": "P2"
+                },
+                "size": 3
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "{{title}} · Blog",
+          "description": "{{excerpt}}",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z",
+        "kind": "item",
+        "itemCollection": "content/articles"
+      },
+      {
+        "id": "P4",
+        "path": "/blog",
+        "title": "Blog",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "all",
+              "type": "data-list",
+              "settings": {
+                "collection": "content/articles",
+                "layout": "list",
+                "heading": "All posts",
+                "titleField": "title",
+                "dateField": "publishedAt",
+                "linkTo": "item",
+                "itemPage": {
+                  "type": "page",
+                  "pageId": "P2"
+                },
+                "sortField": "publishedAt",
+                "sortDir": "desc",
+                "size": 5,
+                "paged": true
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P3",
+        "path": "/people",
+        "title": "People",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "who",
+              "type": "data-list",
+              "settings": {
+                "collection": "datasets/people",
+                "layout": "table",
+                "columns": [
+                  {
+                    "field": "name",
+                    "label": "Name"
+                  },
+                  {
+                    "field": "role",
+                    "label": "Role"
+                  },
+                  {
+                    "field": "since",
+                    "label": "Since"
+                  },
+                  {
+                    "field": "site",
+                    "label": "Site"
+                  },
+                  {
+                    "field": "active",
+                    "label": "Active"
+                  }
+                ],
+                "sortField": "name",
+                "sortDir": "asc",
+                "size": 20,
+                "emptyText": "Nobody here."
+              }
+            },
+            {
+              "id": "who2",
+              "type": "data-list",
+              "settings": {
+                "collection": "datasets/people",
+                "layout": "list",
+                "titleField": "name",
+                "textField": "role",
+                "filters": [
+                  {
+                    "field": "active",
+                    "op": "eq",
+                    "value": "true"
+                  }
+                ],
+                "linkTo": "field",
+                "linkField": "site",
+                "size": 5
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [
+      {
+        "id": "MENU1",
+        "items": [
+          {
+            "label": "Home",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          },
+          {
+            "label": "People",
+            "link": {
+              "type": "page",
+              "pageId": "P3"
+            }
+          }
+        ]
+      }
+    ],
+    "forms": [],
+    "media": {
+      "M1": {
+        "url": "/api/qd/site/public/media/M1/hero.jpg",
+        "alt": "A bright office",
+        "width": 1600,
+        "height": 900,
+        "contentType": "image/jpeg"
+      },
+      "M2": {
+        "url": "/api/qd/site/public/media/M2/team.webp",
+        "alt": "The team",
+        "width": 1200,
+        "height": 800,
+        "contentType": "image/webp"
+      },
+      "M3": {
+        "url": "/api/qd/site/public/media/M3/logo.png",
+        "alt": "Acme logo",
+        "width": 240,
+        "height": 80,
+        "contentType": "image/png"
+      },
+      "M4": {
+        "url": "/api/qd/site/public/media/M4/photo.avif",
+        "alt": "Portrait of Ana",
+        "width": 400,
+        "height": 400,
+        "contentType": "image/avif"
+      },
+      "M5": {
+        "url": "/api/qd/site/public/media/M5/fav.png",
+        "alt": "",
+        "width": 64,
+        "height": 64,
+        "contentType": "image/png"
+      },
+      "M6": {
+        "url": "/api/qd/site/public/media/M6/nosize.gif",
+        "alt": "No size known",
+        "width": null,
+        "height": null,
+        "contentType": "image/gif"
+      }
+    },
+    "collections": {
+      "content/articles": {
+        "label": "Articles",
+        "keyField": "slug",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Title",
+            "type": "text"
+          },
+          {
+            "name": "slug",
+            "label": "Slug",
+            "type": "text"
+          },
+          {
+            "name": "excerpt",
+            "label": "Excerpt",
+            "type": "longtext"
+          },
+          {
+            "name": "body",
+            "label": "Body",
+            "type": "markdown"
+          },
+          {
+            "name": "cover",
+            "label": "Cover",
+            "type": "image"
+          },
+          {
+            "name": "publishedAt",
+            "label": "Published",
+            "type": "date"
+          },
+          {
+            "name": "tags",
+            "label": "Tags",
+            "type": "list"
+          },
+          {
+            "name": "views",
+            "label": "Views",
+            "type": "number"
+          },
+          {
+            "name": "link",
+            "label": "Source",
+            "type": "url"
+          }
+        ]
+      },
+      "datasets/people": {
+        "label": "People",
+        "keyField": null,
+        "fields": [
+          {
+            "name": "name",
+            "label": "Name",
+            "type": "text"
+          },
+          {
+            "name": "role",
+            "label": "Role",
+            "type": "text"
+          },
+          {
+            "name": "since",
+            "label": "Since",
+            "type": "date"
+          },
+          {
+            "name": "site",
+            "label": "Site",
+            "type": "url"
+          },
+          {
+            "name": "active",
+            "label": "Active",
+            "type": "boolean"
+          }
+        ]
+      }
+    }
+  },
+  "files": {
+    "/": "27ad06fb60007f14f3a0f69dc55e16dc68319386c1cb2e9668754c65fe35c5b6",
+    "/blog": "4a0e9564153a69024cd2ea2d8ba84d5122158c45cb3da9e6404dbc8c19eea297",
+    "/blog/[key]": "a5c760a14acfe125349044a96708f013f3b112089d11f8487bd4b4712a8ec076",
+    "/people": "1bb44f63655ce6ca8bb9784389f1e51f664561d68a8a3e49773ba593e6ba4774",
+    "/404": "41cd05875c6a89bb91806284965498b2227e8f8b0f3c4a093c90618aff3d09b9",
+    "/sitemap.xml": "baadb3576921c1dccdb8ed9b116c64a1a0006add5de8a5269ee7ca7cc5d9d380",
+    "/robots.txt": "5802d52ab8689f3eb67ca83c5b62680be27c368b537b3b2120fa5c03ae287def",
+    "/assets/site.82113b7e0830.css": "82113b7e0830991e8cf958add2243c5fbff58ce6d0b2f0dd7f1237832f5ca573"
+  }
+}

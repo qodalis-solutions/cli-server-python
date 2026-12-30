@@ -1,0 +1,218 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "en",
+      "baseUrl": "https://example.com",
+      "basePath": "",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": null,
+      "faviconMediaId": null,
+      "headerMenuId": null,
+      "footerMenuId": null,
+      "footerText": "",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Home",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "l",
+              "type": "data-list",
+              "settings": {
+                "collection": "content/articles",
+                "layout": "cards",
+                "titleField": "title",
+                "textField": "excerpt",
+                "linkTo": "item",
+                "itemPage": {
+                  "type": "page",
+                  "pageId": "P2"
+                },
+                "size": 4
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/article",
+        "title": "Article",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "t",
+              "type": "heading",
+              "settings": {
+                "text": "{{title}}",
+                "level": "2"
+              }
+            },
+            {
+              "id": "txt",
+              "type": "data-text",
+              "settings": {
+                "field": "body"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "{{title}}",
+          "description": "{{excerpt}}",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z",
+        "kind": "item",
+        "itemCollection": "content/articles"
+      }
+    ],
+    "menus": [],
+    "forms": [],
+    "media": {},
+    "collections": {
+      "content/articles": {
+        "label": "Articles",
+        "keyField": "slug",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Title",
+            "type": "text"
+          },
+          {
+            "name": "slug",
+            "label": "Slug",
+            "type": "text"
+          },
+          {
+            "name": "excerpt",
+            "label": "Excerpt",
+            "type": "longtext"
+          },
+          {
+            "name": "body",
+            "label": "Body",
+            "type": "markdown"
+          },
+          {
+            "name": "cover",
+            "label": "Cover",
+            "type": "image"
+          },
+          {
+            "name": "publishedAt",
+            "label": "Published",
+            "type": "date"
+          },
+          {
+            "name": "tags",
+            "label": "Tags",
+            "type": "list"
+          },
+          {
+            "name": "views",
+            "label": "Views",
+            "type": "number"
+          },
+          {
+            "name": "link",
+            "label": "Source",
+            "type": "url"
+          }
+        ]
+      },
+      "datasets/people": {
+        "label": "People",
+        "keyField": null,
+        "fields": [
+          {
+            "name": "name",
+            "label": "Name",
+            "type": "text"
+          },
+          {
+            "name": "role",
+            "label": "Role",
+            "type": "text"
+          },
+          {
+            "name": "since",
+            "label": "Since",
+            "type": "date"
+          },
+          {
+            "name": "site",
+            "label": "Site",
+            "type": "url"
+          },
+          {
+            "name": "active",
+            "label": "Active",
+            "type": "boolean"
+          }
+        ]
+      }
+    }
+  },
+  "files": {
+    "/": "840193b3d976e7aadf05f7fcd0e743610964d9ca9203c811ced3423cca34a4c1",
+    "/[key]": "449f3b5b40477af671490959d160a2ae8c2f47d241a9d844df072c86ebd0f91e",
+    "/404": "5aaad875941a0e09fd6c6e1e1dfb0d88b3f58506d93ff6dce6c8c8c56f01de76",
+    "/sitemap.xml": "0dca1684aa35ecf479bee205b6274f1f1bc1d0942481cf3e5a250660045cd807",
+    "/robots.txt": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2",
+    "/assets/site.7611ec7e5656.css": "7611ec7e56564490314e0eebc89891556a8891b591a6706165cf3c4e8f43bc49"
+  }
+}

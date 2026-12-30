@@ -1,0 +1,9210 @@
+[
+  {
+    "name": "no options returns every row in order",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {},
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "no rows",
+    "rows": [],
+    "options": {},
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "eq on a string is exact (case matters)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "beta"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a string, other case does not match",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "BETA"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "ne on a string",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "ne",
+          "value": "beta"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 6
+  },
+  {
+    "name": "eq on a number parses the value",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "2"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a number with decimals",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "2.5"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a number: 2.0 is the same number as 2",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "2.0"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a number with a value that is not a number matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "two"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "eq on a number with an exponent value matches nothing (only -?digits[.digits] is a number)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "1e1"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "ne on a number with a value that is not a number matches every row",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "ne",
+          "value": "two"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "eq on a number: a plus sign is not a number",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "+10"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "eq on a boolean true",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "true"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "eq on a boolean false",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "false"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      }
+    ],
+    "total": 2
+  },
+  {
+    "name": "eq on a boolean with another text matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "True"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "eq on a list matches when one item is equal (case matters)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "eq",
+          "value": "red"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a list, an empty list matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "eq",
+          "value": ""
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "ne on a list is not eq",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "ne",
+          "value": "red"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 6
+  },
+  {
+    "name": "eq on null equals nothing, not even the empty value",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": ""
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "ne on null matches",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "day",
+          "op": "ne",
+          "value": "2026-03-01"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "contains folds ASCII capitals",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "contains",
+          "value": "ALPH"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains does not fold other letters (É is not é)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "contains",
+          "value": "épsilon"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "contains matches the capital É as written",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "contains",
+          "value": "Épsi"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains on a list matches inside an item, folded",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "contains",
+          "value": "RE"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      }
+    ],
+    "total": 3
+  },
+  {
+    "name": "contains on a number uses its text",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "contains",
+          "value": ".5"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains on a boolean uses true and false",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "contains",
+          "value": "tru"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "contains with an empty value matches every non-null value",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "note",
+          "op": "contains",
+          "value": ""
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 6
+  },
+  {
+    "name": "contains on null matches nothing",
+    "rows": [
+      {
+        "n": null
+      },
+      {
+        "n": 12
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "contains",
+          "value": "1"
+        }
+      ]
+    },
+    "items": [
+      {
+        "n": 12
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "gt on numbers compares as numbers (10 is above 2)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "2"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 4
+  },
+  {
+    "name": "lt on numbers",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "lt",
+          "value": "2.5"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      }
+    ],
+    "total": 2
+  },
+  {
+    "name": "gt on numbers with a negative value",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "-3"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "gt with a value that is not a number matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "x"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "gt on strings compares by code point",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "gt",
+          "value": "Z"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "lt on strings compares by code point (capitals before lower case)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "lt",
+          "value": "a"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      }
+    ],
+    "total": 2
+  },
+  {
+    "name": "gt on dates compares the ISO text",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "day",
+          "op": "gt",
+          "value": "2026-02-01"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 4
+  },
+  {
+    "name": "lt on dates",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "day",
+          "op": "lt",
+          "value": "2026-01-01"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "gt on a boolean matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "gt",
+          "value": "false"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "gt on a list matches nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "gt",
+          "value": "a"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "gt compares by code point, not by UTF-16 unit (U+FF21 is below U+1F600)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "gt",
+          "value": "Ａ"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 2
+  },
+  {
+    "name": "empty matches null, the empty string and the empty list",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "note",
+          "op": "empty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      }
+    ],
+    "total": 2
+  },
+  {
+    "name": "empty on a list",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "tags",
+          "op": "empty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "empty: a number zero and false are values",
+    "rows": [
+      {
+        "v": 0
+      },
+      {
+        "v": false
+      },
+      {
+        "v": ""
+      },
+      {
+        "v": null
+      },
+      {
+        "v": []
+      },
+      {
+        "v": " "
+      },
+      {}
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "empty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": ""
+      },
+      {
+        "v": null
+      },
+      {
+        "v": []
+      },
+      {}
+    ],
+    "total": 4
+  },
+  {
+    "name": "notEmpty",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "note",
+          "op": "notEmpty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "notEmpty on a field no row has",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "missing",
+          "op": "notEmpty"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "empty on a field no row has matches every row",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "missing",
+          "op": "empty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "filters are ANDed",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "true"
+        },
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "5"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 3
+  },
+  {
+    "name": "an unknown operator matches no row",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "title",
+          "op": "like",
+          "value": "a"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "one unknown operator among others still matches no row",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "true"
+        },
+        {
+          "field": "title",
+          "op": "regex",
+          "value": "a"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "a filter value that is absent counts as the empty text",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "note",
+          "op": "eq"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "a filter on an inherited name reads nothing (toString)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "toString",
+          "op": "notEmpty"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "a filter on __proto__ reads nothing",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "__proto__",
+          "op": "empty"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "a filter on a field outside fields matches no row",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "fields": [
+        "id",
+        "title"
+      ],
+      "filters": [
+        {
+          "field": "note",
+          "op": "notEmpty"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "a filter on a field inside fields works",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "fields": [
+        "id",
+        "title"
+      ],
+      "filters": [
+        {
+          "field": "title",
+          "op": "eq",
+          "value": "beta"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "sort ascending by a string, by code point (capitals first)",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "title",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort descending by a string",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "title",
+        "dir": "desc"
+      }
+    },
+    "items": [
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort by a number, null last",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "n",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort descending by a number, null still last",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "n",
+        "dir": "desc"
+      }
+    },
+    "items": [
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort by a date: equal dates keep the original order (stable), null last",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "day",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort descending by a date: equal dates keep the original order",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "day",
+        "dir": "desc"
+      }
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort by a boolean puts false first",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "live",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort by a list uses the first item, an empty list sorts last",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "tags",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort by a field no row has keeps the order",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "missing",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort values of different types: numbers, booleans, strings",
+    "rows": [
+      {
+        "v": "b"
+      },
+      {
+        "v": true
+      },
+      {
+        "v": 3
+      },
+      {
+        "v": null
+      },
+      {
+        "v": "a"
+      },
+      {
+        "v": false
+      },
+      {
+        "v": -1
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "v",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "v": -1
+      },
+      {
+        "v": 3
+      },
+      {
+        "v": false
+      },
+      {
+        "v": true
+      },
+      {
+        "v": "a"
+      },
+      {
+        "v": "b"
+      },
+      {
+        "v": null
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "the empty string is a value, not null: it sorts first ascending",
+    "rows": [
+      {
+        "v": "b"
+      },
+      {
+        "v": ""
+      },
+      {
+        "v": null
+      },
+      {
+        "v": "a"
+      }
+    ],
+    "options": {
+      "sort": {
+        "field": "v",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "v": ""
+      },
+      {
+        "v": "a"
+      },
+      {
+        "v": "b"
+      },
+      {
+        "v": null
+      }
+    ],
+    "total": 4
+  },
+  {
+    "name": "sort on a field outside fields is not applied",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "fields": [
+        "id",
+        "title"
+      ],
+      "sort": {
+        "field": "n",
+        "dir": "asc"
+      }
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha"
+      },
+      {
+        "id": 2,
+        "title": "beta"
+      },
+      {
+        "id": 3,
+        "title": "Gamma"
+      },
+      {
+        "id": 4,
+        "title": "delta"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "sort null means no sort",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "sort": null
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "filters then sort then skip and take; total counts before skip and take",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "live",
+          "op": "eq",
+          "value": "true"
+        }
+      ],
+      "sort": {
+        "field": "n",
+        "dir": "desc"
+      },
+      "skip": 1,
+      "take": 2
+    },
+    "items": [
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      }
+    ],
+    "total": 5
+  },
+  {
+    "name": "skip",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "skip": 5
+    },
+    "items": [
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "skip past the end",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "skip": 50
+    },
+    "items": [],
+    "total": 7
+  },
+  {
+    "name": "take",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "take": 2
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "take 0",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "take": 0
+    },
+    "items": [],
+    "total": 7
+  },
+  {
+    "name": "a negative skip counts as 0",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "skip": -4,
+      "take": 1
+    },
+    "items": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "a negative take counts as 0",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "take": -1
+    },
+    "items": [],
+    "total": 7
+  },
+  {
+    "name": "skip and take as decimals are rounded down",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "skip": 1.9,
+      "take": 1.9
+    },
+    "items": [
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "fields keep exactly these fields, in this order, a missing field is null",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "fields": [
+        "title",
+        "missing",
+        "id"
+      ],
+      "take": 2
+    },
+    "items": [
+      {
+        "title": "Alpha",
+        "missing": null,
+        "id": 1
+      },
+      {
+        "title": "beta",
+        "missing": null,
+        "id": 2
+      }
+    ],
+    "total": 7
+  },
+  {
+    "name": "fields with no names give empty rows",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "fields": [],
+      "take": 2
+    },
+    "items": [
+      {},
+      {}
+    ],
+    "total": 7
+  },
+  {
+    "name": "fields hide the other fields of the rows",
+    "rows": [
+      {
+        "title": "a",
+        "secret": "x"
+      }
+    ],
+    "options": {
+      "fields": [
+        "title"
+      ],
+      "take": 1
+    },
+    "items": [
+      {
+        "title": "a"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "values that are not strings, numbers, booleans or lists of strings are null",
+    "rows": [
+      {
+        "a": {
+          "x": 1
+        },
+        "b": [
+          1,
+          "x",
+          null
+        ],
+        "d": null
+      }
+    ],
+    "options": {
+      "fields": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ]
+    },
+    "items": [
+      {
+        "a": null,
+        "b": [
+          "x"
+        ],
+        "c": null,
+        "d": null
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "a list keeps only its string items",
+    "rows": [
+      {
+        "v": [
+          1,
+          "x"
+        ]
+      },
+      {
+        "v": [
+          2
+        ]
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "eq",
+          "value": "x"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": [
+          1,
+          "x"
+        ]
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "a huge number is a number",
+    "rows": [
+      {
+        "id": 1,
+        "title": "Alpha",
+        "n": 10,
+        "tags": [
+          "red",
+          "Blue"
+        ],
+        "live": true,
+        "day": "2026-01-05",
+        "note": "first"
+      },
+      {
+        "id": 2,
+        "title": "beta",
+        "n": 2,
+        "tags": [],
+        "live": false,
+        "day": "2026-03-01",
+        "note": ""
+      },
+      {
+        "id": 3,
+        "title": "Gamma",
+        "n": 2.5,
+        "tags": [
+          "green"
+        ],
+        "live": true,
+        "day": "2025-12-31",
+        "note": null
+      },
+      {
+        "id": 4,
+        "title": "delta",
+        "n": null,
+        "tags": [
+          "Red"
+        ],
+        "live": true,
+        "day": null,
+        "note": "fourth"
+      },
+      {
+        "id": 5,
+        "title": "Épsilon",
+        "n": -3,
+        "tags": [
+          "blue"
+        ],
+        "live": false,
+        "day": "2026-03-01",
+        "note": "fifth"
+      },
+      {
+        "id": 6,
+        "title": "😀 smile",
+        "n": 100,
+        "tags": [
+          "x"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "six"
+      },
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "1000000"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": 7,
+        "title": "Ａ wide",
+        "n": 1e+21,
+        "tags": [
+          "y"
+        ],
+        "live": true,
+        "day": "2026-02-02",
+        "note": "7"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains: the Kelvin sign is not k",
+    "rows": [
+      {
+        "v": "K"
+      },
+      {
+        "v": "K"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "contains",
+          "value": "k"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": "K"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains: a dotted capital I is not i",
+    "rows": [
+      {
+        "v": "İ"
+      },
+      {
+        "v": "I"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "contains",
+          "value": "i"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": "I"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "contains: the long s is not s",
+    "rows": [
+      {
+        "v": "ſ"
+      },
+      {
+        "v": "S"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "contains",
+          "value": "s"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": "S"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "eq on a number: a value with a final line feed is not a number",
+    "rows": [
+      {
+        "n": 5
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": "5\n"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "eq on a number: a value with surrounding spaces is not a number",
+    "rows": [
+      {
+        "n": 5
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "eq",
+          "value": " 5"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "gt on a number: Arabic-Indic digits are not digits",
+    "rows": [
+      {
+        "n": 5
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "n",
+          "op": "gt",
+          "value": "١"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "a lone surrogate in a needle is U+FFFD: half of an emoji does not match the whole one",
+    "rows": [
+      {
+        "v": "😀"
+      },
+      {
+        "v": "x"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "contains",
+          "value": "\ud83d"
+        }
+      ]
+    },
+    "items": [],
+    "total": 0
+  },
+  {
+    "name": "a lone surrogate in a value is U+FFFD: it matches U+FFFD",
+    "rows": [
+      {
+        "v": "a\ud83dz"
+      },
+      {
+        "v": "x"
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "contains",
+          "value": "�"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": "a\ud83dz"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "a lone surrogate in a value is U+FFFD in the rows returned",
+    "rows": [
+      {
+        "v": "a\udc00b"
+      }
+    ],
+    "options": {
+      "fields": [
+        "v"
+      ]
+    },
+    "items": [
+      {
+        "v": "a�b"
+      }
+    ],
+    "total": 1
+  },
+  {
+    "name": "a lone surrogate in a list item",
+    "rows": [
+      {
+        "v": [
+          "\ud800"
+        ]
+      },
+      {
+        "v": [
+          "x"
+        ]
+      }
+    ],
+    "options": {
+      "filters": [
+        {
+          "field": "v",
+          "op": "eq",
+          "value": "�"
+        }
+      ]
+    },
+    "items": [
+      {
+        "v": [
+          "\ud800"
+        ]
+      }
+    ],
+    "total": 1
+  }
+]

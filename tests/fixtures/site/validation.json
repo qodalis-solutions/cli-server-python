@@ -13024,6 +13024,5288 @@
     ]
   },
   {
+    "name": "data: a valid data list",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a full data list",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "layout": "cards",
+            "textField": "excerpt",
+            "imageField": "cover",
+            "dateField": "publishedAt",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P2"
+            },
+            "sortField": "publishedAt",
+            "sortDir": "desc",
+            "size": 12,
+            "paged": true,
+            "heading": "News",
+            "emptyText": "Nothing yet",
+            "filters": [
+              {
+                "field": "tags",
+                "op": "contains",
+                "value": "news"
+              },
+              {
+                "field": "title",
+                "op": "notEmpty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: without refs the names are only checked for form",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "other/thing",
+            "titleField": "whatever"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "data: collection missing",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "required"
+      }
+    ]
+  },
+  {
+    "name": "data: collection given a number",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": 5,
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "data: collection is not of the form source/collection",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "articles",
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "unknown_collection"
+      }
+    ]
+  },
+  {
+    "name": "data: collection with capitals is not a collection id",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "Content/articles",
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "unknown_collection"
+      }
+    ]
+  },
+  {
+    "name": "data: collection that refs do not know",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/pages",
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "unknown_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: refs without collections know no collection",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "unknown_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": []
+    }
+  },
+  {
+    "name": "data: an unknown collection does not make its fields unknown too",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/pages",
+            "titleField": "title",
+            "textField": "nope"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.collection",
+        "code": "unknown_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a field that is not in the collection",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "headline"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a field of a type the setting does not take (image as title)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "cover"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a field with a bad name is unknown even without refs",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "my title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "unknown_field"
+      }
+    ]
+  },
+  {
+    "name": "data: a field given a number",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": 3
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "data: textField must be text, longtext or markdown",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "textField": "views"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.textField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: imageField must be an image",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "imageField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.imageField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: dateField must be a date",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "dateField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.dateField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: titleField is required for cards (the default layout)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: titleField is required for list",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "layout": "list"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.titleField",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: titleField is not required for table, columns are",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "layout": "table"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.columns",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a table with columns",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "layout": "table",
+            "columns": [
+              {
+                "field": "title",
+                "label": "Title"
+              },
+              {
+                "field": "tags",
+                "label": "Tags"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: a table column with an unknown field and no label",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "layout": "table",
+            "columns": [
+              {
+                "field": "nope",
+                "label": "X"
+              },
+              {
+                "field": "title"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.columns[0].field",
+        "code": "unknown_field"
+      },
+      {
+        "path": "blocks[0].settings.columns[1].label",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: more than 8 columns",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "layout": "table",
+            "columns": [
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              },
+              {
+                "field": "title",
+                "label": "T"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.columns",
+        "code": "too_many_items"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: layout that is not an option",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "layout": "grid"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.layout",
+        "code": "invalid_option"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: linkTo item needs an item page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "item"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.itemPage",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: linkTo field needs a link field",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "field"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.linkField",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: linkTo field with a url field",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "field",
+            "linkField": "link"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: linkTo field with a field that is not a url",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "field",
+            "linkField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.linkField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: itemPage is not needed when linkTo is none",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P404"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.itemPage.pageId",
+        "code": "unknown_page"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: item page that does not exist",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P404"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.itemPage.pageId",
+        "code": "unknown_page"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: item page that is an ordinary page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.itemPage.pageId",
+        "code": "not_an_item_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: item page of another collection",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "datasets/people",
+            "titleField": "name",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P2"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.itemPage.pageId",
+        "code": "not_an_item_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: item page link given as a url",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "url",
+              "url": "/blog/x"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: without refs.itemPages the item page is not checked",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "linkTo": "item",
+            "itemPage": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "data: filters: all operators",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "filters": [
+              {
+                "field": "title",
+                "op": "eq",
+                "value": "x"
+              },
+              {
+                "field": "title",
+                "op": "ne",
+                "value": "x"
+              },
+              {
+                "field": "title",
+                "op": "contains",
+                "value": "x"
+              },
+              {
+                "field": "title",
+                "op": "gt",
+                "value": "x"
+              },
+              {
+                "field": "title",
+                "op": "lt",
+                "value": "x"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: filters: empty and notEmpty need no value",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "filters": [
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "tags",
+                "op": "notEmpty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: filters: unknown operator, field and a missing field",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "filters": [
+              {
+                "field": "title",
+                "op": "like",
+                "value": "x"
+              },
+              {
+                "field": "nope",
+                "op": "eq",
+                "value": "x"
+              },
+              {
+                "op": "eq"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.filters[0].op",
+        "code": "invalid_option"
+      },
+      {
+        "path": "blocks[0].settings.filters[1].field",
+        "code": "unknown_field"
+      },
+      {
+        "path": "blocks[0].settings.filters[2].field",
+        "code": "required"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: filters: six are too many",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "filters": [
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "title",
+                "op": "empty"
+              },
+              {
+                "field": "title",
+                "op": "empty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.filters",
+        "code": "too_many_items"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: filters: a value over 200 characters",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "filters": [
+              {
+                "field": "title",
+                "op": "eq",
+                "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.filters[0].value",
+        "code": "too_long"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: sortField accepts any field",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "sortField": "views",
+            "sortDir": "desc"
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "sortField": "nope"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].settings.sortField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: sortDir that is not an option",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "sortDir": "up"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.sortDir",
+        "code": "invalid_option"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: size at the limits",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "size": 1
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "size": 50
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: size out of range",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "size": 0
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "size": 51
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.size",
+        "code": "out_of_range"
+      },
+      {
+        "path": "blocks[1].settings.size",
+        "code": "out_of_range"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: size given text",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "size": "10"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.size",
+        "code": "invalid_type"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: paged given text",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": "yes"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.paged",
+        "code": "invalid_type"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: two paged lists: the second is reported",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].settings.paged",
+        "code": "multiple_paged_lists"
+      }
+    ]
+  },
+  {
+    "name": "data: three paged lists: the second and third",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        },
+        {
+          "id": "c",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].settings.paged",
+        "code": "multiple_paged_lists"
+      },
+      {
+        "path": "blocks[2].settings.paged",
+        "code": "multiple_paged_lists"
+      }
+    ]
+  },
+  {
+    "name": "data: a paged list and lists that are not paged",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title"
+          }
+        },
+        {
+          "id": "c",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": false
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "data: paged lists in sections count together",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s",
+          "type": "section",
+          "settings": {},
+          "children": [
+            {
+              "id": "a",
+              "type": "data-list",
+              "settings": {
+                "collection": "content/articles",
+                "titleField": "title",
+                "paged": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].settings.paged",
+        "code": "multiple_paged_lists"
+      }
+    ]
+  },
+  {
+    "name": "data: a paged list with another error still counts",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true,
+            "size": 0
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "paged": true
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.size",
+        "code": "out_of_range"
+      },
+      {
+        "path": "blocks[1].settings.paged",
+        "code": "multiple_paged_lists"
+      }
+    ]
+  },
+  {
+    "name": "data: heading and emptyText over their limits",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "content/articles",
+            "titleField": "title",
+            "heading": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+            "emptyText": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.heading",
+        "code": "too_long"
+      },
+      {
+        "path": "blocks[0].settings.emptyText",
+        "code": "too_long"
+      }
+    ]
+  },
+  {
+    "name": "data: a data list inside a columns block",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s",
+          "type": "section",
+          "settings": {},
+          "children": [
+            {
+              "id": "c",
+              "type": "columns",
+              "settings": {},
+              "children": [
+                {
+                  "id": "a",
+                  "type": "data-list",
+                  "settings": {
+                    "collection": "content/articles",
+                    "titleField": "title"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: data-text on an item page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "body"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-text on an ordinary page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "body"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "item_block_outside_item_page"
+      }
+    ]
+  },
+  {
+    "name": "data: data-text on a page whose kind is page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "body"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "item_block_outside_item_page"
+      }
+    ],
+    "page": {
+      "kind": "page"
+    }
+  },
+  {
+    "name": "data: data-image on an ordinary page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-image",
+          "settings": {
+            "field": "cover"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "item_block_outside_item_page"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: data-image on an item page with an alt field",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-image",
+          "settings": {
+            "field": "cover",
+            "altField": "title"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-image field must be an image",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-image",
+          "settings": {
+            "field": "title"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.field",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-image altField must be text",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-image",
+          "settings": {
+            "field": "cover",
+            "altField": "views"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.altField",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-text field must be longtext or markdown",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "title"
+          }
+        },
+        {
+          "id": "b",
+          "type": "data-text",
+          "settings": {
+            "field": "excerpt"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.field",
+        "code": "unknown_field"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-text field is required",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {}
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.field",
+        "code": "required"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: on an ordinary page the field cannot be checked, the block is still refused",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "nope"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "item_block_outside_item_page"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: data-text without refs is checked only for form",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "anything"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: data-text field with a bad name",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-text",
+          "settings": {
+            "field": "a b"
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.field",
+        "code": "unknown_field"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: a data list on an item page reads its own collection setting, not the page collection",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {
+            "collection": "datasets/people",
+            "titleField": "name"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: the item page collection is unknown to refs",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "unknown_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/pages"
+    }
+  },
+  {
+    "name": "data: the item page collection has no key field",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "not_an_item_collection"
+      }
+    ],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "datasets/people"
+    }
+  },
+  {
+    "name": "data: an item page without a collection",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "required"
+      }
+    ],
+    "page": {
+      "kind": "item"
+    }
+  },
+  {
+    "name": "data: an item page with a null collection",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "required"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": null
+    }
+  },
+  {
+    "name": "data: an item page with an empty collection",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "required"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": ""
+    }
+  },
+  {
+    "name": "data: an item page whose collection has a bad form",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "unknown_collection"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": "Articles"
+    }
+  },
+  {
+    "name": "data: an item page whose collection is a number",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "invalid_type"
+      }
+    ],
+    "page": {
+      "kind": "item",
+      "itemCollection": 5
+    }
+  },
+  {
+    "name": "data: an item page, valid, with refs",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: an item page, valid, without refs",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [],
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: a page kind that is not an option",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "kind",
+        "code": "invalid_option"
+      }
+    ],
+    "page": {
+      "kind": "article"
+    }
+  },
+  {
+    "name": "data: an ordinary page ignores itemCollection",
+    "document": {
+      "version": 1,
+      "blocks": []
+    },
+    "errors": [],
+    "page": {
+      "kind": "page",
+      "itemCollection": "nonsense"
+    }
+  },
+  {
+    "name": "data: page errors come before document errors",
+    "document": {
+      "version": 2,
+      "blocks": []
+    },
+    "errors": [
+      {
+        "path": "itemCollection",
+        "code": "required"
+      },
+      {
+        "path": "version",
+        "code": "invalid_document"
+      }
+    ],
+    "page": {
+      "kind": "item"
+    }
+  },
+  {
+    "name": "data: {{field}} tokens are plain text in settings, valid or not, on any page",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "heading",
+          "settings": {
+            "text": "About {{title}} and {{nope}} {{"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    }
+  },
+  {
+    "name": "data: {{field}} tokens on an item page are not checked either",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "heading",
+          "settings": {
+            "text": "{{title}} {{nope}}"
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "collections": {
+        "content/articles": {
+          "keyField": "slug",
+          "fields": [
+            {
+              "name": "title",
+              "type": "text"
+            },
+            {
+              "name": "slug",
+              "type": "text"
+            },
+            {
+              "name": "excerpt",
+              "type": "longtext"
+            },
+            {
+              "name": "body",
+              "type": "markdown"
+            },
+            {
+              "name": "cover",
+              "type": "image"
+            },
+            {
+              "name": "publishedAt",
+              "type": "date"
+            },
+            {
+              "name": "tags",
+              "type": "list"
+            },
+            {
+              "name": "views",
+              "type": "number"
+            },
+            {
+              "name": "link",
+              "type": "url"
+            }
+          ]
+        },
+        "datasets/people": {
+          "keyField": null,
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      "itemPages": {
+        "P2": "content/articles"
+      }
+    },
+    "page": {
+      "kind": "item",
+      "itemCollection": "content/articles"
+    }
+  },
+  {
+    "name": "data: a data block is unknown to a catalogue that does not have it",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "data-list",
+          "settings": {}
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "unknown_block"
+      }
+    ],
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "catalog: number in range",
     "document": {
       "version": 1,

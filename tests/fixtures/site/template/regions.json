@@ -1,0 +1,1661 @@
+[
+  {
+    "name": "a file without regions is left as it is, tokens included",
+    "html": "<p>{{title}} <!--qs:if a-->x<!--/qs:if--></p>",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p>{{title}} <!--qs:if a-->x<!--/qs:if--></p>"
+  },
+  {
+    "name": "an empty string",
+    "html": "",
+    "context": {},
+    "output": ""
+  },
+  {
+    "name": "a list with rows",
+    "html": "<ul><!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list--></ul>",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            }
+          ]
+        }
+      }
+    },
+    "output": "<ul><li>First</li><li>Second</li></ul>"
+  },
+  {
+    "name": "text around the sub-regions of a list is kept",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><h2>News</h2><ul><!--qs:each--><li>{{title}}</li><!--/qs:each--></ul><!--qs:empty--><p>None</p><!--/qs:empty--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<h2>News</h2><ul><li>First</li></ul>"
+  },
+  {
+    "name": "the empty region shows when there are no rows",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><ul><!--qs:each--><li>{{title}}</li><!--/qs:each--></ul><!--qs:empty--><p>None</p><!--/qs:empty--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": []
+        }
+      }
+    },
+    "output": "<ul></ul><p>None</p>"
+  },
+  {
+    "name": "the each region is dropped when there are no rows",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->A<!--qs:each--><li>{{title}}</li><!--/qs:each-->B<!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": []
+        }
+      }
+    },
+    "output": "AB"
+  },
+  {
+    "name": "every row of the region body is filled in order",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->[{{title}}/{{n}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "[First/3][Second/1.5][Third/0][Fourth/100000000000000000000000][Fifth/5]"
+  },
+  {
+    "name": "size limits the rows when the list is not paged",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":2,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>First</li><li>Second</li>"
+  },
+  {
+    "name": "a list that is not paged ignores the page number",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":2,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      },
+      "page": 2
+    },
+    "output": "<li>First</li><li>Second</li>"
+  },
+  {
+    "name": "filters of the region are applied",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[{\"field\":\"live\",\"op\":\"eq\",\"value\":\"true\"}],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>First</li><li>Third</li><li>Fourth</li><li>Fifth</li>"
+  },
+  {
+    "name": "the sort of the region is applied",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":{\"field\":\"title\",\"dir\":\"desc\"},\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>Third</li><li>Second</li><li>Fourth</li><li>First</li><li>Fifth</li>"
+  },
+  {
+    "name": "filters, sort and size together",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[{\"field\":\"n\",\"op\":\"gt\",\"value\":\"0\"}],\"sort\":{\"field\":\"n\",\"dir\":\"desc\"},\"size\":2,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{n}};<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "100000000000000000000000;5;"
+  },
+  {
+    "name": "a field outside the fields the region may read is empty, a filter on it matches nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[{\"field\":\"note\",\"op\":\"notEmpty\"}],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": ""
+  },
+  {
+    "name": "a field outside the fields is empty in the row",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->[{{title}}|{{note}}]<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            }
+          ]
+        }
+      }
+    },
+    "output": "[First|][Second|]"
+  },
+  {
+    "name": "a source that is unavailable gives its text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": null
+      }
+    },
+    "output": "<p class=\"qs-data-unavailable\">Not available</p>"
+  },
+  {
+    "name": "a collection the context does not list is unavailable",
+    "html": "<!--qs:list {\"collection\":\"c/zzz\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<p class=\"qs-data-unavailable\">Not available</p>"
+  },
+  {
+    "name": "the unavailable text is escaped",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"<b\\u003e\\\"x\\\" & y\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {}
+    },
+    "output": "<p class=\"qs-data-unavailable\">&lt;b&gt;&quot;x&quot; &amp; y</p>"
+  },
+  {
+    "name": "an empty unavailable text gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {}
+    },
+    "output": ""
+  },
+  {
+    "name": "a missing unavailable text gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"size\":5}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {}
+    },
+    "output": ""
+  },
+  {
+    "name": "a minimal spec is enough",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"size\":5}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>First</li>"
+  },
+  {
+    "name": "two lists in one file",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list--><hr><!--qs:list {\"collection\":\"c/b\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        },
+        "c/b": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>First</li><hr><li>Second</li>"
+  },
+  {
+    "name": "text outside regions is left as it is: even tokens",
+    "html": "{{title}}<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->{{title}}",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "{{title}}<li>First</li>{{title}}"
+  },
+  {
+    "name": "an invalid JSON gives nothing for the region",
+    "html": "<!--qs:list {oops-->X<!--/qs:list-->after",
+    "context": {},
+    "output": "after"
+  },
+  {
+    "name": "a spec without a collection gives nothing",
+    "html": "<!--qs:list {\"size\":3}-->X<!--/qs:list-->after",
+    "context": {},
+    "output": "after"
+  },
+  {
+    "name": "a spec with a size of 0 gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":0,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->X<!--/qs:list-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "after"
+  },
+  {
+    "name": "a spec with a size above 1000 gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":1001,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->X<!--/qs:list-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "after"
+  },
+  {
+    "name": "a size of 1000 is allowed",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":1000,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<li>First</li>"
+  },
+  {
+    "name": "a size that is not an integer gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":2.5,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->X<!--/qs:list-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "after"
+  },
+  {
+    "name": "more than five filters give nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[{\"field\":\"title\",\"op\":\"empty\"},{\"field\":\"title\",\"op\":\"empty\"},{\"field\":\"title\",\"op\":\"empty\"},{\"field\":\"title\",\"op\":\"empty\"},{\"field\":\"title\",\"op\":\"empty\"},{\"field\":\"title\",\"op\":\"empty\"}],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->X<!--/qs:list-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "after"
+  },
+  {
+    "name": "a sort with a bad direction gives nothing",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":{\"field\":\"title\",\"dir\":\"up\"},\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->X<!--/qs:list-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "after"
+  },
+  {
+    "name": "an unknown filter operator matches no row",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[{\"field\":\"title\",\"op\":\"like\",\"value\":\"F\"}],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--qs:empty-->none<!--/qs:empty--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            },
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            },
+            {
+              "title": "Fourth",
+              "n": 1e+23,
+              "tags": [
+                "d"
+              ],
+              "day": "soon",
+              "slug": "fourth",
+              "link": "//evil.example/x",
+              "note": "n4",
+              "live": true
+            },
+            {
+              "title": "Fifth",
+              "n": 5,
+              "tags": [
+                "e"
+              ],
+              "day": "2026-12-30",
+              "slug": "fifth",
+              "link": "/five",
+              "note": "n5",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "none"
+  },
+  {
+    "name": "an unterminated list leaves the rest of the file as it is",
+    "html": "before<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each-->after",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "before<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each-->after"
+  },
+  {
+    "name": "an unterminated list marker leaves the rest as it is",
+    "html": "before<!--qs:list {\"collection\":\"c/a\"",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "before<!--qs:list {\"collection\":\"c/a\""
+  },
+  {
+    "name": "an unterminated each is left as text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{title}}<!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "<!--qs:each-->{{title}}"
+  },
+  {
+    "name": "an unterminated each does not stop a later region",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->{{title}}<!--qs:empty-->none<!--/qs:empty--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": []
+        }
+      }
+    },
+    "output": "<!--qs:each-->{{title}}none"
+  },
+  {
+    "name": "only the first each counts, the second stays as text",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each-->A<!--/qs:each-->|<!--qs:each-->B<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "A|<!--qs:each-->B<!--/qs:each-->"
+  },
+  {
+    "name": "regions do not nest: the first closing marker ends the list",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->1<!--qs:each--><li>{{title}}</li><!--/qs:each--><!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->2<!--/qs:list-->3<!--/qs:list-->4",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "1<li>First</li><!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}-->23<!--/qs:list-->4"
+  },
+  {
+    "name": "sub-regions in another order",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:empty-->none<!--/qs:empty--><!--qs:each-->{{title}}<!--/qs:each--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "First",
+              "n": 3,
+              "tags": [
+                "a",
+                "b"
+              ],
+              "day": "2026-01-05",
+              "slug": "first",
+              "link": "/one",
+              "note": "n1",
+              "live": true
+            }
+          ]
+        }
+      }
+    },
+    "output": "First"
+  },
+  {
+    "name": "an each inside an empty region is not filled by itself",
+    "html": "<!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:empty-->a<!--qs:each-->b<!--/qs:each-->c<!--/qs:empty--><!--/qs:list-->",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": []
+        }
+      }
+    },
+    "output": "a<!--qs:each-->b<!--/qs:each-->c"
+  },
+  {
+    "name": "a list inside an item file keeps item tokens outside it",
+    "html": "<!--qs:item {\"collection\":\"c/a\",\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"]}--><h1>{{title}}</h1><!--qs:list {\"collection\":\"c/a\",\"filters\":[],\"sort\":null,\"size\":10,\"paged\":false,\"months\":[\"Jan\",\"Feb\",\"Mar\",\"Apr\",\"May\",\"Jun\",\"Jul\",\"Aug\",\"Sep\",\"Oct\",\"Nov\",\"Dec\"],\"unavailable\":\"Not available\"}--><!--qs:each--><li>{{title}}</li><!--/qs:each--><!--/qs:list--><p>{{title}}</p>",
+    "context": {
+      "collections": {
+        "c/a": {
+          "fields": [
+            "title",
+            "n",
+            "tags",
+            "day",
+            "body",
+            "link",
+            "img",
+            "slug",
+            "note",
+            "live"
+          ],
+          "rows": [
+            {
+              "title": "Second",
+              "n": 1.5,
+              "tags": [],
+              "day": "2026-03-09T23:30:00-05:00",
+              "slug": "second post",
+              "link": "https://example.org/2",
+              "note": "",
+              "live": false
+            },
+            {
+              "title": "Third",
+              "n": 0,
+              "tags": [
+                "c"
+              ],
+              "day": null,
+              "slug": "third",
+              "link": "javascript:alert(1)",
+              "note": null,
+              "live": true
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "The item"
+      }
+    },
+    "output": "<h1>The item</h1><li>Second</li><li>Third</li><p>The item</p>"
+  }
+]

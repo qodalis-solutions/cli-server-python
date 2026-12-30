@@ -1,0 +1,135 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "de",
+      "baseUrl": "",
+      "basePath": "",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": null,
+      "faviconMediaId": null,
+      "headerMenuId": "MENU1",
+      "footerMenuId": null,
+      "footerText": "",
+      "indexable": false,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Start",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "h",
+              "type": "heading",
+              "settings": {
+                "text": "Privat",
+                "level": "2"
+              }
+            },
+            {
+              "id": "s",
+              "type": "spacer",
+              "settings": {
+                "size": "large"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": true
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/info",
+        "title": "Info",
+        "layout": "landing",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "t",
+              "type": "richText",
+              "settings": {
+                "body": "Only for friends."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [
+      {
+        "id": "MENU1",
+        "items": [
+          {
+            "label": "Info",
+            "link": {
+              "type": "page",
+              "pageId": "P2"
+            }
+          }
+        ]
+      }
+    ],
+    "forms": [],
+    "media": {}
+  },
+  "files": {
+    "/": "1ff6b31999783e920ba191f3d468fffaa85a5011ccc3a9aabdb9e69c44281b21",
+    "/info": "6af77167338a1a18dab2b76ca1c4df879749977a4520c50a5234629714f7edb1",
+    "/404": "83cd3acc94702eb289e053b1088cea5e64aa26ada00d27ea0a3b787b75c73b3a",
+    "/robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
+    "/assets/site.24ff50537288.css": "24ff505372881484b1f40f05cabe7c7c4929d10f39e337bb3a7c1423ee4e6375"
+  }
+}

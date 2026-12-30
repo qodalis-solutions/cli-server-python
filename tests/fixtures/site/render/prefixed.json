@@ -1,0 +1,369 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "ro",
+      "baseUrl": "https://example.com/site",
+      "basePath": "/site",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": "M3",
+      "faviconMediaId": null,
+      "headerMenuId": "MENU1",
+      "footerMenuId": "MENU2",
+      "footerText": "Under a prefix.",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Acasă",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "hero",
+              "type": "hero",
+              "settings": {
+                "title": "Bun venit",
+                "primaryLabel": "Despre",
+                "primaryLink": {
+                  "type": "page",
+                  "pageId": "P2"
+                }
+              }
+            },
+            {
+              "id": "f",
+              "type": "form",
+              "settings": {
+                "form": "F1",
+                "title": "Scrie-ne"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/about",
+        "title": "Despre",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "t",
+              "type": "richText",
+              "settings": {
+                "body": "Text with a [root link](/privacy) and [a page](#top)."
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P3",
+        "path": "/about/team",
+        "title": "Echipa",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "c",
+              "type": "cards",
+              "settings": {
+                "items": [
+                  {
+                    "title": "Ana",
+                    "link": {
+                      "type": "page",
+                      "pageId": "P2"
+                    },
+                    "linkLabel": "Despre"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P4",
+        "path": "/promo",
+        "title": "Promo",
+        "layout": "landing",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "hero",
+              "type": "hero",
+              "settings": {
+                "title": "Promo"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": false,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [
+      {
+        "id": "MENU1",
+        "items": [
+          {
+            "label": "Home",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          },
+          {
+            "label": "About",
+            "link": {
+              "type": "page",
+              "pageId": "P2"
+            },
+            "children": [
+              {
+                "label": "Team",
+                "link": {
+                  "type": "page",
+                  "pageId": "P3"
+                }
+              },
+              {
+                "label": "Blog",
+                "link": {
+                  "type": "url",
+                  "url": "/blog"
+                }
+              }
+            ]
+          },
+          {
+            "label": "Docs",
+            "link": {
+              "type": "url",
+              "url": "https://docs.example.org"
+            },
+            "newTab": true
+          },
+          {
+            "label": "Gone",
+            "link": {
+              "type": "page",
+              "pageId": "P99"
+            }
+          }
+        ]
+      },
+      {
+        "id": "MENU2",
+        "items": [
+          {
+            "label": "Privacy",
+            "link": {
+              "type": "url",
+              "url": "/privacy"
+            }
+          },
+          {
+            "label": "Contact",
+            "link": {
+              "type": "page",
+              "pageId": "P2"
+            }
+          },
+          {
+            "label": "Mail us",
+            "link": {
+              "type": "url",
+              "url": "mailto:hello@example.com"
+            }
+          }
+        ]
+      }
+    ],
+    "forms": [
+      {
+        "id": "F1",
+        "action": "/api/qd/site/public/forms/F1",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Your name",
+            "type": "text",
+            "required": true,
+            "maxLength": 100,
+            "placeholder": "Ana Pop"
+          },
+          {
+            "name": "email",
+            "label": "Email",
+            "type": "email",
+            "required": true
+          },
+          {
+            "name": "phone",
+            "label": "Phone",
+            "type": "tel",
+            "required": false
+          },
+          {
+            "name": "topic",
+            "label": "Topic",
+            "type": "select",
+            "required": true,
+            "options": [
+              "Sales",
+              "Support",
+              "Other"
+            ],
+            "placeholder": "Choose one"
+          },
+          {
+            "name": "message",
+            "label": "Message",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 2000
+          },
+          {
+            "name": "newsletter",
+            "label": "Send me the newsletter",
+            "type": "checkbox",
+            "required": false
+          }
+        ],
+        "submitLabel": "Send",
+        "successMessage": "Thank you, we will answer soon.",
+        "errorMessage": "Something went wrong. Please try again.",
+        "consentLabel": "I agree that you store my message."
+      }
+    ],
+    "media": {
+      "M1": {
+        "url": "/api/qd/site/public/media/M1/hero.jpg",
+        "alt": "A bright office",
+        "width": 1600,
+        "height": 900,
+        "contentType": "image/jpeg"
+      },
+      "M2": {
+        "url": "/api/qd/site/public/media/M2/team.webp",
+        "alt": "The team",
+        "width": 1200,
+        "height": 800,
+        "contentType": "image/webp"
+      },
+      "M3": {
+        "url": "/api/qd/site/public/media/M3/logo.png",
+        "alt": "Acme logo",
+        "width": 240,
+        "height": 80,
+        "contentType": "image/png"
+      },
+      "M4": {
+        "url": "/api/qd/site/public/media/M4/photo.avif",
+        "alt": "Portrait of Ana",
+        "width": 400,
+        "height": 400,
+        "contentType": "image/avif"
+      },
+      "M5": {
+        "url": "/api/qd/site/public/media/M5/fav.png",
+        "alt": "",
+        "width": 64,
+        "height": 64,
+        "contentType": "image/png"
+      },
+      "M6": {
+        "url": "/api/qd/site/public/media/M6/nosize.gif",
+        "alt": "No size known",
+        "width": null,
+        "height": null,
+        "contentType": "image/gif"
+      }
+    }
+  },
+  "files": {
+    "/": "d172262dd1dd6385e886c3f23fb391e5a2fe40d0f5d223e0de53675e4b73f8a3",
+    "/about": "608460818202d61a85ebf03469d7f0708d47a8761ec0cd6d223d5da49cfb5963",
+    "/about/team": "1bd1eb319034d5d2f918ee129eafc0ec16ed5f50bb8cce61dcee8f29b7fcdd6b",
+    "/promo": "21c5534a339cfbeeb2e8f1b5646fdb94cd441ca9b189b8024b5126ea07bb1f04",
+    "/404": "f8baff7e9b3029e73e0919426ee3cd4abbfe9008d0edeecf16c6029e264ed14b",
+    "/sitemap.xml": "286727a230b0a274b33d7c703b63d4ea23be1e23a47e7d9f45c6bae3ef94fde2",
+    "/robots.txt": "5802d52ab8689f3eb67ca83c5b62680be27c368b537b3b2120fa5c03ae287def",
+    "/assets/site.2f639f83eef8.css": "2f639f83eef8a0e44743daf8d356f72c1d6b32a9616ad6b764b5d61a588ff4b9"
+  }
+}
