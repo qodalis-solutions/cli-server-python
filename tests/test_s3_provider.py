@@ -367,3 +367,63 @@ async def test_get_download_stream_not_found():
     client.get_object.side_effect = _client_error("NoSuchKey")
     with pytest.raises(FileStorageNotFoundError):
         await provider.get_download_stream("/missing.txt")
+
+
+# -- CopySource on the wire (botocore's own encoding of the dict form) ---------------------------------------------------
+
+
+def _wire_client(seen: list) -> object:
+    """A real boto3 S3 client whose requests are answered by a hook: what the provider sends is what botocore builds from the dict ``CopySource``."""
+    import boto3
+    from botocore.awsrequest import AWSResponse
+    from botocore.config import Config
+
+    client = boto3.client("s3", region_name="us-east-1", aws_access_key_id="a", aws_secret_access_key="b", endpoint_url="http://127.0.0.1:1",
+                          config=Config(retries={"max_attempts": 0}))
+    body = b"<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"
+
+    class Raw:
+        def stream(self, *args, **kwargs):
+            return iter([body])
+
+        def read(self, *args):
+            return body
+
+    def before_send(request, **kwargs):
+        seen.append((request.headers.get("x-amz-copy-source"), request.url))
+        return AWSResponse(request.url, 200, {}, Raw())
+
+    client.meta.events.register("before-send.s3.CopyObject", before_send)
+    return client
+
+
+@pytest.mark.parametrize("name", ["a b.txt", "100%.txt", "a+b.txt", "c#d.txt", "q?x.txt", "é/日本.txt", "a;b,c.txt", "50%25.txt", "versionId=1.txt"])
+@pytest.mark.asyncio
+async def test_copy_source_is_percent_encoded_per_key_segment_by_botocore_for_awkward_names(name):
+    from urllib.parse import unquote
+
+    seen: list = []
+    provider, _ = _make_provider(prefix="pfx")
+    provider._client = _wire_client(seen)
+    await provider.copy(f"/{name}", "/dest.txt")
+    header, _url = seen[0]
+    header = header.decode() if isinstance(header, bytes) else header
+    # the header is a URL path: the bucket, then the key with its slashes and every other special character encoded, and no query part
+    assert header.startswith(f"{BUCKET}/pfx/")
+    assert unquote(header) == f"{BUCKET}/pfx/{name}"
+    assert "?" not in header and "#" not in header and "+" not in header and " " not in header
+    assert header.count("/") == 1 + 1 + name.count("/")
+
+
+@pytest.mark.asyncio
+async def test_a_move_copies_with_the_encoded_source_then_deletes_the_original_key():
+    seen: list = []
+    provider, _ = _make_provider(prefix="pfx")
+    client = _wire_client(seen)
+    deleted: list = []
+    client.delete_object = lambda **kw: deleted.append(kw)
+    provider._client = client
+    await provider.move("/a b#c.txt", "/dest.txt")
+    header, _ = seen[0]
+    assert (header.decode() if isinstance(header, bytes) else header) == f"{BUCKET}/pfx/a%20b%23c.txt"
+    assert deleted == [{"Bucket": BUCKET, "Key": "pfx/a b#c.txt"}]
