@@ -57,6 +57,7 @@ from .services.server_plugin_marketplace import (
     uninstall_from,
 )
 from .services.update_checker import UPDATES_FILE, UpdateChecker, UpdateCheckerDeps, UpdateCheckOptions
+from .services.plugins_mcp import PluginsMcpToolProvider, anonymous_refusal_of
 from .services.updates_mcp import UpdatesMcpToolProvider
 from .services.admin_config import AdminConfig
 from .services.plugins_folder import DATA_DIR_HINT, QD_DATA_DIR_ENV, unwritable_folders_warning
@@ -833,7 +834,10 @@ class QdAdminBuilder:
             server_marketplace=server_marketplace,
             asset_routes=[ConsoleMarketplaceAssetRoute(marketplace)] if marketplace is not None else [],
             updates=updates,
-            mcp_providers=[UpdatesMcpToolProvider(updates)] if updates is not None else [],
+            mcp_providers=[
+                *([UpdatesMcpToolProvider(updates)] if updates is not None else []),
+                *([PluginsMcpToolProvider(server_marketplace, getattr(deps.builder, "config", None), anonymous_refusal_of(deps.builder))] if server_marketplace is not None else []),
+            ],
             _server=server,
         )
 
