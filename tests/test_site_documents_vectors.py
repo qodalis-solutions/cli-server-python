@@ -23,13 +23,13 @@ def canonical(value):
 
 
 def test_vector_files_are_not_empty():
-    assert len(VALIDATION) >= 160
+    assert len(VALIDATION) >= 273
     assert len(NORMALIZE) > 0
 
 
 @pytest.mark.parametrize("case", VALIDATION, ids=[c["name"] for c in VALIDATION])
 def test_validation_vector(case):
-    errors = validate_document(case["document"], case.get("catalog") or load_catalog(), case.get("refs"))
+    errors = validate_document(case["document"], case.get("catalog") or load_catalog(), case.get("refs"), case.get("page"))
     assert pairs(errors) == [(e["path"], e["code"]) for e in case["errors"]]
 
 
@@ -119,5 +119,22 @@ def test_trailing_newline_is_not_a_valid_id_anchor_or_url():
     assert not documents._is_valid_address("/x\n")
 
 
-def test_load_catalog_has_the_18_blocks():
-    assert len(load_catalog()["blocks"]) == 18
+def test_load_catalog_has_the_21_blocks():
+    assert len(load_catalog()["blocks"]) == 21
+
+
+def test_page_context_and_collection_refs():
+    doc = {"version": 1, "blocks": []}
+    refs = {"mediaIds": [], "formIds": [], "pageIds": [], "collections": {"a/b": {"keyField": None, "fields": []}}}
+    assert pairs(validate_document(doc, None, refs, {"kind": "item", "itemCollection": "a/b"})) == [
+        ("itemCollection", "not_an_item_collection")]
+    assert pairs(validate_document(doc, None, None, {"kind": "x"})) == [("kind", "invalid_option")]
+    assert pairs(validate_document(doc, None, None, {"kind": "item"})) == [("itemCollection", "required")]
+    assert validate_document(doc, None, refs, {"kind": "page"}) == []
+
+
+def test_lone_surrogates_count_as_replacement_characters_in_the_size():
+    doc = {"version": 1, "blocks": [], "pad": "\ud800", "\udc00": 1}
+    assert documents._json_size(doc, 10**9) == len(
+        json.dumps({"version": 1, "blocks": [], "pad": "\ufffd", "\ufffd": 1}, ensure_ascii=False, separators=(",", ":")).encode())
+    assert validate_document(doc) == []

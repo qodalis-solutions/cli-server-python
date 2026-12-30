@@ -89,18 +89,20 @@ def _copy_child(item: Any, stack: list) -> Any:
 
 
 def _filter_fields(value: Any, fields: list) -> Any:
-    """Keep only the keys of ``fields`` in an object; list fields filter their rows by ``itemFields`` the same way."""
+    """Keep only the keys of ``fields`` in an object (in the catalogue's field order, like the engine); list fields
+    filter their object rows by ``itemFields`` the same way."""
     if not isinstance(value, dict):
         return value
-    names = {f["name"]: f for f in fields}
     kept = {}
-    for key, item in value.items():
-        field = names.get(key)
-        if field is None:
+    for field in fields:
+        name = field["name"]
+        if name not in value:
             continue
-        if field.get("type") == "list" and isinstance(item, list) and field.get("itemFields"):
-            item = [_filter_fields(row, field["itemFields"]) for row in item]
-        kept[key] = item
+        item = value[name]
+        if field.get("type") == "list" and isinstance(item, list):
+            if field.get("itemFields"):
+                item = [_filter_fields(row, field["itemFields"]) if isinstance(row, dict) else row for row in item]
+        kept[name] = item
     return kept
 
 
@@ -162,6 +164,11 @@ def _is_valid_address(url: str) -> bool:
     return False
 
 
+def _utf8_len(text: str) -> int:
+    """UTF-8 size of a string; a lone surrogate counts as U+FFFD (3 bytes) instead of raising."""
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
 def _json_size(value: Any, limit: int) -> int:
     """The UTF-8 size of the compact JSON of ``value``, counted without recursion; stops once it passes ``limit``."""
     size = 0
@@ -171,16 +178,16 @@ def _json_size(value: Any, limit: int) -> int:
         if isinstance(item, dict):
             size += 2 + max(len(item) - 1, 0)
             for key, child in item.items():
-                size += len(json.dumps(key if isinstance(key, str) else str(key), ensure_ascii=False).encode("utf-8")) + 1
+                size += _utf8_len(json.dumps(key if isinstance(key, str) else str(key), ensure_ascii=False)) + 1
                 stack.append(child)
         elif isinstance(item, list):
             size += 2 + max(len(item) - 1, 0)
             stack.extend(item)
         else:
             try:
-                size += len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+                size += _utf8_len(json.dumps(item, ensure_ascii=False))
             except (TypeError, ValueError):
-                size += len(str(item).encode("utf-8", "replace")) + 2
+                size += _utf8_len(str(item)) + 2
         if size > limit:
             return size
     return size
@@ -201,30 +208,70 @@ def _count_blocks(blocks: list, limit: int) -> int:
     return count
 
 
-def _ref_set(refs: dict, key: str) -> Optional[set]:
+_COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.ASCII)
+_FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}", re.ASCII)
+
+
+def _ref_set(refs: dict, key: str) -> set:
     value = refs.get(key)
     return set() if value is None else set(value)
 
 
+def _is_empty(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and value == "")
+
+
 class _Validator:
-    def __init__(self, catalog: dict, refs: Optional[dict]) -> None:
+    def __init__(self, catalog: dict, refs: Optional[dict], page: Any) -> None:
         self.definitions = _definitions(catalog)
         self.errors: list = []
         self.ids: set = set()
         self.anchors: set = set()
-        self.refs = refs
         self.media_ids = self.form_ids = self.page_ids = None
+        self.collections: Optional[dict] = None
+        self.item_pages: Optional[dict] = None
         if refs is not None:
+            collections = refs.get("collections")
+            self.collections = collections if isinstance(collections, dict) else {}
+            item_pages = refs.get("itemPages")
+            self.item_pages = item_pages if isinstance(item_pages, dict) else None
             self.media_ids = _ref_set(refs, "mediaIds")
             self.form_ids = _ref_set(refs, "formIds")
             self.page_ids = _ref_set(refs, "pageIds")
+        self.page: dict = page if isinstance(page, dict) else {}
         self.block_id: Optional[str] = None
+        self.definition: Optional[dict] = None
+        self.settings: Optional[dict] = None
+        self.paged_seen = False
 
     def error(self, path: str, code: str, message: str) -> None:
         entry = {"path": path, "code": code, "message": message}
         if self.block_id is not None:
             entry["blockId"] = self.block_id
         self.errors.append(entry)
+
+    # the page that holds the document
+
+    def check_page(self, page: dict) -> None:
+        kind = page.get("kind")
+        if kind is not None and kind != "page" and kind != "item":
+            self.error("kind", "invalid_option", "A page is a page or an item page.")
+            return
+        if kind != "item":
+            return
+        collection = page.get("itemCollection")
+        if _is_empty(collection):
+            self.error("itemCollection", "required", "An item page needs a collection.")
+        elif not isinstance(collection, str):
+            self.error("itemCollection", "invalid_type", "The collection must be text.")
+        elif not _COLLECTION_ID.fullmatch(collection) or (self.collections is not None and collection not in self.collections):
+            self.error("itemCollection", "unknown_collection", "The collection does not exist.")
+        elif self.collections is not None:
+            info = self.collections[collection]
+            key = info.get("keyField") if isinstance(info, dict) else None
+            if not isinstance(key, str) or key == "":
+                self.error("itemCollection", "not_an_item_collection",
+                           "The collection has no key field, so it cannot have item pages.")
 
     # blocks
 
@@ -235,19 +282,22 @@ class _Validator:
             return
 
         block_id = block.get("id")
-        self.block_id = block_id if isinstance(block_id, str) else None
-        if not isinstance(block_id, str) or not _ID.fullmatch(block_id):
-            self.error(f"{path}.id", "invalid_id", "The id must be 1 to 32 letters, digits, '_' or '-'")
-        elif block_id in self.ids:
-            self.error(f"{path}.id", "duplicate_id", "The id is used by another block")
-        else:
+        if isinstance(block_id, str) and _ID.fullmatch(block_id):
+            self.block_id = block_id
+            if block_id in self.ids:
+                self.error(f"{path}.id", "duplicate_id", "The id is used by another block")
             self.ids.add(block_id)
+        else:
+            self.error(f"{path}.id", "invalid_id", "The id must be 1 to 32 letters, digits, '_' or '-'")
 
         block_type = block.get("type")
         definition = self.definitions.get(block_type) if isinstance(block_type, str) else None
         if definition is None:
             self.error(f"{path}.type", "unknown_block", "Unknown block type")
             return
+
+        if definition.get("itemPageOnly") and self.page.get("kind") != "item":
+            self.error(f"{path}.type", "item_block_outside_item_page", f"A {block_type} block belongs on an item page")
 
         if parent is not None:
             allowed = parent.get("allowedChildren")
@@ -267,8 +317,12 @@ class _Validator:
         if not isinstance(settings, dict):
             self.error(f"{path}.settings", "invalid_document", "settings must be an object")
         else:
+            self.definition, self.settings = definition, settings
             for field in definition.get("fields", []):
                 self.field(settings.get(field["name"]), field, f"{path}.settings.{field['name']}")
+            if block_type == "data-list":
+                self.check_data_list(settings, f"{path}.settings")
+            self.definition = self.settings = None
 
         if "children" not in block:
             return
@@ -284,16 +338,57 @@ class _Validator:
         else:
             for k, child in enumerate(children):
                 self.block(child, f"{path}.children[{k}]", depth + 1, definition)
+                self.block_id = None
+
+    def check_data_list(self, settings: dict, path: str) -> None:
+        if settings.get("paged") is True:
+            if self.paged_seen:
+                self.error(f"{path}.paged", "multiple_paged_lists", "A page can have only one paged list.")
+            self.paged_seen = True
+        link = settings.get("itemPage")
+        if (
+            settings.get("linkTo") == "item"
+            and self.item_pages is not None
+            and isinstance(link, dict)
+            and link.get("type") == "page"
+            and isinstance(link.get("pageId"), str)
+            and link["pageId"] != ""
+        ):
+            page_id = link["pageId"]
+            known = self.page_ids is None or page_id in self.page_ids
+            if known and (page_id not in self.item_pages or self.item_pages[page_id] != settings.get("collection")):
+                self.error(f"{path}.itemPage.pageId", "not_an_item_collection",
+                           "The linked page is not an item page of this collection.")
 
     # fields
 
+    def field_collection(self, field: dict) -> Optional[str]:
+        """The collection a ``datafield`` reads from, or None when it cannot be told."""
+        source = field.get("collectionFrom")
+        if source:
+            value = self.settings.get(source) if self.settings is not None else None
+            return value if isinstance(value, str) else None
+        value = self.page.get("itemCollection") if self.page.get("kind") == "item" else None
+        return value if isinstance(value, str) else None
+
+    def is_required(self, field: dict) -> bool:
+        if field.get("required"):
+            return True
+        when = field.get("requiredWhen")
+        if not when or self.settings is None or self.definition is None:
+            return False
+        value = self.settings.get(when["field"])
+        if _is_empty(value):
+            value = next((f.get("default") for f in self.definition.get("fields", []) if f["name"] == when["field"]), None)
+        return isinstance(value, str) and value in when["values"]
+
     def field(self, value: Any, field: dict, path: str) -> None:
-        if _is_absent(value, field):
-            if field.get("required"):
-                self.error(path, "required", "This field is required")
+        kind = field.get("type")
+        if _is_empty(value) or (kind == "list" and isinstance(value, list) and len(value) == 0):
+            if self.is_required(field):
+                self.error(path, "required", f"{field.get('label', field['name'])} is required.")
             return
 
-        kind = field.get("type")
         if kind == "string":
             if not isinstance(value, str) or "\n" in value or "\r" in value:
                 self.error(path, "invalid_type", "Expected a single line of text")
@@ -323,10 +418,39 @@ class _Validator:
                 self.error(path, "invalid_option", "Not one of the options")
         elif kind in ("media", "form"):
             self.reference(value, path, kind)
+        elif kind == "collection":
+            self.collection(value, path)
+        elif kind == "datafield":
+            self.datafield(value, field, path)
         elif kind == "link":
             self.link(value, path)
         elif kind == "list":
             self.list(value, field, path)
+
+    def collection(self, value: Any, path: str) -> None:
+        if not isinstance(value, str):
+            self.error(path, "invalid_type", "Expected text")
+        elif not _COLLECTION_ID.fullmatch(value) or (self.collections is not None and value not in self.collections):
+            self.error(path, "unknown_collection", "The collection does not exist.")
+
+    def datafield(self, value: Any, field: dict, path: str) -> None:
+        if not isinstance(value, str):
+            self.error(path, "invalid_type", "Expected text")
+            return
+        if not _FIELD_NAME.fullmatch(value):
+            self.error(path, "unknown_field", "Not a field name.")
+            return
+        collection = self.field_collection(field)
+        info = self.collections.get(collection) if collection is not None and self.collections is not None else None
+        if info is not None:
+            fields = info.get("fields") if isinstance(info, dict) else None
+            found = next(
+                (f for f in (fields if isinstance(fields, list) else []) if isinstance(f, dict) and f.get("name") == value),
+                None,
+            )
+            types = field.get("fieldTypes")
+            if found is None or (types and found.get("type") not in types):
+                self.error(path, "unknown_field", "Not a usable field of the collection.")
 
     def anchor(self, value: Any, path: str) -> None:
         if not isinstance(value, str):
@@ -383,17 +507,31 @@ class _Validator:
                 self.field(row.get(item_field["name"]), item_field, f"{path}[{i}].{item_field['name']}")
 
 
+_REF_KEYS = ("mediaIds", "formIds", "pageIds", "collections", "itemPages")
+
+
 def _as_refs(refs: Any) -> Optional[dict]:
     if refs is None:
         return None
-    return {key: refs.get(key) for key in ("mediaIds", "formIds", "pageIds")}
+    return {key: refs.get(key) for key in _REF_KEYS}
 
 
-def validate_document(doc: Any, catalog: Optional[dict] = None, refs: Optional[dict] = None) -> list:
+def validate_document(
+    doc: Any, catalog: Optional[dict] = None, refs: Optional[dict] = None, page: Optional[dict] = None
+) -> list:
     """The problems of a document (normalize it first), as ``{path, blockId?, code, message}``: document order, then
-    the field order of the catalogue; ``[]`` when valid. ``refs`` (``mediaIds``, ``formIds``, ``pageIds``: any
-    iterable of ids) switches on the ``unknown_media``, ``unknown_form`` and ``unknown_page`` checks."""
-    validator = _Validator(catalog if catalog is not None else load_catalog(), _as_refs(refs))
+    the field order of the catalogue; ``[]`` when valid.
+
+    ``refs`` (the engine's ``Refs``) switches on the reference checks; a key missing from it is an empty set. Keys:
+    ``mediaIds``, ``formIds``, ``pageIds`` (any iterable of ids; ``unknown_media``, ``unknown_form``, ``unknown_page``),
+    ``collections`` (``{"<source>/<collection>": {"keyField": str|None, "fields": [{"name", "type", "label"?}]}}``;
+    ``unknown_collection``, ``unknown_field``, ``not_an_item_collection``) and ``itemPages`` (``{pageId: collectionId}``,
+    the item pages of the site; for the ``not_an_item_collection`` check of a list's item page). ``page`` is the page
+    that holds the document (``{"kind": "page"|"item", "itemCollection": str|None}``, absent: an ordinary page); its
+    own errors (path ``kind`` or ``itemCollection``) come first."""
+    validator = _Validator(catalog if catalog is not None else load_catalog(), _as_refs(refs), page)
+    if page:
+        validator.check_page(validator.page)
 
     if not isinstance(doc, dict):
         validator.error("", "invalid_document", "The document must be an object")
