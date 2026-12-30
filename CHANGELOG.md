@@ -4,6 +4,10 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.1.1
+
+No changes of their own. This release keeps every Qodalis package on one version: the Node server fixed a crash in its secrets routes, and this server did not have that crash.
+
 ## 3.1.0
 
 Qodalis CLI becomes **Qodalis Server**: `qcli` becomes `qd` and `cli-server` becomes `server` in every name that is public (packages, modules, routes, variables, tables, tokens, identifiers). Every package of the three servers moves to `3.1.0` together. Nothing else changes in what the server does.
