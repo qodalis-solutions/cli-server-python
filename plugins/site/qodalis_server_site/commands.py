@@ -1,5 +1,5 @@
 """Terminal commands: ``site`` — ``sites list``, ``pages list|publish|unpublish|rm``, ``publish``, ``versions list|activate``,
-``redirects list|add|rm``, ``forms list|submissions``, ``media list|rm`` and ``export`` (the Node plugin's ``commands.ts``).  Each
+``redirects list|add|rm``, ``forms list|submissions``, ``media list|rm``, ``data collections|sets`` and ``export`` (the Node plugin's ``commands.ts``).  Each
 subcommand declares the permission it needs; the service checks the finer ones with the caller of the shell user.  Lists take
 ``--skip`` / ``--take`` and ``--json``.  A server that does not render (always the case in Python) refuses the publishing commands."""
 
@@ -25,7 +25,7 @@ from qodalis_server_abstractions import (
 from .controller import SITE_PREFIX
 from .model import SiteError, SitePermissions
 from .service import SiteService
-from .service_base import SYSTEM_CALLER, SiteCaller
+from .service_base import SYSTEM_CALLER, SiteCaller, explorer_caller
 
 __all__ = ["CliSiteCommandProcessor", "terminal_caller"]
 
@@ -45,7 +45,8 @@ def terminal_caller() -> SiteCaller:
     if caller is None:
         return SYSTEM_CALLER
     permissions = caller.permissions
-    return SiteCaller(name=caller.user_name, user_id=caller.user_id, signed_in=True, can=lambda p: has_qd_permission(permissions, p))
+    return SiteCaller(name=caller.user_name, user_id=caller.user_id, signed_in=True, can=lambda p: has_qd_permission(permissions, p),
+                      explorer=explorer_caller(caller.user_id, caller.user_name, lambda p: has_qd_permission(permissions, p)))
 
 
 def _flag(command: CliProcessCommand, name: str) -> bool:
@@ -439,6 +440,58 @@ class _MediaGroup(_Group):
     description = "Uploads: list, rm"
 
 
+class _DataCollections(_Sub):
+    command = "collections"
+    description = "Lists the collections the server offers a site, and whether the site may use them: site data collections <site>"
+    required_permissions = [SitePermissions.READ]
+    parameters = [_JSON, *QdPaging.parameters()]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        site_id = self.one(command, "name the site: site data collections <site>")
+        page, query = self.paging(command)
+        result = await self.service.list_collections(site_id, query, terminal_caller())
+        if _flag(command, "json"):
+            return _print_json(out, result)
+        items = result["items"]
+        if not items:
+            out.info("No collections.")
+            return 0
+        out.table(
+            [[c["id"], c["label"], c["keyField"] or "", ", ".join(f["name"] for f in c["fields"]), "yes" if c["allowed"] else "no"] for c in items],
+            [col.code("Collection"), col.text("Label"), col.text("Key"), col.text("Fields"), col.text("Allowed")],
+            page=page, total=result["total"],
+        )
+        return 0
+
+
+class _DataSets(_Sub):
+    command = "sets"
+    description = "Lists the data sets (collections made of a query of the data explorer): site data sets"
+    required_permissions = [SitePermissions.ADMIN]
+    parameters = [_JSON, *QdPaging.parameters()]
+
+    async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
+        page, query = self.paging(command)
+        result = await self.service.list_datasets(query, terminal_caller())
+        if _flag(command, "json"):
+            return _print_json(out, result)
+        items = result["items"]
+        if not items:
+            out.info("No data sets.")
+            return 0
+        out.table(
+            [[d["id"], d["name"], d["source"], d["keyField"] or "", str(len(d["fields"]))] for d in items],
+            [col.code("Id"), col.text("Name"), col.text("Source"), col.text("Key"), col.text("Fields")],
+            page=page, total=result["total"],
+        )
+        return 0
+
+
+class _DataGroup(_Group):
+    command = "data"
+    description = "Dynamic data: collections of a site, data sets"
+
+
 class _Export(_Sub):
     command = "export"
     description = "Prints the address that downloads the live version of a site as a zip"
@@ -454,7 +507,7 @@ class _Export(_Sub):
 
 class CliSiteCommandProcessor(CliCommandProcessor):
     """``site``: ``sites list``, ``pages list|publish|unpublish|rm``, ``publish``, ``versions list|activate``, ``redirects list|add|rm``,
-    ``forms list|submissions``, ``media list|rm``, ``export``."""
+    ``forms list|submissions``, ``media list|rm``, ``data collections|sets``, ``export``."""
 
     command = "site"
     description = "Site builder: sites, pages, publishing, versions, redirects, forms and uploads"
@@ -478,6 +531,7 @@ class CliSiteCommandProcessor(CliCommandProcessor):
             _RedirectsGroup([_RedirectsList(service), _RedirectsAdd(service), _RedirectsRm(service)]),
             _FormsGroup([_FormsList(service), _FormsSubmissions(service)]),
             _MediaGroup([_MediaList(service), _MediaRm(service)]),
+            _DataGroup([_DataCollections(service), _DataSets(service)]),
             _Export(service),
         ]
 

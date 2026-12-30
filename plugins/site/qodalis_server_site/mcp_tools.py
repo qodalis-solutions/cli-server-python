@@ -10,7 +10,7 @@ from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_sc
 
 from .model import SiteError, SitePermissions
 from .service import SiteService
-from .service_base import SYSTEM_CALLER, SiteCaller
+from .service_base import SYSTEM_CALLER, SiteCaller, explorer_caller
 
 READ_ONLY = {"readOnlyHint": True}
 
@@ -31,8 +31,9 @@ def caller_of(context: McpCallContext) -> SiteCaller:
     name = getattr(user, "name", None) if user is not None else getattr(auth, "user_name", None)
     user_id = getattr(user, "id", None) if user is not None else getattr(auth, "user_id", None)
     can = getattr(auth, "can", None)
-    return SiteCaller(name=name or None, user_id=str(user_id) if user_id else None, signed_in=True,
-                      can=(lambda permission: bool(can(permission))) if callable(can) else (lambda permission: False))
+    allow = (lambda permission: bool(can(permission))) if callable(can) else (lambda permission: False)
+    return SiteCaller(name=name or None, user_id=str(user_id) if user_id else None, signed_in=True, can=allow,
+                      explorer=explorer_caller(str(user_id) if user_id else None, name or None, allow))
 
 
 def _guarded(fn: Handler) -> Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
@@ -83,6 +84,20 @@ class SiteMcpToolProvider:
 
     def get_tools(self, context: McpCallContext) -> list[McpTool]:
         s = self.service
+
+        async def data_collections(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = await s.list_collections(str(args.get("siteId") or ""), _paging(args), caller)
+            def line(c: dict) -> str:
+                fields = ",".join(f["name"] + ":" + f["type"] for f in c["fields"])
+                return f"{c['id']} {'allowed' if c['allowed'] else 'not allowed'} key={c['keyField'] or '-'} fields={fields}"
+
+            text = "\n".join(line(c) for c in result["items"]) or "No collections"
+            return _json(result, text)
+
+        async def datasets_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = await s.list_datasets(_paging(args), caller)
+            text = "\n".join(f"{d['id']} {d['name']} source={d['source']} fields={','.join(f['name'] for f in d['fields'])}" for d in result["items"]) or "No data sets"
+            return _json(result, text)
 
         async def sites_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             result = await s.list_sites(_paging(args))
@@ -190,10 +205,22 @@ class SiteMcpToolProvider:
                 _guarded(publish), [SitePermissions.PUBLISH],
             ),
             McpTool(
+                "site_data_collections",
+                "The collections of data the server offers a site (articles of the content plugin, data sets, forms with public fields, other plugins): id <source>/<collection>, key field, fields with types, and whether the site may use it (allowed). Only allowed collections work in data-list blocks and item pages",
+                object_schema({"siteId": {"type": "string", "description": "The site id"}, **PAGING}, ["siteId"]),
+                _guarded(data_collections), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_datasets_list",
+                "The data sets: collections made of a query of the data explorer (id, name, source, key field, fields). A site uses one as datasets/<id> once its data collections allow it",
+                object_schema({**PAGING}),
+                _guarded(datasets_list), [SitePermissions.ADMIN], dict(READ_ONLY),
+            ),
+            McpTool(
                 "site_form_submissions_list",
-                "The submissions of a form, newest first: time, status (new, read, spam), page and the data. Filter by status",
+                "The submissions of a form, newest first: time, status (new, read, spam, approved), page and the data. Filter by status",
                 object_schema({"formId": {"type": "string", "description": "The form id"},
-                               "status": {"type": "string", "description": "new, read or spam"}, **PAGING}, ["formId"]),
+                               "status": {"type": "string", "description": "new, read, spam or approved"}, **PAGING}, ["formId"]),
                 _guarded(submissions_list), [SitePermissions.FORMS], dict(READ_ONLY),
             ),
         ]

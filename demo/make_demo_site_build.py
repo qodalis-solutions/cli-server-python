@@ -14,17 +14,40 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 
-from qodalis_server_site import SYSTEM_CALLER, MemorySiteStore, QdSiteBuilder  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
-from demo_site import create_demo_pages  # noqa: E402
+from qodalis_server_content import QdContentBuilder  # noqa: E402
+from qodalis_server_content.site_source import create_content_site_source  # noqa: E402
+from qodalis_server_site import SYSTEM_CALLER, QdSiteBuilder  # noqa: E402
+
+from demo_site import _page_ids, create_demo_pages  # noqa: E402
+
+
+class _Services:
+    """What the site plugin looks up on a server: the content plugin's source, and a data explorer that knows the demo's SQLite source (the
+    build needs the shape of the collections, not their rows)."""
+
+    def __init__(self) -> None:
+        content = QdContentBuilder().build()
+        explorer = SimpleNamespace(sources=lambda: [SimpleNamespace(name="demo-sqlite")], can_query=lambda caller, source: True)
+        self.items = {"site.sources:content": create_content_site_source(content.service), "data-explorer": explorer}
+
+    def get(self, name: str):
+        return self.items.get(name)
+
+    def has(self, name: str) -> bool:
+        return name in self.items
+
+    def names(self, prefix: str = ""):
+        return [n for n in self.items if n.startswith(prefix)]
 
 
 async def main(engine_dir: str) -> None:
-    plugin = QdSiteBuilder().use_memory().background(False).set_console_dir(False).build()
+    plugin = QdSiteBuilder().use_memory().use_services(_Services()).background(False).set_console_dir(False).build()
     service = plugin.service
     await service.store.ready()
     site, pages = await create_demo_pages(service)
-    ids = [site["homePageId"], *[p["id"] for p in pages.values()]]
+    ids = [site["homePageId"], *_page_ids(pages)]
     made = await service.bundle(site["id"], {"publish": ids}, SYSTEM_CALLER)
     with tempfile.TemporaryDirectory() as tmp:
         source, target = os.path.join(tmp, "bundle.json"), os.path.join(tmp, "built.json")
@@ -36,7 +59,8 @@ async def main(engine_dir: str) -> None:
         with open(target, encoding="utf-8") as f:
             built = json.load(f)
     paths = {p["id"]: p["path"] for p in made["bundle"]["pages"]}
-    out = {"files": built["files"], "routes": [{"path": r["path"]} for r in built["routes"]], "paths": sorted(paths.values())}
+    out = {"files": built["files"], "routes": [{"path": r["path"]} for r in built["routes"]], "paths": sorted(paths.values()),
+           "guestbookCollection": pages.get("guestbookCollection")}
     with open(os.path.join(HERE, "demo_site_build.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"{len(out['files'])} files, routes {[r['path'] for r in out['routes']]}")

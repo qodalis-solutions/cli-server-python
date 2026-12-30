@@ -161,7 +161,7 @@ def test_the_package_metadata_follows_its_entry_the_entry_is_load_order_60():
     assert site_entry.plugin.id == "site" and site_entry.plugin.package == "qodalis-server-plugin-site"
     assert site_entry.plugin.optional == {"databases": "*", "jobs": "*"}
     assert site_entry.order == 60
-    assert [s.key for s in site_entry.settings()] == ["database", "mediaDir", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "keepVersions"]
+    assert [s.key for s in site_entry.settings()] == ["database", "mediaDir", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions"]
     # the installed package metadata registers the entry point
     registered = [e for e in entry_points(group="qodalis_server.plugins") if e.name == "site"]
     assert [e.value for e in registered] == ["qodalis_server_site.plugin:create_plugin"]
@@ -178,7 +178,7 @@ def test_use_database_creates_the_qd_tables_with_the_prefix_of_the_database_the_
     tables = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
     # Node leaves the history tables unprefixed (QdMigrations); the Python databases plugin prefixes them too
     assert tables == sorted([f"Web{t}" for t in SITE_TABLES] + ["WebMigrationRuns", "WebMigrations"])
-    assert len(SITE_TABLES) == 10
+    assert len(SITE_TABLES) == 11
     assert all(t.startswith("Site") and t[4].isupper() for t in SITE_TABLES)
     runner = databases.databases.database("main")
     status = asyncio.run(runner.status())
@@ -275,6 +275,7 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
     plugin = QdSiteBuilder().set_console_dir(False).background(False).build()
     assert [(e.type, e.audience) for e in plugin.events] == [
         ("site:changed", "internal"),
+        ("site:data-changed", "internal"),
         ("site:published", {"permission": "site:read"}),
         ("site:form-submitted", {"permission": "site:forms"}),
     ]

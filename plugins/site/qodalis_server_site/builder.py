@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_server_abstractions import CliModule, ICliCommandProcessor, QdEventDeclaration, QdRoutePermission, event_fields
+from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICliCommandProcessor, QdEventDeclaration, QdRoutePermission, event_fields
 
 from .console_page import site_page
 from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
@@ -21,7 +21,8 @@ from .model import SITE_PUBLIC_PREFIX, SitePermissions
 from .public import create_public_router
 from .serve import SiteRootMiddleware
 from .service import SiteService
-from .service_base import SiteServiceOptions
+from .data import explorer_of, sources_of
+from .service_base import SiteServiceOptions, change_of
 from .store import SiteStore
 
 PURGE_JOB_ID = "site-purge-submissions"
@@ -70,6 +71,11 @@ SITE_EVENTS = [
         SITE_CHANGED_EVENT, "A site changed (a page, a menu, a publish, ...): every copy of the server reads its routing table again", "Site",
         audience="internal", triggers=False, sample={"kind": "page", "action": "update", "siteId": "01H..."},
         schema=event_fields({"kind": "string", "action": "string", "siteId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_DATA_CHANGED_EVENT, "Rows of a data source changed (a data set, approved submissions, articles, ...): every copy of the server drops the rows it kept", "Site",
+        audience="internal", triggers=False, publishable=True, sample={"source": "content", "collection": "articles"},
+        schema=event_fields({"source": "string", "collection": "string"}),
     ),
     QdEventDeclaration(
         SITE_PUBLISHED_EVENT, "A site was published: a new version is live", "Site", audience={"permission": SitePermissions.READ},
@@ -126,6 +132,19 @@ class QdSitePlugin:
         self.event_bus = bus
         # Another copy of the server changed something: the routing table is read again
         bus.subscribe(SITE_CHANGED_EVENT, lambda _event: self.service.invalidate_routing())
+        # A source (this plugin on another copy, the content plugin, ...) changed rows: the cached rows are dropped
+        bus.subscribe(SITE_DATA_CHANGED_EVENT, self._on_data_changed)
+
+    def _on_data_changed(self, event: Any) -> None:
+        data = getattr(event, "data", None)
+        if data is None and isinstance(event, dict):
+            data = event.get("data", event)
+        source = data.get("source") if isinstance(data, dict) else None
+        if isinstance(source, str):
+            collection = data.get("collection")
+            self.service.data.invalidate(source, collection if isinstance(collection, str) else None)
+        else:
+            self.service.data.invalidate()
 
     def on_mount(self, server: Any) -> None:
         """Hook called by ``QdServerResult.mount_plugin``: serves the published sites at the root, finds the jobs
@@ -235,6 +254,9 @@ class QdSiteBuilder:
         self._cache_seconds = 60
         self._submissions_per_hour = 10
         self._keep_versions = 20
+        self._data_max_rows = 1000
+        self._data_cache_seconds: float = 30
+        self._services: Any = None
         self._audit: Any = None
         self._notifications: Any = None
         self._scheduler: Any = None
@@ -302,6 +324,21 @@ class QdSiteBuilder:
     def keep_versions(self, count: int) -> "QdSiteBuilder":
         """The versions kept per site, newest first (default 20; the active one is never deleted)."""
         self._keep_versions = int(count)
+        return self
+
+    def data_max_rows(self, count: int) -> "QdSiteBuilder":
+        """The most rows fetched of a collection of a data source (default 1000, at most 5000)."""
+        self._data_max_rows = int(count)
+        return self
+
+    def data_cache_seconds(self, seconds: float) -> "QdSiteBuilder":
+        """How long the rows of a collection are kept per process (default 30 seconds; 0: not at all)."""
+        self._data_cache_seconds = seconds
+        return self
+
+    def use_services(self, services: Any) -> "QdSiteBuilder":
+        """The server's plugin services: where the data sources other plugins share (``site.sources:<id>``) and the data explorer are found, on every use."""
+        self._services = services
         return self
 
     def render(self, mode: str) -> "QdSiteBuilder":
@@ -372,13 +409,11 @@ class QdSiteBuilder:
                 await bus.publish(event_type, data)
 
         async def changed(event: str, properties: dict) -> None:
-            parts = event.split(".")
-            kind = parts[1] if len(parts) > 1 else "site"
-            action = parts[2] if len(parts) > 2 else event
+            change = change_of(event)
             bus = holder["plugin"].event_bus if "plugin" in holder else None
             if bus is not None:
                 try:
-                    await bus.publish(SITE_CHANGED_EVENT, {"kind": kind, "action": action, "siteId": str(properties.get("siteId") or "")})
+                    await bus.publish(SITE_CHANGED_EVENT, {"kind": change["kind"], "action": change["action"], "siteId": str(properties.get("siteId") or "")})
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -386,6 +421,9 @@ class QdSiteBuilder:
         service = SiteService(SiteServiceOptions(
             store=store, files=files, version=version, render="client", max_upload_mb=self._max_upload_mb,
             cache_seconds=self._cache_seconds, submissions_per_hour=self._submissions_per_hour, keep_versions=self._keep_versions,
+            data_max_rows=self._data_max_rows, data_cache_seconds=self._data_cache_seconds, services=self._services,
+            sources=sources_of(self._services) if self._services is not None else None,
+            explorer=explorer_of(self._services) if self._services is not None else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
         ))
         from .commands import CliSiteCommandProcessor

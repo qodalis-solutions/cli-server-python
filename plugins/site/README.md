@@ -46,6 +46,8 @@ or from the plugin loader, next to the databases and jobs plugins (load order 60
 | `maxUploadMb` | 10 | The largest upload |
 | `cacheSeconds` | 60 | `Cache-Control: public, max-age` of the served pages |
 | `submissionsPerHour` | 10 | Form posts from one address to one form per hour (exact within one process; with several workers on one SQL store approximate: at most workers x the limit) |
+| `dataMaxRows` | 1000 | The most rows a site fetches of a collection of a data source (1..5000) |
+| `dataCacheSeconds` | 30 | How long the rows of a collection are kept per process (0: not at all) |
 | `keepVersions` | 20 | Versions kept per site, newest first (the live one is never deleted) |
 
 Code options of the same names (`.max_upload_mb(...)`, `.cache_seconds(...)`, ...) are the defaults of the settings; `.background(False)`
@@ -104,13 +106,21 @@ One ASGI middleware of the plugin (innermost: the host check, CORS and sign-in r
 Among the sites with a live version whose prefix matches, a site listing the request's host wins over one with no hosts,
 then the longest prefix; no site: the request goes on to the host application (a site wins over the host's own routes, except under `/api/`, `/ws/` and `/qd/`). Inside the site: a trailing slash is a 301 to
 the path without it; a file of the live version is 200 (`ETag`, 304 on `If-None-Match`); else a redirect is a 301 (to the
-site's prefix + target, or the external URL); else the version's `/404` file with status 404 (except for a site with no prefix
+site's prefix + target, or the external URL); else an item page (below); else the version's `/404` file with status 404 (except for a site with no prefix
 and no hosts, where the request goes on). Every response has the site's `Content-Security-Policy`
 (`default-src 'none'; img-src 'self' data: https:; style-src 'self'; frame-src https://www.youtube-nocookie.com
 https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'`), `X-Content-Type-Options: nosniff`
 and `Referrer-Policy: strict-origin-when-cross-origin`; `Cache-Control` is `public, max-age=<cacheSeconds>` for pages and
 `public, max-age=31536000, immutable` under `/assets/`. The routing table (sites, prefixes, hosts, live version) is kept for
 5 seconds and dropped on every write and on the internal event `site:changed`, so other copies of the server follow.
+
+The order inside a site is: file, then the static child, then a stored redirect, then an item page, then 404. A file whose path ends in
+`/[key]` (an item page's template) is never sent as it is. A file with regions (`<!--qs:list ...-->`, `<!--qs:item ...-->`; found once per
+etag, at most 2000 kept) is filled on every request: the collections its regions name are fetched first (rows of a collection the site may
+not use are "unavailable", whatever the file says), `?p=` is the page number of a pager (digits, 1..999999999, else 1), the answer is 200
+with `Cache-Control: public, max-age=min(cacheSeconds, dataCacheSeconds)` and an `ETag` of the filled body (304 on a match). An item page
+`<parent>/<key>` (key `[A-Za-z0-9._~-]{1,200}`, not only dots) is the file `<parent>/[key]` filled with the row of that key: no row is the
+site's 404 (with the same max-age), a source that is down is a 503 with `Retry-After: 30` and `Cache-Control: no-store`, with the 404 design.
 
 ## Public routes (`/api/qd/site/public`, no sign-in)
 
@@ -179,9 +189,11 @@ GET|POST /sites/{id}/forms           GET|PUT|DELETE /forms/{id}
 GET    /forms/{id}/submissions[/export]    PATCH|DELETE /submissions/{id}
 GET|POST /sites/{id}/media (multipart: file, alt, width?, height?)     GET|PUT|DELETE /media/{id}     GET /media/{id}/usage
 GET|POST /sites/{id}/redirects       DELETE /redirects/{id}
+GET    /sites/{id}/data/collections  POST /sites/{id}/data/rows       (dynamic data)
+GET|POST /datasets   POST /datasets/test   GET|PUT|DELETE /datasets/{id}   (site:admin, need the data explorer)
 ```
 
-Events: `site:changed` (internal), `site:published` (`{ siteId, versionId, number }`), `site:form-submitted` (`{ siteId, formId,
+Events: `site:changed` and `site:data-changed` (internal; `{ source, collection? }`, other plugins may publish it), `site:published` (`{ siteId, versionId, number }`), `site:form-submitted` (`{ siteId, formId,
 submissionId }`), the last two usable as flow triggers. Audit events: `site.site.*`, `site.page.*`, `site.publish`,
 `site.version.*`, `site.menu.*`, `site.form.*`, `site.submission.delete`, `site.media.*`, `site.redirect.*`.
 
@@ -190,21 +202,39 @@ submissionId }`), the last two usable as flow triggers. Audit events: `site.site
 `site sites list`, `site pages list <site> [--state]`, `site pages publish|unpublish <page>...`, `site pages rm <page>...`,
 `site publish <site>`, `site versions list <site>`, `site versions activate <version>`, `site redirects list <site>` /
 `add <site> <from> <to>` / `rm <id>`, `site forms list <site>`, `site forms submissions <form> [--status]`,
-`site media list <site> [--q]`, `site media rm <id>...`, `site export <site>` (prints the export address). Lists take
+`site media list <site> [--q]`, `site media rm <id>...`, `site data collections <site>`, `site data sets`, `site export <site>` (prints the export address). Lists take
 `--json` and the paging parameters. The publishing commands end with 1 and say to publish from the Console or with `site-engine publish`.
 
 ## MCP tools
 
-`site_sites_list`, `site_pages_list`, `site_page_get`, `site_blocks_catalog`, `site_form_submissions_list` (read-only) and
+`site_sites_list`, `site_pages_list`, `site_page_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
 
 ## Data
 
-Tables `QdSiteSites`, `QdSitePages`, `QdSiteRevisions`, `QdSiteMenus`, `QdSiteForms`, `QdSiteSubmissions`, `QdSiteMedia`,
+Tables (step 2 of the migration adds `SiteDatasets`) `QdSiteSites`, `QdSitePages`, `QdSiteRevisions`, `QdSiteMenus`, `QdSiteForms`, `QdSiteSubmissions`, `QdSiteMedia`,
 `QdSiteVersions`, `QdSiteVersionFiles`, `QdSiteRedirects` (the `tablePrefix` option applies), migration source `qd-site`,
 created when the plugin starts; SQLite, PostgreSQL, MySQL and SQL Server through the databases plugin. Ids are uppercase
 ULIDs, times UTC ISO text. A page's `ParentId` is `''` at the root in the table and `null` in the API. Slug and path columns
 are case-sensitive.
+
+## Dynamic data
+
+A page can show rows of **collections**: articles of the content plugin, data sets (a query of the data explorer, made in `POST /datasets`),
+the approved submissions of the site's own forms (the form's `publicFields`), or anything another plugin shares as a service named
+`site.sources:<id>` (`SiteDataSource` in `qodalis_server_abstractions`). The site names the collections it may use in `dataCollections`
+(`site:admin`), the blocks `data-list`, `data-text` and `data-image` show them, and an **item page** (`kind: "item"`, one collection with a
+key field) serves `<parent path>/<key>` under its parent page, for example `/blog/<slug>`.
+
+Python renders on the client only: the engine (in the Console or `site-engine publish`) builds the page shell and writes the regions into the
+files; this server fills them on every request, with the rows cached for `dataCacheSeconds` per process and dropped on `site:data-changed`.
+A source that is down shows "unavailable" in a list and a 503 on an item page. Settings `dataMaxRows` (1000) and `dataCacheSeconds` (30).
+Every rule is in the Node plugin's `CHOICES.md`, "Dynamic data".
+
+```python
+builder.use_services(services)  # the plugin entry does this; sources are looked up on every use
+services.set("site.sources:inventory", inventory_source)  # an object with id, label, async collections() and async rows(collection, limit)
+```
 
 ## Console
 

@@ -476,7 +476,8 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(content_plugin)
 
     # Site plugin: a site builder (the Console's Site page, `site` commands, MCP tools); published sites are served by the server
-    # itself.  One site is seeded and published at /site (its version 1 is a build of the real site engine, committed in
+    # itself.  One site is seeded and published at /site, with a blog (the content plugin's articles, at /site/blog/<slug>), a Customers page
+    # (a data set on the demo-sqlite source) and a Guestbook page (a form with public fields) (its version 1 is a build of the real site engine, committed in
     # demo_site_build.json: Python does not render, the Console builds with the engine and uploads).  The sites live in the demo
     # SQLite database (tables QdSite*, migration source qd-site), so they survive a restart.
     import sqlite3
@@ -488,6 +489,7 @@ def create_demo_server():  # noqa: ANN201
     site_plugin = (
         _from_env(_from_env(QdSiteBuilder(), "set_console_dir", "QD_DEMO_SITE_CONSOLE"), "media_dir", "QD_DEMO_SITE_MEDIA")
         .use_connection(sqlite_connection(sqlite3.connect(DEMO_SQLITE, check_same_thread=False)))
+        .use_services(result.builder.plugin_services)  # the content plugin's articles and the data explorer, for the dynamic data
         .use_jobs(jobs_plugin.scheduler)
         .set_audit(users_plugin.audit_store)
         .set_notifications(lambda: result.builder.notifications)

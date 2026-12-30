@@ -262,6 +262,48 @@ def create_site_router(service: SiteService) -> APIRouter:
         await service.delete_menu(menu_id, caller_of(request))
         return no_content()
 
+    # Dynamic data: what a site may show, a preview of its rows, and the data sets (query-backed collections)
+    @router.get("/sites/{site_id}/data/collections")
+    @guarded
+    async def list_collections(site_id: str, request: Request) -> Any:
+        return ok(await service.list_collections(site_id, q(request), caller_of(request)))
+
+    @router.post("/sites/{site_id}/data/rows")
+    @guarded
+    async def sample_rows(site_id: str, request: Request) -> Any:
+        return ok(await service.sample_rows(site_id, await json_body(request), caller_of(request)))
+
+    @router.get("/datasets")
+    @guarded
+    async def list_datasets(request: Request) -> Any:
+        return ok(await service.list_datasets(q(request), caller_of(request)))
+
+    @router.post("/datasets")
+    @guarded
+    async def create_dataset(request: Request) -> Any:
+        return ok(await service.create_dataset(await json_body(request), caller_of(request)), 201)
+
+    @router.post("/datasets/test")
+    @guarded
+    async def test_dataset(request: Request) -> Any:
+        return ok(await service.test_dataset(await json_body(request), caller_of(request)))
+
+    @router.get("/datasets/{dataset_id}")
+    @guarded
+    async def get_dataset(dataset_id: str, request: Request) -> Any:
+        return ok(await service.get_dataset(dataset_id, caller_of(request)))
+
+    @router.put("/datasets/{dataset_id}")
+    @guarded
+    async def update_dataset(dataset_id: str, request: Request) -> Any:
+        return ok(await service.update_dataset(dataset_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/datasets/{dataset_id}")
+    @guarded
+    async def delete_dataset(dataset_id: str, request: Request) -> Any:
+        await service.delete_dataset(dataset_id, caller_of(request))
+        return no_content()
+
     # Forms and submissions
     @router.get("/sites/{site_id}/forms")
     @guarded
@@ -321,8 +363,10 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.post("/sites/{site_id}/media")
     @guarded
     async def upload_media(site_id: str, request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.EDIT)  # first: a caller without site:edit gets 403 and the body is never read
         file, fields = await _read_upload(request, service)
-        return ok(await service.upload_media(site_id, file, fields, caller_of(request)), 201)
+        return ok(await service.upload_media(site_id, file, fields, caller), 201)
 
     @router.get("/media/{media_id}/usage")
     @guarded

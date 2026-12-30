@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from qodalis_server.utils.body_limit import RequestBodyTooLarge, declares_json, read_capped
 
 from .model import StoreConflictError, SiteError
-from .service_base import SYSTEM_CALLER, SiteCaller
+from .service_base import SYSTEM_CALLER, SiteCaller, explorer_caller
 
 #: Key under ``scope["state"]`` where an auth plugin stores the caller (shared with ``qodalis_server.security``).
 AUTH_STATE_KEY = "qd_auth"
@@ -51,8 +51,9 @@ def caller_of(request: Request) -> SiteCaller:
     name = getattr(user, "name", None) if user is not None else getattr(ctx, "user_name", None)
     user_id = getattr(user, "id", None) if user is not None else getattr(ctx, "user_id", None)
     can = getattr(ctx, "can", None)
-    return SiteCaller(name=name or None, user_id=str(user_id) if user_id else None, signed_in=True,
-                      can=(lambda permission: bool(can(permission))) if callable(can) else (lambda permission: False), ip=ip)
+    allow = (lambda permission: bool(can(permission))) if callable(can) else (lambda permission: False)
+    return SiteCaller(name=name or None, user_id=str(user_id) if user_id else None, signed_in=True, can=allow, ip=ip,
+                      explorer=explorer_caller(str(user_id) if user_id else None, name or None, allow, ip))
 
 
 def error_response(err: SiteError) -> JSONResponse:

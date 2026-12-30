@@ -3,17 +3,66 @@ never ``/api/``, ``/ws/`` or ``/qd/``; what no site serves goes on to the host a
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any, Optional
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from starlette.responses import RedirectResponse, Response
 
+from .data import SourceUnavailableError, is_site_key
 from .service import SiteService
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
 SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; style-src 'self'; "
             "frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'")
+
+_SURROGATES = re.compile("[\ud800-\udfff]")
+_REGION_CACHE: dict[str, Optional[list[str]]] = {}
+_REGION_CACHE_MAX = 2000
+
+
+def _scan_regions(text: str) -> list[str]:
+    """The collections named by the regions ``<!--qs:list {json}-->`` and ``<!--qs:item {json}-->`` of a file (the JSON escapes ``-``, ``<`` and ``>``, so a region
+    never holds ``-->`` itself).  Linear: every search goes forward only."""
+    names: dict[str, None] = {}
+    i = 0
+    while True:
+        at = text.find("<!--qs:", i)
+        if at == -1:
+            break
+        head = at + len("<!--qs:")
+        kind = text[head:head + 5]
+        if kind not in ("list ", "item ") or text[head + 5:head + 6] != "{":
+            i = head
+            continue
+        end = text.find("}-->", head + 6)
+        if end == -1:
+            break
+        try:
+            collection = json.loads(text[head + 5:end + 1]).get("collection")
+            if isinstance(collection, str):
+                names[collection] = None
+        except Exception:  # noqa: BLE001  # an invalid region fills to nothing
+            pass
+        i = end + 4
+    return list(names)
+
+
+def region_collections(file: dict) -> Optional[list[str]]:
+    """The collections the regions of a file name (None: the file has no regions), worked out once per etag (at most 2000 kept)."""
+    etag = file["etag"]
+    if etag in _REGION_CACHE:
+        return _REGION_CACHE[etag]
+    text = file["content"]
+    text = text.decode("utf-8", "replace") if isinstance(text, (bytes, bytearray)) else str(text)
+    result = _scan_regions(text) if "<!--qs:" in text else None
+    if len(_REGION_CACHE) > _REGION_CACHE_MAX:
+        _REGION_CACHE.clear()
+    _REGION_CACHE[etag] = result
+    return result
+
 
 _RESERVED = re.compile(r"^/(api|ws|qd)(/|$)")
 
@@ -106,27 +155,31 @@ class SiteRootMiddleware:
             if is_safe_internal_location(location):
                 return RedirectResponse(location, status_code=301, headers=_base_headers(max_age))
         rel = path[len(site["pathPrefix"]):] or "/"
-        file = None if unsafe else await service.store.get_version_file(site["activeVersionId"], rel)
+        # an item page's own file (``<path>/[key]``) is a template: never sent as it is
+        file = None if unsafe or rel.endswith("/[key]") else await service.store.get_version_file(site["activeVersionId"], rel)
         if file:
+            collections = region_collections(file)
+            if collections is not None:
+                return await self._send_filled(scope, site, file, collections, None, head, headers)
             out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
             out["ETag"] = file["etag"]
             if headers.get("if-none-match") == file["etag"] and file["status"] == 200:
                 return Response(status_code=304, headers=out)
-            ctype = file["contentType"]
-            if re.match(r"^(text/|application/xml)", ctype) and not re.search("charset", ctype, re.I):
-                ctype += "; charset=utf-8"
-            out["Content-Type"] = ctype
-            body = file["content"].encode("utf-8")
-            if head:
-                out["Content-Length"] = str(len(body))
-                body = b""
-            return Response(content=body, status_code=file["status"] or 200, headers=out)
+            return _send_file(out, file, file["content"].encode("utf-8"), head)
         redirect = None if unsafe else await service.store.find_redirect(site["siteId"], rel)
         if redirect:
             internal = redirect["toPath"].startswith("/")
             target = site["pathPrefix"] + redirect["toPath"] if internal else redirect["toPath"]
             if is_safe_internal_location(target) if internal else re.match(r"https?://", target, re.I):
                 return RedirectResponse(target, status_code=301, headers=_base_headers(max_age))
+        if not unsafe:
+            slash = rel.rfind("/")
+            key = rel[slash + 1:]
+            template = await service.store.get_version_file(site["activeVersionId"], f"{rel[:slash]}/[key]") if slash >= 0 and is_site_key(key) else None
+            if template:
+                collections = region_collections(template)
+                if collections is not None:
+                    return await self._send_filled(scope, site, template, collections, key, head, headers)
         if site["pathPrefix"] == "" and not site["hosts"]:
             return None
         not_found = await service.store.get_version_file(site["activeVersionId"], "/404")
@@ -137,3 +190,90 @@ class SiteRootMiddleware:
             out["Content-Length"] = str(len(body))
             body = b""
         return Response(content=body, status_code=404, headers=out)
+
+
+    async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
+                           request_headers: dict[str, str]) -> Response:
+        """A file with regions, filled for this request: rows only of the collections the site may use (any other is "unavailable", whatever the file says).  An
+        item file needs its row: none is a 404 of the site, a source that is down (or a collection the site no longer may use) a 503 with ``Retry-After: 30`` and
+        the 404 design."""
+        service = self.service
+        site = await service.store.get_site(entry["siteId"])
+        text = file["content"]
+        text = text.decode("utf-8", "replace") if isinstance(text, (bytes, bytearray)) else str(text)
+        fetched: dict[str, Optional[dict]] = {}
+        allowed_map = await service.data.allowed(site) if site else None
+        if site and allowed_map is not None:
+            for cid in collections:
+                offered = allowed_map.get(cid)
+                if offered is None:
+                    fetched[cid] = None
+                    continue
+                try:
+                    got = await service.data.rows(site, cid, None, allowed_map)
+                    fetched[cid] = {"rows": got["rows"], "fields": [f["name"] for f in offered.fields]}
+                except SourceUnavailableError:
+                    fetched[cid] = None
+        data_age = min(service.cache_seconds, service.data_cache_seconds)
+        row = None
+        if key is not None:
+            cid = ""
+            if text.startswith("<!--qs:item {"):
+                end = text.find("}-->", len("<!--qs:item {"))
+                if end != -1:
+                    try:
+                        value = json.loads(text[len("<!--qs:item "):end + 1]).get("collection")
+                        cid = "" if value is None else str(value)
+                    except Exception:  # noqa: BLE001
+                        cid = ""
+            found = None
+            down = site is None or not cid or fetched.get(cid) is None
+            if not down:
+                try:
+                    found = await service.data.row(site, cid, key, allowed_map)
+                except SourceUnavailableError:
+                    down = True
+            if down or not found:
+                not_found = await service.store.get_version_file(entry["activeVersionId"], "/404")
+                out = _base_headers("no-store" if down else f"public, max-age={_age(data_age)}")
+                if down:
+                    out["Retry-After"] = "30"
+                out["Content-Type"] = "text/html; charset=utf-8"
+                content = not_found["content"] if not_found else ("Unavailable" if down else "Not found")
+                body = (content if isinstance(content, (bytes, bytearray)) else str(content).encode("utf-8"))
+                if head:
+                    out["Content-Length"] = str(len(body))
+                    body = b""
+                return Response(content=body, status_code=503 if down else 404, headers=out)
+            row = found
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True).get("p", [])
+        raw_p = query[0] if len(query) == 1 else ",".join(query)
+        page = int(raw_p) if re.fullmatch(r"[1-9][0-9]{0,8}", raw_p) else 1
+        raw_path = scope.get("raw_path")
+        url = (raw_path.decode("latin-1") if raw_path else scope["path"])
+        if scope.get("query_string"):
+            url += "?" + scope["query_string"].decode("latin-1")
+        from .template import fill_template
+        body_text = _SURROGATES.sub("\ufffd", fill_template(text, {"rows": lambda c: fetched.get(c), "row": row, "page": page, "url": url}))
+        data = body_text.encode("utf-8")
+        etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
+        out = _base_headers(f"public, max-age={_age(data_age)}")
+        out["ETag"] = etag
+        if request_headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=out)
+        return _send_file(out, {**file, "status": file.get("status") or 200}, data, head)
+
+
+def _age(seconds: float) -> str:
+    return str(int(seconds)) if float(seconds).is_integer() else str(seconds)
+
+
+def _send_file(out: dict[str, str], file: dict, body: bytes, head: bool) -> Response:
+    ctype = file["contentType"]
+    if re.match(r"^(text/|application/xml)", ctype) and not re.search("charset", ctype, re.I):
+        ctype += "; charset=utf-8"
+    out["Content-Type"] = ctype
+    if head:
+        out["Content-Length"] = str(len(body))
+        body = b""
+    return Response(content=body, status_code=file["status"] or 200, headers=out)

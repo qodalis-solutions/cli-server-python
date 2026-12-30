@@ -41,6 +41,10 @@ def _settings() -> list[QdConfigSettingDefinition]:
                                    type="number", default=60, validation=QdConfigValidation(min=0, max=86400)),
         QdConfigSettingDefinition(key="submissionsPerHour", label="Submissions per hour", description="The most form posts per hour from one address to one form",
                                    type="number", default=10, validation=QdConfigValidation(min=1, max=10000)),
+        QdConfigSettingDefinition(key="dataMaxRows", label="Rows fetched per collection", description="The most rows a site fetches of a collection of a data source",
+                                   type="number", default=1000, validation=QdConfigValidation(min=1, max=5000)),
+        QdConfigSettingDefinition(key="dataCacheSeconds", label="Data cache seconds", description="How long the rows of a collection are kept per process (0: not at all)",
+                                   type="number", default=30, validation=QdConfigValidation(min=0, max=86400)),
         QdConfigSettingDefinition(key="keepVersions", label="Versions kept", description="The versions kept per site, newest first (the live one is never deleted)",
                                    type="number", default=20, validation=QdConfigValidation(min=1, max=1000)),
     ]
@@ -49,7 +53,7 @@ def _settings() -> list[QdConfigSettingDefinition]:
 def settings() -> list[QdConfigSettingDefinition]:
     """The settings with the hints of the form (keys, defaults and stored values unchanged)."""
     return add_config_hints(_settings(), {
-        "maxUploadMb": {"unit": "MB"}, "cacheSeconds": {"unit": "seconds"}, "submissionsPerHour": {"unit": "per hour"},
+        "maxUploadMb": {"unit": "MB"}, "cacheSeconds": {"unit": "seconds"}, "dataCacheSeconds": {"unit": "seconds"}, "submissionsPerHour": {"unit": "per hour"},
     })
 
 
@@ -99,6 +103,11 @@ async def create_plugin(context: Any) -> Any:
         builder.submissions_per_hour(int(number("submissionsPerHour")))
     if number("keepVersions") is not None:
         builder.keep_versions(int(number("keepVersions")))
+    if number("dataMaxRows") is not None:
+        builder.data_max_rows(int(number("dataMaxRows")))
+    if number("dataCacheSeconds") is not None:
+        builder.data_cache_seconds(number("dataCacheSeconds"))
+    builder.use_services(context.services)
     if context.options.get("background") is False:
         builder.background(False)
     if context.notifications is not None:
