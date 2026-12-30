@@ -188,7 +188,7 @@ class SiteMediaMixin:
         if (not BUILD_PATH.fullmatch(from_path) or from_path == "/" or "//" in from_path or from_path.endswith("/")
                 or ".." in from_path.split("/")):
             raise SiteError("fromPath must be a path like /old-page", 400, "fromPath")
-        internal = to_path.startswith("/") and not to_path.startswith("//") and not re.search(r"[\s\x00-\x1f]", to_path)
+        internal = (to_path.startswith("/") and "//" not in to_path and not re.search(r"[\s\\\x00-\x1f\x7f]", to_path))
         if not internal and not v.is_absolute_http_url(to_path):
             raise SiteError("toPath must be a path starting with / or an absolute http(s) URL", 400, "toPath")
         if to_path == from_path:
@@ -286,31 +286,33 @@ class SiteMediaMixin:
         website = body.get("website")
         spam = isinstance(website, str) and website.strip() != ""
         now = self._now()
-        if ip_hash:
-            since = to_iso(now - timedelta(hours=1))
-            limit = self.options.submissions_per_hour
-            if await self.store.count_submissions_by_ip(form["id"], ip_hash, since) >= (10 if limit is None else limit):
-                raise SiteError("too many submissions from this address; try again later", 429, None,
-                                "too_many_requests")
-        data: Json = {}
-        if spam:
-            for f in form["fields"]:
-                raw = body.get(f["name"])
-                if isinstance(raw, str):
-                    data[f["name"]] = raw.replace("\x00", "")[:2000]
-        else:
-            for f in form["fields"]:
-                value = self._read_submitted(f, body.get(f["name"]))
-                if value is not None:
-                    data[f["name"]] = value
-            if form.get("consentLabel") is not None:
-                if not _checked(body.get("_consent")):
-                    raise SiteError("consent is required", 400, "_consent", "required")
-                data["_consent"] = True
-        submission: Json = {"id": new_id(), "formId": form["id"], "siteId": site["id"], "createdAt": to_iso(now),
-                            "data": data, "pagePath": page_path, "ipHash": ip_hash,
-                            "status": "spam" if spam else "new"}
-        await self.store.save_submission(submission)
+        # the count of the last hour and the save are one step per form and address, so a burst cannot all pass the count
+        async with self.locked(f"form:{form['id']}:{ip_hash}"):
+            if ip_hash:
+                since = to_iso(now - timedelta(hours=1))
+                limit = self.options.submissions_per_hour
+                if await self.store.count_submissions_by_ip(form["id"], ip_hash, since) >= (10 if limit is None else limit):
+                    raise SiteError("too many submissions from this address; try again later", 429, None,
+                                    "too_many_requests")
+            data: Json = {}
+            if spam:
+                for f in form["fields"]:
+                    raw = body.get(f["name"])
+                    if isinstance(raw, str):
+                        data[f["name"]] = raw.replace("\x00", "")[:2000]
+            else:
+                for f in form["fields"]:
+                    value = self._read_submitted(f, body.get(f["name"]))
+                    if value is not None:
+                        data[f["name"]] = value
+                if form.get("consentLabel") is not None:
+                    if not _checked(body.get("_consent")):
+                        raise SiteError("consent is required", 400, "_consent", "required")
+                    data["_consent"] = True
+            submission: Json = {"id": new_id(), "formId": form["id"], "siteId": site["id"], "createdAt": to_iso(now),
+                                "data": data, "pagePath": page_path, "ipHash": ip_hash,
+                                "status": "spam" if spam else "new"}
+            await self.store.save_submission(submission)
         if not spam:
             try:
                 if self.options.publish_event:

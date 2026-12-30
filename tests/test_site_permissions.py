@@ -289,3 +289,16 @@ def test_a_form_post_on_a_protected_server_and_a_block_id_in_the_page_still_work
     assert res.status_code == 201, res.text
     res = p.client.post(f"{PUBLIC}/forms/{form['id']}", data={"a": "x", "_page": "/contact", "_block": "cf"}, follow_redirects=False)
     assert (res.status_code, res.headers["location"]) == (303, "/demo/contact#cf-sent")
+
+
+def test_a_build_upload_checks_site_publish_before_its_body_is_read(prot):
+    p, d = prot
+    big = '{"stamp":"x","files":[],"routes":[],"pad":"' + "a" * (28 * 1024 * 1024) + '"}'
+
+    def post(token):
+        return p.client.post(f"{ADMIN}/sites/{d['site']['id']}/versions", content=big,
+                             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+
+    reader = post(p.tokens["reader"])
+    assert [reader.status_code, reader.json()["code"]] == [403, "forbidden"]
+    assert post(p.tokens["publisher"]).status_code == 413

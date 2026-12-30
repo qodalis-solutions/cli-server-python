@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote
 
 from starlette.responses import RedirectResponse, Response
 
@@ -38,6 +38,28 @@ def pick_site(table: list[dict], host: str, path: str) -> Optional[dict]:
     return matching[0] if matching else None
 
 
+_SAFE_LOCATION = re.compile(r"^/[^/\\\x00-\x1f\x7f]")
+_UNSAFE_CHARS = re.compile(r"[\\\x00-\x1f\x7f]")
+
+
+def is_safe_internal_location(location: str) -> bool:
+    """An internal redirect target stays on this server: ``/`` or one ``/`` followed by a character that is not ``/``, ``\\`` or a
+    control character (a browser reads ``//host`` and ``/\\host`` as another host)."""
+    return location == "/" or bool(_SAFE_LOCATION.match(location))
+
+
+def is_unsafe_request_path(raw: str) -> bool:
+    """A request path that is never redirected: raw or after one decode it starts with ``//`` or ``/\\``, or holds a backslash or
+    a control character (an undecodable path is unsafe)."""
+    try:
+        decoded = unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        return True
+    if re.search(r"%(?![0-9A-Fa-f]{2})", raw):
+        return True
+    return any(p.startswith(("//", "/\\")) or _UNSAFE_CHARS.search(p) for p in (raw, decoded))
+
+
 def _base_headers(cache_control: str) -> dict[str, str]:
     return {"Content-Security-Policy": SITE_CSP, "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": cache_control}
@@ -61,6 +83,8 @@ class SiteRootMiddleware:
     async def _answer(self, scope: dict) -> Optional[Response]:
         service = self.service
         path: str = scope["path"]
+        raw_path = scope.get("raw_path")
+        raw = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else path
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         host = hostname_of(headers.get("host", ""))
         table = await service.routing_table()
@@ -71,10 +95,13 @@ class SiteRootMiddleware:
         max_age = f"public, max-age={service.cache_seconds}"
         query = scope.get("query_string", b"").decode("latin-1")
         search = f"?{query}" if query else ""
-        if len(path) > 1 and path.endswith("/"):
-            return RedirectResponse(f"{path.rstrip('/') or '/'}{search}", status_code=301, headers=_base_headers(max_age))
+        unsafe = is_unsafe_request_path(raw) or is_unsafe_request_path(path)
+        if not unsafe and len(path) > 1 and path.endswith("/"):
+            location = f"{path.rstrip('/') or '/'}{search}"
+            if is_safe_internal_location(location):
+                return RedirectResponse(location, status_code=301, headers=_base_headers(max_age))
         rel = path[len(site["pathPrefix"]):] or "/"
-        file = await service.store.get_version_file(site["activeVersionId"], rel)
+        file = None if unsafe else await service.store.get_version_file(site["activeVersionId"], rel)
         if file:
             out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
             out["ETag"] = file["etag"]
@@ -89,10 +116,12 @@ class SiteRootMiddleware:
                 out["Content-Length"] = str(len(body))
                 body = b""
             return Response(content=body, status_code=file["status"] or 200, headers=out)
-        redirect = await service.store.find_redirect(site["siteId"], rel)
+        redirect = None if unsafe else await service.store.find_redirect(site["siteId"], rel)
         if redirect:
-            target = site["pathPrefix"] + redirect["toPath"] if redirect["toPath"].startswith("/") else redirect["toPath"]
-            return RedirectResponse(target, status_code=301, headers=_base_headers(max_age))
+            internal = redirect["toPath"].startswith("/")
+            target = site["pathPrefix"] + redirect["toPath"] if internal else redirect["toPath"]
+            if is_safe_internal_location(target) if internal else re.match(r"https?://", target, re.I):
+                return RedirectResponse(target, status_code=301, headers=_base_headers(max_age))
         if site["pathPrefix"] == "" and not site["hosts"]:
             return None
         not_found = await service.store.get_version_file(site["activeVersionId"], "/404")

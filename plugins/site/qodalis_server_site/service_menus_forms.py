@@ -344,12 +344,12 @@ class SiteMenusFormsMixin:
                          {"siteId": s["siteId"], "formId": s["formId"]})
 
     async def export_submissions(self, form_id: str, caller: SiteCaller) -> str:
-        """The submissions of a form as CSV: id, createdAt, status, pagePath, one column per field, ``_consent``.
+        """The submissions of a form as CSV: id, createdAt, status, pagePath, one column per field, ``_consent`` when the form asks for consent.
         Cells that start like a formula are prefixed with a quote."""
         self.require(caller, SitePermissions.FORMS)
         form = await self._require_form(form_id)
         rows = await self.store.all_submissions(form_id)
-        names = [f["name"] for f in form["fields"]] + ["_consent"]
+        names = [f["name"] for f in form["fields"]] + (["_consent"] if form.get("consentLabel") else [])
 
         def cell(value: Any) -> str:
             text = _js_string(value)

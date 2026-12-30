@@ -394,6 +394,145 @@ def test_6c_the_rate_limit(started):
     assert [limited.status_code, limited.json()["code"]] == [429, "too_many_requests"]
 
 
+# ------------------------------------------------------------------ 6d. review fixes: redirects stay on this server, publish records what it built, build checks
+
+
+def _raw_get(h, path, host=None):
+    """A GET of the path exactly as written (no URL merging), without following redirects."""
+    headers = {"host": host} if host else {}
+    return h.client.get("http://testserver" + path, headers=headers, follow_redirects=False)
+
+
+def test_9a_a_request_path_that_could_mean_another_host_is_never_redirected(started):
+    a, h = started
+    site = a.site(name="Plain", pathPrefix="")
+    publish(a, site["id"], [site["homePageId"]])
+    hostile = ["//evil.com/", "/\\evil.com/", "///evil.com//", "/%5Cevil.com/", "/%2F%2Fevil.com/", "/%2f%5cevil.com/", "/a%5Cb/", "/%00x/", "//evil.com", "/%ZZ/"]
+    for path in hostile:
+        res = _raw_get(h, path)
+        assert (path, res.status_code in (301, 302, 303), res.headers.get("location")) == (path, False, None)
+    hosted = a.site(name="Hosted", pathPrefix="/h", hosts=["demo.example.com"])
+    publish(a, hosted["id"], [hosted["homePageId"]])
+    for path in ["/h/%5Cevil.com/", "/h/a%5Cb/"]:
+        res = _raw_get(h, path, "demo.example.com")
+        assert (path, res.status_code, res.headers.get("location"), res.headers.get("content-security-policy")) == (path, 404, None, CSP)
+    ok = _raw_get(h, "/h/x/", "demo.example.com")
+    assert [ok.status_code, ok.headers["location"]] == [301, "/h/x"]
+
+
+def test_9b_every_location_of_an_internal_target_stays_on_this_server(started):
+    a, h = started
+    site = a.site(name="Plain", pathPrefix="")
+    publish(a, site["id"], [site["homePageId"]])
+    for to_path in ["/\\evil.com", "//evil.com", "/a//b", "/a\\b", "/a\tb", "/a b", "/a\u0001b", "/a\u007fb", "evil.com", "javascript:alert(1)", ""]:
+        res = a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/old", "toPath": to_path})
+        assert (repr(to_path), res.status_code, res.json().get("field")) == (repr(to_path), 400, "toPath")
+    assert a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/ok", "toPath": "/new?x=1#top"}).status_code == 201
+    assert a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/ext", "toPath": "https://example.com/x"}).status_code == 201
+    # a row written behind the API's back is still not followed
+    h.client.portal.call(h.plugin.service.store.save_redirect, {"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "siteId": site["id"], "fromPath": "/bad", "toPath": "//evil.com", "auto": False, "createdAt": "2026-12-30T10:00:00.000Z"})
+    bad = _raw_get(h, "/bad")
+    assert (bad.status_code == 301, bad.headers.get("location")) == (False, None)
+    assert _raw_get(h, "/ok").headers["location"] == "/new?x=1#top"
+    assert _raw_get(h, "/ext").headers["location"] == "https://example.com/x"
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    res = h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"a": "x", "_page": "//evil.com", "_block": "b1"}, follow_redirects=False)
+    assert [res.status_code, res.headers["location"]] == [303, "/#b1-sent"]
+
+
+def test_9c_a_publish_records_the_revisions_it_built_from(started):
+    from qodalis_server_site import SYSTEM_CALLER
+
+    a, h = started
+    site = a.site()
+    page = a.page(site["id"], title="About", slug="about", document=doc(("t1", "Old text")))
+    store = h.plugin.service.store
+    original = store.commit_publish
+    state = {"saved": False}
+
+    async def commit(c):
+        if not state["saved"]:
+            state["saved"] = True
+            await h.plugin.service.update_page(page["id"], {"revision": page["revision"], "document": doc(("t1", "New text"))}, SYSTEM_CALLER)
+        return await original(c)
+
+    store.commit_publish = commit
+    try:
+        publish(a, site["id"], [site["homePageId"], page["id"]])
+    finally:
+        store.commit_publish = original
+    after = a.get(f"/pages/{page['id']}").json()
+    assert [after["state"], after["publishedRevision"], after["revision"]] == ["changed", page["revision"], page["revision"] + 1]
+    live = h.client.get("/demo/about")
+    assert "Old text" in live.text and "New text" not in live.text
+    publish(a, site["id"], [page["id"]])
+    assert "New text" in h.client.get("/demo/about").text
+    after = a.get(f"/pages/{page['id']}").json()
+    assert (after["state"], after["publishedRevision"]) == ("published", page["revision"] + 1)
+
+
+def test_9d_an_uploaded_build_is_checked(a):
+    site = a.site()
+    made = a.post(f"/sites/{site['id']}/bundle", {"publish": [site["homePageId"]]}).json()
+    built = fake_build_site(made["bundle"])
+
+    def upload_build(files):
+        return a.post(f"/sites/{site['id']}/versions", {"stamp": made["stamp"], "publish": [site["homePageId"]], "files": files, "routes": built["routes"]})
+
+    def with_home(extra):
+        return [({**f, "content": f["content"].replace("</body>", extra + "</body>")} if f["path"] == "/" else f) for f in built["files"]]
+
+    def add(file):
+        return [*built["files"], file]
+
+    refused = [
+        ("a page as text/plain", [({**f, "contentType": "text/plain"} if f["path"] == "/" else f) for f in built["files"]]),
+        ("a .css as text/html", add({"path": "/assets/a.css", "contentType": "text/html", "content": "a{}"})),
+        ("a .txt as text/css", add({"path": "/x.txt", "contentType": "text/css", "content": "x"})),
+        ("an .xml as text/plain", add({"path": "/x.xml", "contentType": "text/plain", "content": "<a/>"})),
+        ("a file with another extension", add({"path": "/x.png", "contentType": "text/plain", "content": "x"})),
+        ("a file with a dot in a page path", add({"path": "/a.b", "contentType": "text/html", "content": "x"})),
+        ("<script", with_home("<script>alert(1)</script>")),
+        ("<SCRIPT upper case", with_home("<SCRIPT src=/x.js></SCRIPT>")),
+        ("http-equiv", with_home('<meta http-equiv="refresh" content="0;url=https://evil.com">')),
+        ("<base", with_home('<base href="https://evil.com/">')),
+        ("javascript: address", with_home('<a href="JavaScript:alert(1)">x</a>')),
+        ("javascript: unquoted", with_home("<a href=javascript:alert(1)>x</a>")),
+        ("an iframe on another host", with_home('<iframe src="https://evil.com/x"></iframe>')),
+        ("an iframe without src", with_home("<iframe></iframe>")),
+        ("an iframe on a look-alike host", with_home('<iframe src="https://www.youtube-nocookie.com.evil.com/x"></iframe>')),
+    ]
+    for label, files in refused:
+        res = upload_build(files)
+        assert (label, res.status_code, res.json().get("code")) == (label, 400, "invalid_build")
+    fine = with_home('<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe><iframe src="https://player.vimeo.com/video/1"></iframe><p>about &lt;script&gt; and javascript: in text</p>')
+    assert upload_build(fine).status_code == 201
+
+
+def test_9e_a_form_export_has_the_consent_column_only_when_the_form_asks_for_it(started):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, h = started
+    site = a.site()
+    plain = a.post(f"/sites/{site['id']}/forms", {"name": "Plain", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    consent = a.post(f"/sites/{site['id']}/forms", {"name": "Consent", "consentLabel": "I agree", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    h.client.post(f"{PUBLIC}/forms/{plain['id']}", data={"a": "x"})
+    h.client.post(f"{PUBLIC}/forms/{consent['id']}", data={"a": "x", "_consent": "on"})
+
+    def header(form_id):
+        return a.get(f"/forms/{form_id}/submissions/export").text.split("\r\n")[0]
+
+    assert header(plain["id"]) == "id,createdAt,status,pagePath,a"
+    assert header(consent["id"]) == "id,createdAt,status,pagePath,a,_consent"
+
+    def post(_):
+        return h.client.post(f"{PUBLIC}/forms/{plain['id']}", data={"a": "y"}, headers={"accept": "application/json"}).status_code
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(post, range(25)))
+    assert results.count(201) == 9 and results.count(429) == 16
+
+
 # ------------------------------------------------------------------ 7. limits
 
 

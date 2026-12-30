@@ -97,7 +97,9 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.post("/sites/{site_id}/versions")
     @guarded
     async def create_version(site_id: str, request: Request) -> Any:
-        return ok(await service.create_version(site_id, await json_body(request, VERSIONS_LIMIT), caller_of(request)), 201)
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.PUBLISH)  # before the (up to 26 MB) body is read
+        return ok(await service.create_version(site_id, await json_body(request, VERSIONS_LIMIT), caller), 201)
 
     @router.get("/info")
     @guarded

@@ -26,6 +26,42 @@ Json = dict[str, Any]
 _MEDIA_PATTERN = re.compile(re.escape(SITE_PUBLIC_PREFIX) + r"/media/([0-9A-Z]{26})/([A-Za-z0-9._-]+)", re.ASCII)
 
 
+def expected_content_type(path: str) -> Optional[str]:
+    """The content type a build file's path implies: a last segment with no dot (a page, ``/``, ``/404``) is html, ``.css``,
+    ``.xml`` and ``.txt`` their types; anything else is not a file of a site."""
+    last = path[path.rfind("/") + 1:]
+    if "." not in last:
+        return "text/html"
+    for ext, kind in ((".css", "text/css"), (".xml", "application/xml"), (".txt", "text/plain")):
+        if last.endswith(ext):
+            return kind
+    return None
+
+
+_VIDEO_FRAMES = ("https://www.youtube-nocookie.com/", "https://player.vimeo.com/")
+_IFRAME = re.compile(r"<iframe\b[^>]*>", re.I)
+_IFRAME_SRC = re.compile(r"\bsrc\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
+
+
+def unsafe_html(html: str) -> Optional[str]:
+    """What the HTML of a build never contains (case-insensitive): a ``<script`` tag, a ``<meta http-equiv``, a ``<base`` tag, a
+    ``javascript:`` address as an attribute value, an ``<iframe`` whose ``src`` is not on a video host of the site's CSP."""
+    if re.search(r"<script[\s>/]", html, re.I) or re.search(r"<script$", html, re.I):
+        return "<script>"
+    if re.search(r"<meta\b[^>]*\bhttp-equiv", html, re.I):
+        return "http-equiv"
+    if re.search(r"<base[\s>/]", html, re.I):
+        return "<base>"
+    if re.search(r"\b[\w:-]+\s*=\s*[\"']?\s*javascript:", html, re.I):
+        return "a javascript: address"
+    for m in _IFRAME.finditer(html):
+        src = _IFRAME_SRC.search(m.group(0))
+        value = next((g for g in (src.groups() if src else ()) if g is not None), "").strip().lower()
+        if not value.startswith(_VIDEO_FRAMES):
+            return "an <iframe> outside the video hosts"
+    return None
+
+
 class SitePublishMixin:
     """Mixed into ``SiteService``; uses ``self.store``, ``self.files``, ``self.options`` and the plumbing of
     ``SiteServiceBase`` and ``self._paths_of`` of the pages mixin."""
@@ -135,7 +171,7 @@ class SitePublishMixin:
                        "errorMessage": f["errorMessage"], "consentLabel": f["consentLabel"]} for f in forms],
             "media": bundle_media,
         }
-        return {"bundle": bundle, "pageIds": set(chosen)}
+        return {"bundle": bundle, "pageIds": set(chosen), "pages": pages}
 
     # -- bundle and publishing
 
@@ -221,6 +257,15 @@ class SitePublishMixin:
             kind = f["contentType"].split(";")[0].strip().lower()
             if kind not in BUILD_TYPES:
                 raise bad(f"the content type of {path} must be one of: {', '.join(BUILD_TYPES)}")
+            expected = expected_content_type(path)
+            if expected is None:
+                raise bad(f"the file {path} is not a kind of file a site has (a page, /404, .css, .xml or .txt)")
+            if kind != expected:
+                raise bad(f"the content type of {path} must be {expected}")
+            if expected == "text/html":
+                problem = unsafe_html(f["content"])
+                if problem:
+                    raise bad(f"the page {path} contains {problem}, which a site never has")
             if "status" in f and (isinstance(f["status"], bool) or f["status"] != 404 or path != "/404"):
                 raise bad(f"status is only allowed as 404 on /404 ({path})")
             try:
@@ -247,7 +292,7 @@ class SitePublishMixin:
             bundle, page_ids = made["bundle"], made["pageIds"]
             files, routes = produce(bundle)
             self._check_build(files, routes, bundle)
-            pages = await self.store.list_pages(site_id)
+            pages = made["pages"]  # the read the bundle was made from: what is published is what was bundled
             now = self.iso()
             previous = await self.store.get_version(site["activeVersionId"]) if site["activeVersionId"] else None
             redirects = await self.store.all_redirects(site_id)
