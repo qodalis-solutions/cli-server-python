@@ -80,7 +80,7 @@ def _text(value: str) -> McpToolResult:
     return McpToolResult(text=value)
 
 
-def fake_tools(log: ToolLog) -> list[McpTool]:
+def fake_tools(log: ToolLog, audit: Optional[Callable[[dict[str, Any]], Any]] = None) -> list[McpTool]:
     def tool(name: str, description: str, properties: dict[str, Any], required: list[str], run: Callable[..., Any], **init: Any) -> McpTool:
         async def call(args: dict[str, Any], ctx: Any) -> McpToolResult:
             caller = get_qd_caller()
@@ -122,6 +122,8 @@ def fake_tools(log: ToolLog) -> list[McpTool]:
         return McpToolResult(text="aborted", is_error=True)
 
     async def audited(a: dict[str, Any], _c: Any) -> McpToolResult:
+        if audit is not None:
+            await audit({"event": "t_audited", "username": "x", "details": a["v"]})
         return _text(f"audited:{a['v']}")
 
     async def settings_set(_a: Any, _c: Any) -> McpToolResult:
@@ -162,7 +164,7 @@ def filler_tools(count: int) -> list[McpTool]:
     return out
 
 
-class _Provider:
+class FakeToolProvider:
     def __init__(self, name: str, tools: list[McpTool]) -> None:
         self.name = name
         self._tools = tools
@@ -196,9 +198,9 @@ class Harness:
         self.log = ToolLog()
         register_secret_redaction(SECRET_VALUE)
         self.cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
-        self.cli.mcp.add_provider(_Provider("fake", fake_tools(self.log)))
+        self.cli.mcp.add_provider(FakeToolProvider("fake", fake_tools(self.log)))
         if o.get("extra_tools"):
-            self.cli.mcp.add_provider(_Provider("filler", filler_tools(o["extra_tools"])))
+            self.cli.mcp.add_provider(FakeToolProvider("filler", filler_tools(o["extra_tools"])))
         real = self.cli.builder.plugin_services.get(QD_TOOLS_SERVICE)
         self.tools = o["wrap_tools"](AiToolsAdapter(real)) if o.get("wrap_tools") else AiToolsAdapter(real)
         self.provider = o.get("provider") or scripted_provider(o.get("script") or [])

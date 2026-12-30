@@ -1,10 +1,13 @@
 """The entry point of the ai plugin (``qodalis_server.plugins``, ``builder.add_plugin``): the core of the AI assistant.  It owns the contract of a model
 provider, the registry the provider plugins join through the plugin service ``ai``, the conversation stores and the settings.  With a ``database``
-setting it keeps conversations in that database of the databases plugin; without one, in memory.  The users plugin says who the accounts are.  The API
-and the completions come with later parts of the plan."""
+setting it keeps conversations in that database of the databases plugin; without one, in memory.  The users plugin says who the accounts are.  It serves the
+HTTP API (``/api/v1/qd/ai``: conversations, messages, the event stream, approvals, usage), the service ``ai`` other plugins call (``complete``,
+``capabilities``) and the Console's assistant page."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -14,9 +17,13 @@ from qodalis_server_abstractions.config import (
     QdChoiceRegistration, QdConfigChoice, QdConfigChoicesDeclaration, QdConfigConnectionDeclaration, QdConfigSettingDefinition, QdConfigValidation, add_config_hints,
 )
 from qodalis_server_abstractions.config.config_types import QdConfigContext
-from qodalis_server_abstractions.events import QdEventSubscribeOptions
+from qodalis_server_abstractions.events import QdEventAudience, QdEventSubscribeOptions
 
 from .ai_events import AI_EVENTS
+from .completion import AiCompletion
+from .console_page import ai_page
+from .controller import AiApiDeps, create_ai_router
+from .events import AI_CLIENT_EVENTS, AI_CONVERSATION_UPDATED, AiEventHub, AiStreams
 from .identity import AiIdentity
 from .lease import AiLease
 from .memory_store import MemoryAiStore
@@ -140,9 +147,9 @@ class AiAttentionProvider:
 
 @dataclass
 class QdAiPlugin:
-    """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The API (a later task) is at ``prefix`` (``/api/v1/qd/ai``)."""
+    """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The API is at ``prefix`` (``/api/v1/qd/ai``)."""
 
-    events = AI_EVENTS
+    events = [*AI_EVENTS, *AI_CLIENT_EVENTS]
 
     prefix: str
     router: Any
@@ -154,11 +161,12 @@ class QdAiPlugin:
     choices: list[Any] = field(default_factory=list)
     runner: Any = None
     lease: Any = None
+    completion: Any = None
+    streams: Any = None
+    console_pages: list[Any] = field(default_factory=list)
 
 
 async def create_plugin(context: Any) -> Any:
-    from fastapi import APIRouter
-
     connections = getattr(context, "connections", None)
     if connections is None:
         raise RuntimeError("the ai plugin needs the connections of the server (a server before them cannot run it)")
@@ -288,12 +296,66 @@ async def create_plugin(context: Any) -> Any:
     logger = getattr(context, "logger", None)
     lease = AiLease(store=store, now=now, retention_days=lambda: int(number("retentionDays")), logger=logger)
     identity = AiIdentity(auth=auth, anonymous=lambda: dict(ANONYMOUS_ADMINISTRATOR), now=now)
+    completion = AiCompletion(store=store, providers=service.providers, settings=ai_settings, connection=lambda: configured(), now=now, logger=logger)
+    service.bind(completion)
+    background: set[asyncio.Task[Any]] = set()
+
+    def spawn(coro: Any) -> None:
+        """Work nobody waits for, kept so that it is not lost before it ends; a failure is never raised."""
+        async def quiet() -> None:
+            try:
+                await coro
+            except Exception:  # noqa: BLE001
+                pass
+
+        task = asyncio.ensure_future(quiet())
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+    spawn(completion.refresh())
+    stream_options = context.options.get("stream") or {}
+    hub = AiEventHub()
+    streams = AiStreams(store, hub, stream_options.get("commentMs"), stream_options.get("pollMs"))
     bus = getattr(context, "event_bus", None)
+
+    def announce(user_id: str, conversation_id: str) -> None:
+        """Tells the Console's socket (the owner's only) that a conversation of the person changed."""
+        if bus is not None:
+            spawn(bus.publish(AI_CONVERSATION_UPDATED, {"conversationId": conversation_id}, QdEventAudience(user_ids=(user_id,))))
+
+    #: What changes the list of a person's conversations: a turn starts or ends, an approval is asked, a title is made.
+    list_changing = {"turn", "done", "title", "approval"}
+
+    async def announce_conversation(conversation_id: str) -> None:
+        conversation = await store.conversations.get(conversation_id)
+        if conversation:
+            announce(conversation["userId"], conversation["id"])
+
+    def on_event(conversation_id: str, type_: str) -> None:
+        hub.wake(conversation_id)
+        if type_ in list_changing:
+            spawn(announce_conversation(conversation_id))
+
+    def audit(entry: dict[str, Any]) -> None:
+        """The audit log: what the turn and the API tell (``action`` or ``event``, the person, the conversation, the tool and what the call is bound to)."""
+        record: dict[str, Any] = {"event": entry.get("action") or entry.get("event"), "username": entry["userName"], "actor": entry["userName"], "actor_id": entry["userId"], "target": entry["conversationId"]}
+        if "tool" in entry:
+            record["properties"] = {"tool": entry["tool"], "argsHash": entry["argsHash"], "class": entry["class"]}
+        spawn(context.audit(record))
+
+    async def server_info(caller: Any) -> dict[str, Any]:
+        """What the instructions say of the server: from the tool ``server_info`` (name, version and the features that are on)."""
+        out = await tools.call(caller, "server_info", {})
+        info = out.get("structured") or json.loads(out["text"])
+        features = info.get("features")
+        return {"name": info["name"] if isinstance(info.get("name"), str) and info["name"] else "Qodalis server", "version": info["version"] if isinstance(info.get("version"), str) else "",
+                "plugins": [str(f) for f in features] if isinstance(features, list) else []}
+
     runner = None
     if tools is not None:
         shell = context.services.get("shell.runner") if context.services.has("shell.runner") else None
         runner = AiTurnRunner(AiTurnDeps(store=store, tools=tools, providers=service.providers, settings=ai_settings, connection=lambda: configured(), now=now, identity=identity,
-                                         lease=lease, bus=bus, shell=shell, logger=logger))
+                                         lease=lease, bus=bus, shell=shell, logger=logger, completion=completion, server_info=server_info, on_event=on_event, audit=audit))
         lease.start()
 
     # An account that is deleted takes its conversations with it (its usage rows stay, with the user id)
@@ -315,9 +377,22 @@ async def create_plugin(context: Any) -> Any:
         await lease.shutdown()
         if runner is not None:
             await runner.dispose()
+        # The streams end after one last read: a client sees the ``restarting`` the turns wrote
+        streams.close_all()
         lease.dispose()
+        if background:
+            await asyncio.wait(list(background), timeout=5)
         await store.close()
 
     if getattr(context, "restart", None) is not None and hasattr(context.restart, "on_shutdown"):
         context.restart.on_shutdown("ai", shutdown)
-    return QdAiPlugin(prefix=AI_PREFIX, router=APIRouter(), service=service, store=store, attention_providers=[AiAttentionProvider(store)], choices=choices, runner=runner, lease=lease)
+    router = create_ai_router(AiApiDeps(
+        store=store, runner=runner, completion=completion, providers=service.providers, settings=ai_settings, connection=lambda: configured(), identity=identity, streams=streams,
+        anonymous=lambda: dict(ANONYMOUS_ADMINISTRATOR), audit=audit, announce=announce, now=now, logger=logger))
+    page = ai_page(context.options.get("consoleDir", context.options.get("console_dir")))
+    built = QdAiPlugin(prefix=AI_PREFIX, router=router, service=service, store=store, attention_providers=[AiAttentionProvider(store)], choices=choices, runner=runner, lease=lease,
+                       completion=completion, streams=streams, console_pages=[page] if page else [])
+    exposed = context.options.get("expose")
+    if isinstance(exposed, dict):
+        exposed["plugin"] = built
+    return built
