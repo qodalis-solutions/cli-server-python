@@ -489,3 +489,24 @@ async def test_the_timer_scans_at_start_and_stops_when_disposed(copies: Any) -> 
     # no task is left behind by the timer
     await asyncio.sleep(0.05)
     assert scans[0] == 1
+
+
+async def test_a_take_over_between_the_ownership_read_and_the_final_write_is_not_written_over(copies: Any) -> None:
+    """The write that ends a turn is conditional on this copy still owning the conversation (the read before it is not enough)."""
+    cp = copies(script=[[text("fine"), END_STOP]])
+    a = cp.make("A")
+    conv = await a.conversation()
+    original = cp.store.conversations.update
+
+    async def raced(conversation_id: str, patch: dict[str, Any], expect: Any = None) -> Any:
+        if patch.get("status") == "idle" and patch.get("updatedAt"):
+            # Another copy takes the conversation over right before this copy's write
+            await original(conversation_id, {"ownerId": "B", "status": "interrupted"})
+        return await original(conversation_id, patch, expect)
+
+    cp.store.conversations.update = raced
+    await a.runner.send(conv["id"], a.caller, message("go"))
+    await a.runner.idle(conv["id"])
+    got = await cp.store.conversations.get(conv["id"])
+    assert (got["ownerId"], got["status"]) == ("B", "interrupted")
+    assert "done" not in await a.types(conv["id"])
