@@ -6,6 +6,8 @@ import re
 from typing import Any, Optional, Sequence
 from urllib.parse import urlsplit
 
+import idna
+
 from .model import SiteError
 
 Json = dict[str, Any]
@@ -135,8 +137,8 @@ def is_absolute_http_url(value: str) -> bool:
     if decoded == "" or _FORBIDDEN_HOST.search(decoded):
         return False
     try:
-        ascii_host = decoded.encode("idna").decode("ascii") if not decoded.isascii() else decoded.lower()
-    except UnicodeError:
+        ascii_host = _ascii_host(decoded)
+    except Exception:  # noqa: BLE001 - idna raises its own errors
         return False
     labels = ascii_host.split(".")
     last = labels[-1] if labels[-1] != "" or len(labels) == 1 else (labels[-2] if len(labels) > 1 else "")
@@ -236,26 +238,27 @@ def _serialise_host(host: str) -> Optional[str]:
         return None
     if decoded == "" or _FORBIDDEN_HOST.search(decoded):
         return None
-    if decoded.isascii():
-        ascii_host = decoded.lower()
-    else:
-        try:
-            import idna  # the UTS 46 mapping of the URL standard, when it is installed
-
-            ascii_host = idna.encode(decoded, uts46=True, transitional=False).decode("ascii")
-        except ImportError:
-            try:
-                ascii_host = decoded.encode("idna").decode("ascii")
-            except UnicodeError:
-                return None
-        except Exception:  # noqa: BLE001
-            return None
+    try:
+        ascii_host = _ascii_host(decoded)
+    except Exception:  # noqa: BLE001 - idna raises its own errors
+        return None
     labels = ascii_host.split(".")
     trailing_dot = labels[-1] == "" and len(labels) > 1
     last = labels[-2] if trailing_dot else labels[-1]
     if last != "" and (_ipv4_number(last) is not None or re.fullmatch(r"0[xX][0-9a-fA-F]*", last)):
         return _ipv4_serialise(labels[:-1] if trailing_dot else labels)
     return ascii_host
+
+
+def _ascii_host(decoded: str) -> str:
+    """The ASCII form of a host: lower case for ASCII, the UTS 46 mapping of the URL standard (idna, one code path) otherwise."""
+    if decoded.isascii():
+        return decoded.lower()
+    # UTS 46 processing as the URL standard asks for it (no STD3 rules, not transitional), then Punycode per label: the IDNA 2008
+    # registration rules of idna.encode are stricter than a URL host (a snowman is a valid host name there)
+    mapped = idna.uts46_remap(decoded, std3_rules=False, transitional=False)
+    labels = [label if label.isascii() else "xn--" + label.encode("punycode").decode("ascii") for label in mapped.replace("\u3002", ".").replace("\uff0e", ".").replace("\uff61", ".").split(".")]
+    return ".".join(labels)
 
 
 def _normalise_path(path: str) -> str:

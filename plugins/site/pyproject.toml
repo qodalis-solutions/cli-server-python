@@ -28,6 +28,8 @@ dependencies = [
     "fastapi>=0.100.0",
     # See the databases plugin: FastAPI 0.165.x with opentelemetry-api>=1.46 raises TypeError on every request.
     "opentelemetry-api<1.46",
+    # The UTS 46 host mapping of the URL standard (redirect targets, the Location header)
+    "idna>=3.4",
 ]
 
 [project.optional-dependencies]
