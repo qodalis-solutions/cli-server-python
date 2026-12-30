@@ -93,6 +93,14 @@ def test_16e_two_creates_of_an_item_page_under_one_parent_at_the_same_moment_giv
     form = a.post(f"/sites/{site['id']}/forms", {"name": "G", "fields": [{"name": "who", "label": "Who", "type": "text"}], "publicFields": ["who"]}).json()
     collection = f"forms/{form['id'].lower()}"
     service = h.plugin.service
+    # a store that yields between the check and the write, so that the race is real on every store
+    original_save = service.store.save_page
+
+    async def slow_save(*args, **kwargs):
+        await asyncio.sleep(0.02)
+        return await original_save(*args, **kwargs)
+
+    service.store.save_page = slow_save
 
     async def make(slug: str):
         try:
