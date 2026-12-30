@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
@@ -14,11 +15,18 @@ from botocore.exceptions import ClientError
 from qodalis_server_filesystem import (
     FileEntry,
     FileStat,
+    FileStorageConflictError,
+    FileStorageExistsError,
     FileStorageIsADirectoryError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     IFileStorageProvider,
+    WriteCondition,
 )
+
+#: Largest chunk a stream hands out; also what a spooled upload keeps in memory before it goes to a temporary file.
+_CHUNK = 64 * 1024
+_SPOOL_MEMORY = 8 * 1024 * 1024
 
 
 @dataclass
@@ -31,6 +39,28 @@ class S3ProviderOptions:
     endpoint_url: str | None = None
     aws_access_key_id: str | None = None
     aws_secret_access_key: str | None = None
+
+
+def _unquote(etag: str | None) -> str:
+    """An S3 ETag as the filesystem API's etag: without the quotes S3 puts around it."""
+    value = etag or ""
+    if value.startswith('"'):
+        value = value[1:]
+    if value.endswith('"'):
+        value = value[:-1]
+    return value
+
+
+def _error_code(error: ClientError) -> str:
+    return str(error.response.get("Error", {}).get("Code", ""))
+
+
+def _error_status(error: ClientError) -> int | None:
+    return error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+
+
+def _is_missing(error: ClientError) -> bool:
+    return _error_code(error) in ("404", "NotFound", "NoSuchKey") or _error_status(error) == 404
 
 
 def _now_iso() -> str:
@@ -64,7 +94,8 @@ class S3FileStorageProvider(IFileStorageProvider):
     trailing ``/`` as a directory marker.
     """
 
-    def __init__(self, options: S3ProviderOptions) -> None:
+    def __init__(self, options: S3ProviderOptions, client: Any = None) -> None:
+        """``client`` is an S3 client to use instead of the one built from the options (tests, shared clients)."""
         self._bucket = options.bucket
         self._prefix = (options.prefix or "").strip("/")
         if self._prefix:
@@ -80,7 +111,7 @@ class S3FileStorageProvider(IFileStorageProvider):
         if options.aws_secret_access_key:
             client_kwargs["aws_secret_access_key"] = options.aws_secret_access_key
 
-        self._client = boto3.client("s3", **client_kwargs)
+        self._client = client if client is not None else boto3.client("s3", **client_kwargs)
 
     def _to_key(self, norm_path: str) -> str:
         """Convert a normalized path to an S3 object key."""
@@ -112,18 +143,23 @@ class S3FileStorageProvider(IFileStorageProvider):
         norm = _normalize_path(path)
         prefix = self._dir_prefix(norm)
 
-        response = await self._run(
-            self._client.list_objects_v2,
-            Bucket=self._bucket,
-            Prefix=prefix,
-            Delimiter="/",
-        )
+        # One S3 page holds at most 1000 keys: follow the continuation token until the folder is complete
+        common_prefixes: list[dict[str, Any]] = []
+        contents: list[dict[str, Any]] = []
+        token: str | None = None
+        while True:
+            kwargs: dict[str, Any] = {"Bucket": self._bucket, "Prefix": prefix, "Delimiter": "/"}
+            if token:
+                kwargs["ContinuationToken"] = token
+            response = await self._run(self._client.list_objects_v2, **kwargs)
+            common_prefixes.extend(response.get("CommonPrefixes") or [])
+            contents.extend(response.get("Contents") or [])
+            token = response.get("NextContinuationToken") if response.get("IsTruncated", True) is not False else None
+            if not token:
+                break
 
         # If the directory doesn't exist and there are no contents, raise
-        if (
-            not response.get("Contents")
-            and not response.get("CommonPrefixes")
-        ):
+        if not contents and not common_prefixes:
             # Check if the path is actually a file
             if norm and await self._is_file(norm):
                 raise FileStorageNotADirectoryError(path)
@@ -133,11 +169,13 @@ class S3FileStorageProvider(IFileStorageProvider):
             return []
 
         entries: list[FileEntry] = []
+        seen: set[str] = set()
 
         # Directories (common prefixes)
-        for cp in response.get("CommonPrefixes", []):
+        for cp in common_prefixes:
             dir_name = cp["Prefix"][len(prefix):].rstrip("/")
-            if dir_name:
+            if dir_name and f"d:{dir_name}" not in seen:
+                seen.add(f"d:{dir_name}")
                 entries.append(
                     FileEntry(
                         name=dir_name,
@@ -149,14 +187,15 @@ class S3FileStorageProvider(IFileStorageProvider):
                 )
 
         # Files
-        for obj in response.get("Contents", []):
+        for obj in contents:
             key = obj["Key"]
             # Skip the directory marker itself
             if key == prefix:
                 continue
             name = key[len(prefix):]
-            if not name or name.endswith("/"):
+            if not name or name.endswith("/") or f"f:{name}" in seen:
                 continue
+            seen.add(f"f:{name}")
             modified = obj.get("LastModified")
             mod_str = modified.isoformat() if modified else _now_iso()
             entries.append(
@@ -166,6 +205,7 @@ class S3FileStorageProvider(IFileStorageProvider):
                     size=obj.get("Size", 0),
                     modified=mod_str,
                     permissions="-rw-r--r--",
+                    etag=_unquote(obj["ETag"]) if obj.get("ETag") else None,
                 )
             )
 
@@ -238,6 +278,7 @@ class S3FileStorageProvider(IFileStorageProvider):
                 created=mod_str,
                 modified=mod_str,
                 permissions="-rw-r--r--",
+                etag=_unquote(head["ETag"]) if head.get("ETag") else None,
             )
         except ClientError as e:
             if e.response["Error"]["Code"] != "404":
@@ -442,6 +483,127 @@ class S3FileStorageProvider(IFileStorageProvider):
 
     async def upload_file(self, path: str, content: bytes) -> None:
         await self.write_file(path, content)
+
+    # -- Members of the filesystem API beyond the original ones -------------------
+
+    async def etag(self, path: str) -> str:
+        """The object's own ETag without quotes (a HEAD; the content is never read)."""
+        norm = _normalize_path(path)
+        if not norm:
+            raise FileStorageIsADirectoryError(path)
+        try:
+            head = await self._run(
+                self._client.head_object, Bucket=self._bucket, Key=self._to_key(norm)
+            )
+        except ClientError as e:
+            if _is_missing(e):
+                raise FileStorageNotFoundError(path)
+            raise
+        return _unquote(head.get("ETag"))
+
+    async def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        """A ranged GET (``bytes=start-end``, both inclusive); the body is streamed in chunks."""
+        norm = _normalize_path(path)
+        if not norm:
+            raise FileStorageIsADirectoryError(path)
+        try:
+            response = await self._run(
+                self._client.get_object,
+                Bucket=self._bucket,
+                Key=self._to_key(norm),
+                Range=f"bytes={start}-{end}",
+            )
+        except ClientError as e:
+            if _is_missing(e):
+                raise FileStorageNotFoundError(path)
+            raise
+        return self._body_stream(response["Body"])
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        """At most ``max_bytes`` from the start of the file, by a ranged GET."""
+        if max_bytes <= 0:
+            return b""
+        norm = _normalize_path(path)
+        if not norm:
+            raise FileStorageIsADirectoryError(path)
+        try:
+            response = await self._run(
+                self._client.get_object,
+                Bucket=self._bucket,
+                Key=self._to_key(norm),
+                Range=f"bytes=0-{max_bytes - 1}",
+            )
+        except ClientError as e:
+            if _is_missing(e):
+                raise FileStorageNotFoundError(path)
+            if _error_code(e) == "InvalidRange" or _error_status(e) == 416:
+                return b""  # an empty object has no first byte
+            raise
+        data = await self._run(response["Body"].read)
+        return bytes(data[:max_bytes])
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        """The write with S3's own condition (``If-Match``, ``If-None-Match: *``): no lock of this process involved."""
+        norm = _normalize_path(path)
+        if not norm:
+            raise FileStorageIsADirectoryError(path)
+        kwargs: dict[str, Any] = {
+            "Bucket": self._bucket,
+            "Key": self._to_key(norm),
+            "Body": content.encode("utf-8") if isinstance(content, str) else content,
+        }
+        if condition.if_match is not None:
+            kwargs["IfMatch"] = f'"{condition.if_match}"'
+        if condition.if_none_match == "*":
+            kwargs["IfNoneMatch"] = "*"
+        try:
+            response = await self._run(self._client.put_object, **kwargs)
+        except ClientError as e:
+            status = _error_status(e)
+            if status in (412, 409) or _error_code(e) in ("PreconditionFailed", "ConditionalRequestConflict"):
+                if condition.if_none_match == "*":
+                    raise FileStorageExistsError(path)
+                try:
+                    current: str | None = await self.etag(path)
+                except Exception:
+                    current = None
+                raise FileStorageConflictError(path, current)
+            if condition.if_match is not None and _is_missing(e):
+                raise FileStorageConflictError(path, None)
+            raise
+        return _unquote(response.get("ETag"))
+
+    async def write_stream(self, path: str, content: AsyncIterator[bytes], size: int) -> None:
+        """Sends ``size`` bytes with ``ContentLength``; the client needs a seekable body, so the stream is spooled to a temporary file."""
+        norm = _normalize_path(path)
+        if not norm:
+            raise FileStorageIsADirectoryError(path)
+        with tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEMORY) as spool:
+            async for chunk in content:
+                spool.write(chunk)
+            spool.seek(0)
+            await self._run(
+                self._client.put_object,
+                Bucket=self._bucket,
+                Key=self._to_key(norm),
+                Body=spool,
+                ContentLength=size,
+            )
+
+    def _body_stream(self, body: Any) -> AsyncIterator[bytes]:
+        async def _stream() -> AsyncIterator[bytes]:
+            try:
+                while True:
+                    chunk = await self._run(body.read, _CHUNK)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                close = getattr(body, "close", None)
+                if callable(close):
+                    close()
+
+        return _stream()
 
     async def _is_file(self, norm_path: str) -> bool:
         """Check if a normalized path corresponds to a file object."""
