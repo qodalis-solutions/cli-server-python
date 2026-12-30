@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Optional
 
+from ...filesystem.filesystem_options import FileSystemApiOptions
+
 from qodalis_server_abstractions.config import (
     QdConfigSectionDefinition,
     QdConfigSettingDefinition,
@@ -144,37 +146,34 @@ def create_mcp_config_provider(options: Any, path: str) -> QdStoredConfigProvide
 #: The largest upload limit the ``filesystem`` provider accepts (10 GiB).
 MAX_UPLOAD_LIMIT = 10 * 1024 * 1024 * 1024
 
-
-class FileSystemApiLimits:
-    """The filesystem API's live upload limit (read per upload)."""
-
-    def __init__(self, max_upload_bytes: int) -> None:
-        self.max_upload_bytes = max_upload_bytes
-
-    def __call__(self) -> int:
-        return self.max_upload_bytes
+#: The live limits of the filesystem API (read per request; called, it answers the upload limit as it did before the API had more).
+FileSystemApiLimits = FileSystemApiOptions
 
 
 def create_filesystem_config_provider(
     storage: str, limits: FileSystemApiLimits, roots: Optional[list[str]],
 ) -> QdStoredConfigProvider:
-    """``filesystem``: the filesystem API.  The upload limit changes at
-    runtime (``limits`` is read per upload); the storage and the allowed
-    roots are read-only on purpose: widening what the server may read is a
-    deployment decision, not a form field."""
-    initial_limit = limits.max_upload_bytes
-
-    def apply(value: Any) -> None:
-        limits.max_upload_bytes = value if isinstance(value, int) and not isinstance(value, bool) else initial_limit
+    """``filesystem``: the filesystem API.  The limits change at runtime (``limits`` is read per request); the storage and the
+    allowed roots are read-only on purpose: widening what the server may read is a deployment decision, not a form field."""
 
     def whole(value: Any) -> Optional[str]:
         return None if isinstance(value, int) or (isinstance(value, float) and value.is_integer()) else (
-            "must be a whole number of bytes"
+            "must be a whole number"
         )
 
-    def apply_number(value: Any) -> None:
-        apply(int(value) if isinstance(value, float) else value)
+    def limit(key: str, attribute: str, label: str, description: str, low: int, high: int) -> QdConfigSettingDefinition:
+        initial = getattr(limits, attribute)
 
+        def apply(value: Any) -> None:
+            number = int(value) if isinstance(value, float) and value.is_integer() else value
+            setattr(limits, attribute, number if isinstance(number, int) and not isinstance(number, bool) else initial)
+
+        return QdConfigSettingDefinition(
+            key=key, label=label, description=description, type="number", default=initial,
+            validation=QdConfigValidation(min=low, max=high), validate=whole, apply=apply,
+        )
+
+    gib = 1024 * 1024 * 1024
     return QdStoredConfigProvider(
         id="filesystem",
         title="Filesystem",
@@ -190,12 +189,16 @@ def create_filesystem_config_provider(
                 description="Directories the API may access (OS storage); set in code",
                 type="string[]", mutable=False, requires_restart=True, default=list(roots or []),
             ),
-            QdConfigSettingDefinition(
-                key="maxUploadBytes", label="Upload limit",
-                description="Largest file accepted by POST /upload, in bytes",
-                type="number", default=initial_limit,
-                validation=QdConfigValidation(min=1, max=MAX_UPLOAD_LIMIT),
-                validate=whole, apply=apply_number,
-            ),
+            limit("maxUploadBytes", "max_upload_bytes", "Upload limit", "Largest file accepted by POST /upload, in bytes", 1, MAX_UPLOAD_LIMIT),
+            limit("maxTextBytes", "max_text_bytes", "Text file limit",
+                  "Largest text file GET /cat answers (and the Console editor opens), in bytes", 1, gib),
+            limit("maxUploadFiles", "max_upload_files", "Files per upload", "Most files in one POST /upload", 1, 1000),
+            limit("maxUploadTotalBytes", "max_upload_total_bytes", "Upload total limit",
+                  "Largest POST /upload request, all its files together, in bytes (counted while the bytes stream)", 1, 100 * gib),
+            limit("maxZipEntries", "max_zip_entries", "Zip entries limit", "Most files and folders in one zip", 1, 1_000_000),
+            limit("maxZipBytes", "max_zip_bytes", "Zip size limit", "Most bytes of the files in one zip", 1, 100 * gib),
+            limit("maxVisited", "max_visited", "Search entries limit",
+                  "Most entries one search looks at before it stops (truncated)", 1, 10_000_000),
+            limit("searchTimeoutMs", "search_timeout_ms", "Search time limit", "Longest one search runs, in milliseconds", 100, 600_000),
         ])],
     )

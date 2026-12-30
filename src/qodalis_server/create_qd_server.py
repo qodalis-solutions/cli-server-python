@@ -96,6 +96,8 @@ from .extensions import QdBuilder
 from .extensions.qd_builder import DATA_EXPLORER_FACADE_SERVICE, DATA_EXPLORER_POLICY_SERVICE, DATA_EXPLORER_SAVED_QUERIES_SERVICE
 from .filesystem import FileSystemPathValidator
 from .filesystem.event_publishing_provider import EventPublishingFileStorageProvider
+from .filesystem.download_tickets import DownloadTickets
+from .filesystem.file_service import FileService
 from .filesystem.filesystem_options import DEFAULT_MAX_UPLOAD_BYTES
 from .mcp import (
     QdMcpOptions,
@@ -400,6 +402,9 @@ class QdServerResult:
     event_subscribers: Any = None
     #: The server's cache (the plugin service ``cache``): JSON values, namespaces, tags, single-flight ``get_or_create``.
     cache: Any = None
+    #: The download tickets of the filesystem API: a sign-in provider (the users plugin) attaches ``identity_of`` and ``resolve_identity``
+    #: when it is mounted, and the protection middleware accepts a ticket on ``GET /api/qd/fs/download``.
+    download_tickets: Any = None
     #: The plugin that set the cache store (at most one) and the backend the options or ``QD_CACHE_BACKEND`` name.
     cache_store_owner: list = field(default_factory=list)
     wanted_cache_backend: str = ""
@@ -1508,7 +1513,23 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     # runtime are loaded (one of them may set the storage or add sources)
     #: The manager of the stored data explorer sources (made once the connections service exists) and the admin routes that read it.
     source_manager: list[Any] = [None]
-    wired: dict[str, Any] = {"fs": None, "fs_limits": None, "de_registry": None, "de_executor": None, "de_routed": False, "de_count": 0}
+    wired: dict[str, Any] = {"fs": None, "fs_limits": None, "fs_service": None, "de_registry": None, "de_executor": None, "de_routed": False, "de_count": 0}
+
+    #: The download tickets of the filesystem API (the sign-in provider attaches how an identity is kept and read again).
+    download_tickets = DownloadTickets(cache)
+
+    async def fs_audit(request: Any, event: str, details: str) -> None:
+        """One audit entry per change made through the filesystem API (the caller's name, ``anonymous`` on an unprotected server)."""
+        sink = builder.audit_sink
+        if sink is None:
+            return
+        from qodalis_server_abstractions.audit import AuditEntry
+
+        auth = get_auth_context(request)
+        user = getattr(auth, "user", None)
+        actor = getattr(user, "name", None) or "anonymous"
+        user_id = getattr(user, "id", None)
+        await sink(AuditEntry(event=event, username=actor, actor=actor, details=details, user_id=user_id, actor_id=user_id))
 
     def fs_storage_name() -> str:
         provider = builder.file_storage_provider
@@ -1536,13 +1557,14 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
             from qodalis_server_filesystem.flow_steps import create_filesystem_flow_steps
 
             builder.plugin_services.set("flows.steps:filesystem", create_filesystem_flow_steps(fs_provider))
-        # Read per upload: the ``filesystem`` config provider changes it at runtime
-        wired["fs_limits"] = FileSystemApiLimits(
-            builder.filesystem_options.max_upload_bytes
-            if builder.filesystem_options is not None
-            else DEFAULT_MAX_UPLOAD_BYTES
+        # Read per request: the ``filesystem`` config provider changes the limits at runtime
+        wired["fs_limits"] = (
+            builder.filesystem_options.api_options() if builder.filesystem_options is not None else FileSystemApiLimits()
         )
-        fs_router = create_filesystem_router(fs_provider, max_upload_bytes=wired["fs_limits"])
+        wired["fs_service"] = FileService(fs_provider, wired["fs_limits"])
+        fs_router = create_filesystem_router(
+            fs_provider, options=wired["fs_limits"], service=wired["fs_service"], tickets=download_tickets, audit=fs_audit,
+        )
         if opts.qd_routes:
             app.include_router(fs_router, prefix="/api/qd/fs")
         mcp_tools.add_provider(FilesystemMcpToolProvider(fs_provider), builtin=True)
@@ -1753,6 +1775,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         event_catalog=event_catalog,
         event_subscribers=event_subscribers,
     )
+    result.download_tickets = download_tickets
     result.add_qd_route_prefix(opts.base_path)
     if opts.qd_routes:
         result.route_permissions.append(

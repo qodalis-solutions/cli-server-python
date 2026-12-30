@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from typing import Any, AsyncIterator
 
-from qodalis_server_filesystem import FileEntry, FileStat, IFileStorageProvider
+from qodalis_server_filesystem import (
+    FileEntry,
+    FileRoot,
+    FileStat,
+    IFileStorageProvider,
+    SearchOptions,
+    SearchResult,
+    WriteCondition,
+    open_stream,
+    storage_ops,
+)
 from qodalis_server_abstractions.events import QdEventAudience, IQdEventBus
 
 #: Permission of the ``fs:changed`` event's audience.
@@ -22,6 +32,8 @@ class EventPublishingFileStorageProvider(IFileStorageProvider):
     def __init__(self, inner: IFileStorageProvider, bus: IQdEventBus) -> None:
         self.inner = inner
         self._bus = bus
+        # The optional members of the wrapped storage (or their defaults)
+        self._ops = storage_ops(inner)
 
     def __getattr__(self, name: str) -> Any:
         # Provider-specific members (e.g. an OS provider's roots).
@@ -70,7 +82,31 @@ class EventPublishingFileStorageProvider(IFileStorageProvider):
         return await self.inner.exists(path)
 
     async def get_download_stream(self, path: str) -> AsyncIterator[bytes]:
-        return await self.inner.get_download_stream(path)
+        return await open_stream(self.inner, path)
+
+    async def roots(self) -> list[FileRoot]:
+        return await self._ops.roots()
+
+    async def etag(self, path: str) -> str:
+        return await self._ops.etag(path)
+
+    def read_range(self, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        return self._ops.read_range(path, start, end)
+
+    async def read_bytes(self, path: str, max_bytes: int) -> bytes:
+        return await self._ops.read_bytes(path, max_bytes)
+
+    async def search(self, root: str, q: str, options: SearchOptions) -> SearchResult:
+        return await self._ops.search(root, q, options)
+
+    async def write_file_if(self, path: str, content: bytes, condition: WriteCondition) -> str:
+        etag = await self._ops.write_file_if(path, content, condition)
+        await self._changed("write", path)
+        return etag
+
+    async def write_stream(self, path: str, content: AsyncIterator[bytes], size: int) -> None:
+        await self._ops.write_stream(path, content, size)
+        await self._changed("upload", path)
 
     async def upload_file(self, path: str, content: bytes) -> None:
         await self.inner.upload_file(path, content)
