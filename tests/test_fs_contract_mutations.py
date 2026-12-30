@@ -1,4 +1,4 @@
-"""Contract cases of the filesystem API (``CONTRACT.md``): rename, move, copy and rm, on every storage that can be written."""
+"""Contract cases of the filesystem API (``CONTRACT.md``): mkdir, rename, move, copy and rm, on every storage that can be written."""
 
 from __future__ import annotations
 
@@ -19,6 +19,20 @@ async def h(request):
 async def c(h):
     async with app_for(h).client() as client:
         yield client
+
+
+# ---------------------------------------------------------------------- mkdir
+
+
+async def test_mkdir_1_creates_folders_and_parents_and_answers_path_a_bad_final_name_is_400_invalid_name(h, c):
+    res = await c.post("/fs/mkdir", json={"path": h.p("a/b/c")})
+    assert res.status_code == 200
+    assert res.json() == {"path": h.p("a/b/c")}
+    assert (await h.provider.stat(h.p("a/b/c"))).type == "directory"
+    bad = await c.post("/fs/mkdir", json={"path": h.p("x/bad.")})
+    assert bad.status_code == 400 and bad.json()["code"] == "invalid_name"
+    empty = await c.post("/fs/mkdir", json={})
+    assert empty.status_code == 400 and empty.json()["code"] == "invalid_request"
 
 
 # ---------------------------------------------------------------------- rename
