@@ -57,7 +57,7 @@ class TestBus:
                 if asyncio.iscoroutine(result):
                     await result
 
-    def subscribe(self, pattern: str, handler: Callable[[Any], Any]) -> Callable[[], None]:
+    def subscribe(self, pattern: str, handler: Callable[[Any], Any], _options: Any = None) -> Callable[[], None]:
         entry = (pattern, handler)
         self.subscribers.append(entry)
         return lambda: self.subscribers.remove(entry) if entry in self.subscribers else None
@@ -250,3 +250,44 @@ class Harness:
 def step_from_vector(step: Any) -> Any:
     """A script step from the vectors file: an event list, or ``{"throw": <provider error code>}``."""
     return step if isinstance(step, list) else AiProviderError(step["throw"], f"scripted {step['throw']}")
+
+
+# ---- small builders the tests share ---------------------------------------------------------------------------------------------------------------
+
+END_STOP = {"type": "end", "reason": "stop"}
+END_CALLS = {"type": "end", "reason": "tool-calls"}
+
+
+def call(call_id: str, name: str, args: Any = None) -> dict[str, Any]:
+    return {"type": "tool-call", "callId": call_id, "name": name, "args": {} if args is None else args}
+
+
+def text(delta: str) -> dict[str, Any]:
+    return {"type": "text", "delta": delta}
+
+
+def message(value: str) -> dict[str, Any]:
+    return {"text": value}
+
+
+async def failure(coro: Any) -> Any:
+    """The ``AiError`` a call raises."""
+    from qodalis_server_ai.turn import AiError
+
+    try:
+        await coro
+    except AiError as error:
+        return error
+    raise AssertionError("expected an AiError")
+
+
+async def tool_results(h: "Harness", conversation_id: str) -> list[dict[str, Any]]:
+    return [m["result"] for m in await h.messages(conversation_id) if m["role"] == "tool"]
+
+
+def sentences() -> dict[str, str]:
+    import json
+    import os
+
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-30-ai-assistant-vectors.json"), encoding="utf-8") as f:
+        return json.load(f)["turns"]["sentences"]

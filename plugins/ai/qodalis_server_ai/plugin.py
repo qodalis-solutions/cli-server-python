@@ -6,6 +6,7 @@ and the completions come with later parts of the plan."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from qodalis_server_abstractions import QdAttentionItem, QdPluginEntryInfo, QdRoutePermission
@@ -13,13 +14,19 @@ from qodalis_server_abstractions.config import (
     QdChoiceRegistration, QdConfigChoice, QdConfigChoicesDeclaration, QdConfigConnectionDeclaration, QdConfigSettingDefinition, QdConfigValidation, add_config_hints,
 )
 from qodalis_server_abstractions.config.config_types import QdConfigContext
+from qodalis_server_abstractions.events import QdEventSubscribeOptions
 
 from .ai_events import AI_EVENTS
+from .identity import AiIdentity
+from .lease import AiLease
 from .memory_store import MemoryAiStore
 from .model import AI_PREFIX, AI_SERVICE, AiModelInfo
 from .service import AiService
 from .sql_store import SqlAiStore
 from .store import AiStore
+from .tools_adapter import AiToolsAdapter
+from .turn import AiTurnDeps, AiTurnRunner
+from .users_auth import UsersServerAuth
 
 #: The plugin, for ``builder.add_plugin``.
 plugin = QdPluginEntryInfo(id="ai", package="qodalis-server-plugin-ai", title="AI assistant", icon="✨", optional={"databases": "*", "users": "*"}, provides=["ai"])
@@ -247,9 +254,67 @@ async def create_plugin(context: Any) -> Any:
         store = MemoryAiStore()
     await store.ready()
 
+    # The conversation turns: they run as the identity the conversation stores, one copy of the server owns each, a graceful shutdown leaves them
+    # `restarting` and a crash leaves them `running` with a dead lease for another copy to take over
+    def text(key: str) -> str:
+        return str(provider.value("settings", key) or "")
+
+    def number(key: str) -> float:
+        value = provider.value("settings", key)
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+    def listed(key: str) -> list[str]:
+        value = provider.value("settings", key)
+        return [str(v) for v in value] if isinstance(value, list) else []
+
+    def ai_settings() -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "model": text("model").strip(), "smallModel": text("smallModel").strip(), "models": manual_models(), "instructions": text("instructions"), "tools": listed("tools"),
+            "exclude": listed("exclude"), "alwaysAsk": listed("alwaysAsk"), "shell": provider.value("settings", "shell") is True, "maxSteps": int(number("maxSteps")) or 25,
+            "dailyTokensPerUser": number("dailyTokensPerUser"), "monthlyTokens": number("monthlyTokens"),
+        }
+        if text("effort") in ("low", "medium", "high"):
+            out["effort"] = text("effort")
+        return out
+
+    raw_tools = context.services.get("tools") if context.services.has("tools") else None
+    tools = AiToolsAdapter(raw_tools) if raw_tools is not None else None
+    users = context.services.get("users") if context.services.has("users") else None
+    auth = UsersServerAuth(users) if users is not None else None
+    now = context.options.get("now") or (lambda: datetime.now(timezone.utc))
+    logger = getattr(context, "logger", None)
+    lease = AiLease(store=store, now=now, retention_days=lambda: int(number("retentionDays")), logger=logger)
+    identity = AiIdentity(auth=auth, anonymous=lambda: dict(ANONYMOUS_ADMINISTRATOR), now=now)
+    bus = getattr(context, "event_bus", None)
+    runner = None
+    if tools is not None:
+        shell = context.services.get("shell.runner") if context.services.has("shell.runner") else None
+        runner = AiTurnRunner(AiTurnDeps(store=store, tools=tools, providers=service.providers, settings=ai_settings, connection=lambda: configured(), now=now, identity=identity,
+                                         lease=lease, bus=bus, shell=shell, logger=logger))
+        lease.start()
+
+    # An account that is deleted takes its conversations with it (its usage rows stay, with the user id)
+    async def on_user_deleted(event: Any) -> None:
+        user_id = (getattr(event, "data", None) or {}).get("userId")
+        if isinstance(user_id, str) and user_id:
+            try:
+                await store.conversations.delete_for_user(user_id)
+            except Exception as error:  # noqa: BLE001
+                if logger is not None:
+                    logger.error(f"ai: deleting the conversations of {user_id} failed: {error}")
+
+    unsubscribe = bus.subscribe("user:deleted", on_user_deleted, QdEventSubscribeOptions(title="Deletes the conversations of a deleted account", system=True)) if bus is not None and hasattr(bus, "subscribe") else None
+
     async def shutdown() -> None:
+        # The turns stop their provider calls, the tool calls get the grace and the conversations are left `restarting`; then nothing of the plugin runs
+        if callable(unsubscribe):
+            unsubscribe()
+        await lease.shutdown()
+        if runner is not None:
+            await runner.dispose()
+        lease.dispose()
         await store.close()
 
     if getattr(context, "restart", None) is not None and hasattr(context.restart, "on_shutdown"):
         context.restart.on_shutdown("ai", shutdown)
-    return QdAiPlugin(prefix=AI_PREFIX, router=APIRouter(), service=service, store=store, attention_providers=[AiAttentionProvider(store)], choices=choices)
+    return QdAiPlugin(prefix=AI_PREFIX, router=APIRouter(), service=service, store=store, attention_providers=[AiAttentionProvider(store)], choices=choices, runner=runner, lease=lease)
