@@ -323,7 +323,7 @@ async def create_plugin(context: Any) -> Any:
     def announce(user_id: str, conversation_id: str) -> None:
         """Tells the Console's socket (the owner's only) that a conversation of the person changed."""
         if bus is not None:
-            spawn(bus.publish(AI_CONVERSATION_UPDATED, {"conversationId": conversation_id}, QdEventAudience(user_ids=(user_id,))))
+            spawn(bus.publish(AI_CONVERSATION_UPDATED, {"conversationId": conversation_id}, QdEventAudience(user_id=user_id)))
 
     #: What changes the list of a person's conversations: a turn starts or ends, an approval is asked, a title is made.
     list_changing = {"turn", "done", "title", "approval"}

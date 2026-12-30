@@ -24,7 +24,7 @@ AI_CONVERSATION_UPDATED = "ai:conversation-updated"
 #: The events the plugin sends to clients.
 AI_CLIENT_EVENTS: list[QdEventDeclaration] = [
     QdEventDeclaration(AI_CONVERSATION_UPDATED, "A conversation of the assistant was created, renamed, deleted or changed state; sent to its owner only", "AI assistant",
-                       audience="authenticated", sample={"conversationId": "c1"}, schema={"type": "object", "properties": {"conversationId": {"type": "string"}}}),
+                       audience={"user": True}, sample={"conversationId": "c1"}, schema={"type": "object", "properties": {"conversationId": {"type": "string"}}}),
 ]
 
 #: After this many milliseconds of silence a comment line keeps the connection open (spec: 20 seconds).
