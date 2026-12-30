@@ -458,5 +458,376 @@
     "radius": 10,
     "containerWidth": 1120,
     "buttonStyle": "solid"
-  }
+  },
+  "presets": [
+    {
+      "id": "default",
+      "name": "Qodalis blue",
+      "description": "Clean and neutral with a confident blue. Safe for any business.",
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "scheme": "auto",
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid",
+        "buttons": "solid",
+        "shadow": "md",
+        "density": "normal",
+        "headingWeight": 700,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "editorial",
+      "name": "Editorial",
+      "description": "Serif headings, generous spacing and a quiet ink-and-paper palette for writers and publications.",
+      "theme": {
+        "colors": {
+          "background": "#fdfbf7",
+          "surface": "#f4efe6",
+          "text": "#1d1a16",
+          "muted": "#5f574c",
+          "primary": "#8a2d1b",
+          "primaryText": "#ffffff",
+          "border": "#e4dccd"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#14110e",
+          "surface": "#1e1a15",
+          "text": "#f2ece1",
+          "muted": "#b3a894",
+          "primary": "#e8896f",
+          "primaryText": "#1a0d08",
+          "border": "#322b22"
+        },
+        "scheme": "auto",
+        "fontBody": "classic",
+        "fontHeading": "system-serif",
+        "scale": "spacious",
+        "radius": 2,
+        "containerWidth": 1040,
+        "buttonStyle": "solid",
+        "buttons": "solid",
+        "shadow": "none",
+        "density": "airy",
+        "headingWeight": 600,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "forest",
+      "name": "Forest",
+      "description": "Calm greens with rounded corners: wellness, outdoors, food and sustainability.",
+      "theme": {
+        "colors": {
+          "background": "#fbfdfb",
+          "surface": "#eff6f1",
+          "text": "#12201a",
+          "muted": "#4c6157",
+          "primary": "#1c6b4a",
+          "primaryText": "#ffffff",
+          "border": "#d6e5db"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0d1511",
+          "surface": "#14201a",
+          "text": "#e6f1ea",
+          "muted": "#9bb5a6",
+          "primary": "#5fcf9b",
+          "primaryText": "#06190f",
+          "border": "#223329"
+        },
+        "scheme": "auto",
+        "fontBody": "humanist",
+        "fontHeading": "humanist",
+        "scale": "regular",
+        "radius": 16,
+        "containerWidth": 1120,
+        "buttonStyle": "solid",
+        "buttons": "pill",
+        "shadow": "sm",
+        "density": "normal",
+        "headingWeight": 700,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "midnight",
+      "name": "Midnight",
+      "description": "A dark look for every visitor with a violet accent for developer tools and products.",
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f3f2fb",
+          "text": "#17142b",
+          "muted": "#575374",
+          "primary": "#5b3fd6",
+          "primaryText": "#ffffff",
+          "border": "#e1def2"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0b0a14",
+          "surface": "#14122a",
+          "text": "#ecebf8",
+          "muted": "#a09cc4",
+          "primary": "#9d8cff",
+          "primaryText": "#0e0a26",
+          "border": "#26234a"
+        },
+        "scheme": "dark",
+        "fontBody": "system-sans",
+        "fontHeading": "geometric",
+        "scale": "regular",
+        "radius": 12,
+        "containerWidth": 1200,
+        "buttonStyle": "solid",
+        "buttons": "solid",
+        "shadow": "lg",
+        "density": "normal",
+        "headingWeight": 800,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "sunset",
+      "name": "Sunset",
+      "description": "Warm orange on cream; friendly and energetic for restaurants, shops and events.",
+      "theme": {
+        "colors": {
+          "background": "#fffdfa",
+          "surface": "#fdf2e8",
+          "text": "#251a12",
+          "muted": "#6a5646",
+          "primary": "#b3400a",
+          "primaryText": "#ffffff",
+          "border": "#f0dccb"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#17100b",
+          "surface": "#221811",
+          "text": "#f7ebe0",
+          "muted": "#c2a892",
+          "primary": "#ff9a5c",
+          "primaryText": "#2a1204",
+          "border": "#3a2a1e"
+        },
+        "scheme": "auto",
+        "fontBody": "humanist",
+        "fontHeading": "geometric",
+        "scale": "regular",
+        "radius": 14,
+        "containerWidth": 1120,
+        "buttonStyle": "solid",
+        "buttons": "pill",
+        "shadow": "md",
+        "density": "normal",
+        "headingWeight": 700,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "mono",
+      "name": "Mono",
+      "description": "A black page with white type, a monospaced voice with sharp corners: portfolios and technical docs.",
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f4f4f4",
+          "text": "#0a0a0a",
+          "muted": "#555555",
+          "primary": "#111111",
+          "primaryText": "#ffffff",
+          "border": "#dcdcdc"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0a0a0a",
+          "surface": "#161616",
+          "text": "#f5f5f5",
+          "muted": "#a6a6a6",
+          "primary": "#f5f5f5",
+          "primaryText": "#0a0a0a",
+          "border": "#2c2c2c"
+        },
+        "scheme": "dark",
+        "fontBody": "system-mono",
+        "fontHeading": "system-mono",
+        "scale": "compact",
+        "radius": 0,
+        "containerWidth": 1040,
+        "buttonStyle": "outline",
+        "buttons": "outline",
+        "shadow": "none",
+        "density": "compact",
+        "headingWeight": 700,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "ocean",
+      "name": "Ocean",
+      "description": "Fresh teal and airy spacing for travel, health and software-as-a-service pages.",
+      "theme": {
+        "colors": {
+          "background": "#fcfeff",
+          "surface": "#edf7fa",
+          "text": "#0e1f26",
+          "muted": "#4a626c",
+          "primary": "#0b6e86",
+          "primaryText": "#ffffff",
+          "border": "#d3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#09141a",
+          "surface": "#102129",
+          "text": "#e5f3f7",
+          "muted": "#97b6c1",
+          "primary": "#4fd0ee",
+          "primaryText": "#041a21",
+          "border": "#1c3440"
+        },
+        "scheme": "auto",
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 8,
+        "containerWidth": 1120,
+        "buttonStyle": "solid",
+        "buttons": "solid",
+        "shadow": "md",
+        "density": "airy",
+        "headingWeight": 700,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "rose",
+      "name": "Rose",
+      "description": "Soft pinks with large type: beauty, weddings, boutiques and creative studios.",
+      "theme": {
+        "colors": {
+          "background": "#fffcfd",
+          "surface": "#fceff3",
+          "text": "#2a1520",
+          "muted": "#6e4f5c",
+          "primary": "#b3224f",
+          "primaryText": "#ffffff",
+          "border": "#f3dbe3"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#170d11",
+          "surface": "#23141a",
+          "text": "#f8e9ee",
+          "muted": "#c9a4b2",
+          "primary": "#ff7fa3",
+          "primaryText": "#2b0715",
+          "border": "#3b2630"
+        },
+        "scheme": "auto",
+        "fontBody": "classic",
+        "fontHeading": "system-serif",
+        "scale": "spacious",
+        "radius": 20,
+        "containerWidth": 1080,
+        "buttonStyle": "solid",
+        "buttons": "pill",
+        "shadow": "sm",
+        "density": "airy",
+        "headingWeight": 600,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    },
+    {
+      "id": "slate",
+      "name": "Slate",
+      "description": "Dense, sober and corporate: dashboards, documentation and professional services.",
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f1f4f8",
+          "text": "#18212e",
+          "muted": "#516070",
+          "primary": "#1f4f8f",
+          "primaryText": "#ffffff",
+          "border": "#d9e0ea"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0e131b",
+          "surface": "#161d28",
+          "text": "#e8edf4",
+          "muted": "#9fb0c4",
+          "primary": "#6fa8f0",
+          "primaryText": "#08121f",
+          "border": "#26303f"
+        },
+        "scheme": "auto",
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "compact",
+        "radius": 6,
+        "containerWidth": 1280,
+        "buttonStyle": "solid",
+        "buttons": "solid",
+        "shadow": "sm",
+        "density": "compact",
+        "headingWeight": 600,
+        "palette": [],
+        "fonts": {
+          "custom": []
+        }
+      }
+    }
+  ]
 }

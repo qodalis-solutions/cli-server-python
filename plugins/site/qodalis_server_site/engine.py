@@ -108,3 +108,8 @@ def validate_theme(tokens: Any) -> list:
     _number_field(errors, tokens, "containerWidth", 960, 1440)
     _enum_field(errors, tokens, "buttonStyle", ["solid", "outline"])
     return errors
+
+
+def theme_presets() -> list[dict]:
+    """The ready-made themes of the engine (``themePresets``): ``{id, name, description, theme}``."""
+    return copy.deepcopy(_engine_data()["presets"])
