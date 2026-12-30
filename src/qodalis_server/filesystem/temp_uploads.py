@@ -21,7 +21,7 @@ from .fs_errors import FsApiError
 
 _CHUNK = 64 * 1024
 #: The longest text field (``path``, ``conflict``, ``relativePath``) of an upload.
-_MAX_FIELD_BYTES = 8 * 1024
+_MAX_FIELD_BYTES = 4096
 
 
 class TempUpload:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from qodalis_server_filesystem import (
@@ -14,6 +15,8 @@ from qodalis_server_filesystem import (
 )
 
 from ..paging import PagingError
+
+logger = logging.getLogger("qodalis_server.filesystem")
 
 
 class FsApiError(Exception):
@@ -46,7 +49,9 @@ def describe_error(err: BaseException) -> tuple[int, str, str, dict[str, Any]]:
         return 412, "conflict", message, {"etag": err.etag}
     if isinstance(err, PagingError):
         return 400, "invalid_request", getattr(err, "message", message), {"field": getattr(err, "field", None)}
-    return 500, "internal", message, {}
+    # The detail (paths, SQL, SDK messages) is logged, never answered
+    logger.error("filesystem: %s: %s", type(err).__name__, message)
+    return 500, "internal", "Internal server error", {}
 
 
 def is_client_error(err: BaseException) -> bool:

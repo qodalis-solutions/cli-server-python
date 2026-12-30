@@ -524,11 +524,22 @@ class SqliteFileStorageProvider(IFileStorageProvider):
         if self._get(src_norm) is None:
             raise FileStorageNotFoundError(src)
 
-        # Copy then remove source
-        await self.copy(src, dest)
-
-        # Remove source and its descendants
-        self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR {_BELOW}", (src_norm, *_below(src_norm)))
+        if dest_norm == src_norm:
+            return
+        dest_parent = _parent_path(dest_norm)
+        if dest_parent and dest_parent != "/":
+            await self._ensure_parents(dest_parent)
+        # The rows are renamed where they are, so a moved file keeps its id and revision (its etag)
+        self._conn.execute(f"DELETE FROM {self._t} WHERE path = ? OR {_BELOW}", (dest_norm, *_below(dest_norm)))
+        rows = self._conn.execute(
+            f"SELECT path FROM {self._t} WHERE path = ? OR {_BELOW}", (src_norm, *_below(src_norm))
+        ).fetchall()
+        for row in rows:
+            new_path = dest_norm + row["path"][len(src_norm):]
+            self._conn.execute(
+                f"UPDATE {self._t} SET path = ?, name = ?, {self._parent} = ? WHERE path = ?",
+                (new_path, new_path.rsplit("/", 1)[-1], _parent_path(new_path), row["path"]),
+            )
         self._conn.commit()
 
     async def exists(self, path: str) -> bool:

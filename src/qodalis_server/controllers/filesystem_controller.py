@@ -210,16 +210,18 @@ def create_filesystem_router(
 
             precondition = WritePrecondition(if_match=tag("if-match"), if_none_match=tag("if-none-match"))
             if request.headers.get("content-type", "").lower().startswith("application/json"):
+                # A JSON body is held as text twice: at most what a text file may be
+                json_limit = min(limit, files.max_text_bytes)
                 declared = request.headers.get("content-length")
-                if declared and declared.isdigit() and int(declared) > limit:
-                    raise FsApiError(413, "too_large", f"File too large: the upload limit is {limit} bytes", {"limit": limit})
+                if declared and declared.isdigit() and int(declared) > json_limit:
+                    raise FsApiError(413, "too_large", f"File too large: the upload limit is {json_limit} bytes", {"limit": json_limit})
                 chunks: list[bytes] = []
                 size = 0
                 try:
                     async for chunk in request.stream():
                         size += len(chunk)
-                        if size > limit:
-                            raise FsApiError(413, "too_large", f"File too large: the upload limit is {limit} bytes", {"limit": limit})
+                        if size > json_limit:
+                            raise FsApiError(413, "too_large", f"File too large: the upload limit is {json_limit} bytes", {"limit": json_limit})
                         chunks.append(chunk)
                 except ClientDisconnect:
                     raise FsApiError(400, "invalid_request", "The request was aborted") from None

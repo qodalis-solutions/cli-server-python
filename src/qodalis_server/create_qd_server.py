@@ -1556,7 +1556,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         if not builder.plugin_services.has("flows.steps:filesystem"):
             from qodalis_server_filesystem.flow_steps import create_filesystem_flow_steps
 
-            builder.plugin_services.set("flows.steps:filesystem", create_filesystem_flow_steps(fs_provider))
+            builder.plugin_services.set("flows.steps:filesystem", create_filesystem_flow_steps(fs_provider, lambda: wired.get("fs_service")))
         # Read per request: the ``filesystem`` config provider changes the limits at runtime
         wired["fs_limits"] = (
             builder.filesystem_options.api_options() if builder.filesystem_options is not None else FileSystemApiLimits()

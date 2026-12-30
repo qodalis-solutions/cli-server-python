@@ -196,7 +196,7 @@ def create_filesystem_config_provider(
             limit("maxUploadTotalBytes", "max_upload_total_bytes", "Upload total limit",
                   "Largest POST /upload request, all its files together, in bytes (counted while the bytes stream)", 1, 100 * gib),
             limit("maxZipEntries", "max_zip_entries", "Zip entries limit", "Most files and folders in one zip (at most 65 535: the zip writer has no ZIP64)", 1, 65_535),
-            limit("maxZipBytes", "max_zip_bytes", "Zip size limit", "Most bytes of the files in one zip (under 4 GiB: the zip writer has no ZIP64)", 1, 4 * gib - 16 * 1024 * 1024),
+            limit("maxZipBytes", "max_zip_bytes", "Zip size limit", "Most bytes of the files in one zip (under 4 GiB: the zip writer has no ZIP64)", 1, 4 * gib - 64 * 1024 * 1024),
             limit("maxVisited", "max_visited", "Search entries limit",
                   "Most entries one search looks at before it stops (truncated)", 1, 10_000_000),
             limit("searchTimeoutMs", "search_timeout_ms", "Search time limit", "Longest one search runs, in milliseconds", 100, 600_000),

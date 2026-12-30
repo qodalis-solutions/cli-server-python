@@ -40,7 +40,7 @@ def _failure(err: BaseException) -> FlowStepError:
     return FlowStepError("step_error", message)
 
 
-def create_filesystem_flow_steps(storage: Any) -> list[FlowStepType]:
+def create_filesystem_flow_steps(storage: Any, writer: Any = None) -> list[FlowStepType]:
     async def read(ctx: Any) -> Any:
         _needs(ctx, "files:read")
         path = str(ctx.config.get("path") or "")
@@ -76,7 +76,14 @@ def create_filesystem_flow_steps(storage: Any) -> list[FlowStepType]:
         try:
             if ctx.config.get("overwrite") is not True and await storage.exists(path):
                 raise FlowStepError("step_error", f"{path} exists (set overwrite to replace it)", {"code": "exists"})
-            await storage.write_file(path, data)
+            service = writer() if callable(writer) else None
+            if service is not None:
+                # Through the file service: name rules, canonical paths, usage hooks (``writer`` is the host's file service)
+                from qodalis_server.filesystem.file_service import WritePrecondition
+
+                await service.write(path, data, WritePrecondition(unconditional=True))
+            else:
+                await storage.write_file(path, data)
             return FlowStepPort(port="out", output={"size": len(data)})
         except FlowStepError:
             raise

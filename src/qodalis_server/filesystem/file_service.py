@@ -342,6 +342,7 @@ class FileService:
         ``precondition_required``."""
         assert_valid_name(base_name_of(path))
         path = clean_path(path)
+        await self._check_new_parents(path)
         self._check_size(len(content))
         existed = True
         if precondition.unconditional and precondition.if_match is None and precondition.if_none_match is None:
@@ -393,7 +394,7 @@ class FileService:
             if dest == src:
                 return {"path": dest}
             stat = await self.provider.stat(src)
-            if stat.type == "directory" and is_same_or_inside(src, folder):
+            if stat.type == "directory" and (is_same_or_inside(src, folder) or await self._alias_inside(src, folder)):
                 raise FsApiError(400, "invalid_target", "A folder cannot be moved into itself")
             overwritten: str | None = None
             if await self.provider.exists(dest):
@@ -416,7 +417,7 @@ class FileService:
             if src == "/":
                 raise FsApiError(400, "invalid_target", "The root cannot be copied")
             stat = await self.provider.stat(src)
-            if stat.type == "directory" and is_same_or_inside(src, folder):
+            if stat.type == "directory" and (is_same_or_inside(src, folder) or await self._alias_inside(src, folder)):
                 raise FsApiError(400, "invalid_target", "A folder cannot be copied into itself")
             name = base_name_of(src)
             dest = join_paths(folder, name)
@@ -544,6 +545,7 @@ class FileService:
         """The upload of before: the file lands exactly at ``path``, replacing what is there."""
         assert_valid_name(base_name_of(path))
         path = clean_path(path)
+        await self._check_new_parents(path)
         self._check_size(size)
         existed = self.usage.size > 0 and await self.provider.exists(path)
         await self.ops.write_stream(path, stream(), size)
@@ -558,6 +560,7 @@ class FileService:
         then the stream is written.  (Small bodies go through ``write``, which uses a storage's native condition, e.g. S3's.)"""
         assert_valid_name(base_name_of(path))
         path = clean_path(path)
+        await self._check_new_parents(path)
         self._check_size(size)
         if precondition.if_match is None and precondition.if_none_match is None and not precondition.unconditional:
             raise FsApiError(428, "precondition_required", "Send If-Match with the etag you read, or If-None-Match: * to create a file")
@@ -728,14 +731,50 @@ class FileService:
                 results.append(row)
         return BatchOutcome(200 if not all("error" in r for r in results) else (first_error or 400), results)
 
+    async def _check_new_parents(self, path: str) -> None:
+        """The name rules for every parent folder a write would create (a storage that makes missing parents does it with no rule)."""
+        segments = [seg for seg in parent_of(path).split("/") if seg]
+        folder = "/"
+        for segment in segments:
+            folder = join_paths(folder, segment)
+            try:
+                if await self.provider.exists(folder):
+                    continue
+            except FileStoragePermissionError:
+                continue  # above the storage's roots (the OS storage): not a folder this write creates
+            for rest in segments[segments.index(segment):]:
+                assert_valid_name(rest)
+            return
+
+    async def _alias_inside(self, container: str, inner: str) -> bool:
+        """Whether ``inner`` is ``container`` or below it by what the storage says they are (a symbolic link, a case variant on a
+        case-insensitive volume): the optional provider member ``identity_of``; ``False`` for a storage without it."""
+        identity_of = getattr(self.provider, "identity_of", None)
+        if identity_of is None:
+            return False
+        wanted = await identity_of(container)
+        if wanted is None:
+            return False
+        current = inner
+        while True:
+            if await identity_of(current) == wanted:
+                return True
+            parent = parent_of(current)
+            if parent == current:
+                return False
+            current = parent
+
     async def _remove_for_overwrite(self, src: str, dest: str) -> str | None:
-        """What an overwrite takes away first.  A destination that is, or holds, the source would delete the source before the copy or
-        move runs (400 ``invalid_target``, nothing removed); a used destination is refused (409 ``in_use``) like any delete, and its
-        usage providers are told.  Returns the delete's warning (``usage_unknown``)."""
-        if is_same_or_inside(dest, src):
+        """What an overwrite takes away first.  A destination that is, or holds, the source (also by alias) would delete the source
+        before the copy or move runs (400 ``invalid_target``, nothing removed).  A destination folder goes through the delete guard (409
+        ``in_use``, the providers told ``on_removed``); a destination file that is used is replaced and its providers told
+        ``on_changed``.  Returns the warning (``usage_unknown``)."""
+        if is_same_or_inside(dest, src) or await self._alias_inside(dest, src):
             raise FsApiError(400, "invalid_target", "The destination is, or contains, the source")
-        result = await self.remove(dest, True, False)
-        return result.get("warning")
+        if (await self.provider.stat(dest)).type == "directory":
+            return (await self.remove(dest, True, False)).get("warning")
+        await self.provider.remove(dest, True)
+        return await self._notify([dest], "on_changed")
 
     async def _relocate(self, source: str, dest: str) -> str | None:
         """Moves ``source`` to ``dest`` and tells the usage providers (the files used below ``source`` follow)."""

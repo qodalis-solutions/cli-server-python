@@ -360,8 +360,25 @@ class OsFileStorageProvider(IFileStorageProvider):
         """
         resolved = os.path.realpath(path)
 
+        # A symbolic link whose target does not exist cannot be checked against the allowed paths and a write would follow it out of
+        # them: refused wherever a path is resolved
+        probe = os.path.abspath(path)
+        while probe and probe != os.path.dirname(probe):
+            if os.path.islink(probe) and not os.path.exists(probe):
+                raise FileStoragePermissionError(path)
+            probe = os.path.dirname(probe)
+
         for allowed in self._allowed_paths:
             if resolved == allowed or resolved.startswith(allowed + os.sep):
                 return resolved
 
         raise FileStoragePermissionError(path)
+
+    async def identity_of(self, path: str) -> str | None:
+        """What a path really is (device and inode), so a symbolic link or a case variant on a case-insensitive volume is the entry
+        it names; ``None`` when it does not exist."""
+        try:
+            st = os.stat(self._validate(path))
+        except (OSError, FileStoragePermissionError):
+            return None
+        return f"{st.st_dev}:{st.st_ino}"

@@ -418,7 +418,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
 
         # Copy node to new location
         dest_parent.remove_child(dest_parts[-1])
-        dest_parent.add_child(self._deep_copy(src_node, dest_parts[-1]))
+        dest_parent.add_child(self._deep_copy(src_node, dest_parts[-1], keep_rev=True))  # a move keeps each file's etag
 
         # Remove from old location
         src_parts = src_norm.split("/")
@@ -479,7 +479,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
             node = child
         return node
 
-    def _deep_copy(self, node: _FileNode, new_name: str) -> _FileNode:
+    def _deep_copy(self, node: _FileNode, new_name: str, keep_rev: bool = False) -> _FileNode:
         """Recursively copy a node tree, assigning *new_name* to the root copy."""
         now = _now_iso()
         copy = _FileNode(
@@ -491,8 +491,8 @@ class JsonFileStorageProvider(IFileStorageProvider):
             modified_at=now,
             size=node.size,
             permissions=node.permissions,
-            rev=self._next_rev() if node.type == "file" else None,
+            rev=(node.rev if keep_rev else self._next_rev()) if node.type == "file" else None,
         )
         for child in node.children:
-            copy.add_child(self._deep_copy(child, child.name))
+            copy.add_child(self._deep_copy(child, child.name, keep_rev))
         return copy
