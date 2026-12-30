@@ -1567,7 +1567,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         )
         if opts.qd_routes:
             app.include_router(fs_router, prefix="/api/qd/fs")
-        mcp_tools.add_provider(FilesystemMcpToolProvider(fs_provider), builtin=True)
+        mcp_tools.add_provider(FilesystemMcpToolProvider(fs_provider, wired["fs_service"]), builtin=True)
 
     def shared_data_explorer() -> tuple[Any, Any] | None:
         """The data explorer's registry and executor: one of each for the API, the MCP tools and the plugins'

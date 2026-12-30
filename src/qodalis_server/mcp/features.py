@@ -94,11 +94,33 @@ class FilesystemMcpToolProvider:
     mcp_tier = TIER_BUILTIN
     name = "filesystem"
 
-    def __init__(self, provider: Any) -> None:
+    def __init__(self, provider: Any, service: Any = None) -> None:
         self.provider = provider
+        #: The :class:`FileService` of the HTTP routes: the tools that write, move or search call it, so both ways apply the same rules.
+        if service is None:
+            from ..filesystem.file_service import FileService
+            from ..filesystem.filesystem_options import FileSystemApiOptions
+
+            service = FileService(provider, FileSystemApiOptions())
+        self.service = service
 
     def get_tools(self, context: McpCallContext) -> list[McpTool]:
         p = self.provider
+        service = self.service
+        from ..filesystem.file_service import WritePrecondition
+        from ..filesystem.fs_errors import describe_error
+
+        def failure(err: BaseException) -> McpToolResult:
+            _, code, message, _extra = describe_error(err)
+            return McpToolResult.error(f"{message} ({code})")
+
+        def batch(outcome: Any) -> McpToolResult:
+            """A batch that failed entirely is an error; otherwise every item's result is listed."""
+            data = {"results": outcome.results}
+            if outcome.status >= 400:
+                first = next((r for r in outcome.results if "error" in r), None)
+                return McpToolResult.error(f"{first['error']} ({first.get('code', 'error')})" if first else "The operation failed")
+            return McpToolResult(text=_json(data), structured=data)
 
         async def fs_list(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
             entries = [asdict(e) for e in await p.list(args["path"])]
@@ -146,15 +168,67 @@ class FilesystemMcpToolProvider:
 
         async def fs_write(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
             content = args["content"]
-            await p.write_file(args["path"], content)
-            return McpToolResult(text=f"Wrote {len(content.encode('utf-8'))} bytes to {args['path']}")
+            if_match = args.get("ifMatch")
+            create_only = bool(args.get("createOnly"))
+            if if_match is not None and create_only:
+                return McpToolResult.error("ifMatch and createOnly cannot be used together")
+            # No precondition: overwrite, as before
+            condition = WritePrecondition(
+                if_match=if_match, if_none_match="*" if create_only else None,
+                unconditional=if_match is None and not create_only,
+            )
+            try:
+                result = await service.write(args["path"], content.encode("utf-8"), condition)
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+            return McpToolResult(text=f"Wrote {len(content.encode('utf-8'))} bytes to {args['path']}", structured=result)
+
+        async def fs_rename(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+            try:
+                result = await service.rename(args["path"], args["name"])
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+            return McpToolResult(text=f"Renamed to {result['path']}", structured=result)
+
+        async def fs_move(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+            try:
+                return batch(await service.move(args.get("from"), args.get("to"), bool(args.get("overwrite"))))
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+
+        async def fs_copy(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+            try:
+                return batch(await service.copy(args.get("from"), args.get("to"), bool(args.get("overwrite"))))
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+
+        async def fs_search(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+            try:
+                items, truncated = await service.search(args["path"], args.get("q"))
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+            limit = args.get("limit")
+            if isinstance(limit, int) and limit > 0:
+                items = items[:limit]
+            data = {"items": items, "total": len(items), "truncated": truncated}
+            return McpToolResult(text="\n".join(i["path"] for i in items) or "No match", structured=data)
+
+        async def fs_usage(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+            try:
+                data = await service.usages(args.get("paths"))
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
+            return McpToolResult(text=_json(data), structured=data)
 
         async def fs_mkdir(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
             await p.mkdir(args["path"], recursive=True)
             return McpToolResult(text=f"Created {args['path']}")
 
         async def fs_delete(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
-            await p.remove(args["path"], recursive=bool(args.get("recursive", False)))
+            try:
+                await service.remove(args["path"], recursive=bool(args.get("recursive", False)), force=bool(args.get("force")))
+            except Exception as err:  # noqa: BLE001
+                return failure(err)
             return McpToolResult(text=f"Deleted {args['path']}")
 
         path_only = object_schema({"path": _PATH}, ["path"])
@@ -175,9 +249,13 @@ class FilesystemMcpToolProvider:
             ),
             McpTool(
                 "fs_write",
-                "Create or overwrite a text file",
-                object_schema({"path": _PATH, "content": {"type": "string", "description": "File content (UTF-8)"}},
-                              ["path", "content"]),
+                "Create or overwrite a text file; answers the new etag",
+                object_schema({
+                    "path": _PATH,
+                    "content": {"type": "string", "description": "File content (UTF-8)"},
+                    "ifMatch": {"type": "string", "description": "Write only when the file still has this etag (otherwise a conflict)"},
+                    "createOnly": {"type": "boolean", "default": False, "description": "Write only when the file does not exist"},
+                }, ["path", "content"]),
                 _guard(fs_write), ["files:write"],
             ),
             McpTool("fs_mkdir", "Create a directory (with missing parents)", path_only, _guard(fs_mkdir), ["files:write"]),
@@ -188,8 +266,45 @@ class FilesystemMcpToolProvider:
                     "path": _PATH,
                     "recursive": {"type": "boolean", "default": False,
                                   "description": "Delete a non-empty directory with its content"},
+                    "force": {"type": "boolean", "default": False, "description": "Delete even when other parts of the server use the file"},
                 }, ["path"]),
                 _guard(fs_delete), ["files:write"], dict(DESTRUCTIVE),
+            ),
+            McpTool(
+                "fs_rename", "Rename a file or directory in its folder",
+                object_schema({"path": _PATH, "name": {"type": "string", "description": "The new name"}}, ["path", "name"]),
+                _guard(fs_rename), ["files:write"],
+            ),
+            McpTool(
+                "fs_move", "Move files or directories into a folder",
+                object_schema({
+                    "from": {"type": "array", "items": {"type": "string"}, "description": "Paths to move"},
+                    "to": {"type": "string", "description": "Destination folder"},
+                    "overwrite": {"type": "boolean", "default": False},
+                }, ["from", "to"]),
+                _guard(fs_move), ["files:write"],
+            ),
+            McpTool(
+                "fs_copy", "Copy files or directories into a folder (a name clash gets (2), (3), ...)",
+                object_schema({
+                    "from": {"type": "array", "items": {"type": "string"}, "description": "Paths to copy"},
+                    "to": {"type": "string", "description": "Destination folder"},
+                    "overwrite": {"type": "boolean", "default": False},
+                }, ["from", "to"]),
+                _guard(fs_copy), ["files:write"],
+            ),
+            McpTool(
+                "fs_search", "Find files and folders by part of their name below a folder",
+                object_schema({
+                    "path": _PATH, "q": {"type": "string", "description": "Part of the name"},
+                    "limit": {"type": "integer", "description": "Most results to answer"},
+                }, ["path", "q"]),
+                _guard(fs_search), ["files:read"], dict(READ_ONLY),
+            ),
+            McpTool(
+                "fs_usage", "Where files are used by other parts of the server",
+                object_schema({"paths": {"type": "array", "items": {"type": "string"}}}, ["paths"]),
+                _guard(fs_usage), ["files:read"], dict(READ_ONLY),
             ),
         ]
 
