@@ -61,7 +61,9 @@ SELF_PROTECTED = re.compile(r"^/api/v1/qd/(sessions|users|groups|tokens|link|per
 
 #: HTTP permission rules, first match wins: (path, methods or None, permission).
 HTTP_RULES: list[Rule] = [
-    (re.compile(r"^/api/(v1/)?qd/fs/(ls|cat|stat|download)/?$"), None, "files:read"),
+    # Reading: these GET operations, and the POSTs that only read (``zip`` downloads, ``usage`` asks where files are used, ``ticket`` for a download)
+    (re.compile(r"^/api/(v1/)?qd/fs/(roots|ls|cat|stat|download|search)/?$"), frozenset({"GET", "HEAD"}), "files:read"),
+    (re.compile(r"^/api/(v1/)?qd/fs/(zip|usage|ticket)/?$"), frozenset({"POST"}), "files:read"),
     (re.compile(r"^/api/(v1/)?qd/fs(/.*)?$"), None, "files:write"),
     (re.compile(r"^/api/(v1/)?qd/data-explorer(/.*)?$"), None, "data:query"),
     # Checking a job's YAML and writing a definition as YAML change nothing: reading is enough
@@ -87,6 +89,8 @@ WS_RULES: list[tuple[re.Pattern[str], str | None]] = [
     (re.compile(r"^/ws/(v1/)?qd/shell/?$"), "shell:execute"),
 ]
 
+
+FS_DOWNLOAD = re.compile(r"^/api/(v1/)?qd/fs/download/?$")
 
 EVENTS_OR_LOGS = re.compile(r"^/ws/(v1/)?qd/(events|logs)/?$")
 
@@ -179,6 +183,7 @@ class ServerProtectionMiddleware:
         public_paths: Callable[[], list[str] | None] | None = None,
         public_qd_routes: Callable[[], list[str] | None] | None = None,
         route_permissions: Callable[[], list[Any] | None] | None = None,
+        download_tickets: Callable[[], Any] | None = None,
     ) -> None:
         self.app = app
         self.auth = auth_service
@@ -205,6 +210,9 @@ class ServerProtectionMiddleware:
         #: Permissions mounted plugins declared for their routes
         #: (``QdServerResult.route_permissions``), read per request.
         self.route_permissions = route_permissions
+        #: The filesystem API's download tickets (``QdServerResult.download_tickets``), read per request: ``GET .../fs/download?ticket=`` is
+        #: authenticated by the ticket instead of the usual sign-in.
+        self.download_tickets = download_tickets
 
     # ------------------------------------------------------------------
 
@@ -324,6 +332,10 @@ class ServerProtectionMiddleware:
             return
         if self.ensure_ready is not None:
             await self.ensure_ready()
+        ticket = self._download_ticket(scope, path, method)
+        if ticket is not None:
+            await self._ticket_http(scope, receive, send, ticket)
+            return
         try:
             ctx = await authenticate_request(self.auth, Request(scope), touch_api_token=False)
             cli = self._is_qd(path)
@@ -350,6 +362,38 @@ class ServerProtectionMiddleware:
         except HTTPException as exc:
             # Raised by an external auth adapter: keep its status and detail.
             await _send_json(send, exc.status_code, {"error": exc.detail})
+            return
+        set_scope_auth(scope, ctx)
+        await self.app(scope, receive, send)
+
+    def _download_ticket(self, scope: dict, path: str, method: str) -> str | None:
+        """The ticket of a ``GET .../fs/download?...&ticket=`` request, when the server accepts tickets; otherwise ``None``."""
+        tickets = self.download_tickets() if self.download_tickets is not None else None
+        if tickets is None or not getattr(tickets, "attached", False) or method not in ("GET", "HEAD"):
+            return None
+        if not FS_DOWNLOAD.match(path):
+            return None
+        return _query_param(scope, "ticket") or None
+
+    async def _ticket_http(self, scope: dict, receive: Any, send: Any, ticket: str) -> None:
+        """A download with a ticket: it says how the file is delivered (exactly one of ``inline=1`` or ``attachment=1``) and replaces the
+        sign-in; the access to the server and ``files:read`` are checked afresh on the live identity."""
+        tickets = self.download_tickets()  # type: ignore[misc]
+        if (_query_param(scope, "inline") == "1") == (_query_param(scope, "attachment") == "1"):
+            await _send_json(send, 400, {
+                "error": "A download ticket needs exactly one of inline=1 or attachment=1", "code": "invalid_request",
+            })
+            return
+        ctx = await tickets.resolve(ticket)
+        if ctx is None:
+            await _send_json(send, 401, {"error": "invalid or expired ticket", "code": "invalid_ticket"})
+            return
+        method: str = scope["method"].upper()
+        if self.auth.server_access.refused(ctx, method, scope["path"]):
+            await _send_json(send, 403, {"error": SERVER_ACCESS_MESSAGE, "code": SERVER_ACCESS_CODE})
+            return
+        if not ctx.can("files:read"):
+            await _send_json(send, 403, {"error": "missing permission: files:read"})
             return
         set_scope_auth(scope, ctx)
         await self.app(scope, receive, send)

@@ -219,6 +219,8 @@ class QdUsersPlugin:
     _server_public_qd_routes: Optional[list] = field(default=None, repr=False)
     #: The server's ``route_permissions`` (live list), set when mounted.
     _server_route_permissions: Optional[list] = field(default=None, repr=False)
+    #: The server's download tickets of the filesystem API (``QdServerResult.download_tickets``), once mounted.
+    _download_tickets: Optional[Any] = field(default=None, repr=False)
     #: The server's ``self_service_routes`` (live list), set when mounted.
     _server_self_service_routes: Optional[list] = field(default=None, repr=False)
     _protected_apps: list = field(default_factory=list, repr=False)
@@ -334,6 +336,7 @@ class QdUsersPlugin:
             public_paths=lambda: self._server_public_paths,
             public_qd_routes=lambda: self._server_public_qd_routes,
             route_permissions=lambda: self._server_route_permissions,
+            download_tickets=lambda: self._download_tickets,
         ))
         app.middleware_stack = None
         self._protected_apps.append(app)
@@ -400,6 +403,12 @@ class QdUsersPlugin:
         declared = getattr(server, "route_permissions", None)
         if isinstance(declared, list):
             self._server_route_permissions = declared
+        tickets = getattr(server, "download_tickets", None)
+        if tickets is not None and hasattr(tickets, "identity_of"):
+            # A download ticket keeps who it was issued to and asks this plugin for the live caller on every use
+            tickets.identity_of = self.auth_service.ticket_identity
+            tickets.resolve_identity = self.auth_service.resolve_ticket_identity
+            self._download_tickets = tickets
         self_service = getattr(server, "self_service_routes", None)
         if isinstance(self_service, list) and self_service is not self._server_self_service_routes:
             self._server_self_service_routes = self_service

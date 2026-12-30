@@ -891,6 +891,42 @@ class AuthService:
         groups = list(user.groups or [])
         return AuthContext(user=user, groups=groups, permissions=await self.effective_permissions(groups), session=session, token=ctx.token)
 
+    def ticket_identity(self, ctx: Any) -> dict[str, Any] | None:
+        """Who a filesystem download ticket is issued to, as a JSON value (``None``: the caller cannot be re-validated later, so the
+        ticket never opens: adapter identities have no stored session)."""
+        if not isinstance(ctx, AuthContext) or ctx.external or ctx.is_host_token:
+            return None
+        if ctx.api_token is not None:
+            return {"userId": ctx.user.id, "apiTokenId": ctx.api_token.id}
+        if ctx.session is None:
+            return None
+        return {"userId": ctx.user.id, "sessionId": ctx.session.id}
+
+    async def resolve_ticket_identity(self, identity: dict[str, Any]) -> AuthContext | None:
+        """The live caller behind :meth:`ticket_identity` (its groups and permissions read again), or ``None`` when the session
+        ended or expired, the user is disabled or deleted, or the API token is revoked or expired.  Never extends the session."""
+        user_id = identity.get("userId")
+        token_id = identity.get("apiTokenId")
+        if isinstance(token_id, str):
+            record = await self.api_token_store.get_token(token_id)
+            if record is None or record.user_id != user_id:
+                return None
+            try:
+                return await self.context_for_api_token(record)
+            except Exception:  # noqa: BLE001 - expired, or its user is gone
+                return None
+        session_id = identity.get("sessionId")
+        if not isinstance(session_id, str):
+            return None
+        session = await self.session_store.get_session_by_id(session_id)
+        if session is None or session.user_id != user_id or self.is_expired(session):
+            return None
+        user = await self.user_store.get_user(session.user_id)
+        if user is None or user.id != user_id or user.disabled:
+            return None
+        groups = list(user.groups or [])
+        return AuthContext(user=user, groups=groups, permissions=await self.effective_permissions(groups), session=session)
+
     def session_payload(
         self, session: Session, user: User, permissions: list[str],
     ) -> dict[str, Any]:
