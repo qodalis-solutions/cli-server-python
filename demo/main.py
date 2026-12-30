@@ -481,7 +481,7 @@ def create_demo_server():  # noqa: ANN201
     from qodalis_server_site import QdSiteBuilder
     from demo_site import seed_demo_site
 
-    site_plugin = QdSiteBuilder().use_jobs(jobs_plugin.scheduler).set_audit(users_plugin.audit_store).set_notifications(lambda: result.builder.notifications).build()
+    site_plugin = _from_env(_from_env(QdSiteBuilder(), "set_console_dir", "QD_DEMO_SITE_CONSOLE"), "media_dir", "QD_DEMO_SITE_MEDIA").use_jobs(jobs_plugin.scheduler).set_audit(users_plugin.audit_store).set_notifications(lambda: result.builder.notifications).build()
     result.mount_plugin(site_plugin)
 
     # Messaging plugin: email, push and chat through providers (smtp, resend, fcm, telegram are separate packages, found by
