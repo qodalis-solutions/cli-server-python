@@ -1,0 +1,410 @@
+"""Fluent builder of the site plugin."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Awaitable, Callable, Optional, Sequence
+
+from fastapi import APIRouter
+
+from qodalis_server_abstractions import CliModule, ICliCommandProcessor, QdEventDeclaration, QdRoutePermission, event_fields
+
+from .console_page import site_page
+from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
+from .media_files import DiskMediaFiles, MediaFiles, MemoryMediaFiles
+from .memory_store import MemorySiteStore
+from .model import SITE_PUBLIC_PREFIX, SitePermissions
+from .public import create_public_router
+from .serve import SiteRootMiddleware
+from .service import SiteService
+from .service_base import SiteServiceOptions
+from .store import SiteStore
+
+PURGE_JOB_ID = "site-purge-submissions"
+SITE_CHANGED_EVENT = "site:changed"
+SITE_PUBLISHED_EVENT = "site:published"
+SITE_FORM_SUBMITTED_EVENT = "site:form-submitted"
+
+
+def _package_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("qodalis-server-plugin-site")
+    except Exception:  # noqa: BLE001
+        return "1.0.0"
+
+
+class _SiteModule(CliModule):
+    def __init__(self, processor: ICliCommandProcessor, version: str) -> None:
+        self._processors = [processor]
+        self._version = version
+
+    @property
+    def name(self) -> str:
+        return "site"
+
+    @property
+    def version(self) -> str:
+        return self._version
+
+    @property
+    def description(self) -> str:
+        return "Site builder: sites, pages, publishing, versions, redirects, forms and uploads"
+
+    @property
+    def icon(self) -> str:
+        return "🌐"
+
+    @property
+    def processors(self) -> Sequence[ICliCommandProcessor]:
+        return self._processors
+
+
+SITE_EVENTS = [
+    QdEventDeclaration(
+        SITE_CHANGED_EVENT, "A site changed (a page, a menu, a publish, ...): every copy of the server reads its routing table again", "Site",
+        audience="internal", triggers=False, sample={"kind": "page", "action": "update", "siteId": "01H..."},
+        schema=event_fields({"kind": "string", "action": "string", "siteId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_PUBLISHED_EVENT, "A site was published: a new version is live", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "versionId": "01H...", "number": 3},
+        schema=event_fields({"siteId": "string", "versionId": "string", "number": "integer"}),
+    ),
+    QdEventDeclaration(
+        SITE_FORM_SUBMITTED_EVENT, "A visitor submitted a form of a site (spam is not reported)", "Site", audience={"permission": SitePermissions.FORMS},
+        sample={"siteId": "01H...", "formId": "01H...", "submissionId": "01H..."},
+        schema=event_fields({"siteId": "string", "formId": "string", "submissionId": "string"}),
+    ),
+]
+
+
+@dataclass
+class QdSitePlugin:
+    """The built plugin: mount it with ``result.mount_plugin(plugin)``.  The admin API is at ``prefix``
+    (``/api/v1/qd/site``); the public routes (uploads, form posts) at ``/api/qd/site/public`` (anonymous); the published
+    sites are served at the server's root by the plugin's middleware."""
+
+    prefix: str
+    router: APIRouter
+    service: SiteService
+    store: SiteStore
+    module: CliModule
+    #: Every route needs ``site:read`` on a protected server; the service checks the finer permission of each action.
+    route_permissions: list[QdRoutePermission] = field(default_factory=list)
+    permissions: list[dict[str, str]] = field(default_factory=list)
+    console_pages: list[Any] = field(default_factory=list)
+    #: ``(prefix, router)`` pairs mounted next to the admin API: the public routes.
+    extra_routers: list[tuple[str, APIRouter]] = field(default_factory=list)
+    #: CLI paths served without sign-in.
+    public_qd_routes: list[str] = field(default_factory=list)
+    #: Shared with other plugins as the plugin service ``site``.
+    shared: list[tuple[str, Any]] = field(default_factory=list)
+    events: list[Any] = field(default_factory=lambda: list(SITE_EVENTS), repr=False)
+    event_bus: Any = field(default=None, repr=False)
+    _scheduler: Any = field(default=None, repr=False)
+    _server: Any = field(default=None, repr=False)
+    _background: bool = field(default=True, repr=False)
+    _timer: Any = field(default=None, repr=False)
+    _ready_task: Any = field(default=None, repr=False)
+
+    @property
+    def mcp_providers(self) -> list[Any]:
+        """The ``site_*`` MCP tools, served when the server's MCP endpoint is on."""
+        try:
+            from .mcp_tools import SiteMcpToolProvider
+        except ImportError:  # without the server package
+            return []
+        return [SiteMcpToolProvider(self.service)]
+
+    def set_event_bus(self, bus: Any) -> None:
+        self.event_bus = bus
+        # Another copy of the server changed something: the routing table is read again
+        bus.subscribe(SITE_CHANGED_EVENT, lambda _event: self.service.invalidate_routing())
+
+    def on_mount(self, server: Any) -> None:
+        """Hook called by ``QdServerResult.mount_plugin``: serves the published sites at the root, finds the jobs
+        plugin's scheduler (mount it first) for the purge job (else an hourly timer) and prepares the store."""
+        self._server = server
+        app = getattr(server, "app", None)
+        if app is not None:
+            from starlette.middleware import Middleware
+
+            # Not ``add_middleware``: a plugin installed from the marketplace is mounted after the app started, which Starlette refuses.
+            # Innermost (appended): a request still passes the host guard, CORS and the sign-in middleware first
+            app.user_middleware.append(Middleware(SiteRootMiddleware, service=self.service))
+            app.middleware_stack = None
+        self.find_scheduler()
+        self._spawn_ready()
+
+    def _spawn_ready(self) -> None:
+        try:
+            self._ready_task = asyncio.get_running_loop().create_task(self.service.store.ready())
+        except RuntimeError:
+            pass
+
+    def find_scheduler(self) -> bool:
+        if not self._background:
+            return False
+        scheduler = self._scheduler
+        if scheduler is None:
+            services = getattr(getattr(self._server, "builder", None), "plugin_services", None)
+            if services is not None and services.has("jobs.scheduler"):
+                scheduler = services.get("jobs.scheduler")
+        if scheduler is not None:
+            self._scheduler = scheduler
+            register_purge_job(scheduler, self.service)
+            return True
+        if self._timer is None:
+            try:
+                self._timer = asyncio.get_running_loop().create_task(self._purge_loop())
+            except RuntimeError:
+                pass
+        return False
+
+    async def _purge_loop(self) -> None:
+        while True:
+            await asyncio.sleep(3600)
+            try:
+                await self.service.purge_submissions()
+            except Exception as err:  # noqa: BLE001
+                self.service._warn(f"site: purging submissions failed: {err}")
+
+    async def start(self) -> None:
+        """Prepares the store (creates the schema).  Await it before the server serves requests to fail early."""
+        await self.service.store.ready()
+
+    def dispose(self) -> None:
+        """Stops the timer (the purge fallback)."""
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+
+def _job_base() -> Any:
+    from qodalis_server_abstractions.jobs import IQdJob
+
+    return IQdJob
+
+
+class _PurgeJob(_job_base()):  # type: ignore[misc]
+    """``site-purge-submissions``: removes the form submissions older than the retention of their form."""
+
+    def __init__(self, service: SiteService) -> None:
+        self._service = service
+
+    async def execute_async(self, context: Any, cancellation_event: asyncio.Event) -> None:
+        removed = await self._service.purge_submissions()
+        context.properties["removed"] = removed
+        if removed == 0:
+            context.discard()
+
+
+def register_purge_job(scheduler: Any, service: SiteService) -> None:
+    if PURGE_JOB_ID in scheduler.registrations:
+        return
+    from qodalis_server_abstractions.jobs import QdJobOptions
+
+    scheduler.register(_PurgeJob(service), QdJobOptions(
+        id=PURGE_JOB_ID, name="Site: purge old submissions", description="Removes the form submissions older than the retention of their form",
+        group="site", tags=["site"], interval="1h", max_retries=0,
+    ))
+
+
+class QdSiteBuilder:
+    """The site plugin: several sites, a page tree of blocks, drafts and publishing, revisions, site versions with
+    rollback, redirects, menus, forms, uploads, a zip export and the published sites, served at the server's root.
+    Python does not render: the Console builds with the site engine and uploads the files.  In memory by default;
+    :meth:`use_database` keeps it in the tables of a database of the databases plugin.
+
+    Example::
+
+        plugin = QdSiteBuilder().use_database(databases, "main").media_dir("/data/site-media").build()
+        result.mount_plugin(plugin)
+    """
+
+    def __init__(self) -> None:
+        self._store: Optional[SiteStore] = None
+        self._media_dir: Optional[str] = None
+        self._max_upload_mb = 10
+        self._cache_seconds = 60
+        self._submissions_per_hour = 10
+        self._keep_versions = 20
+        self._audit: Any = None
+        self._notifications: Any = None
+        self._scheduler: Any = None
+        self._background = True
+        self._console_dir: str | bool | None = None
+        self._now: Optional[Callable[[], datetime]] = None
+        self._log: Optional[logging.Logger] = None
+
+    # -- store
+
+    def use_memory(self) -> "QdSiteBuilder":
+        """Keeps the sites in an in-memory store (the default; lost on a restart, uploads included)."""
+        self._store = MemorySiteStore()
+        return self
+
+    def use_database(self, databases: Any, name: str = "main") -> "QdSiteBuilder":
+        """Keeps the sites in a database of the databases plugin (``QdSite*``, migration source ``qd-site``, created when
+        the plugin starts); ``databases``: its ``QdDatabases``, or the plugin result."""
+        from .sql_store import SqlSiteStore
+
+        registry = databases if hasattr(databases, "require") else databases.databases
+        runner = registry.require(name)
+        store = SqlSiteStore(runner.options.connection, table_prefix=runner.options.table_prefix,
+                             schema=runner.options.schema, tables=dict(runner.options.tables or {}))
+        if store.migration_source.name not in runner.source_names:
+            runner.add_source(store.migration_source)
+        self._store = store
+        return self
+
+    def use_connection(self, connection: Any, *, table_prefix: Optional[str] = None, schema: Optional[str] = None,
+                       tables: Optional[dict[str, str]] = None) -> "QdSiteBuilder":
+        """Keeps the sites in the database a ``QdSqlConnection`` opens, creating the tables itself."""
+        from .sql_store import SqlSiteStore
+
+        self._store = SqlSiteStore(connection, table_prefix=table_prefix, schema=schema, tables=tables)
+        return self
+
+    def use_store(self, store: SiteStore) -> "QdSiteBuilder":
+        """Uses a store of your own."""
+        self._store = store
+        return self
+
+    # -- options
+
+    def media_dir(self, directory: str) -> "QdSiteBuilder":
+        """Where uploads are kept on local disk, one file per media id (default ``./qd-data/site/media``; the in-memory
+        store keeps them in memory)."""
+        self._media_dir = directory
+        return self
+
+    def max_upload_mb(self, mb: float) -> "QdSiteBuilder":
+        self._max_upload_mb = mb
+        return self
+
+    def cache_seconds(self, seconds: int) -> "QdSiteBuilder":
+        """``Cache-Control: public, max-age=`` of the served pages (default 60 seconds)."""
+        self._cache_seconds = int(seconds)
+        return self
+
+    def submissions_per_hour(self, count: int) -> "QdSiteBuilder":
+        """The most form posts per hour from one address to one form (default 10)."""
+        self._submissions_per_hour = int(count)
+        return self
+
+    def keep_versions(self, count: int) -> "QdSiteBuilder":
+        """The versions kept per site, newest first (default 20; the active one is never deleted)."""
+        self._keep_versions = int(count)
+        return self
+
+    def render(self, mode: str) -> "QdSiteBuilder":
+        """Only ``client`` is supported: this server does not render, the Console builds and uploads (``/bundle`` and
+        ``/versions``) and ``/publish`` answers 409 ``render_on_client``."""
+        if mode != "client":
+            raise ValueError("the Python site plugin cannot render on the server: render('client')")
+        return self
+
+    def use_jobs(self, scheduler: Any) -> "QdSiteBuilder":
+        """The jobs plugin's scheduler: the job ``site-purge-submissions`` (found when mounted when not given)."""
+        self._scheduler = scheduler
+        return self
+
+    def background(self, enabled: bool = True) -> "QdSiteBuilder":
+        """Whether this process runs the purge of old submissions (default True)."""
+        self._background = bool(enabled)
+        return self
+
+    def set_audit(self, audit: Any) -> "QdSiteBuilder":
+        """Where changes are audited: ``async def audit(entry: dict)`` (``context.audit``), or an ``IAuditStore``."""
+        if hasattr(audit, "log") and not callable(audit):
+            store = audit
+
+            async def to_store(entry: dict[str, Any]) -> None:
+                from qodalis_server_abstractions import AuditEntry
+
+                await store.log(AuditEntry(**entry))
+
+            audit = to_store
+        self._audit = audit
+        return self
+
+    def set_notifications(self, notifications: Any) -> "QdSiteBuilder":
+        """The server's notifications (or a function returning them): a stored submission of a form with ``notify``
+        notifies the holders of ``site:forms``."""
+        self._notifications = notifications if callable(notifications) and not hasattr(notifications, "notify") else (lambda: notifications)
+        return self
+
+    def set_logger(self, log: logging.Logger) -> "QdSiteBuilder":
+        self._log = log
+        return self
+
+    def set_clock(self, now: Callable[[], datetime]) -> "QdSiteBuilder":
+        """The clock (tests)."""
+        self._now = now
+        return self
+
+    def set_console_dir(self, directory: str | bool) -> "QdSiteBuilder":
+        """Where the Console's Site page is; by default the copy inside the package (``console/``).  ``False`` leaves it out."""
+        self._console_dir = directory
+        return self
+
+    # -- build
+
+    def build(self) -> QdSitePlugin:
+        store = self._store or MemorySiteStore()
+        files: MediaFiles
+        if store.kind == "memory" and not self._media_dir:
+            files = MemoryMediaFiles()
+        else:
+            files = DiskMediaFiles(self._media_dir or os.path.join(os.getcwd(), "qd-data", "site", "media"))
+        holder: dict[str, Any] = {}
+
+        async def publish_event(event_type: str, data: dict) -> None:
+            bus = holder.get("plugin") and holder["plugin"].event_bus
+            if bus is not None:
+                await bus.publish(event_type, data)
+
+        async def changed(event: str, properties: dict) -> None:
+            parts = event.split(".")
+            kind = parts[1] if len(parts) > 1 else "site"
+            action = parts[2] if len(parts) > 2 else event
+            bus = holder["plugin"].event_bus if "plugin" in holder else None
+            if bus is not None:
+                try:
+                    await bus.publish(SITE_CHANGED_EVENT, {"kind": kind, "action": action, "siteId": str(properties.get("siteId") or "")})
+                except Exception:  # noqa: BLE001
+                    pass
+
+        version = _package_version()
+        service = SiteService(SiteServiceOptions(
+            store=store, files=files, version=version, render="client", max_upload_mb=self._max_upload_mb,
+            cache_seconds=self._cache_seconds, submissions_per_hour=self._submissions_per_hour, keep_versions=self._keep_versions,
+            audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
+        ))
+        from .commands import CliSiteCommandProcessor
+
+        page = site_page(self._console_dir)
+        plugin = QdSitePlugin(
+            prefix=SITE_PREFIX,
+            router=create_site_router(service),
+            service=service,
+            store=store,
+            module=_SiteModule(CliSiteCommandProcessor(service), version),
+            route_permissions=[QdRoutePermission(SITE_PREFIX, SitePermissions.READ, SitePermissions.READ)],
+            permissions=[dict(p) for p in SITE_PERMISSION_ENTRIES],
+            console_pages=[page] if page else [],
+            extra_routers=[(SITE_PUBLIC_PREFIX, create_public_router(service))],
+            public_qd_routes=[f"{SITE_PUBLIC_PREFIX}/*"],
+            shared=[("site", service)],
+            _scheduler=self._scheduler,
+            _background=self._background,
+        )
+        holder["plugin"] = plugin
+        return plugin

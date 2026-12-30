@@ -30,8 +30,12 @@ dependencies = [
     "opentelemetry-api<1.46",
 ]
 
-# The entry point (`site = "qodalis_server_site.plugin:create_plugin"` under [project.entry-points."qodalis_server.plugins"])
-# comes with the plugin itself.
+[project.optional-dependencies]
+# The database store runs on the databases plugin (its drivers: asyncpg, aiomysql, pymssql; sqlite3 comes with Python)
+database = ["qodalis-server-plugin-databases>=3.1.0"]
+
+[project.entry-points."qodalis_server.plugins"]
+site = "qodalis_server_site.plugin:create_plugin"
 
 [project.urls]
 Homepage = "https://github.com/qodalis-solutions/server-python"
@@ -44,5 +48,7 @@ packages = ["qodalis_server_site"]
 [tool.hatch.build.targets.sdist]
 include = ["qodalis_server_site/**"]
 
-# catalog.json and engine_version.txt are committed (scripts/sync-site-engine.py), not git-ignored, so hatch ships them as
-# package data without further configuration.
+# catalog.json, engine_data.json and engine_version.txt are committed (scripts/sync-site-engine.py), not git-ignored, so hatch
+# ships them as package data; the Console page (console/) is copied at build time (scripts/copy_console.py) and git-ignored.
+[tool.hatch.build]
+artifacts = ["qodalis_server_site/console/**"]
