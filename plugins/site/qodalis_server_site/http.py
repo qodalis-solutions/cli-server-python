@@ -34,7 +34,7 @@ def auth_context(request: Request) -> Any:
 def client_ip(request: Request) -> Optional[str]:
     """The visitor's address as the server resolves it everywhere (``X-Forwarded-For`` behind the trusted proxy hop of the
     ``trust_proxy`` setting, else the socket peer), the way Node uses ``req.ip``."""
-    trusted = bool(getattr(getattr(request.app, "state", None), "qd_trust_proxy", False))
+    trusted = getattr(getattr(request.app, "state", None), "qd_trust_proxy_hops", False)
     forwarded = forwarded_client_ip(request.headers, trusted)
     if forwarded:
         return forwarded
@@ -130,7 +130,10 @@ async def form_body(request: Request, limit: int, parameter_limit: int = 200) ->
     if str(request.headers.get("content-type", "")).split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         return {}
     raw = await read_capped(request, limit)
-    pairs = parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=parameter_limit + 1)
+    try:
+        pairs = parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=parameter_limit + 1)
+    except ValueError:  # more fields than the parser allows
+        raise RequestBodyTooLarge() from None
     if sum(len(v) for v in pairs.values()) > parameter_limit:
         raise RequestBodyTooLarge()
     return {k: (v[0] if len(v) == 1 else v) for k, v in pairs.items()}

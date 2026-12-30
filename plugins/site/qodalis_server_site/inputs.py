@@ -79,12 +79,80 @@ def language(value: Optional[str], field: str = "language") -> Optional[str]:
     return value
 
 
-def is_absolute_http_url(value: str) -> bool:
+_FORBIDDEN_HOST = re.compile(r"[\x00-\x20#%/:<>?@\[\\\]^|\x7f]")
+
+
+def _ipv4_number(part: str) -> Optional[int]:
+    if part == "":
+        return None
     try:
-        u = urlsplit(value)
-        return u.scheme in ("http", "https") and bool(u.hostname)
+        if part[:2].lower() == "0x":
+            return int(part[2:] or "0", 16)
+        if len(part) > 1 and part[0] == "0":
+            return int(part[1:], 8)
+        return int(part, 10) if part.isascii() and part.isdigit() else None
     except ValueError:
+        return None
+
+
+def is_absolute_http_url(value: str) -> bool:
+    """An absolute http or https URL with a host, the verdicts of the WHATWG URL parser (what ``new URL(value)`` accepts in Node):
+    leading and trailing control characters and spaces are dropped, tabs and line breaks removed, ``\\`` counts as ``/``, the slashes
+    after the scheme are optional, the host has no forbidden character (after percent-decoding), the port is at most 65535, and
+    a host that ends in a number is an IPv4 address."""
+    from urllib.parse import unquote_to_bytes
+
+    text = re.sub(r"[\t\n\r]", "", value.strip("".join(chr(c) for c in range(0x21))))
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", text)
+    if not m or m.group(1).lower() not in ("http", "https"):
         return False
+    rest = text[m.end():]
+    rest = re.sub(r"^[/\\]+", "", rest)
+    authority = re.split(r"[/\\?#]", rest, maxsplit=1)[0]
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    if authority.startswith("["):
+        end = authority.find("]")
+        if end == -1:
+            return False
+        import ipaddress
+
+        try:
+            ipaddress.IPv6Address(authority[1:end])
+        except ValueError:
+            return False
+        port = authority[end + 1:]
+        return _port_ok(port)
+    host, _, port = authority.partition(":")
+    if not _port_ok(":" + port if ":" in authority else ""):
+        return False
+    if host == "":
+        return False
+    try:
+        decoded = unquote_to_bytes(host).decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    if decoded == "" or _FORBIDDEN_HOST.search(decoded):
+        return False
+    try:
+        ascii_host = decoded.encode("idna").decode("ascii") if not decoded.isascii() else decoded.lower()
+    except UnicodeError:
+        return False
+    labels = ascii_host.split(".")
+    last = labels[-1] if labels[-1] != "" or len(labels) == 1 else (labels[-2] if len(labels) > 1 else "")
+    if last != "" and (_ipv4_number(last) is not None or re.fullmatch(r"0[xX][0-9a-fA-F]*", last)):
+        numbers = [_ipv4_number(x) for x in (labels[:-1] if labels[-1] == "" else labels)]
+        if len(numbers) > 4 or any(n is None for n in numbers):
+            return False
+        if any(n > 255 for n in numbers[:-1]) or numbers[-1] >= 256 ** (5 - len(numbers)):
+            return False
+    return True
+
+
+def _port_ok(port: str) -> bool:
+    if port in ("", ":"):
+        return True
+    return port[0] == ":" and port[1:].isascii() and port[1:].isdigit() and int(port[1:]) <= 65535
 
 
 def page_params(query: Any, max_size: int = 100, default_size: int = 20) -> dict[str, int]:
@@ -92,6 +160,8 @@ def page_params(query: Any, max_size: int = 100, default_size: int = 20) -> dict
     strings."""
 
     def read(name: str, fallback: int, maximum: int) -> int:
+        if hasattr(query, "getlist") and len(query.getlist(name)) > 1:
+            raise SiteError(f"{name} must be one value", 400, name)
         raw = query.get(name)
         if raw is None or raw == "":
             return fallback

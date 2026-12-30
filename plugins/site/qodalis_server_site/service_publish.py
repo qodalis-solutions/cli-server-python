@@ -39,26 +39,78 @@ def expected_content_type(path: str) -> Optional[str]:
 
 
 _VIDEO_FRAMES = ("https://www.youtube-nocookie.com/", "https://player.vimeo.com/")
-_IFRAME = re.compile(r"<iframe\b[^>]*>", re.I)
-_IFRAME_SRC = re.compile(r"\bsrc\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
+# JavaScript's \s: what separates tokens in a tag
+_WS = " \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_WS_CLASS = "[" + _WS + "]"
+_SCRIPT = re.compile(r"<script(?:" + _WS_CLASS + r"|[>/]|$)", re.I | re.A)
+_BASE = re.compile(r"<base(?:" + _WS_CLASS + r"|[>/])", re.I | re.A)
+_META = re.compile(r"<meta\b", re.I | re.A)
+_HTTP_EQUIV = re.compile(r"\bhttp-equiv", re.I | re.A)
+_IFRAME = re.compile(r"<iframe\b", re.I | re.A)
+_IFRAME_SRC = re.compile(r"\bsrc" + _WS_CLASS + r"*=" + _WS_CLASS + r"*(?:\"([^\"]*)\"|'([^']*)'|([^" + _WS + r">]+))", re.I | re.A)
+_JAVASCRIPT = re.compile(r"javascript:", re.I | re.A)
+_WORD = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+_NAME = _WORD | {":", "-"}
+
+
+def _javascript_attribute(html: str) -> bool:
+    """A ``javascript:`` address as the value of an attribute (``name = "javascript:`` with any spaces and an optional quote),
+    found from each ``javascript:`` backwards, so the time is linear in the page."""
+    for m in _JAVASCRIPT.finditer(html):
+        j = m.start()
+        while j > 0 and html[j - 1] in _WS:
+            j -= 1
+        if j > 0 and html[j - 1] in "\"'":
+            j -= 1
+        while j > 0 and html[j - 1] in _WS:
+            j -= 1
+        if j == 0 or html[j - 1] != "=":
+            continue
+        j -= 1
+        while j > 0 and html[j - 1] in _WS:
+            j -= 1
+        # the name before it: a run of word characters, ``:`` and ``-`` with at least one word character (a word boundary)
+        while j > 0 and html[j - 1] in _NAME:
+            if html[j - 1] in _WORD:
+                return True
+            j -= 1
+    return False
 
 
 def unsafe_html(html: str) -> Optional[str]:
-    """What the HTML of a build never contains (case-insensitive): a ``<script`` tag, a ``<meta http-equiv``, a ``<base`` tag, a
-    ``javascript:`` address as an attribute value, an ``<iframe`` whose ``src`` is not on a video host of the site's CSP."""
-    if re.search(r"<script[\s>/]", html, re.I) or re.search(r"<script$", html, re.I):
+    """What the HTML of a build never contains (case-insensitive, ASCII): a ``<script`` tag, a ``<meta http-equiv``, a ``<base`` tag, a
+    ``javascript:`` address as an attribute value, an ``<iframe`` whose ``src`` is not on a video host of the site's CSP.  Every check
+    takes time linear in the page (a tag is read once up to its ``>``)."""
+    if _SCRIPT.search(html):
         return "<script>"
-    if re.search(r"<meta\b[^>]*\bhttp-equiv", html, re.I):
-        return "http-equiv"
-    if re.search(r"<base[\s>/]", html, re.I):
+    pos = 0
+    while True:
+        m = _META.search(html, pos)
+        if not m:
+            break
+        end = html.find(">", m.end())
+        if _HTTP_EQUIV.search(html, m.end(), len(html) if end == -1 else end):
+            return "http-equiv"
+        if end == -1:
+            break
+        pos = end
+    if _BASE.search(html):
         return "<base>"
-    if re.search(r"\b[\w:-]+\s*=\s*[\"']?\s*javascript:", html, re.I):
+    if _javascript_attribute(html):
         return "a javascript: address"
-    for m in _IFRAME.finditer(html):
-        src = _IFRAME_SRC.search(m.group(0))
+    pos = 0
+    while True:
+        m = _IFRAME.search(html, pos)
+        if not m:
+            break
+        end = html.find(">", m.end())
+        if end == -1:
+            break  # a tag that never closes is not a tag
+        src = _IFRAME_SRC.search(html, m.end(), end)
         value = next((g for g in (src.groups() if src else ()) if g is not None), "").strip().lower()
         if not value.startswith(_VIDEO_FRAMES):
             return "an <iframe> outside the video hosts"
+        pos = end
     return None
 
 

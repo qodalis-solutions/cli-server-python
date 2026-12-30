@@ -1424,6 +1424,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     # A server without sign-in answers only the hosts it knows (loopback names, IP addresses, the listed names)
     app.state.qd_host_policy = host_policy
     app.state.qd_trust_proxy = bool(opts.shell.trust_proxy)
+    app.state.qd_trust_proxy_hops = opts.shell.trust_proxy  # the configured value (a bool or a number of proxy hops), for the address of a visitor
     app.add_middleware(AllowedHostsMiddleware, policy=host_policy, trust_proxy=opts.shell.trust_proxy)
     # In-flight requests, which a restart's graceful shutdown waits for (outermost)
     app.add_middleware(QdRestartRequestTracker, restart=restart)

@@ -476,12 +476,23 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(content_plugin)
 
     # Site plugin: a site builder (the Console's Site page, `site` commands, MCP tools); published sites are served by the server
-    # itself.  One site is seeded and published at /site.  In memory here: with a database use `.use_database(databases_plugin, "main")`.
-    # Python does not render pages: the Console builds with the site engine and uploads the files (the seed builds a tiny site itself).
+    # itself.  One site is seeded and published at /site (its version 1 is a build of the real site engine, committed in
+    # demo_site_build.json: Python does not render, the Console builds with the engine and uploads).  The sites live in the demo
+    # SQLite database (tables QdSite*, migration source qd-site), so they survive a restart.
+    import sqlite3
+
+    from qodalis_server_databases import sqlite_connection
     from qodalis_server_site import QdSiteBuilder
     from demo_site import seed_demo_site
 
-    site_plugin = _from_env(_from_env(QdSiteBuilder(), "set_console_dir", "QD_DEMO_SITE_CONSOLE"), "media_dir", "QD_DEMO_SITE_MEDIA").use_jobs(jobs_plugin.scheduler).set_audit(users_plugin.audit_store).set_notifications(lambda: result.builder.notifications).build()
+    site_plugin = (
+        _from_env(_from_env(QdSiteBuilder(), "set_console_dir", "QD_DEMO_SITE_CONSOLE"), "media_dir", "QD_DEMO_SITE_MEDIA")
+        .use_connection(sqlite_connection(sqlite3.connect(DEMO_SQLITE, check_same_thread=False)))
+        .use_jobs(jobs_plugin.scheduler)
+        .set_audit(users_plugin.audit_store)
+        .set_notifications(lambda: result.builder.notifications)
+        .build()
+    )
     result.mount_plugin(site_plugin)
 
     # Messaging plugin: email, push and chat through providers (smtp, resend, fcm, telegram are separate packages, found by

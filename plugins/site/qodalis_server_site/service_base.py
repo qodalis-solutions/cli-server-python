@@ -100,7 +100,7 @@ class SiteServiceBase:
         self.files = options.files
         self._now = options.now or (lambda: datetime.now(timezone.utc))
         self._routing: Optional[tuple[float, list[Record]]] = None
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
 
     # -- plumbing
 
@@ -123,9 +123,17 @@ class SiteServiceBase:
     @asynccontextmanager
     async def locked(self, key: str):
         """One at a time per key (publishing and address changes of a site), in this process: ``async with self.locked(k):``."""
-        lock = self._locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            yield
+        entry = self._locks.get(key)
+        if entry is None:
+            entry = self._locks[key] = [asyncio.Lock(), 0]
+        entry[1] += 1
+        try:
+            async with entry[0]:
+                yield
+        finally:
+            entry[1] -= 1
+            if entry[1] == 0 and self._locks.get(key) is entry:
+                del self._locks[key]  # the last holder is done: no entry per form and address forever
 
     def invalidate_routing(self) -> None:
         """Forgets the routing table (every write, and the event of another copy)."""

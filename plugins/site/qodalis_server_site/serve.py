@@ -86,7 +86,12 @@ class SiteRootMiddleware:
         raw_path = scope.get("raw_path")
         raw = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else path
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        host = hostname_of(headers.get("host", ""))
+        raw_host = headers.get("host", "")
+        if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
+            # behind a trusted proxy the host is the first X-Forwarded-Host, as in the server's own host gate
+            forwarded = headers.get("x-forwarded-host", "").split(",")[0].strip()
+            raw_host = forwarded or raw_host
+        host = hostname_of(raw_host)
         table = await service.routing_table()
         site = pick_site(table, host, path)
         if site is None:
