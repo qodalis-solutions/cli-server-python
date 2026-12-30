@@ -114,17 +114,17 @@ def test_3_json_shapes(started):
         return sorted(o.keys())
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
-        "activeVersionId", "baseUrl", "createdAt", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "hosts",
+        "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "hosts",
         "homePageId", "id", "indexable", "language", "logoMediaId", "name", "pageCount", "pathPrefix", "revision", "theme", "title", "updatedAt", "url"])
-    assert keys(summary) == sorted(["childCount", "id", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
+    assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
-        "childCount", "createdAt", "createdBy", "document", "id", "inSitemap", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
+        "childCount", "createdAt", "createdBy", "document", "id", "inSitemap", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
         "revision", "seo", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     assert keys(full["seo"]) == sorted(["canonicalUrl", "description", "noindex", "ogImageMediaId", "title"])
     assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId"])
     assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
-    assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
+    assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
     assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
     assert keys(media) == sorted(["alt", "contentType", "createdAt", "createdBy", "fileName", "height", "id", "siteId", "size", "url", "width"])
     assert keys(redirect) == sorted(["auto", "createdAt", "fromPath", "id", "siteId", "toPath"])
@@ -182,9 +182,9 @@ def test_4_the_stamp_and_both_paths(a):
     # the stamp is opaque here: same state, same stamp
     assert isinstance(stamp, str) and stamp
     assert a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()["stamp"] == stamp
-    assert sorted(bundle.keys()) == ["engine", "forms", "media", "menus", "pages", "site"]
+    assert sorted(bundle.keys()) == ["collections", "engine", "forms", "media", "menus", "pages", "site"]
     assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
-    assert sorted(bundle["pages"][0].keys()) == ["document", "id", "inSitemap", "layout", "path", "seo", "title", "updatedAt"]
+    assert sorted(bundle["pages"][0].keys()) == ["document", "id", "inSitemap", "itemCollection", "kind", "layout", "path", "seo", "title", "updatedAt"]
     built = fake_build_site(bundle)
     stale = a.post(f"/sites/{sid}/versions", {"stamp": "f" * 64, "publish": [home, page["id"]], "files": built["files"], "routes": built["routes"]})
     assert [stale.status_code, stale.json()["code"], stale.json()["field"]] == [409, "stale", "stamp"]
@@ -692,7 +692,7 @@ def test_7_limits_and_constants():
         2000, 4, 20, 50, 30, 50, 2500, 20 * 1024 * 1024, 50, 64 * 1024)
     assert sorted(RESERVED_ROOT_SLUGS) == ["404", "api", "assets", "qd", "ws"]
     assert list(PAGE_LAYOUTS) == ["default", "narrow", "landing"]
-    assert list(SUBMISSION_STATUSES) == ["new", "read", "spam"]
+    assert list(SUBMISSION_STATUSES) == ["new", "read", "spam", "approved"]
 
 
 # ------------------------------------------------------------------ 8. permissions

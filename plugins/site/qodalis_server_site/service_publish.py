@@ -346,7 +346,7 @@ class SitePublishMixin:
                 raise bad(f"the route of {r['pageId']} names a page that is not in the bundle", "routes")
             # An item page's own path (its name in the tree, which the engine takes in the bundle) is in no address: its route
             # is `<parent path>/[key]`
-            expected = item_address(page["path"]) if page["kind"] == "item" else page["path"]
+            expected = item_address(page["path"]) if page.get("kind") == "item" else page["path"]
             if expected != r["path"] or r["path"] not in paths:
                 raise bad(f"the route {r['path']} has no file or is not the page's path", "routes")
 
