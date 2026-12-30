@@ -149,6 +149,7 @@ def _paged(command: CliProcessCommand, rows: list) -> tuple:
 
 class EventsCatalogProcessor(CliCommandProcessor):
     command = "catalog"
+    read_only = True
     description = "Lists the event types the server and its plugins publish, sorted by type"
     required_permissions = [READ]
     parameters = [CliCommandParameterDescriptor("q", "Text in the type or the description", False, "string"), *_PAGE, _JSON]
@@ -188,6 +189,7 @@ def _fail(out: CliOutput, text: str) -> int:
 
 class EventsPublishProcessor(CliCommandProcessor):
     command = "publish"
+    destructive = True
     description = "Publishes an event (events publish <type> [--data <json>]); who receives it is the catalog entry's audience"
     value_required: Optional[bool] = True
     required_permissions = [PUBLISH]
@@ -267,6 +269,7 @@ class EventsPublishProcessor(CliCommandProcessor):
 
 class EventsListProcessor(CliCommandProcessor):
     command = "list"
+    read_only = True
     description = "The events this server saw last (up to 1,000), newest first, for what the caller may see"
     required_permissions = [READ]
     parameters = [
@@ -315,6 +318,7 @@ class EventsListProcessor(CliCommandProcessor):
 
 class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
     command = "tail"
+    read_only = True
     description = "Prints events as they happen, until stopped (events tail [pattern...]; default every event the caller may see)"
     value_required: Optional[bool] = False
     required_permissions = [READ]
@@ -401,6 +405,7 @@ class EventsTailProcessor(CliCommandProcessor, ICliStreamCommandProcessor):
 
 class EventsTransportProcessor(CliCommandProcessor):
     command = "transport"
+    read_only = True
     description = "The events transport and its groups: pending, in flight and dead letters"
     required_permissions = [READ]
     parameters = [_JSON]
@@ -429,6 +434,7 @@ class EventsTransportProcessor(CliCommandProcessor):
 
 class EventsConnectionsProcessor(CliCommandProcessor):
     command = "connections"
+    read_only = True
     description = "The open events sockets: protocol, user, address, subscriptions, frames sent and events dropped"
     required_permissions = [ADMIN]
     parameters = [*_PAGE, _JSON]
@@ -455,6 +461,7 @@ class EventsConnectionsProcessor(CliCommandProcessor):
 
 class EventsSubscribersProcessor(CliCommandProcessor):
     command = "subscribers"
+    read_only = True
     description = "Who reacts to events: flows, jobs, handlers and sockets (events subscribers [--type <type>] [--kind <kind>])"
     required_permissions = [ADMIN]
     parameters = [
@@ -494,6 +501,7 @@ class EventsSubscribersProcessor(CliCommandProcessor):
 
 class EventsStatsProcessor(CliCommandProcessor):
     command = "stats"
+    read_only = True
     description = "Numbers of the events: totals, the busiest types and subscribers (events stats [--type <type>] [--subscriber <key>])"
     required_permissions = [ADMIN]
     parameters = [
@@ -569,6 +577,7 @@ class EventsStatsProcessor(CliCommandProcessor):
 
 class EventsTypesProcessor(CliCommandProcessor):
     command = "types"
+    destructive = True
     description = "Custom event types: events types [add|update|remove <type>]"
     required_permissions = [READ]
     value_required: Optional[bool] = False
@@ -642,6 +651,7 @@ class EventsTypesProcessor(CliCommandProcessor):
 
 class EventsDeadLettersProcessor(CliCommandProcessor):
     command = "dead-letters"
+    read_only = True
     description = "The dead letters of a group: events its handlers failed on"
     required_permissions = [ADMIN]
     parameters = [_GROUP, *_PAGE, _JSON]
@@ -696,6 +706,8 @@ class EventsDeadLetterActionProcessor(CliCommandProcessor):
         self._bus = bus
         self._audit = audit
         self._anonymous_allowed = anonymous_allowed
+        if action == "discard":
+            self.destructive = True
 
     @property
     def command(self) -> str:  # type: ignore[override]
@@ -753,6 +765,7 @@ class EventsGroupsProcessor(CliCommandProcessor):
     """The queues: the groups with their state, depth and limits (contract 28.3)."""
 
     command = "groups"
+    read_only = True
     description = "The event groups, which are the queues: state, depth and limits"
     required_permissions = [ADMIN]
     parameters = [CliCommandParameterDescriptor("q", "Text in the group, pattern or title", False, "string"), *_PAGE, _JSON]
@@ -806,6 +819,8 @@ class EventsGroupActionProcessor(CliCommandProcessor):
         self._bus = bus
         self._audit = audit
         self._anonymous_allowed = anonymous_allowed
+        if action in ("purge", "discard-all"):
+            self.destructive = True
 
     @property
     def command(self) -> str:  # type: ignore[override]
@@ -896,6 +911,7 @@ class EventsScheduledProcessor(CliCommandProcessor):
     """The delayed events waiting for their time (contract 28.1)."""
 
     command = "scheduled"
+    read_only = True
     description = "The delayed events waiting for their time (events scheduled [--type <pattern>])"
     required_permissions = [ADMIN]
     parameters = [CliCommandParameterDescriptor("type", "An event type, `ns:*` or `*`", False, "string"), *_PAGE, _JSON]
@@ -940,6 +956,7 @@ def _scheduled_visible(e: Any) -> bool:
 
 class EventsCancelProcessor(CliCommandProcessor):
     command = "cancel"
+    destructive = True
     description = "Cancels a scheduled event (events cancel <id>)"
     value_required: Optional[bool] = True
     required_permissions = [OPERATE]

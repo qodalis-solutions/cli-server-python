@@ -129,6 +129,7 @@ def _words(command: CliProcessCommand, out: CliOutput, usage: str) -> Optional[s
 
 class AdminConsoleListProcessor(CliCommandProcessor):
     command = "list"
+    read_only = True
     aliases = ["ls"]
     description = "Lists the Console plugins installed from the plugin store: page id, package, version, who installed them"
     parameters = [JSON_PARAM]
@@ -164,6 +165,7 @@ class AdminConsoleListProcessor(CliCommandProcessor):
 
 class AdminConsoleSearchProcessor(CliCommandProcessor):
     command = "search"
+    read_only = True
     description = "Searches the plugin store's Console plugins: package, version, publisher, whether it can be installed"
     accepts_value = True
     parameters = [JSON_PARAM]
@@ -312,6 +314,7 @@ class AdminConsoleUpdateProcessor(CliCommandProcessor):
 
 class AdminConsoleRemoveProcessor(CliCommandProcessor):
     command = "remove"
+    destructive = True
     aliases = ["uninstall"]
     description = "Removes an installed Console plugin after a confirm (--yes skips it): its page, its files and its settings"
     accepts_value = True
@@ -354,6 +357,7 @@ class AdminConsoleRemoveProcessor(CliCommandProcessor):
 
 class AdminConsoleInfoProcessor(CliCommandProcessor):
     command = "info"
+    read_only = True
     description = "Shows an installed Console plugin: version, page, files, and its settings with their values; --store: the plugin store's entry and versions"
     accepts_value = True
     value_required = True
@@ -452,6 +456,7 @@ class AdminConsoleInfoProcessor(CliCommandProcessor):
 
 class AdminConsoleConfigProcessor(CliCommandProcessor):
     command = "config"
+    read_only = True
     aliases = ["settings"]
     description = "Shows an installed Console plugin's settings and their values (they live in the config provider console-plugins: change them with config set)"
     accepts_value = True

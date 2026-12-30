@@ -6,6 +6,15 @@ from typing import Sequence
 from ..abstractions import ICliCommandProcessor, command_matches
 
 
+def assert_command_marks(processor: ICliCommandProcessor, path: list[str]) -> None:
+    """Raises when a processor of the tree is marked both ``read_only`` and ``destructive``."""
+    if processor.read_only is True and processor.destructive is True:
+        raise ValueError(f"a command cannot be both read_only and destructive: {' '.join(path)}")
+    for child in processor.processors or []:
+        if child is not None and child.command:
+            assert_command_marks(child, [*path, child.command])
+
+
 class ICliCommandRegistry(abc.ABC):
     """Interface for a registry that stores and looks up command processors."""
 
@@ -60,6 +69,7 @@ class CliCommandRegistry(ICliCommandRegistry):
         return list(self._processors.values())
 
     def register(self, processor: ICliCommandProcessor, module: str | None = None) -> None:
+        assert_command_marks(processor, [processor.command])
         key = processor.command.lower()
         self._processors[key] = processor
         if module and module.strip():

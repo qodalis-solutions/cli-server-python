@@ -150,6 +150,7 @@ class _List(_Processor):
 
 class _Show(_Processor):
     command = "show"
+    read_only = True
     description = "One job defined at runtime (--yaml prints its YAML)"
     required_permissions = [P["read"]]
     parameters = [Param("yaml", "Print the definition as YAML", False, "boolean"), JSON_FLAG]
@@ -255,6 +256,7 @@ class _Test(_Processor):
 
 class _Versions(_Processor):
     command = "versions"
+    read_only = True
     description = "The saved versions of a job, newest first"
     required_permissions = [P["read"]]
     parameters = [JSON_FLAG, *QdPaging.parameters(20)]
@@ -272,6 +274,7 @@ class _Versions(_Processor):
 
 class _Restore(_Processor):
     command = "restore"
+    destructive = True
     description = "Saves an earlier version of a job as a new version (jobs definitions restore <name> <version>)"
     required_permissions = [P["edit"]]
     parameters = [JSON_FLAG]
@@ -293,6 +296,7 @@ class _Restore(_Processor):
 
 class _Check(_Processor):
     command = "check"
+    read_only = True
     description = "Checks YAML text and lists the problems as line:column code message; nothing is saved (exit 1 when there are any)"
     required_permissions = [P["read"]]
     parameters = [DEFINITION, JSON_FLAG]
@@ -311,6 +315,7 @@ class _Check(_Processor):
 
 class _Import(_YamlProcessor):
     command = "import"
+    destructive = True
     description = "Imports the jobs of YAML or JSON text, all or none (--overwrite replaces a job of the same name)"
     required_permissions = [P["edit"]]
     parameters = [DEFINITION, Param("overwrite", "Replace a job of the same name", False, "boolean"), JSON_FLAG]
@@ -328,6 +333,7 @@ class _Import(_YamlProcessor):
 
 class _Export(_Processor):
     command = "export"
+    read_only = True
     description = "Prints a job as YAML (--json: { yaml })"
     required_permissions = [P["read"]]
     parameters = [JSON_FLAG]

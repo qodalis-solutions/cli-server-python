@@ -185,6 +185,7 @@ class _CloudWatchMetricsProcessor(CliCommandProcessor):
 
 class AwsCloudWatchProcessor(CliCommandProcessor):
     """Parent processor for CloudWatch sub-commands (alarms, logs, metrics)."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

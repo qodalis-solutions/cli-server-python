@@ -13,6 +13,7 @@ from .http import actor_from_auth
 from .service import ContentService, article_json
 
 READ_ONLY = {"readOnlyHint": True}
+DESTRUCTIVE = {"destructiveHint": True}
 
 Handler = Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]
 
@@ -125,7 +126,7 @@ class ContentMcpToolProvider:
                     "ids": {"type": "array", "items": {"type": "string"}, "description": "Comment ids"},
                     "action": {"type": "string", "description": "approve, spam, delete or pending"},
                 }, ["ids", "action"]),
-                _guarded(comments_moderate), [COMMENTS_MODERATE],
+                _guarded(comments_moderate), [COMMENTS_MODERATE], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "content_sources_fetch",

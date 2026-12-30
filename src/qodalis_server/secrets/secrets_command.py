@@ -295,6 +295,7 @@ class _SecretsProcessor(CliCommandProcessor):
 
 class SecretsListProcessor(_SecretsProcessor):
     command = "list"
+    read_only = True
     description = "Lists the secrets: names, types, owners and state, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
@@ -356,6 +357,7 @@ class SecretsListProcessor(_SecretsProcessor):
 
 class SecretsStatusProcessor(_SecretsProcessor):
     command = "status"
+    read_only = True
     description = "The vault: where the master key comes from, unreadable secrets, plain-text settings"
     required_permissions = [SECRETS_READ]
     parameters = [_JSON]
@@ -508,6 +510,7 @@ class SecretsSetProcessor(_SecretsProcessor):
 
 class SecretsRmProcessor(_SecretsProcessor):
     command = "rm"
+    destructive = True
     description = "Deletes a secret (refused while a setting or connection uses it, unless --force)"
     required_permissions = [SECRETS_WRITE]
     parameters = [_ENV, _NAME, CliCommandParameterDescriptor("force", "Delete although it is used", False, "boolean")]
@@ -575,6 +578,7 @@ class SecretsRevealProcessor(_SecretsProcessor):
 
 class SecretsVersionsProcessor(_SecretsProcessor):
     command = "versions"
+    read_only = True
     description = "Lists the versions of a secret: who changed it, when and which fields, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
@@ -606,6 +610,7 @@ class SecretsVersionsProcessor(_SecretsProcessor):
 
 class SecretsRestoreProcessor(_SecretsProcessor):
     command = "restore"
+    destructive = True
     description = "Makes an old version of a secret the current one again, as a new version"
     required_permissions = [SECRETS_WRITE]
     parameters = [_ENV, _NAME, CliCommandParameterDescriptor("version", "The version to restore", True, "number"), _JSON]
@@ -716,6 +721,7 @@ class SecretsRotateProcessor(_SecretsProcessor):
 
 class SecretsActivityProcessor(_SecretsProcessor):
     command = "activity"
+    read_only = True
     description = "Shows who changed or revealed a secret (the audit) and which consumers used it, never values"
     required_permissions = [SECRETS_READ]
     parameters = [
@@ -817,6 +823,7 @@ def _path_arg(command: CliProcessCommand) -> str:
 
 class SecretsFoldersProcessor(_SecretsProcessor):
     command = "folders"
+    read_only = True
     description = "Lists the folders: how many secrets each holds (only what you may read)"
     required_permissions = [SECRETS_READ]
     parameters = [_JSON]
@@ -850,6 +857,7 @@ def _folder_detail(options: QdSecretsApiOptions, path: str) -> Optional[dict[str
 
 class SecretsFolderProcessor(_SecretsProcessor):
     command = "folder"
+    read_only = True
     description = "Shows a folder: its description, rules and how many secrets it holds"
     required_permissions = [SECRETS_READ]
     #: True for ``folder-set``, which changes the folder.
@@ -906,6 +914,8 @@ class SecretsFolderProcessor(_SecretsProcessor):
 
 class SecretsFolderSetProcessor(SecretsFolderProcessor):
     command = "folder-set"
+    # Its base is read-only: this one changes something
+    read_only = None
     description = "Makes or changes a folder: a description and the rules of everything below it (rules need secrets:admin or the admin right)"
     required_permissions = [SECRETS_WRITE]
     writes = True
@@ -913,6 +923,7 @@ class SecretsFolderSetProcessor(SecretsFolderProcessor):
 
 class SecretsFolderRmProcessor(_SecretsProcessor):
     command = "folder-rm"
+    destructive = True
     description = "Deletes an empty folder (no secret and no folder below it)"
     required_permissions = [SECRETS_WRITE]
     parameters = [CliCommandParameterDescriptor("path", "The folder", True, "string")]
@@ -956,6 +967,7 @@ class SecretsFolderRenameProcessor(_SecretsProcessor):
 
 class SecretsRulesProcessor(_SecretsProcessor):
     command = "rules"
+    read_only = True
     description = "Shows who may use, read, reveal, change and administer a secret"
     required_permissions = [SECRETS_READ]
     #: True for ``rules-set``, which changes the rules.
@@ -993,6 +1005,8 @@ class SecretsRulesProcessor(_SecretsProcessor):
 
 class SecretsRulesSetProcessor(SecretsRulesProcessor):
     command = "rules-set"
+    # Its base is read-only: this one changes something
+    read_only = None
     description = "Sets who may use, read, reveal, change and administer a secret (needs secrets:admin or the admin right on it)"
     required_permissions = [SECRETS_WRITE]
     writes = True
@@ -1000,6 +1014,7 @@ class SecretsRulesSetProcessor(SecretsRulesProcessor):
 
 class SecretsAccessProcessor(_SecretsProcessor):
     command = "access"
+    read_only = True
     description = "Who can do what with a secret: the rules that apply, or --check <kind:id> --action <action> for one subject"
     required_permissions = [SECRETS_READ]
     parameters = [
@@ -1041,6 +1056,7 @@ class SecretsAccessProcessor(_SecretsProcessor):
 
 class SecretsEnvsProcessor(_SecretsProcessor):
     command = "envs"
+    read_only = True
     description = "The environment this server runs in and the environments a secret can have a value for"
     required_permissions = [SECRETS_READ]
     parameters = [_JSON]
@@ -1107,6 +1123,7 @@ def _slot_of(out: CliOutput, limits: Optional[dict[str, Any]], which: str, what:
 
 class SecretsImportProcessor(_SecretsProcessor):
     command = "import"
+    destructive = True
     description = "Imports a .env or JSON file of the secrets-input folder: a preview of what would be created or changed, and with --apply the writing"
     required_permissions = [SECRETS_WRITE]
     parameters = [
@@ -1222,6 +1239,7 @@ class SecretsExportProcessor(_SecretsProcessor):
 
 class SecretsRestoreFileProcessor(_SecretsProcessor):
     command = "restore-file"
+    destructive = True
     description = "Restores secrets from an export file of the secrets-input folder: a preview (what would be created or overwritten), and with --apply the writing, all or nothing"
     required_permissions = [SECRETS_ADMIN]
     parameters = [
@@ -1273,6 +1291,7 @@ class SecretsRestoreFileProcessor(_SecretsProcessor):
 
 class SecretsMigrateProcessor(_SecretsProcessor):
     command = "migrate"
+    destructive = True
     description = "Moves the secret settings that hold plain text into the vault (safe to repeat)"
     required_permissions = [SECRETS_ADMIN]
 
@@ -1288,6 +1307,7 @@ class SecretsMigrateProcessor(_SecretsProcessor):
 
 class SecretsRekeyProcessor(_SecretsProcessor):
     command = "rekey"
+    destructive = True
     description = "Wraps the data keys of the secrets under the current master key (values are not re-encrypted)"
     required_permissions = [SECRETS_ADMIN]
 
@@ -1311,6 +1331,7 @@ def _mounts_of(options: QdSecretsApiOptions, out: CliOutput) -> Any:
 
 class SecretsMountsProcessor(_SecretsProcessor):
     command = "mounts"
+    read_only = True
     description = "Lists the mounts: folders of the vault that hold the secrets of an external backend, with their state"
     required_permissions = [SECRETS_READ]
     parameters = [_JSON]
@@ -1338,6 +1359,7 @@ class SecretsMountsProcessor(_SecretsProcessor):
 
 class SecretsMountBackendsProcessor(_SecretsProcessor):
     command = "mount-backends"
+    read_only = True
     description = "Lists the kinds of external vault this server can mount, with what each takes"
     required_permissions = [SECRETS_READ]
     parameters = [_JSON]
@@ -1548,6 +1570,7 @@ class SecretsMountRefreshProcessor(_SecretsProcessor):
 
 class SecretsMountRmProcessor(_SecretsProcessor):
     command = "mount-rm"
+    destructive = True
     description = "Removes a mount: its secrets leave the vault (the backend is not touched); its credentials are deleted"
     required_permissions = [SECRETS_ADMIN]
     parameters = [CliCommandParameterDescriptor("mount", "The id of the mount", True, "string")]

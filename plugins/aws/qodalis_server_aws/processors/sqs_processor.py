@@ -28,6 +28,7 @@ from ..utils.output_helpers import (
 
 class _SqsListProcessor(CliCommandProcessor):
     """Lists all SQS queue URLs."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -70,6 +71,7 @@ class _SqsListProcessor(CliCommandProcessor):
 
 class _SqsSendProcessor(CliCommandProcessor):
     """Sends a message to an SQS queue."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -171,6 +173,7 @@ class _SqsReceiveProcessor(CliCommandProcessor):
 
 class _SqsPurgeProcessor(CliCommandProcessor):
     """Purges all messages from an SQS queue."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

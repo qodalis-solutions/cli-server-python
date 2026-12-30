@@ -66,7 +66,10 @@ def test_lists_the_structured_tools_and_no_remove_or_prune_tool_with_their_hints
         if t["name"] in READ:
             assert t["annotations"] == {"readOnlyHint": True}
     assert next(t for t in listing if t["name"] == "docker_exec")["annotations"] == {"destructiveHint": True}
-    assert next(t for t in listing if t["name"] == "docker_stop").get("annotations") is None
+    # stop and restart interrupt what runs: destructive; start only changes
+    assert next(t for t in listing if t["name"] == "docker_stop")["annotations"] == {"destructiveHint": True}
+    assert next(t for t in listing if t["name"] == "docker_restart")["annotations"] == {"destructiveHint": True}
+    assert next(t for t in listing if t["name"] == "docker_start").get("annotations") is None
     # the commands are tools too (the structured ones win where the names are the same), with their own permissions
     everything = [t["name"] for t in m.rpc("tools/list", {})["result"]["tools"]]
     assert {"docker", "docker_ps", "docker_rm", "docker_system_df"} <= set(everything)

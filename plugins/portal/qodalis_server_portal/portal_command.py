@@ -156,6 +156,7 @@ class CliPortalCommandProcessor(CliCommandProcessor):
     with ``config set``."""
 
     command = "portal"
+    read_only = True
     description = f"Documentation portal: path, site, sections and branding. {PORTAL_BRANDING_HINT}"
     module = "portal"
     icon = "🌐"

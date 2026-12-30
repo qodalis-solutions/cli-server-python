@@ -219,6 +219,7 @@ class _DynamoDbQueryProcessor(CliCommandProcessor):
 
 class AwsDynamoDbProcessor(CliCommandProcessor):
     """Parent processor for DynamoDB sub-commands (tables, describe, scan, query)."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

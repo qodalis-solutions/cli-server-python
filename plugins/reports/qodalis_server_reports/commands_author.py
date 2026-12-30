@@ -606,6 +606,7 @@ class ParamsAdd(ReportsProcessor):
 
 class ParamsRm(ReportsProcessor):
     command = "rm"
+    destructive = True
     description = "Removes a parameter: reports params rm <id> --key …"
     required_permissions = ["reports:write"]
     parameters = [Param("key", "Parameter key", False, "string")]
@@ -659,6 +660,7 @@ class DatasetsEdit(ReportsProcessor):
 
 class DatasetsRm(ReportsProcessor):
     command = "rm"
+    destructive = True
     description = "Removes a dataset: reports datasets rm <id> --dataset …"
     required_permissions = ["reports:write"]
     parameters = [Param("dataset", "Dataset id", False, "string")]
@@ -820,6 +822,7 @@ class BlocksEdit(ReportsProcessor):
 
 class BlocksRm(ReportsProcessor):
     command = "rm"
+    destructive = True
     description = "Removes a block: reports blocks rm <id> --block …"
     required_permissions = ["reports:write"]
     parameters = [Param("block", "Block id", False, "string")]
@@ -1014,6 +1017,7 @@ def fetch_url(url: str, headers: Optional[dict] = None, label: str = "--url") ->
 
 class Import(ReportsProcessor):
     command = "import"
+    destructive = True
     description = "Imports a definition: reports import --json '<definition>' | --url <https url> | --file <path> [--overwrite]"
     required_permissions = ["reports:write"]
     parameters = [Param("json", "The definition as JSON", False, "string"), Param("url", "An https address of a definition", False, "string"),
@@ -1056,6 +1060,7 @@ class Duplicate(ReportsProcessor):
 
 class Rm(ReportsProcessor):
     command = "rm"
+    destructive = True
     description = "Deletes a report (and its runs and schedules): reports rm <id> [--yes]"
     required_permissions = ["reports:write"]
     parameters = [YES_FLAG]
@@ -1145,6 +1150,7 @@ class _ScheduleAction(ReportsProcessor):
 
 class SchedulesRm(_ScheduleAction):
     command = "rm"
+    destructive = True
     description = "Deletes a schedule: reports schedules rm <schedule-id> [--yes]"
     parameters = [YES_FLAG]
 
@@ -1176,6 +1182,7 @@ class SchedulesDisable(SchedulesEnable):
 
 class SchedulesRun(_ScheduleAction):
     command = "run"
+    destructive = True
     description = "Runs a schedule now: the report, its files and the delivery: reports schedules run <schedule-id> or reports schedule run <report-id> <schedule-id>"
 
     async def act(self, rid: str, sid: str, caller: Any, command: CliProcessCommand, out: CliOutput) -> Optional[int]:

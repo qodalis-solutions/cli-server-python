@@ -172,6 +172,7 @@ class _WeatherForecastProcessor(CliCommandProcessor):
 
 class _CliWeatherCommandProcessor(CliCommandProcessor):
     """Root processor for the ``weather`` command with sub-commands."""
+    read_only = True
 
     def __init__(self, default: WeatherLocation = DEFAULT_WEATHER_LOCATION, fetch: Optional[WeatherFetch] = None) -> None:
         self._default = default

@@ -130,6 +130,7 @@ class _ArticlesList(_Sub):
 
 class _ArticlesShow(_Sub):
     command = "show"
+    read_only = True
     description = "Shows one article by id or slug"
     required_permissions = [CONTENT_READ]
     parameters = [_JSON]
@@ -194,6 +195,8 @@ class _ArticlesHide(_Change):
 
 
 class _ArticlesRm(_Change):
+    destructive = True
+
     command, verb = "rm", "Deleted"
     description = "Deletes articles for good (prefer hide: an importer may bring them back)"
     required_permissions = [CONTENT_ADMIN]
@@ -274,6 +277,7 @@ class _SourcesFetch(_Sub):
 
 class _SourcesGroup(_Group):
     command = "sources"
+    read_only = True
     description = "Feed sources: list, fetch"
 
 
@@ -328,6 +332,8 @@ class _CommentsSpam(_CommentsChange):
 
 
 class _CommentsRm(_CommentsChange):
+    destructive = True
+
     command, action, verb, description = "rm", "delete", "Deleted", "Deletes comments (kept for counts and the audit log)"
 
 
@@ -338,6 +344,7 @@ class _CommentsGroup(_Group):
 
 class _Stats(_Sub):
     command = "stats"
+    read_only = True
     description = "Articles by status, pending comments, sources and the last import"
     required_permissions = [CONTENT_READ]
     parameters = [_JSON]

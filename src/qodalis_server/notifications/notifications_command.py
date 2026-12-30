@@ -117,6 +117,7 @@ class NotificationsReadProcessor(_NotificationsSubcommand):
 
 class NotificationsClearProcessor(_NotificationsSubcommand):
     command = "clear"
+    destructive = True
     description = (
         f"Dismisses a notification for you (notifications clear <id>); --all clears it for everyone "
         f"({QD_NOTIFICATIONS_MANAGE_PERMISSION})"

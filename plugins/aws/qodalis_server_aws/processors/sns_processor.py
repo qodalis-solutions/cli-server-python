@@ -26,6 +26,7 @@ from ..utils.output_helpers import (
 
 class _SnsTopicsProcessor(CliCommandProcessor):
     """Lists all SNS topics."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -70,6 +71,7 @@ class _SnsTopicsProcessor(CliCommandProcessor):
 
 class _SnsPublishProcessor(CliCommandProcessor):
     """Publishes a message to an SNS topic."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -116,6 +118,7 @@ class _SnsPublishProcessor(CliCommandProcessor):
 
 class _SnsSubscriptionsProcessor(CliCommandProcessor):
     """Lists SNS subscriptions, optionally filtered by topic ARN."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

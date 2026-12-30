@@ -87,6 +87,7 @@ class _AwsConfigureSetProcessor(CliCommandProcessor):
 
 class _AwsConfigureGetProcessor(CliCommandProcessor):
     """Handles ``aws configure get`` to display current configuration."""
+    read_only = True
 
     def __init__(self, config_service: AwsConfigService) -> None:
         super().__init__()
@@ -115,6 +116,7 @@ class _AwsConfigureGetProcessor(CliCommandProcessor):
 
 class _AwsConfigureProfilesProcessor(CliCommandProcessor):
     """Handles ``aws configure profiles`` to list locally available AWS profiles."""
+    read_only = True
 
     @property
     def command(self) -> str:
@@ -193,6 +195,7 @@ class _AwsConfigureProcessor(CliCommandProcessor):
 
 class _AwsStatusProcessor(CliCommandProcessor):
     """Handles ``aws status`` to verify AWS connectivity via STS."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

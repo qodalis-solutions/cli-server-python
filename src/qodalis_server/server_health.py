@@ -40,6 +40,7 @@ class CliAttentionCommandProcessor(CliCommandProcessor):
     """``attention``: what needs attention (level, title, detail, count), errors first."""
 
     command = "attention"
+    read_only = True
     description = "Lists what needs attention: failing outside services, failing jobs, ..."
     #: As ``admin``: the permission of the Console and its status.
     required_permissions = ["admin:access"]

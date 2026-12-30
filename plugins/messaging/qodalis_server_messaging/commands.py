@@ -156,6 +156,7 @@ class _Log(_Sub):
 
 class _Show(_Sub):
     command = "show"
+    read_only = True
     description = "One message with its timeline"
     required_permissions = [MESSAGING_READ]
     parameters = [_JSON]
@@ -178,6 +179,7 @@ class _Show(_Sub):
 
 class _Retry(_Sub):
     command = "retry"
+    destructive = True
     description = "Retries a failed message"
     required_permissions = [MESSAGING_MANAGE]
 
@@ -253,6 +255,7 @@ class _ProvidersTest(_Sub):
 
 class _ProvidersGroup(_Group):
     command = "providers"
+    read_only = True
     description = "Providers: list, test"
 
 
@@ -306,11 +309,13 @@ class _TemplatesPreview(_Sub):
 
 class _TemplatesGroup(_Group):
     command = "templates"
+    read_only = True
     description = "Templates: list, preview"
 
 
 class _SuppressList(_Sub):
     command = "list"
+    read_only = True
     description = "Lists the suppressed addresses"
     required_permissions = [MESSAGING_ADMIN]
     parameters = [
@@ -359,6 +364,7 @@ class _SuppressAdd(_Sub):
 
 class _SuppressRm(_Sub):
     command = "rm"
+    destructive = True
     description = "Removes an address from the suppression list"
     required_permissions = [MESSAGING_ADMIN]
     parameters = [_CHANNEL]

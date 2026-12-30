@@ -121,6 +121,7 @@ def _package_of(p: dict[str, Any]) -> str:
 
 class AdminServerPluginsSearchProcessor(CliCommandProcessor):
     command = "search"
+    read_only = True
     description = "Searches the plugin store's server plugins: this server's package, version, platforms, whether it can be installed"
     accepts_value = True
     parameters = [
@@ -175,6 +176,7 @@ class AdminServerPluginsSearchProcessor(CliCommandProcessor):
 
 class AdminServerPluginsInfoProcessor(CliCommandProcessor):
     command = "info"
+    read_only = True
     description = "Shows a server plugin of the plugin store: this server's package, the versions, what each needs, whether it is installed"
     accepts_value = True
     value_required = True
@@ -267,6 +269,7 @@ def needs_configuration_text(name: str, settings: Optional[str], missing: Option
 
 class AdminServerPluginsInstalledProcessor(CliCommandProcessor):
     command = "installed"
+    read_only = True
     description = "Lists the server plugins installed from the plugin store: package, version, status (loaded, pending restart, failed, needs configuration)"
     parameters = [JSON_PARAM]
 
@@ -545,6 +548,7 @@ class AdminServerPluginsUpdateProcessor(CliCommandProcessor):
 
 class AdminServerPluginsRemoveProcessor(CliCommandProcessor):
     command = "remove"
+    destructive = True
     aliases = ["uninstall"]
     description = "Removes a server plugin installed from the plugin store after a confirm (--yes skips it; refused while installed plugins require it, unless --force); it runs until a restart"
     accepts_value = True

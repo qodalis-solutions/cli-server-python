@@ -35,6 +35,7 @@ def _name_tag(inst: dict[str, Any]) -> str | None:
 
 class _Ec2ListProcessor(CliCommandProcessor):
     """Lists all EC2 instances with key details."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -94,6 +95,7 @@ class _Ec2ListProcessor(CliCommandProcessor):
 
 class _Ec2DescribeProcessor(CliCommandProcessor):
     """Describes a single EC2 instance in detail."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -204,6 +206,7 @@ class _Ec2StartProcessor(CliCommandProcessor):
 
 class _Ec2StopProcessor(CliCommandProcessor):
     """Stops a running EC2 instance."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -254,6 +257,7 @@ class _Ec2StopProcessor(CliCommandProcessor):
 
 class _Ec2RebootProcessor(CliCommandProcessor):
     """Reboots an EC2 instance."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -346,6 +350,7 @@ class _Ec2SgListProcessor(CliCommandProcessor):
 
 class _Ec2SgProcessor(CliCommandProcessor):
     """Parent processor for EC2 security group sub-commands."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

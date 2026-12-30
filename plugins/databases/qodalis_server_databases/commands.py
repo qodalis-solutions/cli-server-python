@@ -292,6 +292,8 @@ class _StatsProcessor(CliCommandProcessor):
 
 
 class _MigrationsProcessor(CliCommandProcessor):
+    read_only = True
+
     def __init__(self, databases: QdDatabases) -> None:
         self._databases = databases
 
@@ -333,6 +335,8 @@ class _MigrationsProcessor(CliCommandProcessor):
 
 
 class _RunProcessor(CliCommandProcessor):
+    destructive = True
+
     def __init__(self, databases: QdDatabases, direction: str) -> None:
         self._databases = databases
         self._direction = direction
@@ -404,6 +408,7 @@ class _RunsProcessor(CliCommandProcessor):
         self._databases = databases
 
     command = "runs"
+    read_only = True
     description = "Shows the migration run history of a database: time, direction, status, count, who ran it, error"
     value_required = False
     required_permissions = [DATABASES_READ]

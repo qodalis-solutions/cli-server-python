@@ -212,6 +212,7 @@ class _EcsTasksProcessor(CliCommandProcessor):
 
 class AwsEcsProcessor(CliCommandProcessor):
     """Parent processor for ECS sub-commands (clusters, services, tasks)."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

@@ -259,7 +259,7 @@ class FilesystemMcpToolProvider:
                     "ifMatch": {"type": "string", "description": "Write only when the file still has this etag (otherwise a conflict)"},
                     "createOnly": {"type": "boolean", "default": False, "description": "Write only when the file does not exist"},
                 }, ["path", "content"]),
-                _guard(fs_write), ["files:write"],
+                _guard(fs_write), ["files:write"], dict(DESTRUCTIVE),
             ),
             McpTool("fs_mkdir", "Create a directory (with missing parents)", path_only, _guard(fs_mkdir), ["files:write"]),
             McpTool(

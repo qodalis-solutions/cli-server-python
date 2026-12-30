@@ -40,6 +40,7 @@ def _parse_s3_uri(uri: str) -> tuple[str, str] | None:
 
 class _S3LsProcessor(CliCommandProcessor):
     """Lists S3 buckets or objects within a bucket prefix."""
+    read_only = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -128,6 +129,7 @@ class _S3LsProcessor(CliCommandProcessor):
 
 class _S3CpProcessor(CliCommandProcessor):
     """Copies objects between S3 locations (S3-to-S3 only)."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -183,6 +185,7 @@ class _S3CpProcessor(CliCommandProcessor):
 
 class _S3RmProcessor(CliCommandProcessor):
     """Deletes an S3 object."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()
@@ -279,6 +282,7 @@ class _S3MbProcessor(CliCommandProcessor):
 
 class _S3RbProcessor(CliCommandProcessor):
     """Deletes an S3 bucket."""
+    destructive = True
 
     def __init__(self, credential_manager: AwsCredentialManager) -> None:
         super().__init__()

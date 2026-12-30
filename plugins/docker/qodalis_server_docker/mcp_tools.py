@@ -56,7 +56,7 @@ class DockerMcpToolProvider:
                 result = await s.container_action(_optional(args.get("host")), str(args.get("container")), action, caller_from_auth(ctx.auth))
                 return _json(dict(result), f"{action}: {result['container']['name']} is {result['container']['state']}")
 
-            return McpTool(f"docker_{action}", text, object_schema({**_CONTAINER, **_HOST}, ["container"]), _guarded(run, s), [DOCKER_MANAGE])
+            return McpTool(f"docker_{action}", text, object_schema({**_CONTAINER, **_HOST}, ["container"]), _guarded(run, s), [DOCKER_MANAGE], dict(DESTRUCTIVE) if action in ("stop", "restart", "kill") else None)
 
         async def list_containers(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
             return _json(dict(await s.list_containers(_optional(args.get("host")), all=args.get("all") is not False, stack=_optional(args.get("stack")))))
