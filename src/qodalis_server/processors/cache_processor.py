@@ -236,6 +236,7 @@ class CacheClearProcessor(CliCommandProcessor):
 
 class CliCacheCommandProcessor(CliCommandProcessor):
     command = "cache"
+    read_only = True  # called alone it prints the counters; the sub-command that clears says destructive
     description = "The server cache: size and counters, keys, one entry, clearing"
     module = "cache"
     icon = "🗄️"

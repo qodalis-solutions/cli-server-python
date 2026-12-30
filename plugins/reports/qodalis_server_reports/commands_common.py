@@ -397,7 +397,9 @@ class ReportsProcessor(CliCommandProcessor):
 
 
 class Group(ReportsProcessor):
-    """A command that only holds sub-commands."""
+    """A command that only holds sub-commands (it prints them, and takes no value: not a tool of its own)."""
+
+    value_required = None
 
     def __init__(self, service: ReportsService, children: list) -> None:
         super().__init__(service)

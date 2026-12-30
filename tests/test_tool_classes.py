@@ -2,7 +2,7 @@
 share.  The classes come from ``QdTools.classify``, the same call the assistant's approval rules use.  Ported from the Node ``tool-classes.test.ts``.
 
 The Python server is compared on the tools it registers: a tool the vectors have and Python has not (``plugins_*``: the plugin tools of the admin plugin,
-not ported yet) and a tool Python has and the vectors have not (see ``PYTHON_ONLY``) are listed by the last test, never hidden."""
+not ported yet) and the ten parent commands that do real work on their own (see ``PYTHON_ONLY``) are listed by the last test, never hidden."""
 
 from __future__ import annotations
 
@@ -25,10 +25,11 @@ NODE_ONLY = {
     "plugins_info", "plugins_install", "plugins_installed", "plugins_plan", "plugins_remove", "plugins_search",
     "plugins_settings_get", "plugins_settings_set", "plugins_update",
 }
-#: Tools only Python has: a command with a value that has sub-commands is a tool here (``value_required`` is ``False``, an optional value), a menu on Node.
+#: Tools only Python has: parent commands that do real work when called without a sub-command (they list something), so they stay tools of their own
+#: (Node has no such tool).  Their class is the one of their mark: ``read`` where every sub-command reads, else ``change``.
 PYTHON_ONLY = {
-    "cache", "content", "content_articles", "content_comments", "content_sources", "events", "flows", "jobs", "jobs_definitions", "messaging",
-    "messaging_suppress", "messaging_templates", "notifications", "reports", "reports_blocks", "reports_datasets", "reports_params", "reports_schedule",
+    "cache": "read", "events": "change", "flows": "change", "jobs": "change", "jobs_definitions": "change", "messaging": "change",
+    "messaging_suppress": "change", "messaging_templates": "read", "notifications": "change", "reports": "change",
 }
 
 
@@ -80,3 +81,26 @@ async def test_every_tool_python_has_is_classed_as_in_the_vectors_file(classes: 
 async def test_the_tools_python_lacks_and_the_ones_only_python_has_are_the_known_ones(classes: dict[str, str]) -> None:
     assert sorted(set(EXPECTED) - set(classes)) == sorted(NODE_ONLY)
     assert sorted(set(classes) - set(EXPECTED)) == sorted(PYTHON_ONLY)
+    assert {name: classes[name] for name in PYTHON_ONLY} == PYTHON_ONLY
+
+
+def test_no_command_reads_where_the_vectors_say_it_changes_even_when_a_dedicated_tool_hides_it(server: Any) -> None:
+    """A command tool shadowed by a tool of the same name (``content_sources_fetch``) is still offered when the endpoint's read-only mode filters
+    the dedicated one out: its effective mark must never say ``read`` for what the vectors call ``change`` or ``destructive`` (a shadowed command unmarked is ``change``: hidden by the read-only mode, never wrongly offered)."""
+    from qodalis_server.mcp.commands import command_tool_name, takes_value
+
+    bad: list[str] = []
+
+    def walk(processor: Any, path: list[str], inherited: str) -> None:
+        path = [*path, processor.command]
+        effective = "destructive" if processor.destructive else "read" if processor.read_only else inherited
+        if not processor.processors or processor.parameters or takes_value(processor):
+            expected = EXPECTED.get(command_tool_name(path))
+            if expected is not None and effective == "read" and expected != "read":
+                bad.append(f"{' '.join(path)}: {effective} < {expected}")
+        for child in processor.processors or []:
+            walk(child, path, effective)
+
+    for root in server.registry.processors:
+        walk(root, [], "change")
+    assert bad == []
