@@ -8,7 +8,7 @@ import os
 import tempfile
 from typing import Any
 
-from qodalis_server import InMemoryFileStorageProvider, QdServerOptions, create_qd_server
+from qodalis_server import InMemoryFileStorageProvider, QdServerOptions, QdShellOptions, create_qd_server
 from qodalis_server.processors import CliHttpCommandProcessor
 from qodalis_server_abstractions import QdCaller
 
@@ -52,7 +52,7 @@ def full_server(**options: Any) -> Any:
         builder.add_module(AwsModule())
 
     result = create_qd_server(QdServerOptions(
-        data_dir=directory, allow_anonymous_admin=True, enable_shell=True, configure=configure, mcp=True, **options,
+        data_dir=directory, allow_anonymous_admin=True, enable_shell=True, shell=QdShellOptions(allow_anonymous=True), configure=configure, mcp=True, **options,
     ))
     docker = (
         QdDockerBuilder()
