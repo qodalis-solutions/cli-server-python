@@ -36,6 +36,8 @@ MAX_CACHE_MARKS = 4
 MODELS_PAGE_SIZE = 1000
 MODELS_MAX_PAGES = 10
 MODELS_TIMEOUT_S = 15.0
+#: What `encodeURIComponent` leaves as it is.
+URI_COMPONENT_SAFE = "-_.!~*'()"
 MAX_MESSAGE_CHARS = 500
 
 
@@ -480,7 +482,8 @@ async def list_anthropic_models(connection: QdResolvedConnection, client: Option
     http = client or httpx.AsyncClient()
     try:
         for _ in range(MODELS_MAX_PAGES):
-            url = f"{_url_of(connection, '/models')}?limit={MODELS_PAGE_SIZE}{f'&after_id={quote(after, safe="-_.!~*'()")}' if after else ''}"
+            cursor = f"&after_id={quote(after, safe=URI_COMPONENT_SAFE)}" if after else ""
+            url = f"{_url_of(connection, '/models')}?limit={MODELS_PAGE_SIZE}{cursor}"
             try:
                 response = await http.get(url, headers=_headers(key, False), timeout=MODELS_TIMEOUT_S)
             except (httpx.HTTPError, OSError) as error:
