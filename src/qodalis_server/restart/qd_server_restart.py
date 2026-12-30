@@ -43,6 +43,8 @@ DEFAULT_RESTART_EXIT_CODE = 75
 DEFAULT_RESTART_DRAIN_TIMEOUT = 10.0
 #: How long one shutdown hook may take, in seconds.
 _HOOK_TIMEOUT = 10.0
+#: A stopping hook (the assistant's turns leave their conversations ``restarting``) gets as long as Node's shutdown hook.
+_STOPPING_TIMEOUT = 20.0
 _MAX_REASON_LENGTH = 500
 RESTART_NOT_SUPPORTED = "restart not supported: no supervisor detected; set restart.mode"
 
@@ -213,6 +215,9 @@ class QdServerRestart(IQdServerRestart):
         self.started_at = _now_iso()
         self._items: dict[str, QdRestartRequirement] = {}
         self._hooks: list[tuple[str, Callable[[], Any]]] = []
+        self._stopping_hooks: list[tuple[str, Callable[[], Any]]] = []
+        self._stopping_started = False
+        self._watcher: Optional[asyncio.Task[None]] = None
         self._options = QdServerRestartOptions()
         self._services = QdServerRestartServices()
         self._runtime = QdServerRestartRuntime()
@@ -263,6 +268,44 @@ class QdServerRestart(IQdServerRestart):
         """Runs ``fn`` (sync or async) during a restart's graceful shutdown, after the sockets closed, in
         registration order (errors are logged): the job schedulers, plugins' ``dispose``, the host's pools."""
         self._hooks.append((name, fn))
+
+    def on_stopping(self, name: str, fn: Callable[[], Any]) -> None:
+        """Runs ``fn`` (sync or async, at most ``_STOPPING_TIMEOUT`` seconds) as soon as the server is asked to stop (a signal, a restart): before uvicorn
+        waits for the open connections, so a hook can end a long-lived response (an event stream) that would otherwise hold the shutdown.  Once per
+        process; errors are logged."""
+        self._stopping_hooks.append((name, fn))
+
+    def watch_for_stop(self) -> None:
+        """Starts watching the uvicorn server for the request to stop (``create_qd_server``'s lifespan calls it); a server that is not uvicorn is
+        covered by :meth:`begin_stopping` at the lifespan's end."""
+        if self._watcher is None:
+            self._watcher = asyncio.ensure_future(self._watch())
+
+    async def _watch(self) -> None:
+        while not self._stopping_started:
+            server = self._server if self._server is not None else self._runtime.find_server()
+            if server is not None and getattr(server, "should_exit", False):
+                await self.begin_stopping()
+                return
+            await asyncio.sleep(0.05)
+
+    async def stop_watching(self) -> None:
+        watcher, self._watcher = self._watcher, None
+        if watcher is not None and watcher is not asyncio.current_task():
+            if not self._stopping_started:
+                watcher.cancel()  # else the hooks it runs finish first
+            await asyncio.gather(watcher, return_exceptions=True)
+
+    async def begin_stopping(self) -> None:
+        """Runs the stopping hooks (once)."""
+        if self._stopping_started:
+            return
+        self._stopping_started = True
+        for name, fn in list(self._stopping_hooks):
+            try:
+                await asyncio.wait_for(_maybe_await_call(fn), _STOPPING_TIMEOUT)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Stopping step %s failed: %s", name, exc or type(exc).__name__)
 
     # ------------------------------------------------------------------ status and pending list
 
@@ -459,6 +502,7 @@ class QdServerRestart(IQdServerRestart):
     async def shutdown(self, drain: bool = True) -> None:
         """Waits for the in-flight requests (up to the drain timeout), closes every WebSocket with 1012, and runs the
         shutdown hooks."""
+        await self.begin_stopping()
         if drain:
             deadline = time.monotonic() + self._options.drain_timeout
             while self._in_flight > 0 and time.monotonic() < deadline:

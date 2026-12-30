@@ -164,6 +164,8 @@ class QdAiPlugin:
     completion: Any = None
     streams: Any = None
     console_pages: list[Any] = field(default_factory=list)
+    #: Run by the server's lifespan on every shutdown (a plain stop too), after the requests ended.
+    drain: Any = None
 
 
 async def create_plugin(context: Any) -> Any:
@@ -315,7 +317,7 @@ async def create_plugin(context: Any) -> Any:
     spawn(completion.refresh())
     stream_options = context.options.get("stream") or {}
     hub = AiEventHub()
-    streams = AiStreams(store, hub, stream_options.get("commentMs"), stream_options.get("pollMs"))
+    streams = AiStreams(store, hub, stream_options.get("commentMs"), stream_options.get("pollMs"), logger)
     bus = getattr(context, "event_bus", None)
 
     def announce(user_id: str, conversation_id: str) -> None:
@@ -370,28 +372,41 @@ async def create_plugin(context: Any) -> Any:
 
     unsubscribe = bus.subscribe("user:deleted", on_user_deleted, QdEventSubscribeOptions(title="Deletes the conversations of a deleted account", system=True)) if bus is not None and hasattr(bus, "subscribe") else None
 
-    async def shutdown() -> None:
-        # The turns stop their provider calls, the tool calls get the grace and the conversations are left `restarting`; then nothing of the plugin runs
+    stopped = {"stopping": False, "finished": False}
+
+    async def stopping() -> None:
+        """When the server is asked to stop (before it waits for open connections): the turns stop their provider calls, the tool calls get the grace and the
+        conversations are left ``restarting``; then the streams read what was written once more, end and let the server finish."""
+        if stopped["stopping"]:
+            return
+        stopped["stopping"] = True
         if callable(unsubscribe):
             unsubscribe()
         await lease.shutdown()
         if runner is not None:
             await runner.dispose()
-        # The streams end after one last read: a client sees the ``restarting`` the turns wrote
         streams.close_all()
+
+    async def finish() -> None:
+        """Every shutdown, after the requests ended: nothing of the plugin runs afterwards."""
+        await stopping()
+        if stopped["finished"]:
+            return
+        stopped["finished"] = True
         lease.dispose()
         if background:
             await asyncio.wait(list(background), timeout=5)
         await store.close()
 
-    if getattr(context, "restart", None) is not None and hasattr(context.restart, "on_shutdown"):
-        context.restart.on_shutdown("ai", shutdown)
+    restart = getattr(context, "restart", None)
+    if restart is not None and hasattr(restart, "on_stopping"):
+        restart.on_stopping("ai", stopping)
     router = create_ai_router(AiApiDeps(
         store=store, runner=runner, completion=completion, providers=service.providers, settings=ai_settings, connection=lambda: configured(), identity=identity, streams=streams,
         anonymous=lambda: dict(ANONYMOUS_ADMINISTRATOR), audit=audit, announce=announce, now=now, logger=logger))
     page = ai_page(context.options.get("consoleDir", context.options.get("console_dir")))
     built = QdAiPlugin(prefix=AI_PREFIX, router=router, service=service, store=store, attention_providers=[AiAttentionProvider(store)], choices=choices, runner=runner, lease=lease,
-                       completion=completion, streams=streams, console_pages=[page] if page else [])
+                       completion=completion, streams=streams, console_pages=[page] if page else [], drain=finish)
     exposed = context.options.get("expose")
     if isinstance(exposed, dict):
         exposed["plugin"] = built

@@ -1237,7 +1237,10 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
                     logger.warning("A plugin's startup hook failed: %s", exc)
         startup["done"] = True
         config_reloader.start()
+        builder.restart.watch_for_stop()
         yield
+        await builder.restart.stop_watching()
+        await builder.restart.begin_stopping()  # not under uvicorn (or a stop it did not signal): the same hooks, before the rest of the shutdown
         startup["done"] = False
         config_reloader.stop()
         builder.stop_config_recovery()

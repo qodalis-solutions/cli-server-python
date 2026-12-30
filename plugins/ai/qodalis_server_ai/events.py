@@ -23,7 +23,7 @@ AI_CONVERSATION_UPDATED = "ai:conversation-updated"
 
 #: The events the plugin sends to clients.
 AI_CLIENT_EVENTS: list[QdEventDeclaration] = [
-    QdEventDeclaration(AI_CONVERSATION_UPDATED, "A conversation of the assistant was created, renamed, deleted or changed state; sent to its owner only (the publisher narrows the audience to the person)", "AI assistant",
+    QdEventDeclaration(AI_CONVERSATION_UPDATED, "A conversation of the assistant was created, renamed, deleted or changed state; sent to its owner only", "AI assistant",
                        audience="authenticated", sample={"conversationId": "c1"}, schema={"type": "object", "properties": {"conversationId": {"type": "string"}}}),
 ]
 
@@ -74,7 +74,8 @@ def sse_block(event: dict[str, Any]) -> str:
 class AiStreams:
     """The streams that are open, so that a shutdown can end them."""
 
-    def __init__(self, store: AiStore, hub: AiEventHub, comment_ms: Optional[int] = None, poll_ms: Optional[int] = None) -> None:
+    def __init__(self, store: AiStore, hub: AiEventHub, comment_ms: Optional[int] = None, poll_ms: Optional[int] = None, logger: Any = None) -> None:
+        self.logger = logger
         self.store = store
         self.hub = hub
         self.comment_ms = comment_ms if comment_ms is not None else SSE_COMMENT_MS
@@ -117,7 +118,12 @@ class AiStreams:
                     yield ": keep-alive\n\n"
                     last_write = time.monotonic()
                 await self.hub.wait(conversation_id, max(1.0, min(self.poll_ms, self.comment_ms - (time.monotonic() - last_write) * 1000)), leave)
-        except Exception:  # noqa: BLE001 - the store failed: the stream ends, the client reconnects with the last id it saw
+        except Exception as error:  # noqa: BLE001 - the store failed: the stream ends, the client reconnects with the last id it saw
+            if self.logger is not None:
+                try:
+                    self.logger.error(f"ai: the event stream of conversation {conversation_id} ended, the store failed: {type(error).__name__}: {error}")
+                except Exception:  # noqa: BLE001
+                    pass
             return
         finally:
             # A client that went away cancels the generator at its next wait: nothing is left behind
