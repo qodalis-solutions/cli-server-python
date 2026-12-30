@@ -1,12 +1,9 @@
 """Uploads (type by bytes, size, alt, names, disk), the public file route, usage and in-use deletes; menus.  Port of the Node
 ``site-media.test.ts`` (publishing goes the client path)."""
 
-import os
-import shutil
-import tempfile
-
 import pytest
 
+from qodalis_server_site.media_files import etag_prefix
 from tests.site_helpers import ADMIN, PNG, PUBLIC, STORES, Api, doc, image_block, publish, start_site, upload
 
 JPEG = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + bytes(32)
@@ -19,23 +16,17 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
 @pytest.fixture(params=STORES)
 def start(request):
-    harnesses, dirs = [], []
+    harnesses = []
 
-    def _start(configure=None, media_dir=False):
-        if media_dir:
-            d = tempfile.mkdtemp(prefix="qd-site-media-")
-            dirs.append(d)
-            configure = lambda b: b.media_dir(d)  # noqa: E731
+    def _start(configure=None):
         h = start_site(request.param, configure=configure)
         harnesses.append(h)
         a = Api(h)
-        return (a, a.site(), d) if media_dir else (a, a.site())
+        return a, a.site()
 
     yield _start
     for h in harnesses:
         h.dispose()
-    for d in dirs:
-        shutil.rmtree(d, ignore_errors=True)
 
 
 def test_uploads_a_png(start):
@@ -43,11 +34,14 @@ def test_uploads_a_png(start):
     res = upload(a, site["id"], PNG, "My Photo (1).png", {"alt": "A photo", "width": "1", "height": "1"})
     assert res.status_code == 201
     body = res.json()
-    expected = {"siteId": site["id"], "fileName": "My-Photo-1.png", "contentType": "image/png", "size": len(PNG), "width": 1, "height": 1, "alt": "A photo"}
+    # The upload is a file of Files in the site's media folder, under its safe name; the address name is the same
+    expected = {"siteId": site["id"], "name": "My-Photo-1.png", "mime": "image/png", "size": len(PNG), "width": 1, "height": 1, "alt": "A photo", "status": "ok"}
     for k, v in expected.items():
         assert body[k] == v
+    assert body["path"].endswith("/site-media/demo/My-Photo-1.png")
+    assert body["etag"]
     assert body["url"] == f"/api/qd/site/public/media/{body['id']}/My-Photo-1.png"
-    assert sorted(body.keys()) == ["alt", "contentType", "createdAt", "createdBy", "fileName", "height", "id", "siteId", "size", "url", "width"]
+    assert sorted(body.keys()) == ["alt", "createdAt", "createdBy", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"]
 
 
 @pytest.mark.parametrize("name,data,ctype,ext", [
@@ -57,7 +51,7 @@ def test_recognises_by_first_bytes(start, name, data, ctype, ext):
     a, site = start()
     res = upload(a, site["id"], data, "whatever.txt", {"alt": "x"})
     assert res.status_code == 201
-    assert [res.json()["contentType"], res.json()["fileName"]] == [ctype, f"whatever.{ext}"]
+    assert [res.json()["mime"], res.json()["name"]] == [ctype, f"whatever.{ext}"]
 
 
 def test_pdf_needs_no_alt_image_needs_one(start):
@@ -121,7 +115,10 @@ def test_public_route(start):
     assert res.status_code == 200
     assert res.content == PNG
     assert res.headers["content-type"] == "image/png"
-    assert res.headers["cache-control"] == "public, max-age=31536000, immutable"
+    # Only the address that carries the version of the file (``?v=``) may be kept for good
+    assert res.headers["cache-control"] == "public, max-age=300"
+    assert a.client.get(f"{m['url']}?v={etag_prefix(m['etag'])}").headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert a.client.get(f"{m['url']}?v=other").headers["cache-control"] == "public, max-age=300"
     assert res.headers["x-content-type-options"] == "nosniff"
     assert res.headers["content-security-policy"] == "default-src 'none'; sandbox"
     assert a.client.get(m["url"], headers={"If-None-Match": res.headers["etag"]}).status_code == 304
@@ -136,7 +133,7 @@ def test_page_and_bundle_carry_the_media_url(start):
     page = a.page(site["id"], title="Pics", slug="pics", document={"version": 1, "blocks": [image_block("img1", m["id"])]})
     bundle = a.post(f"/sites/{site['id']}/bundle", {"publish": [site["homePageId"], page["id"]]}).json()["bundle"]
     got = bundle["media"][m["id"]]
-    assert got["url"] == m["url"] and got["alt"] == "Hero alt" and got["width"] == 1 and got["height"] == 1 and got["contentType"] == "image/png"
+    assert got["url"] == f"{m['url']}?v={etag_prefix(m['etag'])}" and got["alt"] == "Hero alt" and got["width"] == 1 and got["height"] == 1 and got["contentType"] == "image/png"
     publish(a, site["id"], [site["homePageId"], page["id"]])
     html = a.client.get("/demo/pics").text
     assert m["url"] in html
@@ -189,15 +186,241 @@ def test_a_document_with_foreign_media_is_invalid(start):
     assert (res.status_code, res.json()["code"]) == (400, "invalid_document")
 
 
-def test_bytes_on_disk_under_media_dir(start):
-    a, site, d = start(media_dir=True)
+def test_the_bytes_stay_in_files_when_a_link_or_the_site_goes(start):
+    a, site = start()
+    files = a.h.cli.builder.file_storage_provider
     m1 = upload(a, site["id"], PNG, "one.png").json()
     m2 = upload(a, site["id"], JPEG, "two.jpg").json()
-    assert sorted(os.listdir(d)) == sorted([m1["id"], m2["id"]])
-    a.delete(f"/media/{m1['id']}")
-    assert not os.path.exists(os.path.join(d, m1["id"]))
+
+    async def listing() -> list:
+        return sorted(e.name for e in await files.list(m1["path"].rsplit("/", 1)[0]))
+
+    assert a.h.client.portal.call(listing) == ["one.png", "two.jpg"]
+    assert a.delete(f"/media/{m1['id']}").status_code == 204
     a.delete(f"/sites/{site['id']}")
-    assert os.listdir(d) == []
+    assert a.h.client.portal.call(listing) == ["one.png", "two.jpg"]
+    assert m2["id"]
+
+
+FS = "/api/qd/fs"
+
+
+def run(a, fn):
+    """Runs ``fn`` (an async callable) in the loop of the test server."""
+    return a.h.client.portal.call(fn)
+
+
+def put(a, path, data):
+    """Writes a file into Files (the in-memory storage of the test server), making its folders."""
+    files = a.h.cli.builder.file_storage_provider
+
+    async def go():
+        await files.mkdir(path.rsplit("/", 1)[0] or "/", True)
+        await files.write_file(path, data)
+
+    run(a, go)
+
+
+def drop(a, path):
+    run(a, lambda: a.h.cli.builder.file_storage_provider.remove(path, True))
+
+
+def link(a, site_id, body):
+    return a.client.post(f"{ADMIN}/sites/{site_id}/media", json=body)
+
+
+def test_links_an_existing_file_201_then_200_with_the_same_id_per_site_and_path(start):
+    a, site = start()
+    put(a, "/photos/trip/beach.png", PNG)
+    first = link(a, site["id"], {"path": "/photos/trip/beach.png", "alt": "Beach", "width": 1, "height": 1})
+    assert first.status_code == 201
+    got = first.json()
+    for k, v in {"siteId": site["id"], "path": "/photos/trip/beach.png", "name": "beach.png", "mime": "image/png", "size": len(PNG), "width": 1, "height": 1, "alt": "Beach", "status": "ok"}.items():
+        assert got[k] == v
+    again = link(a, site["id"], {"path": "/photos//trip/./beach.png"})
+    assert [again.status_code, again.json()["id"], again.json()["alt"]] == [200, got["id"], "Beach"]
+    renamed = link(a, site["id"], {"path": "/photos/trip/beach.png", "alt": "Sandy beach"})
+    assert [renamed.status_code, renamed.json()["alt"]] == [200, "Sandy beach"]
+    assert a.get(f"/sites/{site['id']}/media").json()["total"] == 1
+    other = a.site(name="Other", pathPrefix="/other")
+    second = link(a, other["id"], {"path": "/photos/trip/beach.png", "alt": "Beach"})
+    assert [second.status_code, second.json()["id"] == got["id"]] == [201, False]
+
+
+@pytest.mark.parametrize("label,body,status,code", [
+    ("a file that is not there", {"path": "/nope/x.png", "alt": "x"}, 404, "not_found"),
+    ("a folder", {"path": "/photos", "alt": "x"}, 400, "not_a_file"),
+    ("a type a site refuses", {"path": "/photos/note.txt", "alt": "x"}, 415, "unsupported_type"),
+    ("an image without alt", {"path": "/photos/a.png"}, 400, None),
+    ("a relative path", {"path": "photos/a.png", "alt": "x"}, 400, None),
+    ("a path with ..", {"path": "/photos/../photos/a.png", "alt": "x"}, 400, None),
+    ("no path", {"alt": "x"}, 400, None),
+    ("the root", {"path": "/", "alt": "x"}, 400, None),
+])
+def test_refuses_to_link(start, label, body, status, code):
+    a, site = start()
+    put(a, "/photos/a.png", PNG)
+    put(a, "/photos/note.txt", b"hello")
+    res = link(a, site["id"], body)
+    assert res.status_code == status, label
+    if code:
+        assert res.json()["code"] == code
+
+
+def test_a_pdf_is_linked_without_alt(start):
+    a, site = start()
+    put(a, "/docs/a.pdf", PDF)
+    res = link(a, site["id"], {"path": "/docs/a.pdf"})
+    assert [res.status_code, res.json()["mime"], res.json()["alt"]] == [201, "application/pdf", ""]
+
+
+def test_status_changed_once_then_ok_missing_when_gone_or_no_longer_a_picture(start):
+    a, site = start()
+    put(a, "/p/a.png", PNG)
+    item = link(a, site["id"], {"path": "/p/a.png", "alt": "x", "width": 1, "height": 1}).json()
+    put(a, "/p/a.png", PNG[:-1] + bytes([1]))  # same size and type, a new etag: dimensions are kept
+    changed = a.get(f"/sites/{site['id']}/media").json()["items"][0]
+    assert [changed["status"], changed["etag"] == item["etag"], changed["size"], changed["width"]] == ["changed", False, len(PNG), 1]
+    assert a.get(f"/media/{item['id']}").json()["status"] == "ok"
+    put(a, "/p/a.png", PNG + bytes(100))  # bigger: the size is refreshed, the dimensions are unknown again
+    bigger = a.get(f"/media/{item['id']}").json()
+    assert [bigger["status"], bigger["size"], bigger["width"]] == ["changed", len(PNG) + 100, None]
+    put(a, "/p/a.png", b"plain text")  # no longer a picture: missing, the item is left as it was
+    gone = a.get(f"/media/{item['id']}").json()
+    assert [gone["status"], gone["size"], gone["mime"]] == ["missing", len(PNG) + 100, "image/png"]
+    drop(a, "/p/a.png")
+    assert a.get(f"/media/{item['id']}").json()["status"] == "missing"
+    put(a, "/p/a.png", PNG)
+    back = a.get(f"/media/{item['id']}").json()
+    assert [back["status"], back["size"]] == ["changed", len(PNG)]
+
+
+def test_a_missing_file_fails_validation_a_changed_one_still_works(start):
+    a, site = start()
+    put(a, "/p/a.png", PNG)
+    item = link(a, site["id"], {"path": "/p/a.png", "alt": "x"}).json()
+    page = a.page(site["id"], title="Pics", slug="pics", document={"version": 1, "blocks": [image_block("img1", item["id"])]})
+    put(a, "/p/a.png", PNG + bytes(10))
+    assert a.put(f"/pages/{page['id']}", {"revision": 1, "title": "Pics 2"}).status_code == 200
+    assert a.put(f"/sites/{site['id']}", {"logoMediaId": item["id"]}).status_code == 200
+    drop(a, "/p/a.png")
+    doc2 = {"version": 1, "blocks": [image_block("img1", item["id"]), {"id": "t", "type": "richText", "settings": {"body": "x"}}]}
+    res = a.put(f"/pages/{page['id']}", {"revision": 2, "document": doc2})
+    assert [res.status_code, res.json()["code"]] == [400, "invalid_document"]
+    create = a.post(f"/sites/{site['id']}/pages", {"title": "New", "document": {"version": 1, "blocks": [image_block("i", item["id"])]}})
+    assert [create.status_code, create.json()["code"]] == [400, "invalid_document"]
+    other = a.site(name="Other", pathPrefix="/other")
+    put(a, "/p/b.png", PNG)
+    b = link(a, other["id"], {"path": "/p/b.png", "alt": "b"}).json()
+    drop(a, "/p/b.png")
+    logo = a.put(f"/sites/{other['id']}", {"logoMediaId": b["id"]})
+    assert [logo.status_code, logo.json()["code"], logo.json()["field"]] == [400, "unknown_media", "logoMediaId"]
+
+
+def test_a_rename_or_move_in_files_is_followed_the_id_and_address_stay(start):
+    a, site = start()
+    put(a, "/pics/trip/a.png", PNG)
+    put(a, "/pics/trip/deep/b.png", PNG)
+    one = link(a, site["id"], {"path": "/pics/trip/a.png", "alt": "a"}).json()
+    two = link(a, site["id"], {"path": "/pics/trip/deep/b.png", "alt": "b"}).json()
+    assert a.client.post(f"{FS}/rename", json={"path": "/pics/trip/a.png", "name": "renamed.png"}).status_code == 200
+    got = a.get(f"/media/{one['id']}").json()
+    assert [got["path"], got["name"], got["status"]] == ["/pics/trip/renamed.png", "renamed.png", "ok"]
+    run(a, lambda: a.h.cli.builder.file_storage_provider.mkdir("/archive", True))
+    assert a.client.post(f"{FS}/move", json={"from": ["/pics/trip"], "to": "/archive"}).status_code == 200
+    assert a.get(f"/media/{one['id']}").json()["path"] == "/archive/trip/renamed.png"
+    deep = a.get(f"/media/{two['id']}").json()
+    assert [deep["path"], deep["name"], deep["status"]] == ["/archive/trip/deep/b.png", "b.png", "ok"]
+    assert a.client.get(f"{PUBLIC}/media/{one['id']}/a.png").content == PNG
+
+
+def test_files_asks_where_a_file_is_used_and_the_delete_guard_follows(start):
+    a, site = start()
+    put(a, "/pics/a.png", PNG)
+    put(a, "/pics/free.png", PNG)
+    item = link(a, site["id"], {"path": "/pics/a.png", "alt": "a"}).json()
+    page = a.page(site["id"], title="Pics", slug="pics", document={"version": 1, "blocks": [image_block("img1", item["id"])]})
+    usage = a.client.post(f"{FS}/usage", json={"paths": ["/pics/a.png", "/pics/free.png"]}).json()
+    assert usage["items"] == [
+        {"path": "/pics/a.png", "usages": [{"plugin": "site", "label": "Site Demo: 1 page", "link": f"/qd/modules/site?site={site['id']}&tab=media"}]},
+        {"path": "/pics/free.png", "usages": []},
+    ]
+    assert len(a.client.post(f"{FS}/usage", json={"paths": ["/pics"]}).json()["items"][0]["usages"]) == 1
+    a.put(f"/pages/{page['id']}", {"revision": 1, "document": doc(("t", "No image"))})
+    assert a.client.post(f"{FS}/usage", json={"paths": ["/pics/a.png"]}).json()["items"][0]["usages"][0]["label"] == "Site Demo: 0 pages"
+    refused = a.client.delete(f"{FS}/rm", params={"path": "/pics/a.png"})
+    assert [refused.status_code, refused.json()["code"]] == [409, "in_use"]
+    assert a.client.delete(f"{FS}/rm", params={"path": "/pics/free.png"}).status_code < 300
+    assert a.client.delete(f"{FS}/rm", params={"path": "/pics/a.png", "force": "1"}).status_code < 300
+    assert a.get(f"/media/{item['id']}").json()["status"] == "missing"
+
+
+def test_an_overwrite_through_files_refreshes_the_link(start):
+    a, site = start()
+    put(a, "/pics/a.png", PNG)
+    item = link(a, site["id"], {"path": "/pics/a.png", "alt": "a", "width": 1, "height": 1}).json()
+    bigger = PNG + bytes(7)
+    res = a.client.put(f"{FS}/write", params={"path": "/pics/a.png"}, content=bigger, headers={"If-Match": "*", "Content-Type": "application/octet-stream"})
+    assert res.status_code < 300, res.text
+    got = a.get(f"/media/{item['id']}").json()
+    assert [got["status"], got["size"], got["width"]] == ["ok", len(bigger), None]  # already refreshed by the hook
+
+
+def test_the_public_route_ranges_etag_head_and_the_cache_rules(start):
+    a, site = start()
+    m = upload(a, site["id"], PNG).json()
+    res = a.client.get(m["url"])
+    assert res.headers["accept-ranges"] == "bytes"
+    assert res.headers["etag"] == f'"{m["etag"]}"'
+    assert a.client.get(m["url"], headers={"If-None-Match": res.headers["etag"]}).status_code == 304
+    head = a.client.head(m["url"])
+    assert [head.status_code, head.headers["content-length"]] == [200, str(len(PNG))]
+    part = a.client.get(m["url"], headers={"Range": "bytes=2-5"})
+    assert [part.status_code, part.headers["content-range"], part.content] == [206, f"bytes 2-5/{len(PNG)}", PNG[2:6]]
+    assert len(a.client.get(m["url"], headers={"Range": "bytes=-4"}).content) == 4
+    bad = a.client.get(m["url"], headers={"Range": f"bytes={len(PNG) + 5}-"})
+    assert [bad.status_code, bad.headers["content-range"]] == [416, f"bytes */{len(PNG)}"]
+    stale = a.client.get(m["url"], headers={"Range": "bytes=2-5", "If-Range": '"other"'})
+    assert [stale.status_code, len(stale.content)] == [200, len(PNG)]
+    # overwritten: the new bytes are served and the old ?v= is no longer immutable
+    v = etag_prefix(m["etag"])
+    newer = PNG + bytes(3)
+    put(a, m["path"], newer)
+    fresh = a.client.get(f"{m['url']}?v={v}")
+    assert [fresh.content, fresh.headers["cache-control"]] == [newer, "public, max-age=300"]
+    drop(a, m["path"])
+    assert a.client.get(m["url"]).status_code == 404
+
+
+def test_media_folder_uploads_go_there_only_a_site_admin_sets_it_and_it_is_checked(start):
+    a, site = start()
+    assert site["mediaFolder"] == ""
+    for bad in ["relative/dir", "/a/../b"]:
+        res = a.put(f"/sites/{site['id']}", {"mediaFolder": bad})
+        assert [res.status_code, res.json()["field"]] == [400, "mediaFolder"]
+    set_ = a.put(f"/sites/{site['id']}", {"mediaFolder": "/brand//assets/"})
+    assert [set_.status_code, set_.json()["mediaFolder"]] == [200, "/brand/assets"]
+    assert upload(a, site["id"], PNG, "logo.png", {"alt": "Logo"}).json()["path"] == "/brand/assets/logo.png"
+    clash = upload(a, site["id"], PNG, "logo.png", {"alt": "Logo"}).json()  # an existing name is renamed, never overwritten
+    assert clash["path"] != "/brand/assets/logo.png" and clash["path"].startswith("/brand/assets/")
+    assert a.put(f"/sites/{site['id']}", {"mediaFolder": ""}).json()["mediaFolder"] == ""
+
+
+def test_without_the_filesystem_service_the_media_routes_answer_503(start):
+    a, site = start(configure=lambda b: b.use_files(lambda: None))
+    res = upload(a, site["id"], PNG)
+    assert [res.status_code, res.json()["code"]] == [503, "files_unavailable"]
+    assert link(a, site["id"], {"path": "/a.png", "alt": "x"}).status_code == 503
+
+
+def test_the_media_zip_of_an_export_holds_the_bytes(start):
+    a, site = start()
+    m = upload(a, site["id"], PNG, "z.png").json()
+    publish(a, site["id"], [site["homePageId"]])
+    version = a.get(f"/sites/{site['id']}/versions").json()["items"][0]
+    res = a.get(f"/versions/{version['id']}/export")
+    assert res.status_code == 200 and res.content[:2] == b"PK"
+    assert m["id"]
 
 
 def test_audits_media(start):

@@ -10,9 +10,9 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server import InMemoryFileStorageProvider, QdServerOptions, create_qd_server
+from qodalis_server.filesystem.file_service import FileService
 from qodalis_server_site.commands import CliSiteCommandProcessor
-from qodalis_server_site.media_files import MemoryMediaFiles
 from qodalis_server_site.memory_store import MemorySiteStore
 from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
@@ -49,7 +49,8 @@ class Env:
 
 @pytest.fixture
 def env(tmp_path: Any) -> Iterator[Env]:
-    service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=MemoryMediaFiles()))
+    files = FileService(InMemoryFileStorageProvider())  # the media of a site are files of Files
+    service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=lambda: files))
     cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_processor(CliSiteCommandProcessor(service))))
     with TestClient(cli.app) as client:
         yield Env(client, cli, service)
@@ -128,10 +129,10 @@ def test_redirects_forms_media_and_export(env: Env):
     assert "No submissions" in env.plain(f"site forms submissions {form['id']} --status spam")
 
     media = env.call(env.service.upload_media, sid, {"buffer": PNG, "originalname": "pic.png"}, {"alt": "a pixel"}, SYSTEM_CALLER)
-    assert "pic.png" in env.plain(f"site media list {sid}")
-    assert "No uploads" in env.plain(f"site media list {sid} --q nothing")
-    assert "Deleted 1 upload(s)." in env.plain(f"site media rm {media['id']}")
-    assert "name the uploads" in env.plain("site media rm")
+    assert "pic.png" in env.plain(f"site media list {sid}") and "ok" in env.plain(f"site media list {sid}")
+    assert "No linked files" in env.plain(f"site media list {sid} --q nothing")
+    assert "Unlinked 1 file(s)." in env.plain(f"site media rm {media['id']}")
+    assert "name the links" in env.plain("site media rm")
 
     assert "has no live version" in env.plain(f"site export {sid}")
     assert env.run(f"site export {sid}").exit_code == 1
@@ -187,7 +188,7 @@ def test_parts_list_paged_kind_q_json_show_with_the_usage_and_rm_a_part_in_use_i
 
 
 def test_commands_follow_the_permissions_of_the_signed_in_user(tmp_path: Any):
-    service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=MemoryMediaFiles()))
+    service = SiteService(SiteServiceOptions(store=MemorySiteStore()))
     cli = create_qd_server(QdServerOptions(data_dir=str(tmp_path), configure=lambda b: b.add_processor(CliSiteCommandProcessor(service))))
     protect(cli)
     with TestClient(cli.app) as client:

@@ -104,7 +104,7 @@ def _site_values(s: Record) -> list[tuple[str, Any]]:
         ("Title", s["title"]), ("Description", s["description"]), ("LogoMediaId", s["logoMediaId"]), ("FaviconMediaId", s["faviconMediaId"]),
         ("HeaderMenuId", s["headerMenuId"]), ("FooterMenuId", s["footerMenuId"]), ("FooterText", s["footerText"]),
         ("Indexable", 1 if s["indexable"] else 0), ("Theme", _dump(s["theme"])), ("HomePageId", s["homePageId"]),
-        ("DataCollections", _dump(s["dataCollections"])), ("Header", s["header"]), ("Footer", s["footer"]), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
+        ("DataCollections", _dump(s["dataCollections"])), ("Header", s["header"]), ("Footer", s["footer"]), ("MediaFolder", s.get("mediaFolder") or None), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
     ]
 
 
@@ -114,7 +114,7 @@ def _site_from(r: Record) -> Record:
         "language": str(r["Language"]), "title": str(r["Title"]), "description": str(r["Description"]), "logoMediaId": _s(r["LogoMediaId"]),
         "faviconMediaId": _s(r["FaviconMediaId"]), "headerMenuId": _s(r["HeaderMenuId"]), "footerMenuId": _s(r["FooterMenuId"]),
         "footerText": str(r["FooterText"] or ""), "indexable": _flag(r["Indexable"]), "theme": _json(r["Theme"], {}), "homePageId": str(r["HomePageId"]),
-        "dataCollections": _json(r.get("DataCollections"), []), "header": _s(r.get("Header")), "footer": _s(r.get("Footer")), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
+        "dataCollections": _json(r.get("DataCollections"), []), "header": _s(r.get("Header")), "footer": _s(r.get("Footer")), "mediaFolder": str(r.get("MediaFolder") or ""), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
         "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
@@ -186,14 +186,15 @@ def _submission_from(r: Record) -> Record:
 
 def _media_values(m: Record) -> list[tuple[str, Any]]:
     return [
-        ("SiteId", m["siteId"]), ("FileName", m["fileName"]), ("ContentType", m["contentType"]), ("Size", m["size"]), ("Width", m["width"]),
+        ("SiteId", m["siteId"]), ("Path", m["path"]), ("FileName", m["fileName"]), ("ContentType", m["contentType"]), ("Etag", m["etag"]), ("Size", m["size"]), ("Width", m["width"]),
         ("Height", m["height"]), ("Alt", m["alt"]), ("CreatedAt", m["createdAt"]), ("CreatedBy", m["createdBy"]),
     ]
 
 
 def _media_from(r: Record) -> Record:
     return {
-        "id": str(r["Id"]), "siteId": str(r["SiteId"]), "fileName": str(r["FileName"]), "contentType": str(r["ContentType"]), "size": _n(r["Size"]),
+        "id": str(r["Id"]), "siteId": str(r["SiteId"]), "path": str(r["Path"]), "fileName": str(r["FileName"]), "contentType": str(r["ContentType"]),
+        "etag": str(r["Etag"] or ""), "size": _n(r["Size"]),
         "width": _n_or_none(r["Width"]), "height": _n_or_none(r["Height"]), "alt": str(r["Alt"] or ""), "createdAt": to_iso(r["CreatedAt"]) or "",
         "createdBy": _s(r["CreatedBy"]),
     }
@@ -204,6 +205,8 @@ def _version_from(r: Record) -> Record:
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "number": _n(r["Number"]), "createdAt": to_iso(r["CreatedAt"]) or "", "createdBy": _s(r["CreatedBy"]),
         "engineVersion": str(r["EngineVersion"]), "routes": _json(r["Routes"], []), "fileCount": _n(r["FileCount"]), "note": str(r["Note"] or ""),
         "warnings": _json(r.get("Warnings"), []),
+        # A version made before step 5 has none: the key is left out, nothing is invented
+        **({"siteRevision": _n(r["SiteRevision"])} if r.get("SiteRevision") is not None else {}),
     }
 
 
@@ -704,6 +707,39 @@ class SqlSiteStore(SiteStore):
     async def delete_media(self, media_id: str) -> None:
         await self._tx(lambda c: self._remove(c, "SiteMedia", [("Id", media_id)]))
 
+    async def get_media_by_path(self, site_id: str, path: str) -> Optional[Record]:
+        return await self._one("SiteMedia", [("SiteId", site_id), ("Path", path)], _media_from)
+
+    async def media_at_paths(self, paths: list[str]) -> list[Record]:
+        out: list[Record] = []
+        for i in range(0, len(paths), 100):
+            part = paths[i:i + 100]
+
+            async def run(c: _Ctx, part: list[str] = part) -> list[Record]:
+                rows = await c.db.query(f"SELECT * FROM {c.t('SiteMedia')} WHERE {c.q('Path')} IN ({_marks(len(part))})", part)
+                # The database may compare without case: only an exact path is a link to that file
+                return [_media_from(r) for r in rows if str(r["Path"]) in part]
+
+            out.extend(await self._session(run))
+        return out
+
+    async def media_under(self, folder: str) -> list[Record]:
+        prefix = folder if folder.endswith("/") else folder + "/"
+
+        async def run(c: _Ctx) -> list[Record]:
+            rows = await c.db.query(
+                f"SELECT * FROM {c.t('SiteMedia')} WHERE {c.q('Path')} = ? OR {c.q('Path')} LIKE ? ESCAPE '!'", [folder, _like_escape(prefix) + "%"])
+            # LIKE may ignore case: the exact, case-sensitive subtree is decided here
+            return [_media_from(r) for r in rows if str(r["Path"]) == folder or str(r["Path"]).startswith(prefix)]
+
+        return await self._session(run)
+
+    async def patch_media(self, media_id: str, patch: Record) -> None:
+        columns = {"path": "Path", "fileName": "FileName", "contentType": "ContentType", "etag": "Etag", "size": "Size", "width": "Width", "height": "Height"}
+        values = [(columns[k], v) for k, v in patch.items() if k in columns]
+        if values:
+            await self._tx(lambda c: self._update(c, "SiteMedia", values, [("Id", media_id)]))
+
     # -- versions ---------------------------------------------------------------------------------------------------
 
     async def get_version(self, version_id: str) -> Optional[Record]:
@@ -742,7 +778,7 @@ class SqlSiteStore(SiteStore):
             await self._insert(c, "SiteVersions", [
                 ("Id", v["id"]), ("SiteId", v["siteId"]), ("Number", v["number"]), ("CreatedAt", v["createdAt"]), ("CreatedBy", v["createdBy"]),
                 ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
-                ("Warnings", _dump(v.get("warnings") or []))])
+                ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision"))])
             files = commit["files"]
             for i in range(0, len(files), _ROWS_PER_INSERT):
                 part = files[i:i + _ROWS_PER_INSERT]

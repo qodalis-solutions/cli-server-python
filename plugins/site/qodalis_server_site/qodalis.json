@@ -19,17 +19,6 @@
         }
       },
       {
-        "key": "mediaDir",
-        "label": "Uploads directory",
-        "description": "Where uploaded files are kept; empty: <dataDir>/site/media",
-        "type": "string",
-        "default": "",
-        "validation": {
-          "max": 500
-        },
-        "requiresRestart": true
-      },
-      {
         "key": "maxUploadMb",
         "label": "Largest upload",
         "description": "The largest file a site accepts as an upload",

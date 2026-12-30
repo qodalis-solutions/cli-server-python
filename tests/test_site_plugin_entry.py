@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server_filesystem.providers.os_provider import OsFileStorageProvider, OsProviderOptions
 from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
 from qodalis_server_databases import plugin as databases_entry
 from qodalis_server_jobs import plugin as jobs_entry
@@ -31,7 +32,15 @@ V1 = "/api/v1/qd"
 
 
 def server(data_dir: Any, configure: Any) -> Any:
-    return create_qd_server(QdServerOptions(data_dir=str(data_dir), allow_anonymous_admin=True, configure=configure))
+    """The media of a site are files of Files: the server keeps its files in ``<data>/files`` (an OS storage, so they survive a restart)."""
+    files = os.path.join(str(data_dir), "files")
+    os.makedirs(files, exist_ok=True)
+
+    def with_files(b: Any) -> None:
+        b.set_file_storage_provider(OsFileStorageProvider(OsProviderOptions(allowed_paths=[os.path.realpath(files)])))
+        configure(b)
+
+    return create_qd_server(QdServerOptions(data_dir=str(data_dir), allow_anonymous_admin=True, configure=with_files))
 
 
 def start_full(data_dir: Any, site_options: dict | None = None) -> Any:
@@ -71,7 +80,7 @@ def test_loads_after_databases_and_jobs_sqlite_tables_the_purge_job_the_shared_s
         assert client.get(f"{V1}/site/info").json()["render"] == "client"
 
 
-def test_keeps_sites_pages_uploads_and_published_versions_across_a_restart_uploads_are_files_under_the_data_folder(tmp_path):
+def test_keeps_sites_pages_uploads_and_published_versions_across_a_restart_uploads_are_files_of_files(tmp_path):
     data = tmp_path / "data"
     first = start_full(data)
     with TestClient(first.app) as client:
@@ -84,7 +93,9 @@ def test_keeps_sites_pages_uploads_and_published_versions_across_a_restart_uploa
             "stamp": bundle["stamp"], "publish": [site["homePageId"]], "files": built["files"], "routes": built["routes"],
         })
         assert version.status_code == 201
-        assert media_files(data, "site", "media") == [image.json()["id"]]
+        # The bytes are a file of Files, in the site's media folder (the first writable root + /site-media/<site>)
+        assert image.json()["path"].endswith("/site-media/persistent/pic.png")
+        assert media_files(data, "files", "site-media", "persistent") == ["pic.png"]
     second = start_full(data)
     with TestClient(second.app) as client:
         listing = client.get(f"{V1}/site/sites").json()
@@ -93,15 +104,15 @@ def test_keeps_sites_pages_uploads_and_published_versions_across_a_restart_uploa
         assert client.get(image.json()["url"]).content == PNG
 
 
-def test_the_settings_drive_it_media_dir_max_upload_mb_and_cache_seconds(tmp_path):
+def test_the_settings_drive_it_max_upload_mb_and_cache_seconds(tmp_path):
     data = tmp_path / "data"
-    result = start_full(data, {"database": "main", "mediaDir": "uploads", "maxUploadMb": 1, "cacheSeconds": 7})
+    result = start_full(data, {"database": "main", "maxUploadMb": 1, "cacheSeconds": 7})
     with TestClient(result.app) as client:
         site = client.post(f"{V1}/site/sites", json={"name": "S", "pathPrefix": "/s"}).json()
         big = PNG + bytes(1024 * 1024)
         assert client.post(f"{V1}/site/sites/{site['id']}/media", data={"alt": "x"}, files={"file": ("big.png", big, "application/octet-stream")}).status_code == 413
         ok = client.post(f"{V1}/site/sites/{site['id']}/media", data={"alt": "x"}, files={"file": ("ok.png", PNG, "application/octet-stream")})
-        assert media_files(data, "uploads") == [ok.json()["id"]]
+        assert media_files(data, "files", "site-media", "s") == ["ok.png"]
         bundle = client.post(f"{V1}/site/sites/{site['id']}/bundle", json={"publish": [site["homePageId"]]}).json()
         built = fake_build_site(bundle["bundle"])
         assert client.post(f"{V1}/site/sites/{site['id']}/versions", json={
@@ -159,9 +170,9 @@ def test_the_package_metadata_follows_its_entry_the_entry_is_load_order_60():
     assert project["project"]["name"] == "qodalis-server-plugin-site"
     assert project["project"]["entry-points"]["qodalis_server.plugins"] == {"site": "qodalis_server_site.plugin:create_plugin"}
     assert site_entry.plugin.id == "site" and site_entry.plugin.package == "qodalis-server-plugin-site"
-    assert site_entry.plugin.optional == {"databases": "*", "jobs": "*"}
+    assert site_entry.plugin.optional == {"databases": "*", "jobs": "*", "filesystem": "*"}
     assert site_entry.order == 60
-    assert [s.key for s in site_entry.settings()] == ["database", "mediaDir", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions"]
+    assert [s.key for s in site_entry.settings()] == ["database", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions"]
     # the installed package metadata registers the entry point
     registered = [e for e in entry_points(group="qodalis_server.plugins") if e.name == "site"]
     assert [e.value for e in registered] == ["qodalis_server_site.plugin:create_plugin"]

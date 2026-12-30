@@ -404,11 +404,18 @@ def create_site_router(service: SiteService) -> APIRouter:
     async def list_media(site_id: str, request: Request) -> Any:
         return ok(await service.list_media(site_id, q(request)))
 
+    # Link a file of Files (``application/json``: ``{path, alt?, width?, height?}``) or upload one into the site's media folder (``multipart/form-data``)
     @router.post("/sites/{site_id}/media")
     @guarded
     async def upload_media(site_id: str, request: Request) -> Any:
         caller = caller_of(request)
-        service.require(caller, SitePermissions.EDIT)  # first: a caller without site:edit gets 403 and the body is never read
+        multipart = "multipart/form-data" in request.headers.get("content-type", "").lower()
+        # The permissions first: a caller without them gets 403 and a multipart body is never read
+        service.require(caller, SitePermissions.EDIT)
+        if not multipart:
+            service.require(caller, "files:read")
+            item, created = await service.link_media(site_id, await json_body(request), caller)
+            return ok(item, 201 if created else 200)
         file, fields = await _read_upload(request, service)
         return ok(await service.upload_media(site_id, file, fields, caller), 201)
 

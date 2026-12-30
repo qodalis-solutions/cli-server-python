@@ -6,7 +6,11 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+
+from qodalis_server.filesystem.http_helpers import etag_matches, parse_range
+
+from .media_files import etag_prefix
 
 from .http import client_ip, form_body, guarded
 from .model import LIMITS, SiteError
@@ -25,20 +29,35 @@ def create_public_router(service: SiteService) -> APIRouter:
     @router.api_route("/media/{media_id}/{file_name}", methods=["GET", "HEAD"])
     @guarded
     async def media(media_id: str, file_name: str, request: Request) -> Any:  # noqa: ARG001
-        found = await service.media_file(media_id)
+        found = await service.open_media(media_id)
         if not found:
             return JSONResponse({"error": "not found", "code": "not_found"}, status_code=404)
-        record, data = found["media"], found["bytes"]
-        etag = f'"{record["id"]}"'
+        record = found["media"]
+        quoted = f'"{record["etag"]}"'
+        # ``?v=`` names the version of the file the address was built for: only then may it be cached for good
+        current = request.query_params.get("v") == etag_prefix(record["etag"]) and bool(record["etag"])
         headers = {
-            "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox", "ETag": etag,
+            "Content-Type": record["contentType"], "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=31536000, immutable" if current else "public, max-age=300",
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "ETag": quoted,
         }
-        if request.headers.get("if-none-match") == etag:
+        if etag_matches(request.headers.get("if-none-match"), record["etag"]):
             return Response(status_code=304, headers=headers)
-        headers["Content-Type"] = record["contentType"]
-        headers["Content-Length"] = str(len(data))
-        return Response(content=b"" if request.method == "HEAD" else data, status_code=200, headers=headers)
+        size = record["size"]
+        # If-Range: the range applies only while the file is the one the caller has
+        if_range = request.headers.get("if-range")
+        range_header = None if if_range is not None and if_range != quoted else request.headers.get("range")
+        parsed = parse_range(range_header, size)
+        if parsed.kind == "unsatisfiable":
+            return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+        start, end = (parsed.start, parsed.end) if parsed.kind == "range" else (0, size - 1)
+        if parsed.kind == "range":
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        headers["Content-Length"] = str(0 if size == 0 else end - start + 1)
+        status = 206 if parsed.kind == "range" else 200
+        if request.method == "HEAD" or size == 0:
+            return Response(status_code=status, headers=headers)
+        return StreamingResponse(found["read"](start, end), status_code=status, headers=headers)
 
     @router.post("/forms/{form_id}")
     @guarded

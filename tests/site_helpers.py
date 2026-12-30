@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional
 from starlette.testclient import TestClient
 
 from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server import InMemoryFileStorageProvider
 from qodalis_server_databases import QdDatabasesBuilder, QdMigrationDatabaseOptions, sqlite_connection
 from qodalis_server_site import QdSiteBuilder
 
@@ -120,9 +121,12 @@ class Harness:
 
 
 def start_site(kind: str = "memory", *, server: Optional[dict] = None, configure: Optional[Callable[[QdSiteBuilder], None]] = None,
-               base_url: str = "http://testserver") -> Harness:
-    """A server with the site plugin on the store of ``kind``, a controllable clock, a recording audit and notifications."""
+               base_url: str = "http://testserver", files: Any = True) -> Harness:
+    """A server with the site plugin on the store of ``kind``, a controllable clock, a recording audit and notifications.  The media of a
+    site are files of Files: the server gets an in-memory file storage (``files``: a provider of your own, or ``False`` for none)."""
     cli = create_qd_server(QdServerOptions(**(server or {})))
+    if files:
+        cli.builder.set_file_storage_provider(InMemoryFileStorageProvider() if files is True else files)
     clock = Clock()
     audit: list = []
     notes = Notes()

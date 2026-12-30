@@ -5,7 +5,6 @@ import asyncio
 
 import pytest
 
-from qodalis_server_site.media_files import MemoryMediaFiles
 from qodalis_server_site.memory_store import MemorySiteStore
 from qodalis_server_site.model import SiteError
 from qodalis_server_site.service import SYSTEM_CALLER, SiteService, SiteServiceOptions, change_of, item_address, single_statement
@@ -39,7 +38,7 @@ def make(services=None):
     async def publish_event(kind, data):
         events.append((kind, data))
 
-    service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=MemoryMediaFiles(), services=services, publish_event=publish_event))
+    service = SiteService(SiteServiceOptions(store=MemorySiteStore(), services=services, publish_event=publish_event))
     return service, events
 
 

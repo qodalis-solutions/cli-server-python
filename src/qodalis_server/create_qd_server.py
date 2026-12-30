@@ -1562,6 +1562,11 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
             builder.filesystem_options.api_options() if builder.filesystem_options is not None else FileSystemApiLimits()
         )
         wired["fs_service"] = FileService(fs_provider, wired["fs_limits"])
+        # Plugins that link to files (the site plugin's media) call the service in process and register with the usage registry
+        if not builder.plugin_services.has("filesystem.files"):
+            builder.plugin_services.set("filesystem.files", wired["fs_service"])
+        if not builder.plugin_services.has("filesystem.usage"):
+            builder.plugin_services.set("filesystem.usage", wired["fs_service"].usage)
         fs_router = create_filesystem_router(
             fs_provider, options=wired["fs_limits"], service=wired["fs_service"], tickets=download_tickets, audit=fs_audit,
         )

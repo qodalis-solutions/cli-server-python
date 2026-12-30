@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+from qodalis_server_site.media_files import etag_prefix
 from qodalis_server_site.model import LIMITS, PAGE_LAYOUTS, RESERVED_ROOT_SLUGS, SUBMISSION_STATUSES
 from tests.site_helpers import ADMIN, PNG, PUBLIC, STORES, Api, doc, fake_build_site, form_block, publish, publish_on_client, start_site, upload
 
@@ -115,18 +116,18 @@ def test_3_json_shapes(started):
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
         "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
-        "homePageId", "id", "indexable", "language", "logoMediaId", "name", "pageCount", "pathPrefix", "revision", "theme", "title", "updatedAt", "url"])
+        "homePageId", "id", "indexable", "language", "logoMediaId", "mediaFolder", "name", "pageCount", "pathPrefix", "revision", "theme", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
         "childCount", "createdAt", "createdBy", "document", "footer", "header", "id", "inSitemap", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
         "revision", "seo", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     assert keys(full["seo"]) == sorted(["canonicalUrl", "description", "noindex", "ogImageMediaId", "title"])
-    assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId", "warnings"])
+    assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId", "siteRevision", "warnings"])
     assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
     assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
     assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
-    assert keys(media) == sorted(["alt", "contentType", "createdAt", "createdBy", "fileName", "height", "id", "siteId", "size", "url", "width"])
+    assert keys(media) == sorted(["alt", "createdAt", "createdBy", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"])
     assert keys(redirect) == sorted(["auto", "createdAt", "fromPath", "id", "siteId", "toPath"])
     for i in [site["id"], site["homePageId"], page["id"], menu["id"], form["id"], media["id"], redirect["id"], version["id"], submission["id"]]:
         assert ULID.match(i), i
@@ -340,13 +341,14 @@ def test_6_uploads(started):
     a, h = started
     site = a.site()
     png = upload(a, site["id"], PNG, "x.bin", {"alt": "ok"})
-    assert [png.status_code, png.json()["contentType"], png.json()["fileName"]] == [201, "image/png", "x.png"]
+    assert [png.status_code, png.json()["mime"], png.json()["name"]] == [201, "image/png", "x.png"]
     svg = upload(a, site["id"], b"<svg/>", "a.svg", {"alt": "x"})
     assert [svg.status_code, svg.json()["code"]] == [415, "unsupported_type"]
     no_alt = upload(a, site["id"], PNG, "a.png", {})
     assert [no_alt.status_code, no_alt.json()["field"]] == [400, "alt"]
-    file = h.client.get(png.json()["url"])
+    file = h.client.get(f"{png.json()['url']}?v={etag_prefix(png.json()['etag'])}")
     assert file.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert h.client.get(png.json()["url"]).headers["cache-control"] == "public, max-age=300"
     assert file.headers["x-content-type-options"] == "nosniff"
     assert file.headers["content-security-policy"] == "default-src 'none'; sandbox"
 

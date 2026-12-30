@@ -1,71 +1,49 @@
-"""Where the bytes of uploads are kept (the store keeps their records): one file per media id."""
+"""What the site plugin uses of the filesystem plugin's file service (``filesystem.files``): the media of a site are files of Files.
+
+The service is the server's ``FileService`` (``roots()``, ``stat(path)``, ``read_bytes(path, max)``, ``mkdir(path)``,
+``upload(folder, files, 'rename')``, ``ops.read_range(path, start, end)``), called in process."""
 
 from __future__ import annotations
 
-import asyncio
-import os
 import re
-from typing import Optional, Protocol
+from typing import Any, Optional
 
 
-class MediaFiles(Protocol):
-    async def put(self, media_id: str, data: bytes) -> None: ...
-    async def get(self, media_id: str) -> Optional[bytes]: ...
-    async def delete(self, media_id: str) -> None: ...
+def base_name(path: str) -> str:
+    """The last segment of a path of Files."""
+    return path[path.rfind("/") + 1:]
 
 
-class MemoryMediaFiles:
-    """The in-memory store's files (lost on a restart)."""
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    async def put(self, media_id: str, data: bytes) -> None:
-        self._files[media_id] = bytes(data)
-
-    async def get(self, media_id: str) -> Optional[bytes]:
-        return self._files.get(media_id)
-
-    async def delete(self, media_id: str) -> None:
-        self._files.pop(media_id, None)
+def normalize_file_path(path: str) -> str:
+    """A path as Files holds it: a leading ``/``, no trailing ``/`` (except the root), ``//`` collapsed, ``.`` segments dropped."""
+    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    return "/" + "/".join(parts)
 
 
-_SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
+def etag_prefix(etag: str) -> str:
+    """The ``v`` of a media address: the first 8 letters and digits of the file's etag."""
+    return re.sub(r"[^A-Za-z0-9]", "", etag or "")[:8]
 
 
-class DiskMediaFiles:
-    """Files on local disk under ``dir``, one per media id."""
+def error_kind(err: BaseException) -> Optional[str]:
+    """``not_found``, ``forbidden`` or ``not_a_file`` for the errors of the file service that say so, else None."""
+    name = type(err).__name__
+    if name == "FileStorageNotFoundError":
+        return "not_found"
+    if name == "FileStoragePermissionError":
+        return "forbidden"
+    if name in ("FileStorageNotADirectoryError", "FileStorageIsADirectoryError"):
+        return "not_a_file"
+    return None
 
-    def __init__(self, directory: str) -> None:
-        self.dir = directory
 
-    async def put(self, media_id: str, data: bytes) -> None:
-        if not _SAFE_ID.fullmatch(media_id):
-            raise ValueError("unsafe media id")
+def file_error_info(err: BaseException) -> Optional[tuple[int, str, str]]:
+    """``(status, code, message)`` of an error of the file service (an ``FsApiError`` says its own), else None."""
+    status, code = getattr(err, "status", None), getattr(err, "code", None)
+    if isinstance(status, int) and isinstance(code, str) and type(err).__name__ == "FsApiError":
+        return status, code, str(getattr(err, "message", "") or err)
+    return None
 
-        def write() -> None:
-            os.makedirs(self.dir, exist_ok=True)
-            with open(os.path.join(self.dir, media_id), "wb") as f:
-                f.write(data)
 
-        await asyncio.to_thread(write)
-
-    async def get(self, media_id: str) -> Optional[bytes]:
-        if not _SAFE_ID.fullmatch(media_id):
-            return None
-
-        def read() -> Optional[bytes]:
-            try:
-                with open(os.path.join(self.dir, media_id), "rb") as f:
-                    return f.read()
-            except OSError:
-                return None
-
-        return await asyncio.to_thread(read)
-
-    async def delete(self, media_id: str) -> None:
-        if _SAFE_ID.fullmatch(media_id):
-            try:
-                await asyncio.to_thread(os.remove, os.path.join(self.dir, media_id))
-            except OSError:
-                pass
+def stat_of(service: Any, path: str) -> Any:
+    return service.stat(path)

@@ -10,10 +10,17 @@ import hashlib
 import math
 import re
 from datetime import date, timedelta
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 
 from . import inputs as v
-from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, WOFF2, safe_file_name, sniff_media_type
+from urllib.parse import quote
+
+from .inputs import JS_WS
+from .media_files import base_name, error_kind, file_error_info, normalize_file_path
+from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, UNLINKED_MEDIA_FOLDER, WOFF2, media_url, safe_file_name, sniff_media_type
+from .slug import slugify
+from qodalis_server.filesystem.file_service import UploadFile
+
 from .model import LIMITS, SiteError, SitePermissions, SITE_PUBLIC_PREFIX, StoreConflictError, new_id, to_iso
 from .service_base import BLOCK_ID, BUILD_PATH, ID_PATTERN, SITE_IP_HASH_PREFIX, SiteCaller, actor_name
 
@@ -50,124 +57,362 @@ def _checked(raw: Any) -> bool:
     return raw is True or (isinstance(raw, str) and raw.lower() in _TRUE_WORDS)
 
 
-class SiteMediaMixin:
-    # ---------------------------------------------------------------- media
+FILES_READ_PERMISSION = "files:read"
+#: The addresses of the Console's Site page, for the usage a file shows.
+SITE_CONSOLE_PREFIX = "/qd/modules/site"
 
-    def _media_json(self, m: Json) -> Json:
-        return {"id": m["id"], "siteId": m["siteId"], "fileName": m["fileName"], "contentType": m["contentType"],
-                "size": m["size"], "width": m["width"], "height": m["height"], "alt": m["alt"],
-                "url": f"{SITE_PUBLIC_PREFIX}/media/{m['id']}/{m['fileName']}", "createdAt": m["createdAt"],
-                "createdBy": m["createdBy"]}
+
+class SiteMediaMixin:
+    # ---------------------------------------------------------------- media (links to files of Files)
+
+    def _file_service(self) -> Any:
+        lookup = self.options.files  # type: ignore[attr-defined]
+        return lookup() if lookup else None
+
+    def _file_api(self) -> Any:
+        files = self._file_service()
+        if files is None:
+            raise SiteError("the filesystem plugin is not loaded: the media of a site are files of Files", 503, None, "files_unavailable")
+        return files
+
+    def _file_error(self, err: BaseException, field: str = "path") -> BaseException:
+        """A failure of the file service as a site error (a missing file is 404 ``not_found``, a path outside the roots 403 ``forbidden``);
+        a rule of Files (a name, a read-only storage) is its own status and code; anything else is returned as it is."""
+        kind = error_kind(err)
+        if kind == "not_found":
+            return SiteError("the file does not exist", 404, field, "not_found")
+        if kind == "forbidden":
+            return SiteError("the path is outside the folders Files serves", 403, field, "forbidden")
+        if kind == "not_a_file":
+            return SiteError("the path is not a file", 400, field, "not_a_file")
+        info = file_error_info(err)
+        if info and info[0] < 500:
+            return SiteError(info[2], info[0], field, info[1])
+        return err
+
+    @staticmethod
+    def _media_json(m: Json, status: str) -> Json:
+        return {"id": m["id"], "siteId": m["siteId"], "path": m["path"], "name": m["fileName"], "mime": m["contentType"], "size": m["size"],
+                "width": m["width"], "height": m["height"], "alt": m["alt"], "etag": m["etag"], "status": status,
+                "url": media_url(m), "createdAt": m["createdAt"], "createdBy": m["createdBy"]}
+
+    async def _check_file(self, path: str) -> Json:
+        """The file at ``path`` as a site accepts it (type by its first bytes, size limits); a site error otherwise."""
+        files = self._file_api()
+        try:
+            stat = await files.stat(path)
+            if stat.type != "file":
+                raise SiteError("the path is a folder", 400, "path", "not_a_file")
+            if stat.size > self.max_upload_bytes:  # type: ignore[attr-defined]
+                raise SiteError(f"the file is larger than {self.options.max_upload_mb:g} MB", 413, "path", "too_large")  # type: ignore[attr-defined]
+            media_type = sniff_media_type(await files.read_bytes(path, 512))
+            if not media_type:
+                raise SiteError(f"the file is not one of: {', '.join(MEDIA_TYPES)}", 415, "path", "unsupported_type")
+            if media_type is WOFF2 and stat.size > MAX_FONT_BYTES:
+                raise SiteError("a font is at most 2 MB", 413, "path", "too_large")
+            return {"type": media_type, "size": stat.size, "etag": stat.etag or "", "name": stat.name or base_name(path)}
+        except SiteError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            raise self._file_error(err) from err
+
+    async def _refresh_link(self, m: Json) -> tuple[Json, str]:
+        """``(link, status)`` of a link against the file now: ``missing`` (gone, a folder, outside the roots, no longer accepted, or the
+        storage failing: nothing is changed), ``ok`` (same etag) or ``changed`` (the etag differs: the link is refreshed with the new etag,
+        size and type; the dimensions stay only when size and type are the same)."""
+        files = self._file_service()
+        if files is None:
+            return m, "missing"
+        # A link of before the media lived in Files (migration step 6) has no file: Files is not asked about its placeholder path
+        if m["path"].startswith(UNLINKED_MEDIA_FOLDER):
+            return m, "missing"
+        try:
+            stat = await files.stat(m["path"])
+            if stat.type != "file":
+                return m, "missing"
+            if (stat.etag or "") == m["etag"]:
+                return m, "ok"
+            checked = await self._check_file(m["path"])
+            same = checked["size"] == m["size"] and checked["type"].content_type == m["contentType"]
+            patch = {"etag": checked["etag"], "size": checked["size"], "contentType": checked["type"].content_type,
+                     "width": m["width"] if same else None, "height": m["height"] if same else None}
+            await self.store.patch_media(m["id"], patch)  # type: ignore[attr-defined]
+            return {**m, **patch}, "changed"
+        except Exception as err:  # noqa: BLE001
+            if not isinstance(err, SiteError) and error_kind(err) is None and file_error_info(err) is None:
+                self._warn(f"site: reading the media file {m['path']} failed: {err}")  # type: ignore[attr-defined]
+            return m, "missing"
+
+    async def _refresh_links(self, media: list[Json]) -> list[tuple[Json, str]]:
+        out: list[tuple[Json, str]] = []
+        for i in range(0, len(media), 8):
+            out.extend(await asyncio.gather(*(self._refresh_link(m) for m in media[i:i + 8])))
+        return out
+
+    async def usable_media(self, site_id: str) -> dict[str, Json]:
+        """The links of a site whose file is there (``ok`` or ``changed``, refreshed), by id: what a document, the theme or the site fields may
+        point at.  A missing file is an unknown id."""
+        checked = await self._refresh_links(await self.store.all_media(site_id))  # type: ignore[attr-defined]
+        return {m["id"]: m for m, status in checked if status != "missing"}
 
     async def list_media(self, site_id: str, query: Any) -> Json:
-        await self.require_site(site_id)
+        await self.require_site(site_id)  # type: ignore[attr-defined]
         p = v.page_params(query)
-        res = await self.store.list_media(site_id, v.query_string(query, "q"), p["skip"], p["size"])
-        return {"items": [self._media_json(m) for m in res["items"]], "total": res["total"]}
+        res = await self.store.list_media(site_id, v.query_string(query, "q"), p["skip"], p["size"])  # type: ignore[attr-defined]
+        checked = await self._refresh_links(res["items"])
+        return {"items": [self._media_json(m, status) for m, status in checked], "total": res["total"]}
 
     async def _require_media(self, media_id: str) -> Json:
-        m = await self.store.get_media(media_id) if ID_PATTERN.fullmatch(media_id or "") else None
+        m = await self.store.get_media(media_id) if ID_PATTERN.fullmatch(media_id or "") else None  # type: ignore[attr-defined]
         if not m:
             raise SiteError("media not found", 404)
         return m
 
     async def get_media(self, media_id: str) -> Json:
-        return self._media_json(await self._require_media(media_id))
+        m, status = await self._refresh_link(await self._require_media(media_id))
+        return self._media_json(m, status)
+
+    @staticmethod
+    def _read_alt(fields: Json) -> str:
+        raw = fields.get("alt")
+        alt = raw.replace("\x00", "").strip(JS_WS) if isinstance(raw, str) else ""
+        if len(alt) > 500:
+            raise SiteError("alt is longer than 500 characters", 400, "alt")
+        return alt
+
+    @staticmethod
+    def _read_dimension(fields: Json, name: str, media_type: Any) -> Optional[int]:
+        raw = fields.get(name)
+        if raw is None or raw == "" or not media_type.image:
+            return None
+        n: Optional[int] = None
+        if isinstance(raw, bool):
+            n = None
+        elif isinstance(raw, int):
+            n = raw
+        elif isinstance(raw, float) and raw.is_integer():
+            n = int(raw)
+        elif isinstance(raw, str) and re.fullmatch(r"\d+", raw, re.ASCII):
+            n = int(raw)
+        if n is None or n < 1 or n > 20000:
+            raise SiteError(f"{name} must be a whole number from 1 to 20000", 400, name)
+        return n
+
+    @staticmethod
+    def _read_media_folder(body: Json) -> Optional[str]:
+        """``mediaFolder`` of a site request: ``""`` (the default folder) or an absolute path of Files without ``..``; None when absent."""
+        if "mediaFolder" not in body:
+            return None
+        raw = body["mediaFolder"]
+        if raw is None:
+            return ""
+        value = v.text(body, "mediaFolder", LIMITS.MAX_PATH_LENGTH)
+        if not value:
+            return ""
+        assert value is not None
+        if not value.startswith(("/", "\\")):
+            raise SiteError("mediaFolder must be an absolute path in Files, like /data/site-media", 400, "mediaFolder")
+        if ".." in re.split(r"[\\/]", value):
+            raise SiteError("mediaFolder must not contain ..", 400, "mediaFolder")
+        return normalize_file_path(value)
+
+    async def _media_folder_of(self, site: Json) -> str:
+        """The folder uploads of the site go to: its ``mediaFolder``, else ``<first writable root>/site-media/<slug of the name>``."""
+        if site.get("mediaFolder"):
+            return site["mediaFolder"]
+        root = next((r for r in await self._file_api().roots() if r.writable), None)
+        if root is None:
+            raise SiteError("Files has no writable folder: set the mediaFolder of the site or make a folder of Files writable", 409, "mediaFolder", "no_writable_root")
+        return normalize_file_path(f"{root.path}/site-media/{slugify(site['name']) or site['id']}")
+
+    async def link_media(self, site_id: str, body: Any, caller: SiteCaller) -> tuple[Json, bool]:
+        """Links a file of Files to a site: ``{path, alt?, width?, height?}``.  The caller needs ``site:edit`` and ``files:read`` (403 before
+        anything else); the path must be a file the site accepts.  Idempotent per ``(site, path)``.  Returns ``(item, created)``."""
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        self.require(caller, FILES_READ_PERMISSION)  # type: ignore[attr-defined]
+        if not v.is_object(body):
+            raise SiteError("the body must be a JSON object")
+        await self.require_site(site_id)  # type: ignore[attr-defined]
+        raw = v.text(body, "path", LIMITS.MAX_PATH_LENGTH, required=True)
+        assert raw is not None
+        if not raw.startswith(("/", "\\")):
+            raise SiteError("path must be an absolute path in Files, like /data/site-media/logo.png", 400, "path")
+        if ".." in re.split(r"[\\/]", raw):
+            raise SiteError("path must not contain ..", 400, "path")
+        path = normalize_file_path(raw)
+        if path == "/":
+            raise SiteError("path must name a file", 400, "path")
+        if len(path) > LIMITS.MAX_PATH_LENGTH:
+            raise SiteError(f"path is longer than {LIMITS.MAX_PATH_LENGTH} characters", 400, "path")
+        alt_given = "alt" in body and body["alt"] is not None
+        alt = self._read_alt(body)
+        async with self._lock_site(site_id):  # type: ignore[attr-defined]
+            checked = await self._check_file(path)
+            existing = await self.store.get_media_by_path(site_id, path)  # type: ignore[attr-defined]
+            if existing:
+                media, _ = await self._refresh_link(existing)
+                if alt_given and alt != media["alt"]:
+                    if checked["type"].image and not alt:
+                        raise SiteError("alt is required for images", 400, "alt")
+                    media = {**media, "alt": alt}
+                    await self.store.save_media(media, create=False)  # type: ignore[attr-defined]
+                    await self.audit("site.media.update", caller, f"media:{media['id']}", f'File "{media["fileName"]}" changed', {"siteId": site_id})  # type: ignore[attr-defined]
+                return self._media_json(media, "ok"), False
+            if checked["type"].image and not alt:
+                raise SiteError("alt is required for images", 400, "alt")
+            media = {"id": new_id(), "siteId": site_id, "path": path, "fileName": base_name(path), "contentType": checked["type"].content_type,
+                     "etag": checked["etag"], "size": checked["size"], "width": self._read_dimension(body, "width", checked["type"]),
+                     "height": self._read_dimension(body, "height", checked["type"]), "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
+            await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
+            await self.audit("site.media.link", caller, f"media:{media['id']}", f'File "{path}" linked', {"siteId": site_id})  # type: ignore[attr-defined]
+            return self._media_json(media, "ok"), True
 
     async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller) -> Json:
-        """One upload: the type is the one the first bytes say (the declared type and the extension are ignored).
-        ``file``: ``{'buffer': bytes, 'originalname': str}`` or None."""
-        self.require(caller, SitePermissions.EDIT)
-        await self.require_site(site_id)
+        """The upload form of the site editor, a convenience over :meth:`link_media`: the file is stored in the site's media folder through the
+        file service (a name clash is renamed, `` (2)``) and linked.  The type is the one the first bytes say.  Needs ``site:edit`` (not
+        ``files:write``: the folder is the site's own, set by a site admin).  ``file``: ``{'buffer': bytes, 'originalname': str}`` or None."""
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
+        await self.require_site(site_id)  # type: ignore[attr-defined]
         if not file:
             raise SiteError('send the file as multipart/form-data in the field "file"', 400, "file")
         buffer: bytes = file["buffer"]
-        if len(buffer) > self.max_upload_bytes:
-            raise SiteError(f"the file is larger than {self.options.max_upload_mb:g} MB", 413, "file", "too_large")
+        if len(buffer) > self.max_upload_bytes:  # type: ignore[attr-defined]
+            raise SiteError(f"the file is larger than {self.options.max_upload_mb:g} MB", 413, "file", "too_large")  # type: ignore[attr-defined]
         media_type = sniff_media_type(buffer)
         if not media_type:
             raise SiteError(f"the file is not one of: {', '.join(MEDIA_TYPES)}", 415, "file", "unsupported_type")
         if media_type is WOFF2 and len(buffer) > MAX_FONT_BYTES:
             raise SiteError("a font is at most 2 MB", 413, "file", "too_large")
-        raw_alt = fields.get("alt")
-        alt = raw_alt.replace("\x00", "").strip() if isinstance(raw_alt, str) else ""
-        if len(alt) > 500:
-            raise SiteError("alt is longer than 500 characters", 400, "alt")
+        alt = self._read_alt(fields)
         if media_type.image and not alt:
             raise SiteError("alt is required for images", 400, "alt")
+        width = self._read_dimension(fields, "width", media_type)
+        height = self._read_dimension(fields, "height", media_type)
+        name = safe_file_name(file.get("originalname") or "file", media_type)
+        async with self._lock_site(site_id):  # type: ignore[attr-defined]
+            files = self._file_api()
+            folder = await self._media_folder_of(await self.require_site(site_id))  # type: ignore[attr-defined]
+            if len(folder) + len(name) + 8 > LIMITS.MAX_PATH_LENGTH:
+                raise SiteError("the media folder path is too long", 400, "mediaFolder", "path_too_long")
 
-        def dimension(name: str) -> Optional[int]:
-            raw = fields.get(name)
-            if raw is None or raw == "" or not media_type.image:
-                return None
-            n: Optional[int] = None
-            if isinstance(raw, bool):
-                n = None
-            elif isinstance(raw, int):
-                n = raw
-            elif isinstance(raw, float) and raw.is_integer():
-                n = int(raw)
-            elif isinstance(raw, str) and re.fullmatch(r"\d+", raw, re.ASCII):
-                n = int(raw)
-            if n is None or n < 1 or n > 20000:
-                raise SiteError(f"{name} must be a whole number from 1 to 20000", 400, name)
-            return n
+            async def stream() -> AsyncIterator[bytes]:
+                yield buffer
 
-        media: Json = {
-            "id": new_id(), "siteId": site_id, "fileName": safe_file_name(file.get("originalname") or "file", media_type),
-            "contentType": media_type.content_type, "size": len(buffer), "width": dimension("width"),
-            "height": dimension("height"), "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller),
-        }
-        await self.files.put(media["id"], buffer)
-        try:
-            await self.store.save_media(media, create=True)
-        except BaseException:
             try:
-                await self.files.delete(media["id"])
-            except Exception:  # noqa: BLE001
-                pass
-            raise
-        await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded',
-                         {"siteId": site_id})
-        return self._media_json(media)
+                await files.mkdir(folder)
+                outcome = await files.upload(folder, [UploadFile(name=name, size=len(buffer), stream=stream)], "rename")
+            except Exception as err:  # noqa: BLE001
+                raise self._file_error(err, "mediaFolder") from err
+            stored = outcome.results[0] if outcome.results else {"error": "nothing was stored"}
+            if not stored.get("path"):
+                raise SiteError(stored.get("error") or "the file could not be stored", outcome.status if outcome.status >= 400 else 400, "file", stored.get("code"))
+            path = normalize_file_path(stored["path"])
+            etag = stored.get("etag")
+            if not etag:
+                etag = (await files.stat(path)).etag or ""
+            media = {"id": new_id(), "siteId": site_id, "path": path, "fileName": base_name(path), "contentType": media_type.content_type, "etag": etag,
+                     "size": len(buffer), "width": width, "height": height, "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
+            await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
+            await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded', {"siteId": site_id})  # type: ignore[attr-defined]
+            return self._media_json(media, "ok")
 
     async def update_media(self, media_id: str, body: Any, caller: SiteCaller) -> Json:
         if not v.is_object(body):
             raise SiteError("the body must be a JSON object")
-        self.require(caller, SitePermissions.EDIT)
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         media = await self._require_media(media_id)
         alt = v.text(body, "alt", 500)
         if alt is None:
-            return self._media_json(media)
+            checked, status = await self._refresh_link(media)
+            return self._media_json(checked, status)
         if media["contentType"].startswith("image/") and not alt:
             raise SiteError("alt is required for images", 400, "alt")
         nxt = {**media, "alt": alt}
-        await self.store.save_media(nxt, create=False)
-        await self.audit("site.media.update", caller, f"media:{media_id}", f'File "{media["fileName"]}" changed',
-                         {"siteId": media["siteId"]})
-        return self._media_json(nxt)
+        await self.store.save_media(nxt, create=False)  # type: ignore[attr-defined]
+        await self.audit("site.media.update", caller, f"media:{media_id}", f'File "{media["fileName"]}" changed', {"siteId": media["siteId"]})  # type: ignore[attr-defined]
+        checked, status = await self._refresh_link(nxt)
+        return self._media_json(checked, status)
 
     async def delete_media(self, media_id: str, caller: SiteCaller) -> None:
-        self.require(caller, SitePermissions.EDIT)
+        """Removes the link of a file to the site (never the file).  409 ``in_use`` while a page, a part or a site field uses it."""
+        self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         first = await self._require_media(media_id)
-        async with self._lock_site(first["siteId"]):
+        async with self._lock_site(first["siteId"]):  # type: ignore[attr-defined]
             media = await self._require_media(media_id)
-            usage = await self.media_usage(media_id)
+            usage = await self.media_usage(media_id)  # type: ignore[attr-defined]
             if usage["pages"] or usage["parts"] or usage["siteFields"]:
                 raise SiteError("the file is in use", 409, None, "in_use", {"usage": usage})
-            await self.store.delete_media(media_id)
+            await self.store.delete_media(media_id)  # type: ignore[attr-defined]
+            await self.audit("site.media.delete", caller, f"media:{media_id}", f'File "{media["fileName"]}" unlinked', {"siteId": media["siteId"]})  # type: ignore[attr-defined]
+
+    async def open_media(self, media_id: str) -> Optional[Json]:
+        """The link of the public route, refreshed against the file now: ``{'media', 'read'}`` (``read(start, end)`` streams a byte range) or
+        None when the id is unknown or the file is missing."""
+        found = await self.store.get_media(media_id) if ID_PATTERN.fullmatch(media_id or "") else None  # type: ignore[attr-defined]
+        if not found:
+            return None
+        media, status = await self._refresh_link(found)
+        if status == "missing":
+            return None
+        files = self._file_api()
+        return {"media": media, "read": lambda start, end: files.ops.read_range(media["path"], start, end)}
+
+    async def media_bytes(self, m: Json) -> Optional[bytes]:
+        """The bytes of a link for the zip export (None when the file is gone)."""
+        try:
+            return await self._file_api().read_bytes(m["path"], m["size"] + 1)
+        except Exception:  # noqa: BLE001
+            return None
+
+    # ---------------------------------------------------------------- file usage (the filesystem plugin's registry)
+
+    async def _describe_links(self, links: list[Json]) -> dict[str, list[Json]]:
+        out: dict[str, list[Json]] = {}
+        sites: dict[str, Optional[Json]] = {}
+        for m in links:
+            if m["siteId"] not in sites:
+                sites[m["siteId"]] = await self.store.get_site(m["siteId"])  # type: ignore[attr-defined]
+            site = sites[m["siteId"]]
+            if not site:
+                continue
+            count = len((await self.media_usage(m["id"]))["pages"])  # type: ignore[attr-defined]
+            out.setdefault(m["path"], []).append({
+                "plugin": "site", "label": f"Site {site['name']}: {count} {'page' if count == 1 else 'pages'}",
+                "link": f"{SITE_CONSOLE_PREFIX}?site={quote(site['id'], safe='')}&tab=media"})
+        return out
+
+    async def file_usages(self, paths: list[str]) -> dict[str, list[Json]]:
+        """Where the files at ``paths`` are linked (every link counts, also one no page uses yet)."""
+        return await self._describe_links(await self.store.media_at_paths([normalize_file_path(p) for p in paths]))  # type: ignore[attr-defined]
+
+    async def file_usages_under(self, folder: str) -> dict[str, list[Json]]:
+        """Where the files below ``folder`` are linked (a prefix query)."""
+        return await self._describe_links(await self.store.media_under(normalize_file_path(folder)))  # type: ignore[attr-defined]
+
+    async def file_moved(self, source: str, dest: str) -> None:
+        """A linked file was moved or renamed: every link to it follows (``path``, ``name``; the public address of the id stays valid)."""
+        target = normalize_file_path(dest)
+        for m in await self.store.media_at_paths([normalize_file_path(source)]):  # type: ignore[attr-defined]
+            # A link of the same site already at the new path is left alone
+            other = await self.store.get_media_by_path(m["siteId"], target)  # type: ignore[attr-defined]
+            if other and other["id"] != m["id"]:
+                continue
+            patch: Json = {"path": target, "fileName": base_name(target)}
+            # A provider may give a moved file another etag (a copy and a delete): the same bytes are not a change
+            files = self._file_service()
             try:
-                await self.files.delete(media_id)
+                stat = await files.stat(target) if files is not None else None
+                if stat is not None and stat.type == "file" and stat.etag and stat.size == m["size"]:
+                    patch["etag"] = stat.etag
             except Exception:  # noqa: BLE001
                 pass
-            await self.audit("site.media.delete", caller, f"media:{media_id}", f'File "{media["fileName"]}" deleted',
-                             {"siteId": media["siteId"]})
+            await self.store.patch_media(m["id"], patch)  # type: ignore[attr-defined]
+            self.invalidate_routing()  # type: ignore[attr-defined]
 
-    async def media_file(self, media_id: str) -> Optional[Json]:
-        """The record and bytes of an upload for the public route: ``{'media', 'bytes'}`` or None."""
-        media = await self.store.get_media(media_id) if ID_PATTERN.fullmatch(media_id or "") else None
-        data = await self.files.get(media_id) if media else None
-        return {"media": media, "bytes": data} if media and data else None
+    async def file_changed(self, path: str) -> None:
+        """A linked file was overwritten: every link to it is refreshed."""
+        for m in await self.store.media_at_paths([normalize_file_path(path)]):  # type: ignore[attr-defined]
+            await self._refresh_link(m)
 
     # ---------------------------------------------------------------- redirects
 

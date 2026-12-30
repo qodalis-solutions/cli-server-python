@@ -3,7 +3,7 @@ made of blocks, drafts and publishing, revisions, site versions with rollback, r
 Console's Site page, the ``site`` terminal commands, MCP tools, the admin API (``/api/v1/qd/site``), the public routes
 (``/api/qd/site/public``) and the published sites themselves, served at the server's root by host name or path.  With a
 ``database`` setting it keeps everything in that database of the databases plugin (``QdSite*`` tables); without one, in
-memory.  Uploads are files under ``mediaDir``.  This server does not render: the Console builds and uploads."""
+memory.  The media of a site are files of Files (the filesystem API, found as the plugin service ``filesystem.files``).  This server does not render: the Console builds and uploads."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from .builder import QdSiteBuilder
 #: plugins are optional: loaded first when present.
 plugin = QdPluginEntryInfo(
     id="site", package="qodalis-server-plugin-site", title="Site", icon="🌐",
-    optional={"databases": "*", "jobs": "*"},
+    optional={"databases": "*", "jobs": "*", "filesystem": "*"},
 )
 
 #: After the databases plugin and the jobs plugin whose database and scheduler it uses.
@@ -33,8 +33,6 @@ def _settings() -> list[QdConfigSettingDefinition]:
         QdConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
                                    description="The database that keeps the sites; empty: the default SQL connection; None: in memory (lost on a restart)",
                                    connection=QdConfigConnectionDeclaration(kind="sql", optional=True, none_label="None (in memory)", legacy={"emptyMeans": "none"})),
-        QdConfigSettingDefinition(key="mediaDir", label="Uploads directory", description="Where uploaded files are kept; empty: <dataDir>/site/media",
-                                   type="string", default="", requires_restart=True, validation=QdConfigValidation(max=500)),
         QdConfigSettingDefinition(key="maxUploadMb", label="Largest upload", description="The largest file a site accepts as an upload",
                                    type="number", default=10, validation=QdConfigValidation(min=1, max=1024), requires_restart=True),
         QdConfigSettingDefinition(key="cacheSeconds", label="Cache seconds", description="Cache-Control max-age of the served pages",
@@ -90,11 +88,6 @@ async def create_plugin(context: Any) -> Any:
             database = ""
         else:
             builder.use_database(databases, database)
-    directory = text("mediaDir")
-    if directory:
-        builder.media_dir(directory if os.path.isabs(directory) else os.path.join(context.server_data_dir, directory))
-    elif database or store is not None:
-        builder.media_dir(os.path.join(context.server_data_dir, "site", "media"))
     if number("maxUploadMb") is not None:
         builder.max_upload_mb(number("maxUploadMb"))
     if number("cacheSeconds") is not None:

@@ -267,7 +267,26 @@ class MemorySiteStore(SiteStore):
     async def save_media(self, media: Record, *, create: bool) -> None:
         if create and media["id"] in self._media:
             raise StoreConflictError("media")
+        if any(m["id"] != media["id"] and m["siteId"] == media["siteId"] and m["path"] == media["path"] for m in self._media.values()):
+            raise StoreConflictError("media path")
         self._media[media["id"]] = _copy(media)
+
+    async def get_media_by_path(self, site_id: str, path: str) -> Optional[Record]:
+        m = next((m for m in self._media.values() if m["siteId"] == site_id and m["path"] == path), None)
+        return _copy(m) if m else None
+
+    async def media_at_paths(self, paths: list[str]) -> list[Record]:
+        wanted = set(paths)
+        return [_copy(m) for m in self._media.values() if m["path"] in wanted]
+
+    async def media_under(self, folder: str) -> list[Record]:
+        prefix = folder if folder.endswith("/") else folder + "/"
+        return [_copy(m) for m in self._media.values() if m["path"] == folder or m["path"].startswith(prefix)]
+
+    async def patch_media(self, media_id: str, patch: Record) -> None:
+        m = self._media.get(media_id)
+        if m:
+            self._media[media_id] = {**m, **{k: v for k, v in patch.items() if k in ("path", "fileName", "contentType", "etag", "size", "width", "height")}}
 
     async def delete_media(self, media_id: str) -> None:
         self._media.pop(media_id, None)

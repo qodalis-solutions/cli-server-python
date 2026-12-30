@@ -15,7 +15,6 @@ from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICli
 
 from .console_page import site_page
 from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
-from .media_files import DiskMediaFiles, MediaFiles, MemoryMediaFiles
 from .memory_store import MemorySiteStore
 from .model import SITE_PUBLIC_PREFIX, SitePermissions
 from .public import create_public_router
@@ -199,7 +198,11 @@ class QdSitePlugin:
         await self.service.store.ready()
 
     def dispose(self) -> None:
-        """Stops the timer (the purge fallback)."""
+        """Stops the timer (the purge fallback) and takes the usage provider out of the filesystem plugin's registry."""
+        unregister = getattr(self, "_usage_unregister", None)
+        if unregister is not None:
+            unregister()
+            self._usage_unregister = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -235,6 +238,42 @@ def register_purge_job(scheduler: Any, service: SiteService) -> None:
     ))
 
 
+class _SiteUsageProvider:
+    """What the site plugin tells the filesystem plugin about the files it links: where they are used (``Site <name>: <n> pages``, linking to
+    the site's Media tab), and the follow-up of a move or rename (``path`` and ``name`` of the link), an overwrite (the link is refreshed)
+    and a delete (the link shows as missing: its status is computed)."""
+
+    plugin = "site"
+
+    def __init__(self, service: SiteService) -> None:
+        self._service = service
+
+    async def usages(self, paths: list[str]) -> dict:
+        return await self._service.file_usages(paths)
+
+    async def usages_under(self, folder: str) -> dict:
+        return await self._service.file_usages_under(folder)
+
+    async def on_moved(self, source: str, dest: str) -> None:
+        await self._service.file_moved(source, dest)
+
+    async def on_changed(self, path: str) -> None:
+        await self._service.file_changed(path)
+
+    def on_removed(self, path: str) -> None:  # a removed file is not marked: the status of a link is computed from the file when it is read
+        return None
+
+
+def _register_usage(service: SiteService, services: Any) -> Callable[[], None]:
+    """Registers the provider with the usage registry of the server (``filesystem.usage``), else with the one of the process."""
+    registry = services.get("filesystem.usage") if services is not None and services.has("filesystem.usage") else None
+    if registry is None:
+        from qodalis_server_filesystem import get_file_usage_registry
+
+        registry = get_file_usage_registry()
+    return registry.register(_SiteUsageProvider(service))
+
+
 class QdSiteBuilder:
     """The site plugin: several sites, a page tree of blocks, drafts and publishing, revisions, site versions with
     rollback, redirects, menus, forms, uploads, a zip export and the published sites, served at the server's root.
@@ -243,13 +282,13 @@ class QdSiteBuilder:
 
     Example::
 
-        plugin = QdSiteBuilder().use_database(databases, "main").media_dir("/data/site-media").build()
+        plugin = QdSiteBuilder().use_database(databases, "main").use_services(builder.plugin_services).build()
         result.mount_plugin(plugin)
     """
 
     def __init__(self) -> None:
         self._store: Optional[SiteStore] = None
-        self._media_dir: Optional[str] = None
+        self._files: Optional[Callable[[], Any]] = None
         self._max_upload_mb = 10
         self._cache_seconds = 60
         self._submissions_per_hour = 10
@@ -301,10 +340,10 @@ class QdSiteBuilder:
 
     # -- options
 
-    def media_dir(self, directory: str) -> "QdSiteBuilder":
-        """Where uploads are kept on local disk, one file per media id (default ``./qd-data/site/media``; the in-memory
-        store keeps them in memory)."""
-        self._media_dir = directory
+    def use_files(self, files: Any) -> "QdSiteBuilder":
+        """The file service of the filesystem plugin (``filesystem.files``), or a function returning it: the media of a site are files of
+        Files.  :meth:`use_services` finds it on every use when this is not called."""
+        self._files = files if callable(files) and not hasattr(files, "stat") else (lambda: files)
         return self
 
     def max_upload_mb(self, mb: float) -> "QdSiteBuilder":
@@ -396,11 +435,8 @@ class QdSiteBuilder:
 
     def build(self) -> QdSitePlugin:
         store = self._store or MemorySiteStore()
-        files: MediaFiles
-        if store.kind == "memory" and not self._media_dir:
-            files = MemoryMediaFiles()
-        else:
-            files = DiskMediaFiles(self._media_dir or os.path.join(os.getcwd(), "qd-data", "site", "media"))
+        services = self._services
+        files = self._files or (lambda: services.get("filesystem.files") if services is not None and services.has("filesystem.files") else None)
         holder: dict[str, Any] = {}
 
         async def publish_event(event_type: str, data: dict) -> None:
@@ -445,6 +481,7 @@ class QdSiteBuilder:
             _background=self._background,
         )
         holder["plugin"] = plugin
+        plugin._usage_unregister = _register_usage(service, services)
         # A live site at the root wins over the Console redirect of ``/`` (service ``server.root``), whatever order the plugins mount in
         root = self._services.get("server.root") if self._services is not None and callable(getattr(self._services, "get", None)) else None
         if root is not None:

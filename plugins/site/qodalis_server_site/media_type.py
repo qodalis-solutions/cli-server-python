@@ -26,6 +26,9 @@ PDF = MediaType("application/pdf", "pdf", False)
 #: A font is at most this big.
 MAX_FONT_BYTES = 2 * 1024 * 1024
 
+#: The path a link of before the media lived in Files gets (migration step 6): a link that reads ``missing``; Files is never asked about it.
+UNLINKED_MEDIA_FOLDER = "/.unlinked/"
+
 #: Every accepted content type (``GET /info`` ``mediaTypes``).
 MEDIA_TYPES = [t.content_type for t in (PNG, JPEG, GIF, WEBP, AVIF, PDF, WOFF2)]
 
@@ -66,3 +69,18 @@ def safe_file_name(original: str, media_type: MediaType) -> str:
     room = 100 - len(media_type.extension) - 1
     head = re.sub(r"[-.]+$", "", (clean or "file")[:room]) or "file"
     return f"{head}.{media_type.extension}"
+
+
+_BY_CONTENT_TYPE = {t.content_type: t for t in (PNG, JPEG, GIF, WEBP, AVIF, PDF, WOFF2)}
+
+
+def media_url(m: dict, versioned: bool = False) -> str:
+    """The public address of a link: ``/api/qd/site/public/media/<id>/<address name>`` (the route ignores the name), with ``?v=<8 of the etag>``
+    when ``versioned`` (published pages: the address changes when the file does)."""
+    from .media_files import etag_prefix
+    from .model import SITE_PUBLIC_PREFIX
+
+    media_type = _BY_CONTENT_TYPE.get(m["contentType"])
+    name = safe_file_name(m["fileName"], media_type) if media_type else re.sub(r"[^A-Za-z0-9._-]+", "-", m["fileName"])[:100] or "file"
+    version = f"?v={etag_prefix(m['etag'])}" if versioned and m.get("etag") else ""
+    return f"{SITE_PUBLIC_PREFIX}/media/{m['id']}/{name}{version}"

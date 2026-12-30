@@ -11,7 +11,6 @@ import pytest
 
 from qodalis_server.mcp import McpCallContext
 from qodalis_server.mcp.core import is_read_only_tool
-from qodalis_server_site.media_files import MemoryMediaFiles
 from qodalis_server_site.memory_store import MemorySiteStore
 from qodalis_server_site.mcp_tools import SiteMcpToolProvider
 from qodalis_server_site.service import SiteService
@@ -37,7 +36,7 @@ class Rig:
         async def audit(entry: dict) -> None:
             self.audit.append(entry)
 
-        self.service = SiteService(SiteServiceOptions(store=MemorySiteStore(), files=MemoryMediaFiles(), audit=audit))
+        self.service = SiteService(SiteServiceOptions(store=MemorySiteStore(), audit=audit))
         self.tools = {t.name: t for t in SiteMcpToolProvider(self.service).get_tools(McpCallContext())}
 
     async def call(self, name: str, args: dict[str, Any] | None = None, permissions: list[str] | None = None):

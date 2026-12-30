@@ -42,7 +42,7 @@ def site(id_="S1", **kw):
         "id": id_, "name": "Site " + id_, "pathPrefix": "/" + id_.lower(), "hosts": ["a.example.com"], "baseUrl": "https://a.example.com",
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
         "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
-        "header": None, "footer": None, "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "header": None, "footer": None, "mediaFolder": "", "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)
     return base
@@ -94,9 +94,9 @@ def submission(id_, form_id="F1", created=1, status="new", ip="ip1", site_id="S1
             "pagePath": "/contact", "ipHash": ip, "status": status}
 
 
-def media(id_, site_id="S1", file_name="photo.png", alt="", created=1):
-    return {"id": id_, "siteId": site_id, "fileName": file_name, "contentType": "image/png", "size": 10, "width": 4, "height": None,
-            "alt": alt, "createdAt": t(created), "createdBy": None}
+def media(id_, site_id="S1", file_name="photo.png", alt="", created=1, path=None):
+    return {"id": id_, "siteId": site_id, "path": path or f"/files/{id_}/{file_name}", "fileName": file_name, "contentType": "image/png", "etag": "e1",
+            "size": 10, "width": 4, "height": None, "alt": alt, "createdAt": t(created), "createdBy": None}
 
 
 # -- sites -------------------------------------------------------------------------------------------------------------
@@ -410,6 +410,24 @@ async def test_media_crud_listing_search_and_paging(store):
     assert await store.get_media("D1") is None
 
 
+async def test_media_links_by_path_folder_and_patch(store):
+    await store.save_media(media("D1", path="/Docs/a.png"), create=True)
+    await store.save_media(media("D2", "S2", path="/Docs/a.png"), create=True)  # the same file linked by two sites
+    await store.save_media(media("D3", path="/Docs/sub/b.png"), create=True)
+    await store.save_media(media("D4", path="/docs/c.png"), create=True)
+    await store.save_media(media("D5", path="/Docs2/d.png"), create=True)
+    assert (await store.get_media_by_path("S1", "/Docs/a.png"))["id"] == "D1"
+    assert await store.get_media_by_path("S1", "/docs/a.png") is None  # case sensitive
+    assert {m["id"] for m in await store.media_at_paths(["/Docs/a.png", "/docs/c.png"])} == {"D1", "D2", "D4"}
+    assert {m["id"] for m in await store.media_under("/Docs")} == {"D1", "D2", "D3"}  # an exact prefix: not /docs, not /Docs2
+    assert {m["id"] for m in await store.media_under("/")} == {"D1", "D2", "D3", "D4", "D5"}
+    with pytest.raises(StoreConflictError):  # one link per site and path
+        await store.save_media(media("D6", path="/Docs/a.png"), create=True)
+    await store.patch_media("D1", {"path": "/Docs/z.png", "fileName": "z.png", "etag": "e2", "size": 99, "width": None})
+    patched = await store.get_media("D1")
+    assert (patched["path"], patched["fileName"], patched["etag"], patched["size"], patched["width"], patched["alt"]) == ("/Docs/z.png", "z.png", "e2", 99, None, "")
+
+
 # -- versions and publishing -------------------------------------------------------------------------------------------
 
 async def test_commit_publish_writes_version_files_pages_site_and_redirects(store):
@@ -640,7 +658,7 @@ async def test_migration_step_2_adds_columns_once_reruns_and_goes_down():
 
     names = table_names()
     steps = {m.id: m for m in await site_migrations(names).load()}
-    assert list(steps) == ["1", "2", "3", "4"]
+    assert list(steps) == ["1", "2", "3", "4", "5", "6"]
 
     def columns(raw, base):
         return {r[1] for r in raw.execute(f'PRAGMA table_info("{names[base]}")')}

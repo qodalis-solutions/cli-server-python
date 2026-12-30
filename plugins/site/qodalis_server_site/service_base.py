@@ -22,7 +22,6 @@ from .bundle import canonical_json
 from .data import SiteData, SiteDataOptions, explorer_of, sources_of
 from .documents import load_catalog
 from .engine import ENGINE, default_theme, engine_version, template_document
-from .media_files import MediaFiles
 from .media_type import MEDIA_TYPES
 from .model import (
     LIMITS, RESERVED_PREFIX_SEGMENTS, RevisionConflictError, SiteError, SitePermissions, Record, iso_now, join_path,
@@ -35,7 +34,7 @@ from .documents import validate_chrome
 Json = dict[str, Any]
 
 ROUTING_TTL_SECONDS = 5.0
-ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections")
+ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections", "mediaFolder")
 DESIGN_FIELDS = ("name", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId",
                  "footerMenuId", "footerText", "theme", "header", "footer")
 #: FROZEN (never rename): the prefix of the hash that identifies a visitor's address in stored submissions; a changed
@@ -121,7 +120,8 @@ SYSTEM_CALLER = SiteCaller()
 @dataclass
 class SiteServiceOptions:
     store: SiteStore
-    files: MediaFiles
+    #: ``() -> the file service of the filesystem plugin (``filesystem.files``) or None``, looked up on every use: the media of a site are files of Files.
+    files: Optional[Callable[[], Any]] = None
     version: str = "0.0.0"
     #: ``client``: this server does not render (the Console builds and uploads).  Python only supports ``client``.
     render: str = "client"
@@ -159,7 +159,6 @@ class SiteServiceBase:
     def __init__(self, options: SiteServiceOptions) -> None:
         self.options = options
         self.store = options.store
-        self.files = options.files
         self._now = options.now or (lambda: datetime.now(timezone.utc))
         services = options.services
         self.data = SiteData(SiteDataOptions(
@@ -314,7 +313,7 @@ class SiteServiceBase:
             "logoMediaId": s["logoMediaId"], "faviconMediaId": s["faviconMediaId"], "headerMenuId": s["headerMenuId"],
             "footerMenuId": s["footerMenuId"], "footerText": s["footerText"], "indexable": s["indexable"],
             "theme": s["theme"], "homePageId": s["homePageId"], "header": s["header"], "footer": s["footer"],
-            "dataCollections": s["dataCollections"],
+            "dataCollections": s["dataCollections"], "mediaFolder": s.get("mediaFolder") or "",
             "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
@@ -386,7 +385,7 @@ class SiteServiceBase:
         (``unknown_media`` otherwise)."""
         if body.get("theme") is None:
             return None
-        fonts = [m["id"] for m in await self.store.all_media(site_id) if m["contentType"] == "font/woff2"] if site_id else []
+        fonts = [m["id"] for m in (await self.usable_media(site_id)).values() if m["contentType"] == "font/woff2"] if site_id else []
         errors = validate_theme(body["theme"], fonts)
         if errors:
             raise SiteError("the theme is not valid", 400, "theme", "invalid_theme", {"errors": errors})
@@ -433,7 +432,7 @@ class SiteServiceBase:
                 "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
                 "language": language, "title": title, "description": description, "logoMediaId": None,
                 "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
-                "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "activeVersionId": None, "revision": 1,
+                "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "mediaFolder": "", "activeVersionId": None, "revision": 1,
                 "createdAt": now, "updatedAt": now,
             }
             await self.store.save_site(site, create=True)
@@ -497,6 +496,7 @@ class SiteServiceBase:
                 else:
                     raise SiteError(f"{key} must be a part id or null", 400, key, "invalid_type")
             set_("dataCollections", self._read_data_collections(body))
+            set_("mediaFolder", self._read_media_folder(body))
             for key in ("logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId"):
                 if key not in body:
                     continue
@@ -510,7 +510,7 @@ class SiteServiceBase:
                 elif key in DESIGN_FIELDS:
                     self.require_field(caller, SitePermissions.DESIGN, key)
             if "logoMediaId" in touched or "faviconMediaId" in touched:
-                media = {m["id"]: m for m in await self.store.all_media(site["id"])}
+                media = await self.usable_media(site["id"])
                 for key in ("logoMediaId", "faviconMediaId"):
                     media_id = nxt[key]
                     if media_id and not (media.get(media_id) or {}).get("contentType", "").startswith("image/"):
@@ -552,11 +552,6 @@ class SiteServiceBase:
     async def delete_site(self, site_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.ADMIN)
         site = await self.require_site(site_id)
-        media = await self.store.all_media(site_id)
+        # The links go with the site, never the files
         await self.store.delete_site(site_id)
-        for m in media:
-            try:
-                await self.files.delete(m["id"])
-            except Exception:  # noqa: BLE001
-                pass
         await self.audit("site.site.delete", caller, f"site:{site_id}", f'Site "{site["name"]}" deleted', {"siteId": site_id})

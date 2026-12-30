@@ -280,7 +280,7 @@ def test_p4_9_the_palette_styles_use_theme_colours_removing_one_in_use_is_409(en
 def test_p4_10_fonts_woff2_up_to_2_mb_a_theme_font_is_such_an_upload_a_font_in_use_cannot_be_deleted(env):
     a, h, site, _, _ = env
     font = upload(a, site["id"], WOFF2, "brand.woff2", {})
-    assert [font.status_code, font.json()["contentType"], font.json()["fileName"]] == [201, "font/woff2", "brand.woff2"]
+    assert [font.status_code, font.json()["mime"], font.json()["name"]] == [201, "font/woff2", "brand.woff2"]
     assert upload(a, site["id"], b"wOF2" + bytes(2 * 1024 * 1024), "big.woff2", {}).status_code == 413
     assert "font/woff2" in a.get("/info").json()["mediaTypes"]
     image = upload(a, site["id"], PNG, "p.png").json()

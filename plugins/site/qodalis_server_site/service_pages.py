@@ -187,7 +187,7 @@ class SitePagesMixin:
             raise SiteError("this place already has an item page", 409, field, "item_page_exists")
 
     async def _refs_of(self, site_id: str) -> Json:
-        media = await self.store.all_media(site_id)  # type: ignore[attr-defined]
+        media = list((await self.usable_media(site_id)).values())  # type: ignore[attr-defined]
         forms = await self.store.list_forms(site_id)  # type: ignore[attr-defined]
         pages = await self.store.list_pages(site_id)  # type: ignore[attr-defined]
         site = await self.store.get_site(site_id)  # type: ignore[attr-defined]
@@ -265,8 +265,8 @@ class SitePagesMixin:
                 raise SiteError("seo.ogImageMediaId must be an id or null", 400, "seo.ogImageMediaId")
             media_id = og or None
             if media_id:
-                m = await self.store.get_media(media_id)  # type: ignore[attr-defined]
-                if not (m and m["siteId"] == site_id and m["contentType"].startswith("image/")):
+                m = (await self.usable_media(site_id)).get(media_id)  # type: ignore[attr-defined]
+                if not (m and m["contentType"].startswith("image/")):
                     raise SiteError("seo.ogImageMediaId must be an image of this site", 400, "seo.ogImageMediaId", "unknown_media")
             seo["ogImageMediaId"] = media_id
         return seo

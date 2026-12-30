@@ -20,6 +20,7 @@ from .model import (
 )
 from .service_base import BUILD_PATH, BUILD_TYPES, ID_PATTERN, SiteCaller, actor_name, item_address
 from .slug import slugify
+from .media_type import media_url
 from .warnings import clean_warnings
 from .zip_writer import make_zip
 
@@ -175,7 +176,8 @@ class SitePublishMixin:
         return list(dict.fromkeys(value))
 
     def _media_url(self, m: Record) -> str:
-        return f"{SITE_PUBLIC_PREFIX}/media/{m['id']}/{m['fileName']}"
+        """The address a published page uses: ``?v=`` makes it change with the file (and lets a browser keep it for good)."""
+        return media_url(m, True)
 
     async def _make_bundle(self, site: Record, *, publish: list[str], unpublish: list[str], draft: bool) -> Json:
         """The bundle of a site (the engine's input) for a publish: the pages published after the change (the ones in
@@ -212,8 +214,9 @@ class SitePublishMixin:
                 raise SiteError(f"two pages would have the path {path}", 409, None, "path_conflict")
             seen[path] = page_id
         menus, forms, media, all_parts = await asyncio.gather(
-            self.store.list_menus(site["id"]), self.store.list_forms(site["id"]), self.store.all_media(site["id"]),
+            self.store.list_menus(site["id"]), self.store.list_forms(site["id"]), self.usable_media(site["id"]),
             self.store.list_parts(site["id"]))
+        media = list(media.values())
         collections = await self.data.bundle_collections(site)
         part_index = {p["id"]: p for p in all_parts}
         part_kinds = {p["id"]: {"kind": p["kind"]} for p in all_parts if p["kind"] in BUNDLE_PART_KINDS}
@@ -501,7 +504,7 @@ class SitePublishMixin:
             version = {"id": new_id(), "siteId": site_id, "number": number, "createdAt": now,
                        "createdBy": actor_name(caller), "engineVersion": engine_version(),
                        "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
-                       "warnings": clean_warnings(warnings)}
+                       "warnings": clean_warnings(warnings), "siteRevision": site["revision"]}
             by_page = {p["id"]: p for p in pages}
             saved_ids = {r["id"] for r in to_save.values()}
             try:
@@ -538,7 +541,8 @@ class SitePublishMixin:
         return {"id": version["id"], "siteId": version["siteId"], "number": version["number"],
                 "createdAt": version["createdAt"], "createdBy": version["createdBy"],
                 "engineVersion": version["engineVersion"], "fileCount": version["fileCount"], "note": version["note"],
-                "warnings": version.get("warnings") or [], "active": version["id"] == active_id, "routes": version["routes"]}
+                "warnings": version.get("warnings") or [], "active": version["id"] == active_id, "routes": version["routes"],
+                **({"siteRevision": version["siteRevision"]} if version.get("siteRevision") is not None else {})}
 
     async def list_versions(self, site_id: str, query: Any) -> Json:
         site = await self.require_site(site_id)
@@ -606,7 +610,7 @@ class SitePublishMixin:
                 used[m.group(1)] = None
         for media_id in used:
             media = await self.store.get_media(media_id)
-            data = await self.files.get(media_id) if media and media["siteId"] == site["id"] else None
+            data = await self.media_bytes(media) if media and media["siteId"] == site["id"] else None
             if media and data is not None:
-                entries.append((f"{SITE_PUBLIC_PREFIX[1:]}/media/{media['id']}/{media['fileName']}", bytes(data)))
+                entries.append((f"{media_url(media).split('?')[0][1:]}", bytes(data)))
         return {"fileName": f"{slugify(site['name']) or 'site'}-v{version['number']}.zip", "bytes": make_zip(entries)}

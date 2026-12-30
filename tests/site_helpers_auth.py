@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from starlette.testclient import TestClient
 
-from qodalis_server import QdServerOptions, create_qd_server
+from qodalis_server import InMemoryFileStorageProvider, QdServerOptions, create_qd_server
 from qodalis_server_site import QdSiteBuilder
 
 from .command_helpers import add_users, protect
@@ -55,7 +55,9 @@ def start_protected(*, mcp: bool = False) -> Protected:
     async def record(entry: dict) -> None:
         audit.append(entry)
 
-    plugin = QdSiteBuilder().set_clock(clock).set_audit(record).set_notifications(_Notifications(notes)).background(False).set_console_dir(False).build()
+    cli.builder.set_file_storage_provider(InMemoryFileStorageProvider())  # the media of a site are files of Files
+    plugin = (QdSiteBuilder().set_clock(clock).set_audit(record).set_notifications(_Notifications(notes)).background(False).set_console_dir(False)
+              .use_services(cli.builder.plugin_services).build())
     protect(cli)
     cli.mount_plugin(plugin)
     client = TestClient(cli.app, base_url="http://testserver")

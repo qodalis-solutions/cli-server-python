@@ -464,7 +464,7 @@ class _FormsGroup(_Group):
 
 class _MediaList(_Sub):
     command = "list"
-    description = "Lists the uploads of a site"
+    description = "Lists the files of Files a site links to"
     required_permissions = [SitePermissions.READ]
     parameters = [CliCommandParameterDescriptor("q", "Text in the file name or the alt text", False, "string"), _JSON, *QdPaging.parameters()]
 
@@ -477,11 +477,11 @@ class _MediaList(_Sub):
             return _print_json(out, result)
         items = result["items"]
         if not items:
-            out.info("No uploads.")
+            out.info("No linked files.")
             return 0
         out.table(
-            [[m["id"], m["fileName"], m["contentType"], m["size"], m["alt"]] for m in items],
-            [col.code("Id"), col.text("File"), col.text("Type"), col.number("Bytes"), col.text("Alt")],
+            [[m["id"], m["path"], m["mime"], m["size"], m["status"], m["alt"]] for m in items],
+            [col.code("Id"), col.text("Path"), col.text("Type"), col.number("Bytes"), col.text("Status"), col.text("Alt")],
             page=page, total=result["total"],
         )
         return 0
@@ -489,22 +489,22 @@ class _MediaList(_Sub):
 
 class _MediaRm(_Sub):
     command = "rm"
-    description = "Deletes uploads (refused while a page or the site uses them)"
+    description = "Unlinks files from the site (the files stay; refused while a page or the site uses them)"
     required_permissions = [SitePermissions.EDIT]
 
     async def run(self, command: CliProcessCommand, out: CliOutput) -> Optional[int]:
         ids = get_positionals(command)
         if not ids:
-            raise SiteError("name the uploads: site media rm <id>...")
+            raise SiteError("name the links: site media rm <id>...")
         for media_id in ids:
             await self.service.delete_media(media_id, terminal_caller())
-        out.success(f"Deleted {len(ids)} upload(s).")
+        out.success(f"Unlinked {len(ids)} file(s).")
         return 0
 
 
 class _MediaGroup(_Group):
     command = "media"
-    description = "Uploads: list, rm"
+    description = "Linked files: list, rm"
 
 
 class _DataCollections(_Sub):

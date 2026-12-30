@@ -10,6 +10,7 @@ from qodalis_server_abstractions import QdTableNameOptions, qd_table_name
 from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists, column_exists
 from qodalis_server_databases.connection import QdSqlSession
 
+from .media_type import UNLINKED_MEDIA_FOLDER
 from .model import SITE_MIGRATION_SOURCE
 
 #: Base names of the tables; the full name is the prefix (default ``Qd``) + this (``QdSiteSites``, ...).
@@ -154,6 +155,35 @@ STEP4_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
     ("SiteVersions", _c("Warnings", "long", True)),
 ]
 
+#: Step 5: the revision of the site a version was built from (nullable: a version made before has none).
+STEP5_COLUMNS = [("SiteVersions", _c("SiteRevision", "int", True))]
+
+
+#: Step 6 (media on Files): ``(table, column, default)``.  A NOT NULL column gets the default ``''`` so the rows of before can stay; step 6 then
+#: gives every old media row its placeholder path.  ``MediaFolder`` is nullable.  On SQL Server a default is a named constraint
+#: (``DF_<table>_<column>``), dropped before the column.
+STEP6_COLUMNS = [
+    ("SiteSites", _c("MediaFolder", "path", True, True), None),
+    ("SiteMedia", _c("Path", "path", False, True), "''"),
+    ("SiteMedia", _c("Etag", "ctype"), "''"),
+]
+#: ``(table, name, columns, unique)``; the database name is ``UX_``/``IX_`` + table + ``_`` + name.
+STEP6_INDEXES = [
+    ("SiteMedia", "SiteId_Path", ["SiteId", "Path"], True),
+    ("SiteMedia", "Path", ["Path"], False),
+]
+
+
+async def index_exists(db: QdSqlSession, table: str, index: str, schema: Optional[str] = None) -> bool:
+    d = db.dialect
+    if d == "postgres":
+        return bool(await db.query("SELECT 1 FROM pg_indexes WHERE tablename = ? AND indexname = ? AND schemaname = COALESCE(?, current_schema())", [table, index, schema]))
+    if d == "mysql":
+        return bool(await db.query("SELECT 1 FROM information_schema.statistics WHERE table_name = ? AND index_name = ? AND table_schema = DATABASE()", [table, index]))
+    if d == "mssql":
+        return bool(await db.query("SELECT 1 AS x FROM sys.indexes WHERE name = ? AND object_id = OBJECT_ID(?)", [index, f"{schema}.{table}" if schema else table]))
+    return bool(await db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ? AND tbl_name = ?", [index, table]))
+
 
 def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
     """``{base: table name}`` for every table of the plugin."""
@@ -231,6 +261,64 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
             if SPECS[base].get("since") == 4 and not await table_exists(db, names[base], schema):
                 await create_table(db, base)
 
+    async def up5(db: QdSqlSession) -> None:
+        d = db.dialect
+        for base, col in STEP5_COLUMNS:
+            if await column_exists(db, names[base], col[0], schema):
+                continue
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'COLUMN ' if d in ('postgres', 'mysql') else ''}{column_sql(d, col)}")
+
+    async def down5(db: QdSqlSession) -> None:
+        d = db.dialect
+        for base, col in reversed(STEP5_COLUMNS):
+            if await column_exists(db, names[base], col[0], schema):
+                await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP COLUMN {quote_ident(d, col[0])}")
+
+    async def up6(db: QdSqlSession) -> None:
+        d = db.dialect
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        # Re-runnable after a failure part-way (MySQL commits DDL at once): a column or index that is there stays
+        for base, col, default in STEP6_COLUMNS:
+            if await column_exists(db, names[base], col[0], schema):
+                continue
+            name, kind, nullable, cs = col
+            type_ = _case_sensitive(d, _TYPES[d][kind]) if cs else _TYPES[d][kind]
+            constraint = "" if default is None else (f" CONSTRAINT {q('DF_' + names[base] + '_' + name)} DEFAULT {default}" if d == "mssql" else f" DEFAULT {default}")
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} ADD {'COLUMN ' if d in ('postgres', 'mysql') else ''}{q(name)} {type_} {'NULL' if nullable else 'NOT NULL'}{constraint}")
+        # A row of before has no file in Files: a unique placeholder path, an empty etag (the default); it reads as ``missing``
+        media = quote_table(d, names["SiteMedia"], schema)
+        placeholder = f"'{UNLINKED_MEDIA_FOLDER}' || {q('Id')} || '/' || {q('FileName')}" if d in ("sqlite", "postgres") else f"CONCAT('{UNLINKED_MEDIA_FOLDER}', {q('Id')}, '/', {q('FileName')})"
+        await db.exec(f"UPDATE {media} SET {q('Path')} = {placeholder} WHERE {q('Path')} = ''")
+        for base, name, cols, unique in STEP6_INDEXES:
+            index_name = f"{'UX' if unique else 'IX'}_{names[base]}_{name}"
+            if await index_exists(db, names[base], index_name, schema):
+                continue
+            await db.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {q(index_name)} ON {quote_table(d, names[base], schema)} ({', '.join(q(c) for c in cols)})")
+
+    async def down6(db: QdSqlSession) -> None:
+        d = db.dialect
+
+        def q(name: str) -> str:
+            return quote_ident(d, name)
+
+        for base, name, _cols, unique in reversed(STEP6_INDEXES):
+            index_name = f"{'UX' if unique else 'IX'}_{names[base]}_{name}"
+            if not await index_exists(db, names[base], index_name, schema):
+                continue
+            if d in ("mysql", "mssql"):
+                await db.exec(f"DROP INDEX {q(index_name)} ON {quote_table(d, names[base], schema)}")
+            else:
+                await db.exec(f"DROP INDEX {q(schema) + '.' if d == 'postgres' and schema else ''}{q(index_name)}")
+        for base, col, default in reversed(STEP6_COLUMNS):
+            if not await column_exists(db, names[base], col[0], schema):
+                continue
+            if d == "mssql" and default is not None:
+                await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP CONSTRAINT {q('DF_' + names[base] + '_' + col[0])}")
+            await db.exec(f"ALTER TABLE {quote_table(d, names[base], schema)} DROP COLUMN {q(col[0])}")
+
     async def down4(db: QdSqlSession) -> None:
         d = db.dialect
         if await table_exists(db, names["SiteParts"], schema):
@@ -260,5 +348,7 @@ def site_migrations(names: dict[str, str], schema: Optional[str] = None) -> Code
         [QdMigration("1", "site tables", up, down),
          QdMigration("2", "site dynamic data: page kinds, collections, public fields, data sets", up2, down2),
          QdMigration("3", "sql server text columns hold the validated length in UTF-16 units", up3, down3),
-         QdMigration("4", "site parts, header and footer choices, warnings of a version", up4, down4)],
+         QdMigration("4", "site parts, header and footer choices, warnings of a version", up4, down4),
+         QdMigration("5", "the site revision a version was built from", up5, down5),
+         QdMigration("6", "media on Files: the path and etag of a link, the media folder of a site", up6, down6)],
     ).owning(names.values())

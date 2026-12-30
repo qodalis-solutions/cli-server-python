@@ -158,7 +158,7 @@ class SiteStore(ABC):
         """Removes the form's submissions created before ``before``, except the approved ones (they are published content);
         returns how many."""
 
-    # -- media (the bytes are kept by the service's MediaFiles)
+    # -- media (links to files of Files)
     @abstractmethod
     async def get_media(self, media_id: str) -> Optional[Record]: ...
 
@@ -173,6 +173,21 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def delete_media(self, media_id: str) -> None: ...
+
+    @abstractmethod
+    async def get_media_by_path(self, site_id: str, path: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def media_at_paths(self, paths: list[str]) -> list[Record]:
+        """The links (of every site) to the files at exactly these paths."""
+
+    @abstractmethod
+    async def media_under(self, folder: str) -> list[Record]:
+        """The links to the folder's files, at any depth (an exact, case-sensitive prefix)."""
+
+    @abstractmethod
+    async def patch_media(self, media_id: str, patch: Record) -> None:
+        """Changes only the given columns of a link (``path``, ``fileName``, ``contentType``, ``etag``, ``size``, ``width``, ``height``)."""
 
     # -- data sets (global, not per site)
     @abstractmethod
