@@ -244,7 +244,7 @@ class SiteMediaMixin:
             raise SiteError("path must name a file", 400, "path")
         if len(path) > LIMITS.MAX_PATH_LENGTH:
             raise SiteError(f"path is longer than {LIMITS.MAX_PATH_LENGTH} characters", 400, "path")
-        alt_given = "alt" in body and body["alt"] is not None
+        alt_given = "alt" in body  # a null alt is given too: it clears the alt of a file that needs none, and is refused for an image
         alt = self._read_alt(body)
         async with self._lock_site(site_id):  # type: ignore[attr-defined]
             checked = await self._check_file(path)
@@ -330,10 +330,10 @@ class SiteMediaMixin:
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         media = await self._require_media(media_id)
-        alt = v.text(body, "alt", 500)
-        if alt is None:
+        if "alt" not in body:
             checked, status = await self._refresh_link(media)
             return self._media_json(checked, status)
+        alt = v.text(body, "alt", 500) or ""  # null clears the alt (400 for an image)
         if media["contentType"].startswith("image/") and not alt:
             raise SiteError("alt is required for images", 400, "alt")
         nxt = {**media, "alt": alt}
@@ -407,14 +407,6 @@ class SiteMediaMixin:
             if other and other["id"] != m["id"]:
                 continue
             patch: Json = {"path": target, "fileName": base_name(target)}
-            # A provider may give a moved file another etag (a copy and a delete): the same bytes are not a change
-            files = self._file_service()
-            try:
-                stat = await files.stat(target) if files is not None else None
-                if stat is not None and stat.type == "file" and stat.etag and stat.size == m["size"]:
-                    patch["etag"] = stat.etag
-            except Exception:  # noqa: BLE001
-                pass
             await self.store.patch_media(m["id"], patch)  # type: ignore[attr-defined]
             self.invalidate_routing()  # type: ignore[attr-defined]
 

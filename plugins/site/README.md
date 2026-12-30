@@ -307,7 +307,6 @@ See `src/__tests__/site-contract.test.ts` for what must be identical, and the no
 implementation: choices where the spec was silent are listed in `CHOICES.md` next to this file.
 
 Python differences (with the reason):
-- A Files move or rename refreshes the stored etag of a link when the size is equal (`file_moved`): the in-memory storage gives a moved file a new etag, which would otherwise show the link as `changed`.
 - A route that raises `HTTPException(404)` outside `/api` also gets the server's 404 page for a browser (Starlette routes errors through one handler).
 - Python does not render: publish, unpublish and rebuild (route and flow steps) answer 409 `render_on_client`; the client builds and uploads versions.
 
