@@ -44,7 +44,8 @@ class MemorySiteStore(SiteStore):
             raise StoreConflictError("site")
         if not create and expected_revision is not None and (current is None or current["revision"] != expected_revision):
             raise RevisionConflictError()
-        self._sites[site["id"]] = _copy(site)
+        # an ordinary save never writes the publish state: publish and activate own it
+        self._sites[site["id"]] = _copy({**site, "activeVersionId": current["activeVersionId"]} if current and not create else site)
 
     async def delete_site(self, site_id: str) -> None:
         for p in [p for p in self._pages.values() if p["siteId"] == site_id]:
@@ -92,10 +93,13 @@ class MemorySiteStore(SiteStore):
         for other in self._pages.values():
             if other["id"] != page["id"] and other["siteId"] == page["siteId"] and other["parentId"] == page["parentId"] and other["slug"] == page["slug"]:
                 raise StoreConflictError("page slug")
-        self._pages[page["id"]] = _copy(page)
+        # an ordinary save never writes the publish state (status, published revision and time): publish and unpublish own it
+        merged = ({**page, "status": current["status"], "publishedRevision": current["publishedRevision"], "publishedAt": current["publishedAt"]}
+                  if current and not create else page)
+        self._pages[page["id"]] = _copy(merged)
         if revision:
             self._revisions[(revision["pageId"], revision["revision"])] = _copy(revision)
-            self._prune_revisions(page, keep_revisions)
+            self._prune_revisions(merged, keep_revisions)
 
     def _prune_revisions(self, page: Record, keep: int) -> None:
         mine = sorted((r for r in self._revisions.values() if r["pageId"] == page["id"]), key=lambda r: -r["revision"])

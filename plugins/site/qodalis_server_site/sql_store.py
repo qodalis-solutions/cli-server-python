@@ -18,6 +18,7 @@ from .model import Record, RevisionConflictError, StoreConflictError, to_iso
 from .store import SiteStore
 
 _CHUNK = 400
+_PAGE_PUBLISH_COLUMNS = ("Status", "PublishedRevision", "PublishedAt")
 _ROWS_PER_INSERT = 40
 _DEADLOCK_WORDS = ("deadlock", "could not serialize", "serialization failure", "lock wait timeout")
 
@@ -366,7 +367,8 @@ class SqlSiteStore(SiteStore):
                 return
             if expected_revision is not None:
                 await self._check_revision(c, "SiteSites", site["id"], expected_revision)
-            await self._update(c, "SiteSites", _site_values(site), [("Id", site["id"])])
+            # An ordinary save never writes the publish state (the active version): publish and activate own it
+            await self._update(c, "SiteSites", [kv for kv in _site_values(site) if kv[0] != "ActiveVersionId"], [("Id", site["id"])])
 
         try:
             await self._tx(run)
@@ -433,14 +435,19 @@ class SqlSiteStore(SiteStore):
             else:
                 if expected_revision is not None:
                     await self._check_revision(c, "SitePages", page["id"], expected_revision)
-                await self._update(c, "SitePages", _page_values(page), [("Id", page["id"])])
+                # Likewise the page's publish state (status, published revision and time) is written only by publish and unpublish
+                await self._update(c, "SitePages", [kv for kv in _page_values(page) if kv[0] not in _PAGE_PUBLISH_COLUMNS], [("Id", page["id"])])
             if revision:
                 r = revision
                 await self._remove(c, "SiteRevisions", [("PageId", r["pageId"]), ("Revision", r["revision"])])
                 await self._insert(c, "SiteRevisions", [("PageId", r["pageId"]), ("Revision", r["revision"]), ("Snapshot", _dump(r["snapshot"])),
                                                         ("CreatedAt", r["createdAt"]), ("CreatedBy", r["createdBy"])])
                 # The last ``keep_revisions`` stay, and the published one
-                published = page["publishedRevision"] if page["publishedRevision"] is not None else -1
+                published = page["publishedRevision"] if create else None
+                if not create:
+                    rows = await c.db.query(f"SELECT {c.q('PublishedRevision')} FROM {c.t('SitePages')} WHERE {c.q('Id')} = ?", [page["id"]])
+                    published = _n_or_none(rows[0]["PublishedRevision"]) if rows else None
+                published = published if published is not None else -1
                 await c.db.query(
                     f"DELETE FROM {c.t('SiteRevisions')} WHERE {c.q('PageId')} = ? AND {c.q('Revision')} <= ? AND {c.q('Revision')} <> ?",
                     [r["pageId"], r["revision"] - keep_revisions, published])

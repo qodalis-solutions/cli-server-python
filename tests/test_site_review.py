@@ -209,10 +209,22 @@ def _reference_unsafe_html(html):
         return "<base>"
     if re.search(rf"\b[\w:-]+{ws}*={ws}*[\"']?{ws}*javascript:", html, flags):
         return "a javascript: address"
+    # the tag's attributes (14d): whole names (to whitespace, "=", "/" or ">"), values "..." / '...' / a run without whitespace; the first
+    # attribute named src counts
+    attribute = re.compile(rf"(?:{ws}|/)*([^\s=/>]*){ws}*(?:=({ws}*)(?:\"([^\"]*)\"?|'([^']*)'?|([^\s]*)))?", flags)
     for m in re.finditer(r"<iframe\b[^>]*>", html, flags):
-        src = re.search(rf"\bsrc{ws}*={ws}*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", m.group(0), flags)
-        value = next((g for g in (src.groups() if src else ()) if g is not None), "").strip().lower()
-        if not value.startswith(hosts):
+        tag = m.group(0)[len("<iframe"):-1]
+        value, pos = "", 0
+        while pos < len(tag):
+            found = attribute.match(tag, pos)
+            if found is None or found.end() == pos:
+                pos += 1
+                continue
+            if found.group(1).lower() == "src":
+                value = next((g for g in found.groups()[2:] if g is not None), "")
+                break
+            pos = found.end()
+        if not value.strip().lower().startswith(hosts):
             return "an <iframe> outside the video hosts"
     return None
 

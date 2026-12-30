@@ -47,10 +47,53 @@ _BASE = re.compile(r"<base(?:" + _WS_CLASS + r"|[>/])", re.I | re.A)
 _META = re.compile(r"<meta\b", re.I | re.A)
 _HTTP_EQUIV = re.compile(r"\bhttp-equiv", re.I | re.A)
 _IFRAME = re.compile(r"<iframe\b", re.I | re.A)
-_IFRAME_SRC = re.compile(r"\bsrc" + _WS_CLASS + r"*=" + _WS_CLASS + r"*(?:\"([^\"]*)\"|'([^']*)'|([^" + _WS + r">]+))", re.I | re.A)
 _JAVASCRIPT = re.compile(r"javascript:", re.I | re.A)
 _WORD = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 _NAME = _WORD | {":", "-"}
+
+
+def stored_content_type(path: str, claimed: str) -> str:
+    """What is stored and served as a build file's Content-Type: the one its path implies with ``; charset=utf-8`` (every file of a
+    site is text read as UTF-8); the parameters of the claimed type are ignored."""
+    return f"{expected_content_type(path) or claimed.split(';')[0].strip().lower()}; charset=utf-8"
+
+
+def _attribute_value(html: str, start: int, end: int, name: str) -> str:
+    """The value of the first attribute called ``name`` (case-insensitive, the whole name: ``data-src`` is not ``src``) in the tag
+    text ``html[start:end]``, or '' when it has none or no value.  One pass over the tag: names run to whitespace, ``=``, ``/`` or
+    ``>``; a value is ``"..."``, ``'...'`` or runs to whitespace."""
+    i = start
+    while i < end:
+        while i < end and (html[i] in _WS or html[i] == "/"):
+            i += 1
+        begin = i
+        while i < end and html[i] not in _WS and html[i] not in "=/>":
+            i += 1
+        attribute = html[begin:i].lower()
+        while i < end and html[i] in _WS:
+            i += 1
+        value = ""
+        if i < end and html[i] == "=":
+            i += 1
+            while i < end and html[i] in _WS:
+                i += 1
+            quote = html[i] if i < end else ""
+            if quote in ('"', "'"):
+                stop = html.find(quote, i + 1, end)
+                if stop == -1:
+                    stop = end
+                value = html[i + 1:stop]
+                i = stop + 1
+            else:
+                value_start = i
+                while i < end and html[i] not in _WS:
+                    i += 1
+                value = html[value_start:i]
+        if attribute == name:
+            return value
+        if i == begin:
+            i += 1
+    return ""
 
 
 def _javascript_attribute(html: str) -> bool:
@@ -106,8 +149,7 @@ def unsafe_html(html: str) -> Optional[str]:
         end = html.find(">", m.end())
         if end == -1:
             break  # a tag that never closes is not a tag
-        src = _IFRAME_SRC.search(html, m.end(), end)
-        value = next((g for g in (src.groups() if src else ()) if g is not None), "").strip().lower()
+        value = _attribute_value(html, m.end(), end, "src").strip().lower()
         if not value.startswith(_VIDEO_FRAMES):
             return "an <iframe> outside the video hosts"
         pos = end
@@ -403,7 +445,7 @@ class SitePublishMixin:
                 await self.store.commit_publish({
                     "siteId": site_id,
                     "version": version,
-                    "files": [{"path": f["path"], "contentType": f["contentType"], "status": f.get("status", 200),
+                    "files": [{"path": f["path"], "contentType": stored_content_type(f["path"], f["contentType"]), "status": f.get("status", 200),
                                "content": f["content"], "etag": f'"{sha256_hex(f["content"])[:32]}"'} for f in files],
                     "publish": [{"pageId": i, "revision": by_page[i]["revision"], "at": now} for i in publish
                                 if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]],
@@ -455,8 +497,11 @@ class SitePublishMixin:
 
     async def activate_version(self, version_id: str, caller: SiteCaller) -> Json:
         self.require(caller, SitePermissions.PUBLISH)
-        version, site = await self._require_version(version_id)
-        await self.store.set_active_version(site["id"], version["id"], self.iso())
+        first = await self._require_version(version_id)
+        # Serialised with publish (and other activations) of the same site: the active version is the one chosen last
+        async with self.locked(f"publish:{first[1]['id']}"):
+            version, site = await self._require_version(version_id)
+            await self.store.set_active_version(site["id"], version["id"], self.iso())
         await self.audit("site.version.activate", caller, f"version:{version_id}",
                          f'Version {version["number"]} of "{site["name"]}" activated',
                          {"siteId": site["id"], "versionId": version_id, "number": version["number"]})

@@ -229,9 +229,10 @@ async def test_revisions_listing_order_and_paging(store):
 
 async def test_revision_pruning_keeps_the_newest_and_the_published_one(store):
     await store.save_site(site(), create=True)
-    await store.save_page(page(), create=True, keep_revisions=3, revision=rev("P1", 1))
+    # the published revision is the stored one (14a: an ordinary save never writes it, the page is created published at revision 2)
+    await store.save_page(page(publishedRevision=2, status="published"), create=True, keep_revisions=3, revision=rev("P1", 1))
     for n in range(2, 8):
-        await store.save_page(page(revision=n, publishedRevision=2, status="published"), create=False, keep_revisions=3, revision=rev("P1", n))
+        await store.save_page(page(revision=n), create=False, keep_revisions=3, revision=rev("P1", n))
     kept = [r["revision"] for r in (await store.list_revisions("P1", 0, 50))["items"]]
     assert kept == [7, 6, 5, 2]
 
