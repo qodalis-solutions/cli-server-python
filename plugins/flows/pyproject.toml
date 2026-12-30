@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-flows"
-version = "3.1.1"
+version = "3.2.0"
 description = "Flows for Qodalis CLI servers: automations of triggers, conditions and actions drawn as a graph, run by the server"
 readme = "README.md"
 license = "MIT"
