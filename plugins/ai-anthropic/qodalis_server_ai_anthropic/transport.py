@@ -13,6 +13,10 @@ import httpx
 
 T = TypeVar("T")
 
+#: The timeouts of Node's global ``fetch`` (undici's default agent): 10 s to connect, 300 s for the response headers and between two chunks of the body; none
+#: for a write or for waiting on the pool.  A silent or black-holed host ends as a network error instead of hanging the caller.
+CLIENT_TIMEOUT = httpx.Timeout(connect=10, read=300, write=None, pool=None)
+
 
 class Aborted(Exception):
     """The signal was set while waiting."""

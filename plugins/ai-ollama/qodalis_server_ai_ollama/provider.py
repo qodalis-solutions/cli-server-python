@@ -30,7 +30,7 @@ from qodalis_server_abstractions import QdResolvedConnection
 from qodalis_server_ai.model import AiCapabilityError, AiProviderError
 
 from .models import table_capabilities
-from .transport import Aborted, close, failure_code, or_abort, read_lines
+from .transport import CLIENT_TIMEOUT, Aborted, close, failure_code, or_abort, read_lines
 
 AiChatEvent = dict[str, Any]
 AiChatRequest = dict[str, Any]
@@ -484,7 +484,7 @@ async def list_ollama_tags(connection: QdResolvedConnection, client: Optional[ht
     """The entries of ``GET {baseUrl}/api/tags``.  Raises an ``AiProviderError`` when the server refuses or cannot be reached; used by ``models()`` and the tester."""
     base, key = _base_of(connection), _key_of(connection)
     owned = client is None
-    http = client or httpx.AsyncClient()
+    http = client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
     try:
         try:
             response = await _send(http, http.build_request("GET", f"{base}/api/tags", headers=_headers(key, "application/json", False)), None, TAGS_TIMEOUT_S)
@@ -541,7 +541,7 @@ class OllamaProvider:
     async def models(self, connection: QdResolvedConnection) -> list[AiModelInfo]:
         tags = await list_ollama_tags(connection, self._client)
         owned = self._client is None
-        http = self._client or httpx.AsyncClient()
+        http = self._client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
         gate = asyncio.Semaphore(SHOW_PARALLEL)
 
         async def one(tag: Json) -> OllamaModel:
@@ -562,7 +562,7 @@ class OllamaProvider:
     async def chat(self, request: AiChatRequest, connection: QdResolvedConnection, signal: asyncio.Event) -> AsyncIterator[AiChatEvent]:
         base, key = _base_of(connection), _key_of(connection)
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=None)
+        http = self._client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
         response: Optional[httpx.Response] = None
         try:
             try:

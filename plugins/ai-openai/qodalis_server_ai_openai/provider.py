@@ -22,7 +22,7 @@ from qodalis_server_abstractions import QdResolvedConnection
 from qodalis_server_ai.model import AiCapabilityError, AiProviderError
 
 from .models import is_chat_model_id, model_capabilities, model_from_api, openai_capabilities
-from .transport import Aborted, close, failure_code, or_abort, read_lines
+from .transport import CLIENT_TIMEOUT, Aborted, close, failure_code, or_abort, read_lines
 
 AiChatEvent = dict[str, Any]
 AiChatRequest = dict[str, Any]
@@ -523,10 +523,10 @@ async def list_openai_models(connection: QdResolvedConnection, client: Optional[
     key = _key_of(connection)
     url = _url_of(connection, "/models")
     owned = client is None
-    http = client or httpx.AsyncClient()
+    http = client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
     try:
         try:
-            response = await http.get(url, headers=_headers(connection, key, "application/json", False), timeout=MODELS_TIMEOUT_S)
+            response = await http.get(url, headers=_headers(connection, key, "application/json", False), timeout=httpx.Timeout(MODELS_TIMEOUT_S, connect=10))
         except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
             raise _network_error(error, url, key) from None
         if not 200 <= response.status_code < 300:
@@ -572,7 +572,7 @@ class OpenAiProvider:
         streaming = not (known and known.get("streaming") is False)
         body = json.dumps(to_openai_body(request, stream=streaming), ensure_ascii=False, separators=(",", ":"))
         owned = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=None)
+        http = self._client or httpx.AsyncClient(timeout=CLIENT_TIMEOUT)
         response: Optional[httpx.Response] = None
         try:
             try:
