@@ -18,6 +18,10 @@ class SiteAdminMixin:
         services = getattr(self.options, "services", None)  # type: ignore[attr-defined]
         return services.get(name) if services is not None and callable(getattr(services, "get", None)) else None
 
+    def error_pages(self) -> Any:
+        """The server's ``server.errorPages`` service (Maintenance, the server's pages), or ``None`` without one."""
+        return self._service("server.errorPages")
+
     async def list_sites(self, query: Any) -> Json:
         """``q`` (trimmed, case-insensitive): a part of the name, the path prefix or a host name; ``total`` counts the matches."""
         p = v.page_params(query)

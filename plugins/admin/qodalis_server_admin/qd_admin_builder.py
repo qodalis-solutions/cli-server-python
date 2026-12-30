@@ -16,6 +16,10 @@ from qodalis_server_abstractions import LOGS_STORE_SERVICE, QdRoutePermission, r
 from qodalis_server_abstractions.config import QD_CONFIG_CHANGED_EVENT, QdChoiceRegistration, QdConfigChoice, QdConfigPermissions
 from .framing import FramingHeaders, checked_framing_origins
 from .root_redirect import RootRedirect
+from .controllers.error_pages_controller import create_error_pages_router
+
+#: The setting (section ``errorPages`` of the ``console`` provider) that holds the page of each status.
+ERROR_PAGE_SETTINGS = {404: "notFound", 403: "noAccess", 500: "serverError", 503: "maintenancePage"}
 from .spa_static_files import SPAStaticFiles
 
 from .auth.jwt_service import JwtService
@@ -252,6 +256,7 @@ class QdAdminBuilder:
         self._console_path: str | None = None
         self._allow_framing: list[str] = []
         self._redirect_root = False
+        self._error_pages: dict[int, str] = {}
         self._trust_proxy = False
         self._users_plugin: Any = None
         self._theme: dict[str, Any] = validate_admin_theme(None)
@@ -329,6 +334,18 @@ class QdAdminBuilder:
         """For an app that serves only the Console: ``GET`` and ``HEAD`` of the server's root address (``/``) answer ``302`` to the Console (default
         off).  This is the default of the Console setting ``address.redirectRoot``; a value stored from the Console wins and applies without a restart."""
         self._redirect_root = bool(value)
+        return self
+
+    def set_error_page(self, status: int, html: str | None) -> QdAdminBuilder:
+        """The default HTML of a page the server answers itself (404, 403, 500 or 503; setting ``console`` / ``errorPages``): a value stored from the
+        Console wins over it.  The tokens ``{{path}}``, ``{{status}}``, ``{{serverName}}`` and ``{{homeUrl}}`` are filled in escaped; at most 256 KB; no script,
+        iframe, object, embed, base, http-equiv or on... attributes (``build()`` raises on such a page).  ``html=None`` takes the default back."""
+        if status not in (404, 403, 500, 503):
+            raise ValueError(f"no error page for status {status}")
+        if html is None:
+            self._error_pages.pop(status, None)
+        else:
+            self._error_pages[status] = html
         return self
 
     def set_trust_proxy(self, trust: bool | int = True) -> QdAdminBuilder:
@@ -672,9 +689,39 @@ class QdAdminBuilder:
 
         # The ``console`` config provider (settings of the Console for every user): ``navigation.hiddenPages`` marks
         # pages ``menu: false`` in the extensions list
-        console_config = create_console_config_provider(self._redirect_root).set_store(self._config_store)
+        services = getattr(deps.builder, "plugin_services", None) or _NoServices()
+        error_pages = services.get("server.errorPages")
+        console_config = create_console_config_provider(
+            self._redirect_root, error_pages.refusal if error_pages is not None else None,
+        ).set_store(self._config_store)
         if root_service is not None:
             root_service.console_redirect = console_config.redirect_root
+        for status, html in self._error_pages.items():
+            refusal = error_pages.refusal(html) if error_pages is not None else None
+            if refusal:
+                raise ValueError(f"the {status} page {refusal}")
+            console_config.set_runtime_default("errorPages", ERROR_PAGE_SETTINGS[status], html)
+        if error_pages is not None:
+            error_pages.custom = lambda status: console_config.error_page(ERROR_PAGE_SETTINGS[status])
+            error_pages.maintenance = console_config.maintenance
+            error_pages.server_name = lambda: (self._branding or {}).get("name") if isinstance(self._branding, dict) else None
+
+            async def home_url(request: Any) -> str:
+                """The start address: ``/`` while a site or the Console redirect answers it, else the Console."""
+                base = request.scope.get("root_path") or ""
+                if root_service is not None:
+                    if root_service.redirects_to_console():
+                        return f"{base}/"
+                    for owns in list(root_service.owners):
+                        try:
+                            if await owns(request.scope):
+                                return f"{base}/"
+                        except Exception:  # noqa: BLE001
+                            continue
+                return f"{base}/qd/admin/"
+
+            error_pages.home_url = home_url
+        router.include_router(create_error_pages_router(lambda: error_pages, auth_dep))
 
         plugins_router = create_plugins_router(
             module_registry, auth_dep, deps.builder, marketplace, hidden_pages=console_config.hidden_pages,

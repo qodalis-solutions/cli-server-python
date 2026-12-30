@@ -114,10 +114,12 @@ class AllowedHostsMiddleware:
     """Refuses an HTTP request or a socket upgrade made to a host name an unprotected server does not know (403 ``host_not_allowed``), and the origin
     checks read the policy from ``app.state``."""
 
-    def __init__(self, app: Any, policy: HostPolicy, trust_proxy: bool | int = False) -> None:
+    def __init__(self, app: Any, policy: HostPolicy, trust_proxy: bool | int = False, pages: Any = None) -> None:
         self.app = app
         self.policy = policy
         self.trust_proxy = trust_proxy
+        #: The server's error pages (``server.errorPages``): a browser gets the 403 page, everything else the JSON answer
+        self.pages = pages
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] in ("http", "websocket"):
@@ -131,11 +133,29 @@ class AllowedHostsMiddleware:
                     else:
                         await send({"type": "websocket.close", "code": 1008})
                     return
+                if self.pages is not None and await self._page(scope, receive, send):
+                    return
                 body = json.dumps({"error": HOST_NOT_ALLOWED_MESSAGE, "code": "host_not_allowed"}).encode()
                 await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
                 await send({"type": "http.response.body", "body": body})
                 return
         await self.app(scope, receive, send)
+
+    async def _page(self, scope: dict, receive: Any, send: Any) -> bool:
+        """The 403 page for a browser outside ``/api`` and ``/ws``; false when the request is not one."""
+        from starlette.requests import Request
+
+        from .error_pages import is_api_path, request_wants_html
+
+        request = Request(scope, receive)
+        if is_api_path(request.url.path) or not request_wants_html(request):
+            return False
+        try:
+            response = await self.pages.render(request, 403)
+        except Exception:  # noqa: BLE001 - the JSON answer follows
+            return False
+        await response(scope, receive, send)
+        return True
 
 
 class ServerRootService:

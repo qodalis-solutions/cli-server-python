@@ -243,6 +243,10 @@ builder.use_services(services)  # the plugin entry does this; sources are looked
 services.set("site.sources:inventory", inventory_source)  # an object with id, label, async collections() and async rows(collection, limit)
 ```
 
+## Maintenance and the root site's 404
+
+With the server's `server.errorPages` service (the core publishes it), a site answers the server's 503 page (`Retry-After: 120`) while Maintenance is on, and a live site at the root without hosts hands an unmatched address on first (a route of another plugin may serve it) and then answers **its own** 404 page for every address except `/api`, `/ws` and `/qd` (those get the server's page for a browser). A site under a path or host answers its own 404 as before. Without the service the root site answers its 404 directly. Pinned by `tests/test_site_root_not_found.py`.
+
 ## Console
 
 The Site page (`@qodalis/console-module-site`) is copied into the package at build time (`npm run copy-console`, looking in

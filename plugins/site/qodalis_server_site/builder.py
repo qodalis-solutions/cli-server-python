@@ -18,7 +18,7 @@ from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
 from .memory_store import MemorySiteStore
 from .model import SITE_PUBLIC_PREFIX, SitePermissions
 from .public import create_public_router
-from .serve import SiteRootMiddleware
+from .serve import SiteRootMiddleware, site_not_found_owner
 from .service import SiteService
 from .data import explorer_of, sources_of
 from .service_base import SiteServiceOptions, change_of
@@ -489,4 +489,8 @@ class QdSiteBuilder:
                 return await service.serves_root(scope)
 
             root.owners.append(owns_root)
+        # Maintenance, and the root site's own 404 for what no route serves (the server runs its not-found owners after every route)
+        pages = self._services.get("server.errorPages") if self._services is not None and callable(getattr(self._services, "get", None)) else None
+        if pages is not None:
+            pages.not_found.append(site_not_found_owner(service))
         return plugin

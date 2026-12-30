@@ -152,6 +152,12 @@ class SiteRootMiddleware:
         site = pick_site(table, host, path)
         if site is None:
             return None
+        # Maintenance: every site answers the server's 503 page (the Console, the API and the sockets are reserved above)
+        pages = service.error_pages()
+        if pages is not None and pages.is_maintenance():
+            from starlette.requests import Request
+
+            return await pages.render(Request(scope), 503)
         head = scope["method"] == "HEAD"
         max_age = f"public, max-age={service.cache_seconds}"
         query = scope.get("query_string", b"").decode("latin-1")
@@ -189,16 +195,11 @@ class SiteRootMiddleware:
                 collections = await region_collections(template)
                 if collections is not None:
                     return await self._send_filled(scope, site, template, collections, key, head, headers)
-        if site["pathPrefix"] == "" and not site["hosts"]:
+        # A root site without hosts hands the request on: a route of another plugin may serve it.  What nobody serves comes back through
+        # ``site_not_found_owner`` (the server's not-found handler, after every route), which answers with this site's 404 page
+        if site["pathPrefix"] == "" and not site["hosts"] and service.error_pages() is not None:
             return None
-        not_found = await service.store.get_version_file(site["activeVersionId"], "/404")
-        out = _base_headers(max_age)
-        out["Content-Type"] = "text/html; charset=utf-8"
-        body = (not_found["content"] if not_found else "Not found").encode("utf-8")
-        if head:
-            out["Content-Length"] = str(len(body))
-            body = b""
-        return Response(content=body, status_code=404, headers=out)
+        return await _site_not_found(service, site, head, max_age)
 
 
     async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
@@ -270,6 +271,35 @@ class SiteRootMiddleware:
         if request_headers.get("if-none-match") == etag:
             return Response(status_code=304, headers=out)
         return _send_file(out, {**file, "status": file.get("status") or 200}, data, head)
+
+
+async def _site_not_found(service: SiteService, site: dict, head: bool, max_age: str) -> Response:
+    not_found = await service.store.get_version_file(site["activeVersionId"], "/404")
+    out = _base_headers(max_age)
+    out["Content-Type"] = "text/html; charset=utf-8"
+    body = (not_found["content"] if not_found else "Not found").encode("utf-8")
+    if head:
+        out["Content-Length"] = str(len(body))
+        body = b""
+    return Response(content=body, status_code=404, headers=out)
+
+
+def site_not_found_owner(service: SiteService) -> Any:
+    """Registered with ``server.errorPages.not_found``: runs after every route of the server for a request nobody answered.  A live site at the
+    root without hosts answers its own 404 page for every address except ``/api``, ``/ws`` and ``/qd``; the response, or ``None``."""
+
+    async def owner(request: Any) -> Optional[Response]:
+        if request.method not in ("GET", "HEAD") or _RESERVED.match(request.url.path):
+            return None
+        scope = request.scope
+        raw_path = scope.get("raw_path")
+        path = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else scope["path"]
+        site = pick_site(await service.routing_table(), request_hostname(scope), path)
+        if site is None or site["pathPrefix"] != "" or site["hosts"]:
+            return None
+        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}")
+
+    return owner
 
 
 def _age(seconds: float) -> str:

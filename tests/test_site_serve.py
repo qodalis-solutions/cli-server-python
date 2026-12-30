@@ -143,12 +143,20 @@ def test_only_get_and_head_other_methods_go_on(env):
     assert res.headers.get("content-security-policy") != CSP
 
 
-def test_a_site_with_no_prefix_and_no_hosts_passes_unknown_paths_on(env):
+def test_a_site_with_no_prefix_and_no_hosts_hands_unknown_paths_on_and_answers_its_own_404_when_no_route_serves_them(env):
     h, a, site, about = env({"pathPrefix": ""})
+
+    @h.cli.app.get("/host-route")
+    async def host_route():
+        from starlette.responses import PlainTextResponse
+
+        return PlainTextResponse("host")
+
+    assert h.client.get("/host-route").text == "host"
     assert h.client.get("/").status_code == 200
     assert h.client.get("/about").status_code == 200
     unknown = h.client.get("/nothing-here")
-    assert unknown.headers.get("content-security-policy") != CSP
+    assert [unknown.status_code, unknown.headers["content-security-policy"]] == [404, CSP]
 
 
 def test_a_site_that_was_never_published_is_not_served(env):

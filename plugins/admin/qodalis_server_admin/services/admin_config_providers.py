@@ -129,6 +129,15 @@ class ConsoleConfigProvider(QdStoredConfigProvider):
         """Whether the server's root address (``/``) opens the Console now (the stored setting, else the builder's default)."""
         return self.value("address", "redirectRoot") is True
 
+    def error_page(self, setting: str) -> str | None:
+        """The customized page of a kind now (the stored setting, else the builder's default), or ``None`` for the built-in one."""
+        value = self.value("errorPages", setting)
+        return value if isinstance(value, str) and value.strip() else None
+
+    def maintenance(self) -> bool:
+        """Whether Maintenance is on now."""
+        return self.value("errorPages", "maintenance") is True
+
 
 def _validate_hidden_pages(value: Any) -> str | None:
     if not isinstance(value, list):
@@ -141,12 +150,26 @@ def _validate_hidden_pages(value: Any) -> str | None:
     return None
 
 
-def create_console_config_provider(redirect_root: bool = False) -> ConsoleConfigProvider:
+def create_console_config_provider(redirect_root: bool = False, error_page_refusal: Callable[[Any], str | None] | None = None) -> ConsoleConfigProvider:
     """``console``: settings of the Qodalis Console for every user.  Section ``address`` has ``redirectRoot`` (default ``redirect_root``, the builder's
     ``set_redirect_root``; a stored value wins): the server's root address redirects to the Console.  Section ``navigation`` has ``hiddenPages``: the
     Console pages (plugin ids) left out of the left menu; they stay reachable from the Plugins page and by their
     address.  At most 100 ids, each 1 to 100 characters of ``[A-Za-z0-9._-]``; duplicates stay in the stored value and
     are removed when it is read (:meth:`ConsoleConfigProvider.hidden_pages`)."""
+    def page_setting(key: str, label: str, description: str) -> QdConfigSettingDefinition:
+        def validate(value: Any) -> str | None:
+            if value is None or value == "":
+                return None
+            if error_page_refusal is not None:
+                return error_page_refusal(value)
+            return None if isinstance(value, str) else "must be text"
+
+        return QdConfigSettingDefinition(
+            key=key, label=label, type="string", default=None, editor="html", validate=validate,
+            description=(f"{description} One HTML document; the tokens {{{{path}}}}, {{{{status}}}}, {{{{serverName}}}} and {{{{homeUrl}}}} are filled in (escaped). "
+                         "At most 256 KB; no script, iframe, object, embed, base, http-equiv or on... attributes. Empty: the built-in page."),
+        )
+
     return ConsoleConfigProvider(
         id="console",
         title="Qodalis Console",
@@ -169,5 +192,19 @@ def create_console_config_provider(redirect_root: bool = False) -> ConsoleConfig
                 description="For a server that only serves the Console: its root address (/) redirects to the Console.",
                 type="boolean", default=bool(redirect_root),
             ),
-        ])],
+        ]), QdConfigSectionDefinition(
+            id="errorPages", title="Error pages",
+            description=("The pages the server answers itself in a browser: an address nobody serves, no access, an error and maintenance. "
+                         "Under /api and /ws, and for requests that do not accept HTML, the answers stay JSON."),
+            settings=[
+                page_setting("notFound", "404 Not found", "Shown for an address nobody serves."),
+                page_setting("noAccess", "403 No access", "Shown when the server refuses the visitor."),
+                page_setting("serverError", "500 Something went wrong", "Shown when a request fails; it never shows the cause."),
+                page_setting("maintenancePage", "503 Maintenance", "Shown to every site and unmatched address while Maintenance is on."),
+                QdConfigSettingDefinition(
+                    key="maintenance", label="Maintenance", type="boolean", default=False,
+                    description="While on, every site and unmatched address answers 503 with Retry-After; /qd, /api and /ws keep working.",
+                ),
+            ],
+        )],
     )

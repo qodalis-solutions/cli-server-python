@@ -322,7 +322,9 @@ def test_5b_choosing_the_site(started):
     one = a.site(name="Plain", pathPrefix="")
     publish(a, one["id"], [one["homePageId"]])
     assert h.client.get("/").status_code == 200
-    assert h.client.get("/unknown-path").headers.get("content-security-policy") != CSP
+    # a root site hands the request on first (a route of another plugin can serve it) and answers its own 404 page when no route serves it
+    unknown = h.client.get("/unknown-path")
+    assert [unknown.status_code, unknown.headers["content-security-policy"]] == [404, CSP]
     # the same prefix as another site is a conflict when either has no hosts; another prefix is fine, and the site listing the host wins
     assert a.post("/sites", {"name": "Clash", "pathPrefix": "", "hosts": ["demo.example.com"]}).json()["code"] == "address_taken"
     hosted = a.site(name="Hosted", pathPrefix="/x", hosts=["demo.example.com"])
@@ -330,8 +332,8 @@ def test_5b_choosing_the_site(started):
     res = h.client.get("/x/unknown-path", headers=DEMO)
     assert [res.status_code, res.headers["content-security-policy"]] == [404, CSP]
     assert re.search(r"<title>([^<]*)</title>", h.client.get("/x", headers=DEMO).text).group(1) == "Hosted"
-    # for other hosts the plain site has no /x: the request goes on
-    assert h.client.get("/x").headers.get("content-security-policy") != CSP
+    # for other hosts the plain site has no /x: it answers its own 404 (after every route)
+    assert h.client.get("/x").status_code == 404
 
 
 # ------------------------------------------------------------------ 6. public routes

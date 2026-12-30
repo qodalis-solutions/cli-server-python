@@ -1240,6 +1240,13 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     async def _body_too_large(_request: Any, _exc: RequestBodyTooLarge) -> JSONResponse:
         return JSONResponse({"error": "request body too large"}, status_code=413)
 
+    from .error_pages import ERROR_PAGES_SERVICE, ServerErrorPagesService, install_final_handlers
+
+    # The server's own pages (404, 403, 500, 503): the admin plugin plugs its settings in, a plugin that owns an address answers an unmatched request
+    # first (plugin service ``server.errorPages``); an unexpected error is generic (JSON under /api, a page for a browser)
+    error_pages = ServerErrorPagesService(lambda: getattr(getattr(builder, "app_info", None), "name", None))
+    install_final_handlers(app, error_pages)
+
     from .paging import install_paging_error_handler
 
     install_paging_error_handler(app)  # a PagingError raised in any list route answers 400 { error, field }
@@ -1373,6 +1380,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     # Plugin service ``server.root``: who answers ``GET /``.  The admin plugin sets ``console_redirect`` (true while its setting is on); a plugin
     # that serves pages at the root adds an owner (``async (scope) -> bool``) and wins over the redirect, whatever order the plugins mount in.
     builder.plugin_services.set("server.root", ServerRootService())
+    builder.plugin_services.set(ERROR_PAGES_SERVICE, error_pages)
     # The attention list is this machine's health: kept in the process-memory cache, one computation at a time (contract 35.5)
     builder.attention.use_cache(lambda: cache.local.namespace("attention"))
     # Notifications: set up before the host's code (configure) and the plugins publish
@@ -1435,7 +1443,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     app.state.qd_host_policy = host_policy
     app.state.qd_trust_proxy = bool(opts.shell.trust_proxy)
     app.state.qd_trust_proxy_hops = opts.shell.trust_proxy  # the configured value (a bool or a number of proxy hops), for the address of a visitor
-    app.add_middleware(AllowedHostsMiddleware, policy=host_policy, trust_proxy=opts.shell.trust_proxy)
+    app.add_middleware(AllowedHostsMiddleware, policy=host_policy, trust_proxy=opts.shell.trust_proxy, pages=error_pages)
     # In-flight requests, which a restart's graceful shutdown waits for (outermost)
     app.add_middleware(QdRestartRequestTracker, restart=restart)
 
