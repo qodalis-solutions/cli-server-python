@@ -207,4 +207,25 @@ async def test_s3_6_list_does_not_repeat_a_name_an_s3_page_answers_twice() -> No
 
 
 async def test_s3_6_ls_returns_every_entry_through_the_apis_own_page_and_size_with_total() -> None:
-    pytest.skip("needs the new filesystem router (done in test_fs_s3_http)")
+    from .fs_contract_harness import app_for
+
+    bucket = FakeBucket(files=25, dirs=5, page_size=4)  # 30 entries, 8 S3 pages
+    provider = S3FileStorageProvider(S3ProviderOptions(bucket="b", region="us-east-1"), client=bucket)
+    async with app_for(provider).client() as client:
+        first = await client.get("/fs/ls", params={"path": "/", "page": 1, "size": 12})
+        assert first.status_code == 200
+        assert first.json()["total"] == 30
+        assert len(first.json()["items"]) == 12
+        # directories first for every sort, then files by name
+        assert all(e["type"] == "directory" for e in first.json()["items"][:5])
+        names = [e["name"] for e in first.json()["items"]]
+        for page in (2, 3):
+            res = await client.get("/fs/ls", params={"path": "/", "page": page, "size": 12})
+            assert res.status_code == 200
+            assert res.json()["total"] == 30
+            names.extend(e["name"] for e in res.json()["items"])
+        assert len(names) == 30
+        assert len(set(names)) == 30
+        # without page: every entry too
+        every = await client.get("/fs/ls", params={"path": "/"})
+        assert len(every.json()["entries"]) == 30
