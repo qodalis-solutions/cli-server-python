@@ -2086,6 +2086,26 @@ class DockerService:
                 groups.setdefault(project, []).append(c)
         return groups
 
+    def _down_stack_file(self, name: str, roots: list[str], everything: list[dict[str, Any]]) -> Optional[str]:
+        """The compose file of the down stack that a root's folder ``name`` stands for, or None: a project of that name has containers
+        (hidden ones too), no root has a compose file there, or the file is already the compose file of a project with containers under
+        another name (``name:`` in the file or ``-p``), so the folder is not a second, down stack."""
+        if any((c.get("Labels") or {}).get(COMPOSE_PROJECT) == name for c in everything):
+            return None
+        found = self._root_compose_file(name, roots)
+        if not found:
+            return None
+        real = _real_or_text(found)
+        for c in everything:
+            labels = c.get("Labels") or {}
+            project = labels.get(COMPOSE_PROJECT)
+            if not project or project == name:
+                continue
+            files = [f.strip() for f in str(labels.get(COMPOSE_CONFIG_FILES) or "").split(",") if f.strip()]
+            if any(f == found or _real_or_text(f) == real for f in files):
+                return None
+        return found
+
     async def stacks(self, host_name: Optional[str] = None) -> dict[str, Any]:
         h = self.host(host_name)
         everything = await self._all_raw_containers(h)
@@ -2097,13 +2117,11 @@ class DockerService:
                 groups.setdefault(c["stack"], []).append(c)
         projects = self._by_project(everything)
         stacks = [self._stack_with_containers(h, name, items, projects.get(name, []), unavailable)[0] for name, items in groups.items()]
-        # a folder of a root with a compose file is a stack even without containers (unless all its containers are hidden)
-        hidden = {
-            (c.get("Labels") or {}).get(COMPOSE_PROJECT) for c in everything
-            if (c.get("Labels") or {}).get(COMPOSE_PROJECT) and self.is_hidden(container_name(c), c.get("Labels") or {})
-        } - set(groups)
-        for name, file in cmp.discover_compose_stacks(self._compose_roots(h)):
-            if name not in groups and name not in hidden and not self._forbidden_folder(os.path.dirname(file)):
+        # a folder of a root with a compose file is a stack even without containers; a project whose containers are all hidden is not, nor is a folder whose file runs as a project of another name
+        roots = self._compose_roots(h)
+        for name, _file in cmp.discover_compose_stacks(roots):
+            file = self._down_stack_file(name, roots, everything)
+            if file:
                 stacks.append(self._down_stack_of(name, file, unavailable))
         return {"host": h.name, "stacks": _sorted(stacks, lambda s: s["name"])}
 
@@ -2123,7 +2141,7 @@ class DockerService:
             stack, _found = self._stack_with_containers(h, name, containers, self._by_project(everything).get(name, []), unavailable)
         else:
             # no containers at all: a down stack (a project whose containers are all hidden does not exist)
-            file = None if any((c.get("Labels") or {}).get(COMPOSE_PROJECT) == name for c in everything) else self._root_compose_file(name, roots)
+            file = self._down_stack_file(name, roots, everything)
             if not file:
                 raise DockerError(404, f"no such stack: {name}")
             stack = self._down_stack_of(name, file, unavailable)
@@ -2141,7 +2159,7 @@ class DockerService:
         containers = _sorted([c for c in (self._map(r) for r in self._visible(everything)) if c["stack"] == name], lambda c: c["name"])
         if not containers:
             # a stack of a root's folder has no containers and no logs; any other name does not exist
-            known = not any((c.get("Labels") or {}).get(COMPOSE_PROJECT) == name for c in everything) and self._root_compose_file(name, self._compose_roots(h)) is not None
+            known = self._down_stack_file(name, self._compose_roots(h), everything) is not None
             if not known:
                 raise DockerError(404, f"no such stack: {name}")
             return {"host": h.name, "lines": []}
