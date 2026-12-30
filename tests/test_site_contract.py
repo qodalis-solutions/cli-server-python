@@ -1,0 +1,415 @@
+"""THE CONTRACT: what every server (Node, Python, .NET) must answer the same way; the port of the Node ``site-contract.test.ts``.
+Each test is one rule, written as the request and the exact status, code, field, shape or header.  Differences of this server:
+it never renders (``/publish`` is 409 ``render_on_client``; the client path is bundle -> build -> versions, with the small
+fake of the engine of ``site_helpers``), and the stamp is opaque."""
+
+import re
+
+import pytest
+
+from qodalis_server_site.model import LIMITS, PAGE_LAYOUTS, RESERVED_ROOT_SLUGS, SUBMISSION_STATUSES
+from tests.site_helpers import ADMIN, PNG, PUBLIC, STORES, Api, doc, fake_build_site, form_block, publish, publish_on_client, start_site, upload
+
+CSP = "default-src 'none'; img-src 'self' data: https:; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"
+ULID = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+DEMO = {"host": "demo.example.com"}
+MISSING = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+
+@pytest.fixture(params=STORES)
+def started(request):
+    """(Api, Harness) of a server that allows the host demo.example.com, on each store."""
+    h = start_site(request.param, server={"allowed_hosts": ["demo.example.com"]})
+    try:
+        yield Api(h), h
+    finally:
+        h.dispose()
+
+
+@pytest.fixture
+def a(started):
+    return started[0]
+
+
+# ------------------------------------------------------------------ 1. errors
+
+
+def test_1_every_error_is_error_code_field(a):
+    site = a.site()
+    sid, home = site["id"], site["homePageId"]
+
+    def taken_slug():
+        a.post(f"/sites/{sid}/pages", {"title": "x", "slug": "dup"})
+        return a.post(f"/sites/{sid}/pages", {"title": "x", "slug": "dup"})
+
+    cases = [
+        ("a missing site", lambda: a.get(f"/sites/{MISSING}"), 404, "not_found", None),
+        ("an id that is not an id", lambda: a.get("/sites/x"), 404, "not_found", None),
+        ("a body that is not an object", lambda: a.post("/sites", [1]), 400, "invalid", None),
+        ("a missing name", lambda: a.post("/sites", {"pathPrefix": "/x"}), 400, "invalid", "name"),
+        ("an invalid prefix", lambda: a.post("/sites", {"name": "X", "pathPrefix": "/Bad"}), 400, "invalid", "pathPrefix"),
+        ("an address taken", lambda: a.post("/sites", {"name": "X", "pathPrefix": "/demo"}), 409, "address_taken", "pathPrefix"),
+        ("a stale site revision", lambda: a.put(f"/sites/{sid}", {"revision": 99, "title": "x"}), 409, "conflict", "revision"),
+        ("a missing page revision", lambda: a.put(f"/pages/{home}", {"title": "x"}), 400, "invalid", "revision"),
+        ("a stale page revision", lambda: a.put(f"/pages/{home}", {"revision": 9, "title": "x"}), 409, "conflict", "revision"),
+        ("a reserved slug", lambda: a.post(f"/sites/{sid}/pages", {"title": "x", "slug": "api"}), 400, "reserved_slug", "slug"),
+        ("a taken slug", taken_slug, 409, "slug_taken", "slug"),
+        ("the home page deleted", lambda: a.delete(f"/pages/{home}"), 409, "home_page", None),
+        ("the home page moved", lambda: a.post(f"/pages/{home}/move", {"parentId": None}), 400, "home_page", None),
+        ("a bad document", lambda: a.post(f"/sites/{sid}/pages", {"title": "x", "document": {"version": 2, "blocks": []}}), 400, "invalid_document", "document"),
+        ("an unknown template", lambda: a.post(f"/sites/{sid}/pages", {"title": "x", "template": "nope"}), 400, "invalid", "template"),
+        ("the home page not published", lambda: a.post(f"/sites/{sid}/bundle", {"publish": []}), 409, "home_not_published", None),
+        ("a missing version", lambda: a.get(f"/versions/{MISSING}"), 404, "not_found", None),
+        ("a bad redirect", lambda: a.post(f"/sites/{sid}/redirects", {"fromPath": "/", "toPath": "/x"}), 400, "invalid", "fromPath"),
+        ("a missing submission", lambda: a.patch(f"/submissions/{MISSING}", {"status": "read"}), 404, "not_found", None),
+    ]
+    for label, run, status, code, field in cases:
+        res = run()
+        body = res.json()
+        assert [label, res.status_code, body.get("code"), body.get("field")] == [label, status, code, field]
+        assert isinstance(body["error"], str)
+        assert "application/json" in res.headers["content-type"]
+
+
+# ------------------------------------------------------------------ 2. paging
+
+
+def test_2_paging(a):
+    site = a.site()
+    sid = site["id"]
+    lists = ["/sites", f"/sites/{sid}/pages", f"/sites/{sid}/versions", f"/sites/{sid}/menus", f"/sites/{sid}/forms", f"/sites/{sid}/media", f"/sites/{sid}/redirects"]
+    for path in lists:
+        ok = a.get(path)
+        assert [path, ok.status_code, sorted(ok.json().keys())] == [path, 200, ["items", "total"]]
+        for query in ["page=0", "page=-1", "page=1.5", "page=a", "size=0", "size=101", "size=-5", "size=x"]:
+            bad = a.get(f"{path}?{query}")
+            assert [path, query, bad.status_code, bad.json().get("code")] == [path, query, 400, "invalid"]
+        assert a.get(f"{path}?page=1&size=100").status_code == 200
+        assert a.get(f"{path}?page=999").json()["items"] == []
+    for i in range(25):
+        a.page(sid, title=f"P{i}")
+    assert len(a.get(f"/sites/{sid}/pages").json()["items"]) == 20
+    assert len(a.get(f"/sites/{sid}/pages?page=2").json()["items"]) == 6
+    assert a.get(f"/sites/{sid}/pages").json()["total"] == 26
+
+
+# ------------------------------------------------------------------ 3. shapes
+
+
+def test_3_json_shapes(started):
+    a, h = started
+    site = a.site()
+    page = a.page(site["id"], title="About")
+    menu = a.post(f"/sites/{site['id']}/menus", {"name": "M", "items": []}).json()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    media = upload(a, site["id"], PNG).json()
+    redirect = a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/old", "toPath": "/new"}).json()
+    version = publish(a, site["id"], [site["homePageId"], page["id"]])
+    h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"a": "x"}, follow_redirects=False)
+    submission = a.get(f"/forms/{form['id']}/submissions").json()["items"][0]
+    summary = a.get(f"/sites/{site['id']}/pages").json()["items"][0]
+
+    def keys(o):
+        return sorted(o.keys())
+
+    assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
+        "activeVersionId", "baseUrl", "createdAt", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "hosts",
+        "homePageId", "id", "indexable", "language", "logoMediaId", "name", "pageCount", "pathPrefix", "revision", "theme", "title", "updatedAt", "url"])
+    assert keys(summary) == sorted(["childCount", "id", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
+    full = a.get(f"/pages/{page['id']}").json()
+    assert keys(full) == sorted([
+        "childCount", "createdAt", "createdBy", "document", "id", "inSitemap", "layout", "parentId", "path", "position", "publishedAt", "publishedRevision",
+        "revision", "seo", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
+    assert keys(full["seo"]) == sorted(["canonicalUrl", "description", "noindex", "ogImageMediaId", "title"])
+    assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId"])
+    assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
+    assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
+    assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
+    assert keys(media) == sorted(["alt", "contentType", "createdAt", "createdBy", "fileName", "height", "id", "siteId", "size", "url", "width"])
+    assert keys(redirect) == sorted(["auto", "createdAt", "fromPath", "id", "siteId", "toPath"])
+    for i in [site["id"], site["homePageId"], page["id"], menu["id"], form["id"], media["id"], redirect["id"], version["id"], submission["id"]]:
+        assert ULID.match(i), i
+    for t in [site["createdAt"], page["updatedAt"], version["createdAt"], media["createdAt"], redirect["createdAt"], submission["createdAt"]]:
+        assert ISO.match(t), t
+    # nulls are kept, not dropped
+    assert site["logoMediaId"] is None
+    assert summary["parentId"] is None
+    assert ISO.match(summary["publishedAt"])
+    draft = a.page(site["id"], title="Draft")
+    assert [draft["publishedAt"], draft["publishedRevision"], draft["state"]] == [None, None, "draft"]
+    assert media["url"] == f"/api/qd/site/public/media/{media['id']}/pic.png"
+    assert version["routes"] == [{"pageId": site["homePageId"], "path": "/"}, {"pageId": page["id"], "path": "/about"}]
+    assert a.get("/stats").json() == {"sites": 1, "pages": 3, "newSubmissions": 1}
+
+
+def test_3b_status_codes_of_the_actions(a):
+    site = a.site()
+    sid = site["id"]
+    page = a.page(sid, title="P")
+
+    def status(res):
+        return res.status_code
+
+    assert status(a.post("/sites", {"name": "Two", "pathPrefix": "/two"})) == 201
+    assert status(a.post(f"/sites/{sid}/pages", {"title": "Q"})) == 201
+    assert status(a.post(f"/pages/{page['id']}/duplicate")) == 201
+    assert status(a.post(f"/sites/{sid}/menus", {"name": "M", "items": []})) == 201
+    assert status(a.post(f"/sites/{sid}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]})) == 201
+    assert status(upload(a, sid, PNG)) == 201
+    assert status(a.post(f"/sites/{sid}/redirects", {"fromPath": "/a", "toPath": "/b"})) == 201
+    # this server publishes on the client: versions 201 (the server render is 409 render_on_client)
+    assert status(publish_on_client(a, sid, [site["homePageId"], page["id"]])) == 201
+    assert status(a.put(f"/pages/{page['id']}", {"revision": 1, "title": "P2"})) == 200
+    assert status(a.post(f"/pages/{page['id']}/move", {"parentId": None, "position": 0})) == 200
+    assert status(a.post(f"/pages/{page['id']}/revisions/1/restore")) == 200
+    assert status(a.post(f"/sites/{sid}/bundle", {"draft": True})) == 200
+    v = a.get(f"/sites/{sid}/versions").json()["items"][0]
+    assert status(a.post(f"/versions/{v['id']}/activate")) == 200
+    assert status(a.delete(f"/pages/{page['id']}")) == 409  # published
+    assert status(a.delete(f"/sites/{sid}")) == 204
+
+
+# ------------------------------------------------------------------ 4. publishing
+
+
+def test_4_the_stamp_and_both_paths(a):
+    site = a.site()
+    sid, home = site["id"], site["homePageId"]
+    page = a.page(sid, title="About", document=doc(("t", "Hello")))
+    first = a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()
+    bundle, stamp = first["bundle"], first["stamp"]
+    # the stamp is opaque here: same state, same stamp
+    assert isinstance(stamp, str) and stamp
+    assert a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()["stamp"] == stamp
+    assert sorted(bundle.keys()) == ["engine", "forms", "media", "menus", "pages", "site"]
+    assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "footerMenuId", "footerText", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
+    assert sorted(bundle["pages"][0].keys()) == ["document", "id", "inSitemap", "layout", "path", "seo", "title", "updatedAt"]
+    built = fake_build_site(bundle)
+    stale = a.post(f"/sites/{sid}/versions", {"stamp": "f" * 64, "publish": [home, page["id"]], "files": built["files"], "routes": built["routes"]})
+    assert [stale.status_code, stale.json()["code"], stale.json()["field"]] == [409, "stale", "stamp"]
+    client = a.post(f"/sites/{sid}/versions", {"stamp": stamp, "publish": [home, page["id"]], "files": built["files"], "routes": built["routes"]})
+    assert [client.status_code, client.json()["number"]] == [201, 1]
+    # a changed state is another stamp
+    a.put(f"/pages/{page['id']}", {"revision": 1, "title": "About us"})
+    assert a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()["stamp"] != stamp
+    # the server never renders
+    server = a.post(f"/sites/{sid}/publish", {"publish": [home]})
+    assert [server.status_code, server.json()["code"]] == [409, "render_on_client"]
+    assert publish_on_client(a, sid).status_code == 201
+
+
+def test_4b_the_build_checks(a):
+    site = a.site()
+    sid, home = site["id"], site["homePageId"]
+    res = a.post(f"/sites/{sid}/bundle", {"publish": [home]}).json()
+    bundle, stamp = res["bundle"], res["stamp"]
+    built = fake_build_site(bundle)
+
+    def up(files, routes=None):
+        return a.post(f"/sites/{sid}/versions", {"stamp": stamp, "publish": [home], "files": files, "routes": built["routes"] if routes is None else routes})
+
+    def file(path, content_type="text/plain", **extra):
+        return {"path": path, "contentType": content_type, "content": "x", **extra}
+
+    bad = [
+        ("2501 files", [*built["files"], *[file(f"/f{i}") for i in range(2501)]]),
+        ("a path with ..", [*built["files"], file("/a/../b")]),
+        ("a path with //", [*built["files"], file("/a//b")]),
+        ("a path without a slash", [*built["files"], file("a")]),
+        ("a path with a space", [*built["files"], file("/a b")]),
+        ("a content type that is not allowed", [*built["files"], file("/a.js", "application/javascript")]),
+        ("a status on /about", [*built["files"], file("/about", "text/html", status=404)]),
+        ("a status that is not 404", [({**f, "status": 410} if f["path"] == "/404" else f) for f in built["files"]]),
+    ]
+    for label, files in bad:
+        r = up(files)
+        assert [label, r.status_code, r.json().get("code")] == [label, 400, "invalid_build"]
+    no_file = up([f for f in built["files"] if f["path"] != "/"])
+    assert [no_file.status_code, no_file.json()["code"]] == [400, "invalid_build"]
+    assert up(built["files"]).status_code == 201
+
+
+def test_4c_automatic_redirects_and_active_version(a):
+    site = a.site()
+    page = a.page(site["id"], title="About")
+    v1 = publish(a, site["id"], [site["homePageId"], page["id"]])
+    a.put(f"/pages/{page['id']}", {"revision": 1, "slug": "team"})
+    v2 = publish(a, site["id"], [page["id"]])
+    items = a.get(f"/sites/{site['id']}/redirects").json()["items"]
+    assert len(items) == 1
+    assert (items[0]["fromPath"], items[0]["toPath"], items[0]["auto"]) == ("/about", "/team", True)
+    active = a.delete(f"/versions/{v2['id']}")
+    assert [active.status_code, active.json()["code"]] == [409, "active_version"]
+    assert a.delete(f"/versions/{v1['id']}").status_code == 204
+    # activating changes what visitors see, not the pages
+    assert a.get(f"/pages/{page['id']}").json()["path"] == "/team"
+
+
+@pytest.mark.parametrize("kind", STORES)
+def test_4d_render_on_the_client(kind):
+    h = start_site(kind, configure=lambda b: b.render("client"))
+    try:
+        a = Api(h)
+        site = a.site()
+        res = a.post(f"/sites/{site['id']}/publish", {"publish": [site["homePageId"]]})
+        assert [res.status_code, res.json()["code"]] == [409, "render_on_client"]
+        assert a.get("/info").json()["render"] == "client"
+    finally:
+        h.dispose()
+
+
+def test_4e_uses(a):
+    site = a.site()
+    sid = site["id"]
+    media = upload(a, sid, PNG).json()
+    form = a.post(f"/sites/{sid}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+    page = a.page(sid, title="Uses", slug="uses", document={"version": 1, "blocks": [{"id": "i", "type": "image", "settings": {"image": media["id"]}}, form_block("f", form["id"])]})
+    a.put(f"/sites/{sid}", {"logoMediaId": media["id"]})
+    m = a.delete(f"/media/{media['id']}")
+    assert [m.status_code, m.json()["code"], m.json()["usage"]] == [409, "in_use", {"pages": [{"id": page["id"], "title": "Uses", "path": "/uses"}], "siteFields": ["logoMediaId"]}]
+    f = a.delete(f"/forms/{form['id']}")
+    assert [f.status_code, f.json()["code"], f.json()["usage"]["pages"]] == [409, "in_use", [{"id": page["id"], "title": "Uses", "path": "/uses"}]]
+    menu = a.post(f"/sites/{sid}/menus", {"name": "M", "items": []}).json()
+    a.put(f"/sites/{sid}", {"headerMenuId": menu["id"]})
+    body = a.delete(f"/menus/{menu['id']}").json()
+    assert body["code"] == "in_use" and body["usage"] == {"pages": [], "siteFields": ["headerMenuId"]}
+
+
+# ------------------------------------------------------------------ 5. serving
+
+
+def test_5_serving(started):
+    a, h = started
+    site = a.site(hosts=["demo.example.com"])
+    page = a.page(site["id"], title="About", slug="about")
+    publish(a, site["id"], [site["homePageId"], page["id"]])
+
+    def get(path, **headers):
+        return h.client.get(path, headers={**DEMO, **headers}, follow_redirects=False)
+
+    home = get("/demo")
+    assert home.status_code == 200
+    assert home.headers["content-security-policy"] == CSP
+    assert home.headers["x-content-type-options"] == "nosniff"
+    assert home.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert home.headers["cache-control"] == "public, max-age=60"
+    assert home.headers["etag"]
+    assert get("/demo", **{"if-none-match": home.headers["etag"]}).status_code == 304
+    css = re.search(r'href="(/demo/assets/[^"]+)"', home.text).group(1)
+    assert get(css).headers["cache-control"] == "public, max-age=31536000, immutable"
+    # a trailing slash: 301 to the path without it, the query string kept
+    slash = get("/demo/about/?a=1")
+    assert [slash.status_code, slash.headers["location"]] == [301, "/demo/about?a=1"]
+    # an unknown path: the version's /404 file, status 404, the same headers
+    missing = get("/demo/nope")
+    assert [missing.status_code, missing.headers["content-security-policy"]] == [404, CSP]
+    # never /api, /ws or /qd
+    assert get("/api/qd/nothing-here").headers.get("content-security-policy") != CSP
+    # GET and HEAD only
+    assert h.client.post("/demo/about", json={}, headers=DEMO).headers.get("content-security-policy") != CSP
+    # a redirect: 301 to the prefix + target; an external target as it is
+    a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/old", "toPath": "/about"})
+    a.post(f"/sites/{site['id']}/redirects", {"fromPath": "/away", "toPath": "https://example.com/x"})
+    old = get("/demo/old")
+    assert [old.status_code, old.headers["location"]] == [301, "/demo/about"]
+    assert get("/demo/away").headers["location"] == "https://example.com/x"
+
+
+def test_5b_choosing_the_site(started):
+    a, h = started
+    one = a.site(name="Plain", pathPrefix="")
+    publish(a, one["id"], [one["homePageId"]])
+    assert h.client.get("/").status_code == 200
+    assert h.client.get("/unknown-path").headers.get("content-security-policy") != CSP
+    # the same prefix as another site is a conflict when either has no hosts; another prefix is fine, and the site listing the host wins
+    assert a.post("/sites", {"name": "Clash", "pathPrefix": "", "hosts": ["demo.example.com"]}).json()["code"] == "address_taken"
+    hosted = a.site(name="Hosted", pathPrefix="/x", hosts=["demo.example.com"])
+    publish(a, hosted["id"], [hosted["homePageId"]])
+    res = h.client.get("/x/unknown-path", headers=DEMO)
+    assert [res.status_code, res.headers["content-security-policy"]] == [404, CSP]
+    assert re.search(r"<title>([^<]*)</title>", h.client.get("/x", headers=DEMO).text).group(1) == "Hosted"
+    # for other hosts the plain site has no /x: the request goes on
+    assert h.client.get("/x").headers.get("content-security-policy") != CSP
+
+
+# ------------------------------------------------------------------ 6. public routes
+
+
+def test_6_uploads(started):
+    a, h = started
+    site = a.site()
+    png = upload(a, site["id"], PNG, "x.bin", {"alt": "ok"})
+    assert [png.status_code, png.json()["contentType"], png.json()["fileName"]] == [201, "image/png", "x.png"]
+    svg = upload(a, site["id"], b"<svg/>", "a.svg", {"alt": "x"})
+    assert [svg.status_code, svg.json()["code"]] == [415, "unsupported_type"]
+    no_alt = upload(a, site["id"], PNG, "a.png", {})
+    assert [no_alt.status_code, no_alt.json()["field"]] == [400, "alt"]
+    file = h.client.get(png.json()["url"])
+    assert file.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert file.headers["x-content-type-options"] == "nosniff"
+    assert file.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+
+def test_6b_form_posts(started):
+    a, h = started
+    site = a.site()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "email", "label": "Email", "type": "email", "required": True}, {"name": "ok", "label": "Ok", "type": "checkbox"}]}).json()
+    page = a.page(site["id"], title="Contact", slug="contact", document={"version": 1, "blocks": [form_block("form-1", form["id"])]})
+    publish(a, site["id"], [site["homePageId"], page["id"]])
+
+    def post(body, accept=None):
+        return h.client.post(f"{PUBLIC}/forms/{form['id']}", data=body, headers={"accept": accept} if accept else {}, follow_redirects=False)
+
+    sent = post({"email": "a@b.co", "_page": "/contact", "_block": "form-1"})
+    assert [sent.status_code, sent.headers["location"]] == [303, "/demo/contact#form-1-sent"]
+    failed = post({"email": "nope", "_page": "/contact", "_block": "form-1"})
+    assert [failed.status_code, failed.headers["location"]] == [303, "/demo/contact#form-1-error"]
+    elsewhere = post({"email": "a@b.co", "_page": "/not-a-page", "_block": "!bad"})
+    assert [elsewhere.status_code, elsewhere.headers["location"]] == [303, "/demo"]
+    assert post({"email": "a@b.co"}, "application/json").json() == {"ok": True}
+    invalid = post({"email": "nope"}, "application/json")
+    assert [invalid.status_code, invalid.json()["code"], invalid.json()["field"]] == [400, "invalid", "email"]
+    missing = post({}, "application/json")
+    assert [missing.status_code, missing.json()["code"], missing.json()["field"]] == [400, "required", "email"]
+    spam = post({"email": "x", "website": "http://spam"}, "application/json")
+    assert [spam.status_code, spam.json()] == [201, {"ok": True}]
+    data = [[s["status"], s["data"]] for s in a.get(f"/forms/{form['id']}/submissions").json()["items"]]
+    assert ["new", {"email": "a@b.co", "ok": False}] in data
+    assert ["spam", {"email": "x"}] in data
+    assert h.client.post(f"{PUBLIC}/forms/{MISSING}", data={}).status_code == 404
+
+
+def test_6c_the_rate_limit(started):
+    a, h = started
+    site = a.site()
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}).json()
+
+    def send():
+        return h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"a": "x"}, headers={"accept": "application/json"})
+
+    for _ in range(10):
+        assert send().status_code == 201
+    limited = send()
+    assert [limited.status_code, limited.json()["code"]] == [429, "too_many_requests"]
+
+
+# ------------------------------------------------------------------ 7. limits
+
+
+def test_7_limits_and_constants():
+    assert (LIMITS.MAX_PAGES_PER_SITE, LIMITS.MAX_DEPTH, LIMITS.MAX_HOSTS, LIMITS.MAX_MENU_ITEMS, LIMITS.MAX_FORM_FIELDS, LIMITS.MAX_SELECT_OPTIONS,
+            LIMITS.MAX_BUILD_FILES, LIMITS.MAX_BUILD_BYTES, LIMITS.MAX_REVISIONS, LIMITS.MAX_FORM_BODY_BYTES) == (
+        2000, 4, 20, 50, 30, 50, 2500, 20 * 1024 * 1024, 50, 64 * 1024)
+    assert sorted(RESERVED_ROOT_SLUGS) == ["404", "api", "assets", "qd", "ws"]
+    assert list(PAGE_LAYOUTS) == ["default", "narrow", "landing"]
+    assert list(SUBMISSION_STATUSES) == ["new", "read", "spam"]
+
+
+# ------------------------------------------------------------------ 8. permissions
+
+
+def test_8_permissions(started):
+    _, h = started
+    names = [p.name for p in h.cli.builder.permissions.all() if p.group == "Site"]
+    assert names == ["site:read", "site:edit", "site:publish", "site:design", "site:forms", "site:admin"]
