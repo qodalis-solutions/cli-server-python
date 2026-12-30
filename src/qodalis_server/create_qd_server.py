@@ -1567,7 +1567,10 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
 
     # The shell as tools (one command without a terminal): they exist while the shell is on in users or anonymous mode; the endpoint hides them
     # unless ``mcp.shell`` is set
-    shell_runner = QdShellRunner(shell_session_manager, lambda: builder.audit_sink)
+    shell_runner = QdShellRunner(
+        shell_session_manager, lambda: builder.audit_sink,
+        lambda: builder.plugin_services.get("server.access") if builder.plugin_services.has("server.access") else None,
+    )
     builder.plugin_services.set("shell.runner", shell_runner)
     mcp_tools.add_provider(ShellMcpToolProvider(shell_runner), builtin=True)
 

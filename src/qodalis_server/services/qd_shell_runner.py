@@ -220,8 +220,10 @@ class _Job:
 class QdShellRunner:
     """Runs shell commands for tools (see the module doc)."""
 
-    def __init__(self, manager: QdShellSessionManager, audit: AuditFn | None = None) -> None:
+    def __init__(self, manager: QdShellSessionManager, audit: AuditFn | None = None, server_access: Callable[[], Any] | None = None) -> None:
         self._manager = manager
+        #: Returns the server access check (``check(caller) -> bool``, the users plugin's ``server_access_permission``), or ``None`` without one.
+        self._server_access = server_access
         #: Returns the audit sink (an async function taking an ``AuditEntry``), or ``None``.
         self._audit = audit
         self._jobs: dict[str, _Job] = {}
@@ -331,7 +333,8 @@ class QdShellRunner:
             raise QdShellRunError("unavailable", "The shell is not available to tools on this server")
         if self._manager.access_mode != MODE_USERS:
             return
-        if not has_qd_permission(caller.permissions, SHELL_PERMISSION):
+        check = self._server_access() if self._server_access is not None else None
+        if (check is not None and not check(caller)) or not has_qd_permission(caller.permissions, SHELL_PERMISSION):
             raise QdShellRunError("permission_denied", f"Permission denied: {SHELL_PERMISSION} is required")
 
     def _assert_room(self, caller: QdCaller, owner_key: str) -> None:
