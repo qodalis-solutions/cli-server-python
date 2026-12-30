@@ -1,0 +1,60 @@
+{
+  "order": 50,
+  "config": {
+    "entries": [
+      {
+        "key": "serverUrl",
+        "label": "Seq URL",
+        "description": "e.g. http://seq:5341",
+        "type": "string",
+        "default": "",
+        "validation": {
+          "pattern": "^(|https?://\\S+)$"
+        },
+        "required": true,
+        "requiresRestart": true
+      },
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "description": "Kept as a secret, never returned",
+        "type": "secret",
+        "default": null,
+        "requiresRestart": true,
+        "sensitive": true
+      },
+      {
+        "key": "serviceName",
+        "label": "Service name",
+        "description": "Empty: the application's name",
+        "type": "string",
+        "default": "",
+        "requiresRestart": true
+      },
+      {
+        "key": "minimumLevel",
+        "label": "Minimum level",
+        "type": "enum",
+        "default": "INFO",
+        "validation": {
+          "options": [
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR"
+          ]
+        },
+        "requiresRestart": true
+      },
+      {
+        "key": "readHistory",
+        "label": "Read history",
+        "description": "The Console's Logs page reads Seq",
+        "type": "boolean",
+        "default": true,
+        "requiresRestart": true
+      }
+    ],
+    "needsConfiguration": true
+  }
+}

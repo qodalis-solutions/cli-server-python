@@ -30,6 +30,7 @@
       "identity",
       "identity-github",
       "jobs",
+      "logs-seq",
       "messaging",
       "messaging-fcm",
       "messaging-resend",
