@@ -274,3 +274,17 @@ async def test_a_deleted_and_created_again_file_gets_another_etag_and_a_reopened
         p.close()
     reopened = await _open(kind, tmp_path)
     assert await reopened.etag("/a.txt") == second
+
+
+async def test_the_json_generation_is_hex_and_a_bad_one_in_the_file_is_replaced(tmp_path):
+    provider = await _open("json", tmp_path)
+    await provider.mkdir("/d", True)
+    path = tmp_path / "fs.json"
+    saved = json.loads(path.read_text())
+    assert __import__("re").fullmatch(r"[0-9a-f]{4,20}", saved["generation"])
+    for bad in ('a"b', "x\r\nSet-Cookie: 1", 5):
+        saved["generation"] = bad
+        path.write_text(json.dumps(saved))
+        again = await _open("json", tmp_path)
+        await again.mkdir("/e", True)
+        assert __import__("re").fullmatch(r"[0-9a-f]{4,20}", json.loads(path.read_text())["generation"])

@@ -5,6 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
+import secrets
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator
@@ -172,9 +175,7 @@ class JsonFileStorageProvider(IFileStorageProvider):
         self._root = self._load()
         fresh = not self._generation
         if fresh:
-            import time
-
-            self._generation = format(time.time_ns() // 1_000_000, "x")
+            self._generation = format(time.time_ns() // 1_000_000, "x") + format(secrets.randbelow(0x10000), "04x")
         if self._number_files(self._root) or fresh and os.path.exists(self._file_path):
             self._save()
 
@@ -209,7 +210,8 @@ class JsonFileStorageProvider(IFileStorageProvider):
             counter = data.get("counter")
             self._counter = counter if isinstance(counter, int) and not isinstance(counter, bool) else 0
             generation = data.get("generation")
-            self._generation = generation if isinstance(generation, str) else ""
+            # only plain hex is taken (a hand-edited value would end up in the ETag header); anything else makes a new generation
+            self._generation = generation if isinstance(generation, str) and re.fullmatch(r"[0-9a-f]{4,20}", generation) else ""
             root = _FileNode.from_dict(data["root"])
         else:
             root = _FileNode.from_dict(data)  # the format before counters
