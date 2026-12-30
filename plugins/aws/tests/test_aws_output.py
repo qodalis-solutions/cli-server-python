@@ -684,3 +684,23 @@ async def test_the_text_method_is_derived_from_the_output_method() -> None:
     manager = FakeManager(FakeClient(list_queues={"QueueUrls": []}))
     text = await _SqsListProcessor(manager).handle_async(cmd())  # type: ignore[arg-type]
     assert "No SQS queues found." in text
+
+
+async def test_s3_cp_encodes_special_characters_of_the_source_key_on_the_wire() -> None:
+    import boto3
+
+    seen: list[str] = []
+    client = boto3.client("s3", region_name="us-east-1", aws_access_key_id="x", aws_secret_access_key="y")
+
+    def before_send(request: Any, **_: Any) -> Any:
+        from botocore.awsrequest import AWSResponse
+
+        value = request.headers["x-amz-copy-source"]
+        seen.append(value.decode() if isinstance(value, bytes) else value)
+        return AWSResponse(request.url, 200, {}, type("B", (), {"content": b"<CopyObjectResult/>", "read": lambda self, *a: b"<CopyObjectResult/>"})())
+
+    client.meta.events.register("before-send.s3.CopyObject", before_send)
+    manager = FakeManager(client)
+    for key, expected in [("a b", "a%20b"), ("p%q", "p%25q"), ("a+b", "a%2Bb"), ("a#b", "a%23b"), ("a?b", "a%3Fb")]:
+        await run(_S3CpProcessor(manager), cmd(f"s3://src/{key}", dest="s3://dst/y"))  # type: ignore[arg-type]
+        assert seen[-1] == f"src/{expected}", key
