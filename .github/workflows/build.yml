@@ -81,6 +81,7 @@ jobs:
           pip install -e plugins/events-database/
           pip install -e plugins/events-rabbitmq/
           pip install -e plugins/cache-redis/
+          pip install -e plugins/logs-seq/
           # the demo (tests/test_demo_process.py) imports the data explorer and its providers
           pip install -e plugins/data-explorer/
           pip install -e plugins/data-explorer-sql/

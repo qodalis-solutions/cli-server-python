@@ -75,7 +75,7 @@ OFFICIAL_PLUGIN_IDS = frozenset({
     "admin", "audit", "aws", "cache-redis", "config-redis", "content", "data-explorer", "data-explorer-elasticsearch", "data-explorer-mongo",
     "data-explorer-mssql", "data-explorer-mysql", "data-explorer-postgres", "data-explorer-redis", "data-explorer-sql", "databases", "docker", "docs",
     "events-database", "events-rabbitmq", "filesystem", "filesystem-json", "filesystem-s3", "filesystem-sqlite", "flows", "identity", "identity-github",
-    "jobs", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
+    "jobs", "logs-seq", "messaging", "messaging-fcm", "messaging-resend", "messaging-smtp", "messaging-telegram", "portal", "public-api", "reports", "reports-pdf",
     "reports-xlsx", "secrets-aws", "secrets-azure", "secrets-hashicorp", "tasks", "users", "weather",
 })
 _OFFICIAL_DISTRIBUTION_PREFIX = "qodalis-server-plugin-"
