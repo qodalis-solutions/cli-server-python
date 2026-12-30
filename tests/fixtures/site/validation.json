@@ -9006,6 +9006,4024 @@
     ]
   },
   {
+    "name": "null: hideOn null is present and invalid",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {},
+          "hideOn": null
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].hideOn",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "null: children null on a leaf is present and invalid (invalid_type, not not_container)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {},
+          "children": null
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].children",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "null: children null on a container is present and invalid",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "section",
+          "settings": {},
+          "children": null
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].children",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "null: settings null",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": null
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "null: an unknown key may be null",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {},
+          "extra": null
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "link: a missing type is invalid_type at .type",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "url": "/a"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.type",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "link: type null is invalid_type at .type",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": null,
+              "url": "/a"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.type",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "link: a url link without a url is invalid_link at .url",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "url"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.url",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "link: a page link with a numeric page id is invalid_link",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": 5
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.pageId",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "link: invalid and over 2000 code points is only invalid_link",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "url",
+              "url": "javascript:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.url",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "link: valid and over 2000 code points is too_long",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "url",
+              "url": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.url",
+        "code": "too_long"
+      }
+    ]
+  },
+  {
+    "name": "link: exactly 2000 code points is valid",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "url",
+              "url": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "unknown_page: the path ends in .link.pageId, also in a list item",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "title": "x",
+                "link": {
+                  "type": "page",
+                  "pageId": "P1"
+                }
+              },
+              {
+                "title": "y",
+                "link": {
+                  "type": "page",
+                  "pageId": "P9"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [],
+      "formIds": [],
+      "pageIds": [
+        "P1"
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.items[1].link.pageId",
+        "code": "unknown_page"
+      }
+    ]
+  },
+  {
+    "name": "unknown_page is not reported for a page link that is invalid_link",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": ""
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1"
+      ],
+      "formIds": [],
+      "pageIds": []
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.link.pageId",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "refs: only mediaIds, the form and page kinds are empty lists",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "image",
+          "settings": {
+            "image": "M1"
+          }
+        },
+        {
+          "id": "b",
+          "type": "form",
+          "settings": {
+            "form": "F1"
+          }
+        },
+        {
+          "id": "c",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1"
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[1].settings.form",
+        "code": "unknown_form"
+      },
+      {
+        "path": "blocks[2].settings.link.pageId",
+        "code": "unknown_page"
+      }
+    ]
+  },
+  {
+    "name": "refs: only formIds and pageIds, media is an empty list",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "image",
+          "settings": {
+            "image": "M1"
+          }
+        },
+        {
+          "id": "b",
+          "type": "form",
+          "settings": {
+            "form": "F1"
+          }
+        },
+        {
+          "id": "c",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "formIds": [
+        "F1"
+      ],
+      "pageIds": [
+        "P1"
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.image",
+        "code": "unknown_media"
+      },
+      {
+        "path": "blocks[2].settings.image",
+        "code": "unknown_media"
+      }
+    ]
+  },
+  {
+    "name": "refs: an empty object is the same as three empty lists",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "image",
+          "settings": {
+            "image": "M1"
+          }
+        },
+        {
+          "id": "b",
+          "type": "form",
+          "settings": {
+            "form": "F1"
+          }
+        },
+        {
+          "id": "c",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "refs": {},
+    "errors": [
+      {
+        "path": "blocks[0].settings.image",
+        "code": "unknown_media"
+      },
+      {
+        "path": "blocks[1].settings.form",
+        "code": "unknown_form"
+      },
+      {
+        "path": "blocks[2].settings.image",
+        "code": "unknown_media"
+      },
+      {
+        "path": "blocks[2].settings.link.pageId",
+        "code": "unknown_page"
+      }
+    ]
+  },
+  {
+    "name": "refs: all three kinds",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "image",
+          "settings": {
+            "image": "M1"
+          }
+        },
+        {
+          "id": "b",
+          "type": "form",
+          "settings": {
+            "form": "F1"
+          }
+        },
+        {
+          "id": "c",
+          "type": "image",
+          "settings": {
+            "image": "M1",
+            "link": {
+              "type": "page",
+              "pageId": "P1"
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1"
+      ],
+      "formIds": [
+        "F1"
+      ],
+      "pageIds": [
+        "P1"
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "entry: null in blocks",
+    "document": {
+      "version": 1,
+      "blocks": [
+        null
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "entry: a string in blocks",
+    "document": {
+      "version": 1,
+      "blocks": [
+        "x"
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "entry: a list in blocks",
+    "document": {
+      "version": 1,
+      "blocks": [
+        []
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "entry: several, with valid blocks between them",
+    "document": {
+      "version": 1,
+      "blocks": [
+        null,
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {}
+        },
+        5,
+        {
+          "id": "b",
+          "type": "spacer",
+          "settings": {}
+        },
+        true
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0]",
+        "code": "invalid_document"
+      },
+      {
+        "path": "blocks[2]",
+        "code": "invalid_document"
+      },
+      {
+        "path": "blocks[4]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "entry: null, string and list in the children of a container",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "section",
+          "settings": {},
+          "children": [
+            null,
+            "x",
+            [],
+            {
+              "id": "b",
+              "type": "spacer",
+              "settings": {}
+            }
+          ]
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].children[0]",
+        "code": "invalid_document"
+      },
+      {
+        "path": "blocks[0].children[1]",
+        "code": "invalid_document"
+      },
+      {
+        "path": "blocks[0].children[2]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
+    "name": "entry: children of a leaf are not looked at, only not_container is reported",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {},
+          "children": [
+            null
+          ]
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].children",
+        "code": "not_container"
+      }
+    ]
+  },
+  {
+    "name": "entry: an entry that is not a block counts toward the 300 blocks (300 blocks and a null)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s0",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s1",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s2",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s3",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s4",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s5",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s6",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s7",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s8",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s9",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s10",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s11",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s12",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s13",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s14",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s15",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s16",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s17",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s18",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s19",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s20",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s21",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s22",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s23",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s24",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s25",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s26",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s27",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s28",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s29",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s30",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s31",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s32",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s33",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s34",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s35",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s36",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s37",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s38",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s39",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s40",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s41",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s42",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s43",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s44",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s45",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s46",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s47",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s48",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s49",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s50",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s51",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s52",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s53",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s54",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s55",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s56",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s57",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s58",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s59",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s60",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s61",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s62",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s63",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s64",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s65",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s66",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s67",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s68",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s69",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s70",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s71",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s72",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s73",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s74",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s75",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s76",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s77",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s78",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s79",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s80",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s81",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s82",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s83",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s84",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s85",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s86",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s87",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s88",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s89",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s90",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s91",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s92",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s93",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s94",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s95",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s96",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s97",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s98",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s99",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s100",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s101",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s102",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s103",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s104",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s105",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s106",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s107",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s108",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s109",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s110",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s111",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s112",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s113",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s114",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s115",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s116",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s117",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s118",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s119",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s120",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s121",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s122",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s123",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s124",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s125",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s126",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s127",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s128",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s129",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s130",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s131",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s132",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s133",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s134",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s135",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s136",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s137",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s138",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s139",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s140",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s141",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s142",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s143",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s144",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s145",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s146",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s147",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s148",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s149",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s150",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s151",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s152",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s153",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s154",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s155",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s156",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s157",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s158",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s159",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s160",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s161",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s162",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s163",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s164",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s165",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s166",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s167",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s168",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s169",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s170",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s171",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s172",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s173",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s174",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s175",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s176",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s177",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s178",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s179",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s180",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s181",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s182",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s183",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s184",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s185",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s186",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s187",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s188",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s189",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s190",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s191",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s192",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s193",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s194",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s195",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s196",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s197",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s198",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s199",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s200",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s201",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s202",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s203",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s204",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s205",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s206",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s207",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s208",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s209",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s210",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s211",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s212",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s213",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s214",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s215",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s216",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s217",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s218",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s219",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s220",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s221",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s222",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s223",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s224",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s225",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s226",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s227",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s228",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s229",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s230",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s231",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s232",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s233",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s234",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s235",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s236",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s237",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s238",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s239",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s240",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s241",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s242",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s243",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s244",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s245",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s246",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s247",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s248",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s249",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s250",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s251",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s252",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s253",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s254",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s255",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s256",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s257",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s258",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s259",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s260",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s261",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s262",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s263",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s264",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s265",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s266",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s267",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s268",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s269",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s270",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s271",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s272",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s273",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s274",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s275",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s276",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s277",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s278",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s279",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s280",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s281",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s282",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s283",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s284",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s285",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s286",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s287",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s288",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s289",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s290",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s291",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s292",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s293",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s294",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s295",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s296",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s297",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s298",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s299",
+          "type": "spacer",
+          "settings": {}
+        },
+        null
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks",
+        "code": "too_many_blocks"
+      }
+    ]
+  },
+  {
+    "name": "entry: nulls in children count too (a section and 300 nulls)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "section",
+          "settings": {},
+          "children": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks",
+        "code": "too_many_blocks"
+      }
+    ]
+  },
+  {
+    "name": "entry: 299 blocks and one null is exactly 300 and is checked",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "s0",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s1",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s2",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s3",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s4",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s5",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s6",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s7",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s8",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s9",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s10",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s11",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s12",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s13",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s14",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s15",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s16",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s17",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s18",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s19",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s20",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s21",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s22",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s23",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s24",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s25",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s26",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s27",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s28",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s29",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s30",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s31",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s32",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s33",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s34",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s35",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s36",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s37",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s38",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s39",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s40",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s41",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s42",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s43",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s44",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s45",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s46",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s47",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s48",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s49",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s50",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s51",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s52",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s53",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s54",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s55",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s56",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s57",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s58",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s59",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s60",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s61",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s62",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s63",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s64",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s65",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s66",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s67",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s68",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s69",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s70",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s71",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s72",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s73",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s74",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s75",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s76",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s77",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s78",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s79",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s80",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s81",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s82",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s83",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s84",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s85",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s86",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s87",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s88",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s89",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s90",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s91",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s92",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s93",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s94",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s95",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s96",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s97",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s98",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s99",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s100",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s101",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s102",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s103",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s104",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s105",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s106",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s107",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s108",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s109",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s110",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s111",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s112",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s113",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s114",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s115",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s116",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s117",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s118",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s119",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s120",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s121",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s122",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s123",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s124",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s125",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s126",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s127",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s128",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s129",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s130",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s131",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s132",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s133",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s134",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s135",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s136",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s137",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s138",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s139",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s140",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s141",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s142",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s143",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s144",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s145",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s146",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s147",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s148",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s149",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s150",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s151",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s152",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s153",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s154",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s155",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s156",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s157",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s158",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s159",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s160",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s161",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s162",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s163",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s164",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s165",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s166",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s167",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s168",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s169",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s170",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s171",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s172",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s173",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s174",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s175",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s176",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s177",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s178",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s179",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s180",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s181",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s182",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s183",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s184",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s185",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s186",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s187",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s188",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s189",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s190",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s191",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s192",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s193",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s194",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s195",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s196",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s197",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s198",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s199",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s200",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s201",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s202",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s203",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s204",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s205",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s206",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s207",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s208",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s209",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s210",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s211",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s212",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s213",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s214",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s215",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s216",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s217",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s218",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s219",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s220",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s221",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s222",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s223",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s224",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s225",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s226",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s227",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s228",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s229",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s230",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s231",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s232",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s233",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s234",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s235",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s236",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s237",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s238",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s239",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s240",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s241",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s242",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s243",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s244",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s245",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s246",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s247",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s248",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s249",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s250",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s251",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s252",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s253",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s254",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s255",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s256",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s257",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s258",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s259",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s260",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s261",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s262",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s263",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s264",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s265",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s266",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s267",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s268",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s269",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s270",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s271",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s272",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s273",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s274",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s275",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s276",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s277",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s278",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s279",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s280",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s281",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s282",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s283",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s284",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s285",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s286",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s287",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s288",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s289",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s290",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s291",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s292",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s293",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s294",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s295",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s296",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s297",
+          "type": "spacer",
+          "settings": {}
+        },
+        {
+          "id": "s298",
+          "type": "spacer",
+          "settings": {}
+        },
+        null
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[299]",
+        "code": "invalid_document"
+      }
+    ]
+  },
+  {
     "name": "catalog: number in range",
     "document": {
       "version": 1,
@@ -9643,6 +13661,536 @@
         "code": "invalid_type"
       }
     ]
+  },
+  {
+    "name": "catalog: number given a numeric string is invalid_type",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "leaf",
+          "settings": {
+            "free": 1,
+            "rows": [
+              {
+                "name": "a"
+              }
+            ],
+            "n": "5"
+          }
+        },
+        {
+          "id": "b",
+          "type": "leaf",
+          "settings": {
+            "free": "1",
+            "rows": [
+              {
+                "name": "a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.n",
+        "code": "invalid_type"
+      },
+      {
+        "path": "blocks[1].settings.free",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "catalog: number has no integer rule: 2.5 is valid",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "leaf",
+          "settings": {
+            "free": 1,
+            "rows": [
+              {
+                "name": "a"
+              }
+            ],
+            "n": 2.5
+          }
+        }
+      ]
+    },
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "catalog: number: a huge finite value is out_of_range (max 10)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "leaf",
+          "settings": {
+            "free": 1,
+            "rows": [
+              {
+                "name": "a"
+              }
+            ],
+            "n": 1e+300
+          }
+        }
+      ]
+    },
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.n",
+        "code": "out_of_range"
+      }
+    ]
+  },
+  {
+    "name": "catalog: number: a huge finite value is valid without a max",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "leaf",
+          "settings": {
+            "free": 1e+300,
+            "rows": [
+              {
+                "name": "a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "catalog: number: the empty string is absent",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "leaf",
+          "settings": {
+            "free": 1,
+            "rows": [
+              {
+                "name": "a"
+              }
+            ],
+            "n": ""
+          }
+        }
+      ]
+    },
+    "catalog": {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "box",
+          "title": "Box",
+          "category": "layout",
+          "container": true,
+          "allowedChildren": [
+            "leaf"
+          ],
+          "fields": []
+        },
+        {
+          "type": "other",
+          "title": "Other",
+          "category": "content",
+          "fields": []
+        },
+        {
+          "type": "leaf",
+          "title": "Leaf",
+          "category": "content",
+          "fields": [
+            {
+              "name": "n",
+              "label": "N",
+              "type": "number",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "free",
+              "label": "Free number",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "rows",
+              "label": "Rows",
+              "type": "list",
+              "required": true,
+              "maxItems": 2,
+              "itemFields": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "qty",
+                  "label": "Qty",
+                  "type": "number",
+                  "min": 0
+                }
+              ]
+            },
+            {
+              "name": "short",
+              "label": "Short",
+              "type": "string",
+              "maxLength": 5
+            },
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "maxLength": 10
+            },
+            {
+              "name": "flag",
+              "label": "Flag",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    "errors": []
   },
   {
     "name": "catalog: number zero is a value, not absent",

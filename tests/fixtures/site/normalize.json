@@ -367,6 +367,276 @@
     ]
   },
   {
+    "name": "a NUL in a settings key is removed, so the key is repaired (ti\\u0000tle is title)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "ti\u0000tle": "Hi"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "Hi"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "two keys equal after NUL removal: the later one in the input order wins (title first)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "first",
+            "ti\u0000tle": "second"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "second"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "two keys equal after NUL removal: the later one wins (ti\\u0000tle first)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "ti\u0000tle": "first",
+            "title": "second"
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "second"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a NUL in a block type is removed before the settings are normalized (he\\u0000ro is hero)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "he\u0000ro",
+          "settings": {
+            "title": "T",
+            "bogus": 1
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "hero",
+          "settings": {
+            "title": "T"
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a NUL in a block id is removed",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a\u0000\u0000b",
+          "type": "spacer",
+          "settings": {}
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "ab",
+          "type": "spacer",
+          "settings": {}
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a NUL in a list row key is removed (ti\\u0000tle is title)",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "ti\u0000tle": "x",
+                "bogus": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "cards",
+          "settings": {
+            "items": [
+              {
+                "title": "x"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a NUL in a key of the document and of a block",
+    "document": {
+      "vers\u0000ion": 1,
+      "blocks": [
+        {
+          "i\u0000d": "a",
+          "type": "spacer",
+          "setti\u0000ngs": {}
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "spacer",
+          "settings": {}
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "keys are cleaned before the forbidden-key check: __pro\\u0000to__ is __proto__ and is dropped",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "__pro\u0000to__": {
+              "polluted": 1
+            },
+            "keep": 1
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "keep": 1
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "unknown_block"
+      }
+    ]
+  },
+  {
+    "name": "an unknown block keeps its settings; keys equal after NUL removal: the later wins",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "ab": 1,
+            "a\u0000b": 2
+          }
+        }
+      ]
+    },
+    "normalized": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "nope",
+          "settings": {
+            "ab": 2
+          }
+        }
+      ]
+    },
+    "errors": [
+      {
+        "path": "blocks[0].type",
+        "code": "unknown_block"
+      }
+    ]
+  },
+  {
     "name": "__proto__, constructor and prototype are never copied (settings)",
     "document": {
       "version": 1,

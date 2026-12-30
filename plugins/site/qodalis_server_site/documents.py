@@ -203,9 +203,7 @@ def _count_blocks(blocks: list, limit: int) -> int:
 
 def _ref_set(refs: dict, key: str) -> Optional[set]:
     value = refs.get(key)
-    if value is None:
-        return None
-    return set(value)
+    return set() if value is None else set(value)
 
 
 class _Validator:
@@ -256,7 +254,7 @@ class _Validator:
             if (block_type not in allowed) if allowed is not None else (block_type == "section"):
                 self.error(f"{path}.type", "child_not_allowed", f"A {parent['type']} cannot hold a {block_type}")
 
-        if "hideOn" in block and block["hideOn"] is not None:
+        if "hideOn" in block:
             hide_on = block["hideOn"]
             if not isinstance(hide_on, list):
                 self.error(f"{path}.hideOn", "invalid_type", "hideOn must be a list")
@@ -272,9 +270,9 @@ class _Validator:
             for field in definition.get("fields", []):
                 self.field(settings.get(field["name"]), field, f"{path}.settings.{field['name']}")
 
-        children = block.get("children")
-        if children is None:
+        if "children" not in block:
             return
+        children = block["children"]
         if not isinstance(children, list):
             self.error(f"{path}.children", "invalid_type", "children must be a list")
         elif not children:
@@ -347,7 +345,7 @@ class _Validator:
             self.error(path, "too_long", "The id is too long")
         else:
             known, code = (self.media_ids, "unknown_media") if kind == "media" else (self.form_ids, "unknown_form")
-            if self.refs is not None and known is not None and value not in known:
+            if known is not None and value not in known:
                 self.error(path, code, f"Unknown {kind}")
 
     def link(self, value: Any, path: str) -> None:
@@ -359,7 +357,7 @@ class _Validator:
             page_id = value.get("pageId")
             if not isinstance(page_id, str) or page_id == "":
                 self.error(f"{path}.pageId", "invalid_link", "Choose a page")
-            elif self.refs is not None and self.page_ids is not None and page_id not in self.page_ids:
+            elif self.page_ids is not None and page_id not in self.page_ids:
                 self.error(f"{path}.pageId", "unknown_page", "Unknown page")
         elif link_type == "url":
             url = value.get("url")
