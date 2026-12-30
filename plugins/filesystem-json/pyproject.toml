@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-filesystem-json"
-version = "3.2.0"
+version = "3.3.0"
 description = "JSON file-based storage provider for the Qodalis CLI filesystem plugin"
 readme = "README.md"
 license = "MIT"

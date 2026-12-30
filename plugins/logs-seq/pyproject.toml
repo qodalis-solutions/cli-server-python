@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-logs-seq"
-version = "3.2.0"
+version = "3.3.0"
 description = "The server's logs shipped to Seq, and the Qodalis Console's Logs page reading its history from there: persistent, shared by several services"
 readme = "README.md"
 license = "MIT"
@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-abstractions>=3.3.0",
     "httpx>=0.24",
     "fastapi>=0.100",
 ]

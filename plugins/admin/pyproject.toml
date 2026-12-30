@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-admin"
-version = "3.2.0"
+version = "3.3.0"
 description = "Admin plugin for Qodalis CLI servers: hosts the Qodalis Console"
 readme = "README.md"
 license = "MIT"
@@ -34,7 +34,7 @@ dependencies = [
     "opentelemetry-api<1.46",
     "packaging>=22.0",
     "psutil>=5.9.0",
-    "qodalis-server-abstractions>=3.1.0",
+    "qodalis-server-abstractions>=3.3.0",
 ]
 
 [project.urls]
