@@ -328,7 +328,9 @@ def install_final_handlers(app: Any, pages: ServerErrorPagesService) -> None:
 
     async def on_http_exception(request: Request, exc: Exception) -> Response:
         assert isinstance(exc, StarletteHTTPException)
-        if exc.status_code == 404 and request.method in ("GET", "HEAD") and not is_api_path(request.url.path):
+        # A route that raised 404 with its own detail keeps it (the answer of the route, not an unmatched address); the framework's "Not Found" is an unmatched address
+        route_answer = exc.status_code == 404 and "endpoint" in request.scope and exc.detail != "Not Found"
+        if exc.status_code == 404 and not route_answer and request.method in ("GET", "HEAD") and not is_api_path(request.url.path):
             if not is_reserved_path(request.url.path):
                 if pages.is_maintenance():
                     return await pages.render(request, 503)
@@ -343,6 +345,9 @@ def install_final_handlers(app: Any, pages: ServerErrorPagesService) -> None:
                 return await pages.render(request, 404)
         if exc.status_code == 404 and is_api_path(request.url.path) and exc.detail == "Not Found":
             # An unknown path under /api or /ws is JSON for every method (a route that raised 404 with its own detail keeps it)
+            return JSONResponse({"error": "Not found", "code": "not_found"}, status_code=404)
+        if exc.status_code == 405 and is_api_path(request.url.path) and exc.detail == "Method Not Allowed":
+            # Node has no 405: a method no route answers is the same JSON 404 as an unknown path
             return JSONResponse({"error": "Not found", "code": "not_found"}, status_code=404)
         return await http_exception_handler(request, exc)
 

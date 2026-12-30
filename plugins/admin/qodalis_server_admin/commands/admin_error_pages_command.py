@@ -188,7 +188,7 @@ class _ErrorPagesSet(_Base):
             stat = await files.stat(file)
             if stat.type != "file":
                 raise ValueError(f"{file} is a folder")
-            html = (await files.read_bytes(file, min(stat.size, MAX_PAGE_BYTES))).decode("utf-8")
+            html = (await files.read_bytes(file, min(stat.size, MAX_PAGE_BYTES))).decode("utf-8", errors="replace")
         elif text is not None:
             html = text
         else:

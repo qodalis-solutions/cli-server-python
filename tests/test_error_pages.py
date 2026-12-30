@@ -270,3 +270,24 @@ def test_a_host_that_is_not_allowed_gets_the_403_page_in_a_browser_and_json_othe
         api = client.get("/api/v1/qd/version", headers={"Accept": HTML})
         assert (api.status_code, api.json()["code"]) == (403, "host_not_allowed")
         assert client.get("/", headers={"Accept": "application/json"}).json()["code"] == "host_not_allowed"
+
+
+def test_a_known_api_path_with_another_method_is_the_json_not_found_as_in_node():
+    with setup() as h:
+        res = h.client.request("DELETE", "/api/v1/qd/version", headers={"Accept": HTML})
+        assert (res.status_code, res.json()) == (404, {"error": "Not found", "code": "not_found"})
+
+
+def test_a_404_a_route_raises_with_its_own_detail_is_not_an_unmatched_address():
+    from fastapi import HTTPException
+
+    def routes(app: Any) -> None:
+        @app.get("/items/{item}")
+        def item(item: str):
+            raise HTTPException(404, "no such item")
+
+    with setup(routes=routes) as h:
+        h.save({"maintenance": True})
+        res = h.get("/items/x")
+        assert res.status_code == 404 and res.json() == {"detail": "no such item"}
+        assert h.get("/elsewhere").status_code == 503
