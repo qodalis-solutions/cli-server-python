@@ -532,3 +532,32 @@ async def test_kills_a_command_that_ignores_term_and_hup_right_away() -> None:
     await s.manager.close_all()
     # no grace period: gone at once (the escalation of a timeout would take a second)
     assert await gone("sleep 30.14", 0.5)
+
+
+# ------------------------------------------------- the server access permission
+
+
+async def test_a_caller_without_the_server_access_permission_is_refused_by_the_runner_and_the_tools() -> None:
+    from qodalis_server_users import QdUsersBuilder
+
+    result = create_qd_server(QdServerOptions(allow_anonymous_admin=True, enable_shell=True, shell=QdShellOptions(allow_anonymous=True)))
+    result.mount_plugin(QdUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).set_protect_server(True).set_server_access_permission("server:use").build())
+    with TestClient(result.app):
+        tools = result.builder.plugin_services.get(QD_TOOLS_SERVICE)
+        runner = result.builder.plugin_services.get("shell.runner")
+        without = caller("bob", ["shell:execute", "commands:execute"])
+        with_access = caller("ann", ["shell:execute", "commands:execute", "server:use"])
+        with pytest.raises(QdShellRunError) as refused:
+            await runner.run(req("echo hi"), without)
+        assert refused.value.code == "permission_denied"
+        denied = await tools.call(without, "shell_run", {"command": "echo hi"})
+        assert denied.is_error is True and "permission_denied" in denied.text
+        ok = await tools.call(with_access, "shell_run", {"command": "echo hi"})
+        assert ok.is_error is False and "hi" in ok.text
+        # the same holds for the other tools of the shell
+        assert "permission_denied" in (await tools.call(without, "shell_start", {"command": "echo hi"})).text
+    # with the option unset nothing changes
+    plain = create_qd_server(QdServerOptions(allow_anonymous_admin=True, enable_shell=True, shell=QdShellOptions(allow_anonymous=True)))
+    plain.mount_plugin(QdUsersBuilder().set_default_admin_password("rootpass1").set_rate_limit(10_000).set_protect_server(True).build())
+    with TestClient(plain.app):
+        assert (await plain.builder.plugin_services.get(QD_TOOLS_SERVICE).call(without, "shell_run", {"command": "echo hi"})).is_error is False

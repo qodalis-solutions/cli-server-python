@@ -422,6 +422,8 @@ class QdUsersPlugin:
         # "session ended") on logout, revoke, disable/delete and expiry.
         # Those of adapter identities are re-checked through the adapter
         # (see startup()).
+        # Plugin service ``server.access``: whether a caller (a ``QdCaller``) may use the server at all (the shell runner asks it)
+        server.builder.plugin_services.set("server.access", lambda caller: self.auth_service.server_access.caller_has_access(list(caller.permissions or [])))
         for name, permission in (("event_socket_manager", None), ("log_socket_manager", LOGS_READ)):
             sockets = getattr(server, name, None)
             if sockets is not None and hasattr(sockets, "set_session_check"):

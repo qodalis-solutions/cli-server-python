@@ -87,6 +87,11 @@ class ServerAccess:
             return True
         return has_permission(permissions, permission)
 
+    def caller_has_access(self, permissions: list[str]) -> bool:
+        """:meth:`has_access` for a caller known by its effective permissions only (a tool caller): the permission is held, or the rule is off."""
+        permission = self.permission
+        return permission is None or has_permission(permissions, permission)
+
     def add_self_service_route(self, method: str, path: str) -> None:
         entry = checked_self_service_route(method, path)
         if entry not in self.routes:
