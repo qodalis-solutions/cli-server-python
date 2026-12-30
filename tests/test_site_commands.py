@@ -156,10 +156,34 @@ def test_the_permission_of_each_command_is_declared(env: Env):
     perms = {g.command: {p.command: p.required_permissions for p in g.processors or []} for g in site.processors if g.processors}
     assert perms["sites"] == {"list": ["site:read"]}
     assert perms["pages"] == {"list": ["site:read"], "publish": ["site:publish"], "unpublish": ["site:publish"], "rm": ["site:edit"]}
+    assert perms["parts"] == {"list": ["site:read"], "show": ["site:read"], "rm": ["site:edit"]}
     assert perms["versions"] == {"list": ["site:read"], "activate": ["site:publish"]}
     assert perms["redirects"] == {"list": ["site:read"], "add": ["site:publish"], "rm": ["site:publish"]}
     assert perms["forms"] == {"list": ["site:read"], "submissions": ["site:forms"]}
     assert perms["media"] == {"list": ["site:read"], "rm": ["site:edit"]}
+
+
+def test_parts_list_paged_kind_q_json_show_with_the_usage_and_rm_a_part_in_use_is_refused(env: Env):
+    site = env.site()
+    header = env.call(env.service.create_part, site["id"], {"kind": "header", "name": "Top bar"}, SYSTEM_CALLER)
+    shared = env.call(env.service.create_part, site["id"], {"kind": "shared", "name": "Signup"}, SYSTEM_CALLER)
+    assert "Top bar" in env.plain(f"site parts list {site['id']}")
+    assert [p["name"] for p in payload(env.run(f"site parts list {site['id']} --kind shared --json").text)["items"]] == ["Signup"]
+    assert payload(env.run(f"site parts list {site['id']} --q top --json").text)["total"] == 1
+    assert len(payload(env.run(f"site parts list {site['id']} --json --take 1").text)["items"]) == 1
+    assert "name the site" in env.plain("site parts list")
+    assert "No parts" in env.plain(f"site parts list {site['id']} --kind footer")
+    env.call(env.service.update_site, site["id"], {"header": header["id"]}, SYSTEM_CALLER)
+    shown = env.plain(f"site parts show {header['id']}")
+    assert "Top bar (header)" in shown and "site header" in shown
+    assert "name the part" in env.plain("site parts show")
+    assert payload(env.run(f"site parts show {header['id']} --json").text)["usage"]["siteFields"] == ["header"]
+    assert "the part is in use" in env.plain(f"site parts rm {header['id']}")
+    assert env.run(f"site parts rm {header['id']}").exit_code == 1
+    assert "Deleted 1" in env.plain(f"site parts rm {shared['id']}")
+    assert "name the parts" in env.plain("site parts rm")
+    # the bare group is the list
+    assert "Top bar" in env.plain(f"site parts {site['id']}")
 
 
 def test_commands_follow_the_permissions_of_the_signed_in_user(tmp_path: Any):

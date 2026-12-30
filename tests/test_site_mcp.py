@@ -17,10 +17,11 @@ from qodalis_server_site.mcp_tools import SiteMcpToolProvider
 from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
 
-NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
+NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
          "site_data_collections", "site_datasets_list", "site_form_submissions_list"]
-READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list"]
-PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_blocks_catalog": "site:read",
+READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list"]
+PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_parts_list": "site:read",
+               "site_part_get": "site:read", "site_blocks_catalog": "site:read",
                "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_data_collections": "site:read",
                "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms"}
 
@@ -53,7 +54,7 @@ async def rig():
     return r
 
 
-def test_the_ten_tools_have_schemas_permissions_and_hints() -> None:
+def test_the_twelve_tools_have_schemas_permissions_and_hints() -> None:
     tools = Rig().tools
     assert sorted(tools) == sorted(NAMES)
     for name, t in tools.items():
@@ -82,6 +83,19 @@ async def test_lists_sites_and_pages_reads_a_page_and_the_catalogue(rig: Rig) ->
     assert "hero" in [b["type"] for b in catalog.structured["blocks"]]
     assert (await rig.call("site_page_get", {"id": "nope"})).is_error
     assert (await rig.call("site_pages_list", {})).is_error
+
+
+async def test_site_parts_list_filters_and_pages_site_part_get_answers_the_document_revision_and_usage(rig: Rig) -> None:
+    header = await rig.service.create_part(rig.site["id"], {"kind": "header", "name": "Top"}, SYSTEM_CALLER)
+    await rig.service.create_part(rig.site["id"], {"kind": "footer", "name": "Bottom"}, SYSTEM_CALLER)
+    await rig.service.update_site(rig.site["id"], {"header": header["id"]}, SYSTEM_CALLER)
+    listed = await rig.call("site_parts_list", {"siteId": rig.site["id"], "kind": "footer"})
+    assert [p["name"] for p in listed.structured["items"]] == ["Bottom"]
+    assert "footer" in listed.text and "Bottom (revision 1)" in listed.text
+    assert (await rig.call("site_parts_list", {"siteId": rig.site["id"], "size": 1})).structured["total"] == 2
+    one = await rig.call("site_part_get", {"id": header["id"]})
+    assert one.structured["id"] == header["id"] and one.structured["revision"] == 1 and one.structured["usage"]["siteFields"] == ["header"]
+    assert (await rig.call("site_part_get", {"id": "NOPE"})).is_error
 
 
 async def test_empty_lists_say_so() -> None:

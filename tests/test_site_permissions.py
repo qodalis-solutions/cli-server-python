@@ -267,6 +267,7 @@ def test_terminal_commands_carry_the_permissions_of_their_actions(prot):
 
     assert perms("sites") == {"list": ["site:read"]}
     assert perms("pages") == {"list": ["site:read"], "publish": ["site:publish"], "unpublish": ["site:publish"], "rm": ["site:edit"]}
+    assert perms("parts") == {"list": ["site:read"], "show": ["site:read"], "rm": ["site:edit"]}
     assert perms("versions") == {"list": ["site:read"], "activate": ["site:publish"]}
     assert perms("redirects") == {"list": ["site:read"], "add": ["site:publish"], "rm": ["site:publish"]}
     assert perms("forms") == {"list": ["site:read"], "submissions": ["site:forms"]}
@@ -276,6 +277,49 @@ def test_terminal_commands_carry_the_permissions_of_their_actions(prot):
     assert run_command(p.client, cli, "site sites list", p.tokens["none"]).status == 403
     assert run_command(p.client, cli, "site sites list", p.tokens["reader"]).status == 200
     assert run_command(p.client, cli, "site forms submissions x", p.tokens["reader"]).status == 403
+
+
+def test_p4_parts_reading_needs_read_writing_needs_edit_and_403_comes_before_the_lookup_header_and_footer_are_design(prot):
+    p, d = prot
+    site, menu, tokens = d["site"], d["menu"], p.tokens
+    everything, call = tokens["everything"], p.call
+    header = call("post", f"/sites/{site['id']}/parts", everything,
+                  {"kind": "header", "name": "H", "document": {"version": 1, "blocks": [{"id": "m1", "type": "menu", "settings": {"menu": menu["id"]}}]}}).json()
+    shared = call("post", f"/sites/{site['id']}/parts", tokens["editor"], {"kind": "shared", "name": "S"}).json()
+    assert header.get("id") and shared.get("id")
+    missing = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    for part_id in (header["id"], shared["id"], missing):
+        for method, path, body in (("put", f"/parts/{part_id}", {"revision": 1, "name": "x"}), ("post", f"/parts/{part_id}/duplicate", None),
+                                   ("delete", f"/parts/{part_id}", None)):
+            for role in ("reader", "publisher", "designer", "forms", "admin"):
+                res = call(method, path, tokens[role], body)
+                assert [method, path, role, res.status_code] == [method, path, role, 403]
+    assert call("post", f"/sites/{site['id']}/parts", tokens["reader"], {"kind": "shared", "name": "R"}).status_code == 403
+    for path in (f"/sites/{site['id']}/parts", f"/parts/{header['id']}", f"/parts/{header['id']}/usage"):
+        assert [path, call("get", path, tokens["reader"]).status_code] == [path, 200]
+    # a missing part is 404 for someone who may edit
+    assert call("put", f"/parts/{missing}", tokens["editor"], {"revision": 1}).status_code == 404
+    # header and footer parts are design: an editor may not create, change, copy or delete them
+    assert call("post", f"/sites/{site['id']}/parts", tokens["editor"], {"kind": "footer", "name": "F"}).status_code == 403
+    assert call("put", f"/parts/{header['id']}", tokens["editor"], {"revision": 1, "name": "Z"}).status_code == 403
+    assert call("post", f"/parts/{header['id']}/duplicate", tokens["editor"]).status_code == 403
+    assert call("delete", f"/parts/{header['id']}", tokens["editor"]).status_code == 403
+    # the other kinds are content: edit is enough
+    assert call("put", f"/parts/{shared['id']}", tokens["editor"], {"revision": 1, "name": "S2"}).status_code == 200
+    copy = call("post", f"/parts/{shared['id']}/duplicate", tokens["editor"])
+    assert copy.status_code == 201
+    assert call("delete", f"/parts/{copy.json()['id']}", tokens["editor"]).status_code == 204
+    # the site's own choice is design too
+    assert call("put", f"/sites/{site['id']}", tokens["editor"], {"header": header["id"]}).status_code == 403
+    assert call("put", f"/sites/{site['id']}", tokens["designer"], {"header": header["id"]}).status_code == 200
+    # a menu shown by a header part (the site's or not) is design as well: change and delete need it
+    assert call("put", f"/menus/{menu['id']}", tokens["editor"], {"name": "Renamed"}).status_code == 403
+    assert call("delete", f"/menus/{menu['id']}", tokens["editor"]).status_code == 403
+    assert call("put", f"/menus/{menu['id']}", everything, {"name": "Renamed"}).status_code == 200
+    # order of checks of the site update: the permission before any validation (403 before 400)
+    assert call("put", f"/sites/{site['id']}", tokens["editor"], {"theme": "no"}).status_code == 403
+    assert call("put", f"/sites/{site['id']}", tokens["editor"], {"header": 5}).status_code == 403
+    assert call("put", f"/sites/{site['id']}", tokens["designer"], {"theme": "no"}).status_code == 400
 
 
 def test_a_form_post_on_a_protected_server_and_a_block_id_in_the_page_still_work(prot):
