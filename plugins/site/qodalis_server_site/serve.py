@@ -441,16 +441,28 @@ _ID_SEGMENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _HOST_SPLIT = re.compile(r"[\s,;@\\/]+")
 
 
-def isolated_site_of(scope: dict, isolated: dict[str, str]) -> Optional[str]:
-    """The id of the site that keeps the Console off the host this request is for, or None.  The host is read as the site middleware reads it
-    (``request_hostname``: ``Host``, or the first ``X-Forwarded-Host`` behind a trusted proxy; lower case, no port); a trailing dot is ignored.  A value that is
-    not a plain host name (junk around a listed host) counts as that host: a malformed ``Host`` can only make a request more isolated, never less."""
-    host = request_hostname(scope).strip(".")
+def _isolated_for(host: str, isolated: dict[str, str]) -> Optional[str]:
+    """The site that isolates one host value: lower case, no port, no trailing dot; a value that is not a plain host name (junk around a listed host) counts as
+    that host, so a malformed value can only make a request more isolated, never less."""
+    host = host.strip(".")
     found = isolated.get(host)
     if found is not None or _PLAIN_HOST.fullmatch(host):
         return found
     for token in _HOST_SPLIT.split(host):
         found = isolated.get(re.sub(r":\d*$", "", token).strip("."))
+        if found is not None:
+            return found
+    return None
+
+
+def isolated_site_of(scope: dict, isolated: dict[str, str]) -> Optional[str]:
+    """The id of the site that keeps the Console off the host this request is for, or None.  A request is isolated when its ``Host`` header, ANY of its
+    ``X-Forwarded-Host`` values (trusted proxy or not) or the host the site middleware derives (``request_hostname``) is a host of a site with ``isolateHost`` on: a
+    header can only add isolation, never remove it."""
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+    candidates = [request_hostname(scope), hostname_of(headers.get("host", "")), *(hostname_of(x) for x in headers.get("x-forwarded-host", "").split(",") if x.strip())]
+    for host in candidates:
+        found = _isolated_for(host, isolated)
         if found is not None:
             return found
     return None

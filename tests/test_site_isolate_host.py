@@ -168,16 +168,17 @@ def test_the_host_is_read_like_the_site_middleware_does_case_port_dot_forwarded_
     # a host that is not a site's reaches the Console as always (also a lookalike)
     for host in ("evil.test", "notshop.test", "shop.test.evil.test", "testserver", "xshop.test"):
         assert w.get(host, "/api/qd/elsewhere/ping").json() == {"elsewhere": True}, host
-    # X-Forwarded-Host counts only behind a trusted proxy
+    # a header can only add isolation, never remove it: X-Forwarded-Host (any value of it) or the Host is enough, trusted proxy or not
     forwarded = {"X-Forwarded-Host": SHOP}
-    assert w.client.get("/api/qd/elsewhere/ping", headers=forwarded).json() == {"elsewhere": True}
-    w.h.cli.app.state.qd_trust_proxy = True
-    try:
-        assert is_site_404(w.client.get("/api/qd/elsewhere/ping", headers=forwarded))
-        assert is_site_404(w.client.get("/api/qd/elsewhere/ping", headers={"X-Forwarded-Host": f"{SHOP}, other.test"}))
-        assert w.client.get("/api/qd/elsewhere/ping", headers={"X-Forwarded-Host": "other.test"}).json() == {"elsewhere": True}
-    finally:
-        w.h.cli.app.state.qd_trust_proxy = False
+    for trusted in (False, True):
+        w.h.cli.app.state.qd_trust_proxy = trusted
+        try:
+            assert is_site_404(w.client.get("/api/qd/elsewhere/ping", headers=forwarded))
+            assert is_site_404(w.client.get("/api/qd/elsewhere/ping", headers={"X-Forwarded-Host": f"other.test, {SHOP}"}))
+            assert is_site_404(w.client.get("/api/qd/elsewhere/ping", headers={"Host": SHOP, "X-Forwarded-Host": "other.test"}))
+            assert w.client.get("/api/qd/elsewhere/ping", headers={"X-Forwarded-Host": "other.test"}).json() == {"elsewhere": True}
+        finally:
+            w.h.cli.app.state.qd_trust_proxy = False
 
 
 def test_a_site_that_is_not_isolated_or_not_live_or_with_isolation_turned_off_again(world):
@@ -224,7 +225,7 @@ def test_isolate_host_needs_a_host_and_the_last_host_cannot_go_while_it_is_on(wo
     both = w.a.put(f"/sites/{plain['id']}", {"hosts": ["plain.test"], "isolateHost": True})
     assert both.status_code == 200 and both.json()["isolateHost"] is True
     removed = w.a.put(f"/sites/{plain['id']}", {"hosts": []})
-    assert (removed.status_code, removed.json()["field"]) == (400, "hosts")
+    assert (removed.status_code, removed.json()["field"], removed.json()["code"]) == (400, "isolateHost", "hosts_required")
     # turning it off and removing the host in one request is fine
     ok = w.a.put(f"/sites/{plain['id']}", {"hosts": [], "isolateHost": False})
     assert ok.status_code == 200 and ok.json()["hosts"] == [] and ok.json()["isolateHost"] is False
@@ -260,13 +261,13 @@ def test_the_service_without_a_request_host_can_always_turn_it_on_and_off_and_it
     assert on["isolateHost"] is True
     off = w.client.portal.call(service.update_site, w.site["id"], {"isolateHost": False}, SYSTEM_CALLER)
     assert off["isolateHost"] is False
-    entries = [e for e in w.h.audit if e["event"] == "site.site.isolate-host"]
+    entries = [e for e in w.h.audit if e["event"] == "site.isolate-host"]
     assert len(entries) == 2
     assert entries[0]["properties"]["isolateHost"] is True and entries[0]["properties"]["previousIsolateHost"] is False
     assert entries[1]["properties"]["isolateHost"] is False and entries[1]["properties"]["previousIsolateHost"] is True
     # an unchanged value is no change and no entry
     w.client.portal.call(service.update_site, w.site["id"], {"isolateHost": False}, SYSTEM_CALLER)
-    assert len([e for e in w.h.audit if e["event"] == "site.site.isolate-host"]) == 2
+    assert len([e for e in w.h.audit if e["event"] == "site.isolate-host"]) == 2
 
 
 def test_isolate_host_must_be_a_boolean(world):
@@ -351,7 +352,7 @@ def test_site_show_json_and_sites_set_carry_the_fields_and_set_them(world):
     off = run_command(w.client, w.h.cli, f"site sites set {sid} isolate-host=off")
     assert off.exit_code == 0 if hasattr(off, "exit_code") else True
     assert w.get(SHOP, "/api/qd/elsewhere/ping").json() == {"elsewhere": True}
-    events = [e for e in w.h.audit if e["event"] == "site.site.isolate-host"]
+    events = [e for e in w.h.audit if e["event"] == "site.isolate-host"]
     assert [e["properties"]["isolateHost"] for e in events] == [True, False]
     bad = run_command(w.client, w.h.cli, f"site sites set {sid} isolate-host=maybe")
     assert "isolate" in bad.text.lower()

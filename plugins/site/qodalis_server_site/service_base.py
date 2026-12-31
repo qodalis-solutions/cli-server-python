@@ -718,7 +718,7 @@ class SiteServiceBase:
 
     @staticmethod
     def _check_isolation(isolate: bool, hosts: list[str], request_host: Optional[str], *, set_now: bool, hosts_changed: bool) -> None:
-        """The rules of ``isolateHost``: it needs a host (400 ``hosts_required``: on ``isolateHost`` when it is being set, on ``hosts`` when the last host goes) and
+        """The rules of ``isolateHost``: it needs a host (400 ``hosts_required`` on the field ``isolateHost``, whether it is being set or the last host goes) and
         is refused (409 ``would_lock_out``) when the request that turns it on, or adds a host to a site that has it on, arrives on one of the site's hosts: the
         Console would be gone from under the person.  A request without a host (a command, MCP, a flow) is never refused."""
         if not isolate:
@@ -726,7 +726,7 @@ class SiteServiceBase:
         if not hosts:
             if set_now:
                 raise SiteError("isolateHost needs at least one host on the site", 400, "isolateHost", "hosts_required")
-            raise SiteError("the last host cannot be removed while isolateHost is on", 400, "hosts", "hosts_required")
+            raise SiteError("the last host cannot be removed while isolateHost is on", 400, "isolateHost", "hosts_required")
         if (set_now or hosts_changed) and request_host and request_host.rstrip(".") in hosts:
             raise SiteError("this request comes from one of the site's hosts: the Console would no longer be reachable here; make the change from another address",
                             409, "isolateHost" if set_now else "hosts", "would_lock_out")
@@ -921,7 +921,7 @@ class SiteServiceBase:
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
         if "isolateHost" in touched:
-            await self.audit("site.site.isolate-host", caller, f"site:{site['id']}",
+            await self.audit("site.isolate-host", caller, f"site:{site['id']}",
                              f'Site "{nxt["name"]}": the Console is {"kept off" if nxt["isolateHost"] else "served again on"} its hosts ({", ".join(nxt["hosts"]) or "none"})',
                              {"siteId": site["id"], "isolateHost": bool(nxt["isolateHost"]), "previousIsolateHost": bool(site.get("isolateHost")), "hosts": nxt["hosts"]})
         if "scripts" in touched:
