@@ -44,6 +44,30 @@ def test_request_origin_is_the_host_header_as_sent_and_never_a_value_that_could_
         assert (host, request_origin({"scheme": "http"}, {"host": host})) == (host, None)
 
 
+def test_request_origin_takes_the_host_only_when_it_is_one_of_the_sites_hosts_else_the_sites_own_address():
+    http = {"scheme": "http"}
+    site = {"hosts": ["www.example.com"], "baseUrl": ""}
+    assert request_origin({"scheme": "https"}, {"host": "www.example.com"}, site) == "https://www.example.com"
+    assert request_origin({"scheme": "https"}, {"host": "WWW.Example.com:8443"}, site) == "https://WWW.Example.com:8443"
+    # another host, or a proxy-rewritten one, gives the site's own address
+    assert request_origin({"scheme": "https"}, {"host": "other.example"}, site) == "https://www.example.com"
+    assert request_origin({"scheme": "http"}, {"host": "app:8000"}, site) == "http://www.example.com"
+    assert request_origin(http, {"host": "evil; script-src *"}, site) == "http://www.example.com"
+    # the base address wins over the first host
+    both = {"hosts": ["www.example.com"], "baseUrl": "https://shop.example.org:8443/x"}
+    assert request_origin(http, {"host": "other.example"}, both) == "https://shop.example.org:8443"
+    assert request_origin(http, {"host": "www.example.com"}, both) == "http://www.example.com"
+    # no hosts: the base address when there is one, the Host when there is neither
+    base_only = {"hosts": [], "baseUrl": "https://shop.example.org/"}
+    assert request_origin(http, {"host": "other.example"}, base_only) == "https://shop.example.org"
+    neither = {"hosts": [], "baseUrl": ""}
+    assert request_origin(http, {"host": "app:8000"}, neither) == "http://app:8000"
+    assert request_origin(http, {"host": "a b"}, neither) is None
+    # nothing to name: the plain policy
+    assert request_origin(http, {"host": "other.example"}, {"hosts": ["www.example.com"], "baseUrl": "ftp://x"}) == "http://www.example.com"
+    assert request_origin(http, {"host": "a b"}, base_only) == "https://shop.example.org"
+
+
 pytestmark = pytest.mark.skipif(not HAS_ENGINE_THEMES, reason=SKIP_WITHOUT_ENGINE)
 
 

@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from typing import Any, Optional
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from starlette.responses import RedirectResponse, Response
 
@@ -167,16 +167,44 @@ def trusted_page_csp(scripts: list[str], hosts: list[str], origin: str, routes: 
     ])
 
 
-def request_origin(scope: dict, headers: dict[str, str]) -> Optional[str]:
-    """``<scheme>://<host>`` of a request for the page policy (the ``Host`` header as sent, behind a trusted proxy the scheme it says); None when the ``Host`` header
-    is not a plain host (a value with ``;`` or a space would write into the policy): such a page gets the plain site policy."""
-    host = headers.get("host", "")
-    if not _HOST_HEADER.fullmatch(host):
-        return None
+def _own_origin(site: dict, scheme: str) -> Optional[str]:
+    """The address of the site itself: the origin of its ``baseUrl``, else its first host, else None."""
+    base = site.get("baseUrl")
+    if base:
+        try:
+            u = urlsplit(base)
+            port = u.port
+            host = u.hostname or ""
+        except ValueError:
+            u, port, host = None, None, ""
+        if u is not None and u.scheme in ("http", "https") and host:
+            shown = f"[{host}]" if ":" in host else host
+            default = 443 if u.scheme == "https" else 80
+            netloc = shown if port in (None, default) else f"{shown}:{port}"
+            if _HOST_HEADER.fullmatch(netloc):
+                return f"{u.scheme}://{netloc}"
+    hosts = site.get("hosts") or []
+    if hosts and _HOST_HEADER.fullmatch(hosts[0]):
+        return f"{scheme}://{hosts[0]}"
+    return None
+
+
+def request_origin(scope: dict, headers: dict[str, str], site: Optional[dict] = None) -> Optional[str]:
+    """``<scheme>://<host>`` of a request for the page policy (as Node's ``requestOrigin``).  The ``Host`` header is taken only when it is a plain host (a value with
+    ``;`` or a space would write into the policy) and, when the site has hosts, one of them (any host when the site has neither hosts nor ``baseUrl``); otherwise the
+    origin of the site's ``baseUrl``, else its first host, else None: the page then gets the plain site policy.  Behind a trusted proxy the scheme is the one it says."""
     scheme = scope.get("scheme") or "http"
     if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
         scheme = headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() or scheme
-    return f"{scheme}://{host}" if scheme in ("http", "https") else None
+    if scheme not in ("http", "https"):
+        return None
+    host = headers.get("host", "")
+    if _HOST_HEADER.fullmatch(host):
+        hosts = [h.lower() for h in (site or {}).get("hosts") or []]
+        own = (not (site or {}).get("baseUrl")) if not hosts else re.sub(r":[0-9]{1,5}$", "", host.lower()) in hosts
+        if site is None or own:
+            return f"{scheme}://{host}"
+    return _own_origin(site, scheme) if site is not None else None
 
 
 async def apply_page_policy(service: SiteService, site: dict, version_id: str, html: str, origin: Optional[str], out: dict[str, str]) -> None:
@@ -266,7 +294,7 @@ class SiteRootMiddleware:
             if built:
                 out["Content-Security-Policy"] = THEME_FILE_CSP
             if re.match(r"text/html", file["contentType"]):
-                await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers), out)
+                await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers, site), out)
             out["ETag"] = file["etag"]
             # fonts, pictures and scripts of a theme are read by a sandboxed page, which has no origin: they carry no credentials
             if built:
@@ -294,7 +322,7 @@ class SiteRootMiddleware:
         # ``site_not_found_owner`` (the server's not-found handler, after every route), which answers with this site's 404 page
         if site["pathPrefix"] == "" and not site["hosts"] and service.error_pages() is not None:
             return None
-        return await _site_not_found(service, site, head, max_age, request_origin(scope, headers), path, headers.get("referer", ""))
+        return await _site_not_found(service, site, head, max_age, request_origin(scope, headers, site), path, headers.get("referer", ""))
 
 
     async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
@@ -345,7 +373,7 @@ class SiteRootMiddleware:
                 out["Content-Type"] = "text/html; charset=utf-8"
                 content = not_found["content"] if not_found else ("Unavailable" if down else "Not found")
                 if not_found:
-                    await apply_page_policy(service, entry, entry["activeVersionId"], content, request_origin(scope, request_headers), out)
+                    await apply_page_policy(service, entry, entry["activeVersionId"], content, request_origin(scope, request_headers, entry), out)
                 body = (content if isinstance(content, (bytes, bytearray)) else str(content).encode("utf-8"))
                 if head:
                     out["Content-Length"] = str(len(body))
@@ -364,7 +392,7 @@ class SiteRootMiddleware:
         data = body_text.encode("utf-8")
         etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
         out = _base_headers(f"public, max-age={_age(data_age)}")
-        await apply_page_policy(service, entry, entry["activeVersionId"], body_text, request_origin(scope, request_headers), out)
+        await apply_page_policy(service, entry, entry["activeVersionId"], body_text, request_origin(scope, request_headers, entry), out)
         out["ETag"] = etag
         if request_headers.get("if-none-match") == etag:
             return Response(status_code=304, headers=out)
@@ -401,7 +429,7 @@ def site_not_found_owner(service: SiteService) -> Any:
         if site is None or site["pathPrefix"] != "" or site["hosts"]:
             return None
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers), path,
+        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers, site), path,
                                      headers.get("referer", ""))
 
     return owner
