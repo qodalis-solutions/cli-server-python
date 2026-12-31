@@ -32,6 +32,8 @@ Record = dict[str, Any]
 #: The built-in sources: a collection per data set, and a collection per form of the site that has public fields.  External sources cannot use these ids.
 DATASETS_SOURCE = "datasets"
 FORMS_SOURCE = "forms"
+#: The statuses a public list shows for a form without moderation (everything but spam and rejected).
+PUBLIC_UNMODERATED = ["new", "read", "approved", "done"]
 
 #: Columns of a form's collection that are the submission's own.
 RESERVED_FORM_COLUMNS = ["id", "createdAt"]
@@ -117,13 +119,22 @@ def _js_string(value: Any) -> str:
     return str(value)
 
 
-def coerce_value(value: Any, type_: str) -> Any:
-    """A value of the type, or None when it does not fit (a source may be wrong: the site never trusts it)."""
+_FORM_NUMBER = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?", re.ASCII)
+
+
+def coerce_value(value: Any, type_: str, numeric_text: bool = False) -> Any:
+    """A value of the type, or None when it does not fit (a source may be wrong: the site never trusts it).  ``numeric_text``: a form's values are text
+    (a flow writes them as text), so a number field takes a numeric text (optional sign, digits, optional decimals); other sources must send numbers."""
     if value is None:
         return None
     if type_ in TEXT_TYPES:
         return _clean_text(value) if isinstance(value, str) else None
     if type_ == "number":
+        if numeric_text and isinstance(value, str):
+            if not _FORM_NUMBER.fullmatch(value):
+                return None
+            number = float(value)
+            return _number(number) if math.isfinite(number) else None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         if isinstance(value, int):
@@ -141,10 +152,10 @@ def coerce_value(value: Any, type_: str) -> Any:
     return None
 
 
-def coerce_row(raw: Any, fields: list[Record]) -> Record:
+def coerce_row(raw: Any, fields: list[Record], numeric_text: bool = False) -> Record:
     """The row with exactly the declared fields, each coerced."""
     source = raw if isinstance(raw, dict) else {}
-    return {f["name"]: (coerce_value(source[f["name"]], f["type"]) if f["name"] in source else None) for f in fields}
+    return {f["name"]: (coerce_value(source[f["name"]], f["type"], numeric_text) if f["name"] in source else None) for f in fields}
 
 
 def _iso(value: datetime) -> str:
@@ -457,7 +468,7 @@ class SiteData:
             if isinstance(err, SourceUnavailableError):
                 raise
             raise SourceUnavailableError(f"{c.id}: {err}") from err
-        rows = [coerce_row(r, c.fields) for r in raw[:cap]]
+        rows = [coerce_row(r, c.fields, c.source == FORMS_SOURCE) for r in raw[:cap]]
         if self._version(c.id) == version:
             self._row_cache[c.id] = _Entry(self.options.now(), rows)
         return rows
@@ -466,7 +477,10 @@ class SiteData:
         if c.source == DATASETS_SOURCE:
             return await self._dataset_rows(c, cap)
         if c.source == FORMS_SOURCE:
-            result = await self.options.store.list_submissions(c.formId, "approved", 0, cap)
+            # moderation on (the default): approved ones only; off: every one that is not spam or rejected
+            form = await self.options.store.get_form(c.formId)
+            result = await self.options.store.list_submissions(
+                c.formId, PUBLIC_UNMODERATED if form and form.get("moderation") is False else "approved", 0, cap)
             return [{**s["data"], "id": s["id"], "createdAt": s["createdAt"]} for s in result["items"]]
         source = next((s for s in self._external_sources() if s.id == c.source), None)
         if source is None:
@@ -523,9 +537,11 @@ class SiteData:
                 return coerce_row(raw, collection.fields) if raw else None
         if collection.source == FORMS_SOURCE:
             s = await self.options.store.get_submission(key)
-            if not s or s["formId"] != collection.formId or s["status"] != "approved":
+            form = await self.options.store.get_form(s["formId"]) if s else None
+            shown = PUBLIC_UNMODERATED if form and form.get("moderation") is False else ["approved"]
+            if not s or s["formId"] != collection.formId or s["status"] not in shown:
                 return None
-            return coerce_row({**s["data"], "id": s["id"], "createdAt": s["createdAt"]}, collection.fields)
+            return coerce_row({**s["data"], "id": s["id"], "createdAt": s["createdAt"]}, collection.fields, True)
         rows = await self._fetch_rows(collection, max(1, self.options.max_rows()))
         return next((r for r in rows if _js_string(r.get(collection.keyField)) == key), None)
 

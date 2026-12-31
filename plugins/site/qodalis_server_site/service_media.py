@@ -602,11 +602,16 @@ class SiteMediaMixin:
             data: Json = {}
             if spam:
                 for f in form["fields"]:
+                    if f.get("setByFlow"):
+                        continue
                     raw = body.get(f["name"])
                     if isinstance(raw, str):
                         data[f["name"]] = raw.replace("\x00", "")[:2000]
             else:
                 for f in form["fields"]:
+                    # a field a flow sets is not the visitor's to send
+                    if f.get("setByFlow"):
+                        continue
                     value = self._read_submitted(f, body.get(f["name"]))
                     if value is not None:
                         data[f["name"]] = value

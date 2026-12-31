@@ -36,6 +36,7 @@ SITE_THEME_APPLIED_EVENT = "site:theme-applied"
 SITE_THEME_INSTALLED_EVENT = "site:theme-installed"
 SITE_THEME_REMOVED_EVENT = "site:theme-removed"
 SITE_ADDRESS_CHANGED_EVENT = "site:address-changed"
+SITE_SUBMISSION_STATUS_EVENT = "site:submission-status-changed"
 
 
 def _package_version() -> str:
@@ -128,6 +129,13 @@ SITE_EVENTS = [
         SITE_ADDRESS_CHANGED_EVENT, "The address of a site (its path or hosts) was changed", "Site", audience={"permission": SitePermissions.READ},
         sample={"siteId": "01H...", "siteName": "Company", "pathPrefix": "/shop", "hosts": [], "previousPathPrefix": "", "previousHosts": [], "rebuilt": False},
         schema=event_fields({"siteId": "string", "siteName": "string", "pathPrefix": "string", "hosts": "array", "previousPathPrefix": "string", "previousHosts": "array", "rebuilt": "boolean"}),
+    ),
+    QdEventDeclaration(
+        SITE_SUBMISSION_STATUS_EVENT, "The status of a form submission changed (a person or a flow approved, rejected, marked it)", "Site",
+        audience={"permission": SitePermissions.FORMS},
+        sample={"siteId": "01H...", "siteName": "Company", "formId": "01H...", "formName": "Guestbook", "submissionId": "01H...", "status": "approved", "previousStatus": "new"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "formId": "string", "formName": "string", "submissionId": "string",
+                             "status": {"type": "string", "description": "new, read, approved, rejected, spam or done"}, "previousStatus": "string"}),
     ),
 ]
 

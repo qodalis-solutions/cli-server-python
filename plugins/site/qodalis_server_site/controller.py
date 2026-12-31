@@ -433,6 +433,37 @@ def create_site_router(service: SiteService) -> APIRouter:
     async def list_submissions(form_id: str, request: Request) -> Any:
         return ok(await service.list_submissions(form_id, q(request), caller_of(request)))
 
+    @router.post("/sites/{site_id}/forms/{form_id}/submissions/status")
+    @guarded
+    async def set_submissions_status(site_id: str, form_id: str, request: Request) -> Any:
+        return ok(await service.set_submissions_status(site_id, form_id, await json_body(request), caller_of(request)))
+
+    @router.put("/submissions/{submission_id}/values")
+    @guarded
+    async def update_submission_values(submission_id: str, request: Request) -> Any:
+        return ok(await service.update_submission_values(submission_id, await json_body(request), caller_of(request)))
+
+    @router.get("/sites/{site_id}/texts")
+    @guarded
+    async def list_texts(site_id: str, request: Request) -> Any:
+        return ok(await service.list_texts(site_id, q(request), caller_of(request)))
+
+    @router.put("/sites/{site_id}/texts/{name}")
+    @guarded
+    async def set_text(site_id: str, name: str, request: Request) -> Any:
+        return ok(await service.set_text(site_id, name, await json_body(request), caller_of(request)))
+
+    @router.delete("/sites/{site_id}/texts/{name}")
+    @guarded
+    async def delete_text(site_id: str, name: str, request: Request) -> Any:
+        await service.delete_text(site_id, name, caller_of(request), force=_flag(request, "force"))
+        return no_content()
+
+    @router.post("/sites/{site_id}/maintenance")
+    @guarded
+    async def set_maintenance(site_id: str, request: Request) -> Any:
+        return ok(await service.set_maintenance(site_id, await json_body(request), caller_of(request)))
+
     @router.patch("/submissions/{submission_id}")
     @guarded
     async def update_submission(submission_id: str, request: Request) -> Any:

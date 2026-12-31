@@ -8,7 +8,7 @@ import re
 from typing import Any, Optional
 
 from . import inputs as v
-from .data import FORMS_SOURCE, RESERVED_FORM_COLUMNS
+from .data import FORMS_SOURCE, PUBLIC_UNMODERATED, RESERVED_FORM_COLUMNS
 from .model import LIMITS, SUBMISSION_STATUSES, SiteError, SitePermissions, Record, new_id
 from .service_base import FIELD_NAME, FIELD_TYPES, ID_PATTERN, RESERVED_FIELD_NAMES, SiteCaller
 
@@ -185,9 +185,13 @@ class SiteMenusFormsMixin:
             ftype = raw.get("type")
             if not isinstance(ftype, str) or ftype not in FIELD_TYPES:
                 raise SiteError(f"{at}.type must be one of: {', '.join(FIELD_TYPES)}", 400, f"{at}.type")
+            set_by_flow = v.boolean(raw, "setByFlow") or False
             required = v.boolean(raw, "required")
+            # a field only a flow writes is never required of a visitor
             field: Json = {"name": name, "label": v.text(raw, "label", 100, required=True), "type": ftype,
-                           "required": False if required is None else required}
+                           "required": False if set_by_flow or required is None else required}
+            if set_by_flow:
+                field["setByFlow"] = True
             max_length = v.integer(raw, "maxLength", 1, 5000)
             if max_length is not None:
                 field["maxLength"] = max_length
@@ -211,6 +215,7 @@ class SiteMenusFormsMixin:
             "id": f["id"], "siteId": f["siteId"], "name": f["name"], "fields": f["fields"],
             "submitLabel": f["submitLabel"], "successMessage": f["successMessage"],
             "errorMessage": f["errorMessage"], "consentLabel": f["consentLabel"], "notify": f["notify"],
+            "moderation": f.get("moderation") is not False,
             "retentionDays": f["retentionDays"], "publicFields": f["publicFields"], "updatedAt": f["updatedAt"],
             "submissionCount": c["total"], "newCount": c["new"],
         }
@@ -239,6 +244,7 @@ class SiteMenusFormsMixin:
         else:
             consent = v.text(body, "consentLabel", 300) or None
         notify = v.boolean(body, "notify")
+        moderation = v.boolean(body, "moderation")
         retention = v.integer(body, "retentionDays", 0, 3650)
         return {
             "name": v.text(body, "name", 100, required=not current or "name" in body) or current["name"],
@@ -249,6 +255,7 @@ class SiteMenusFormsMixin:
                                  current["errorMessage"] if current else "Something went wrong. Please try again."),
             "consentLabel": consent,
             "notify": notify if notify is not None else (current["notify"] if current else False),
+            "moderation": moderation if moderation is not None else (current.get("moderation") is not False if current else True),
             "retentionDays": retention if retention is not None else (current["retentionDays"] if current else 0),
         }
 
@@ -334,6 +341,11 @@ class SiteMenusFormsMixin:
             raise SiteError("submission not found", 404)
         return s
 
+    @staticmethod
+    def _shown_publicly(form: Optional[Record], status: str) -> bool:
+        """What a public list of a form shows: approved ones (moderation on) or anything but spam and rejected (off)."""
+        return status in PUBLIC_UNMODERATED if form is not None and form.get("moderation") is False else status == "approved"
+
     async def update_submission(self, submission_id: str, body: Any, caller: SiteCaller) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
@@ -342,20 +354,106 @@ class SiteMenusFormsMixin:
         status = v.one_of(body, "status", SUBMISSION_STATUSES)
         if not status:
             raise SiteError("status is required", 400, "status")
+        if status == s["status"]:
+            return self._submission_json(s)
+        form = await self.store.get_form(s["formId"])
         await self.store.set_submission_status(submission_id, status)
+        if self._shown_publicly(form, status) != self._shown_publicly(form, s["status"]):
+            await self._data_changed(FORMS_SOURCE)
         if (status == "approved") != (s["status"] == "approved"):
             approved = status == "approved"
             await self.audit(f"site.submission.{'approve' if approved else 'unapprove'}", caller, f"submission:{submission_id}",
                              "Submission approved" if approved else "Submission no longer approved",
                              {"siteId": s["siteId"], "formId": s["formId"]})
-            await self._data_changed(FORMS_SOURCE)
+        await self.audit("site.submission.status", caller, f"submission:{submission_id}", f"Submission {s['status']} -> {status}",
+                         {"siteId": s["siteId"], "formId": s["formId"], "from": s["status"], "to": status})
+        site = await self.store.get_site(s["siteId"])
+        if site:
+            await self.emit("site:submission-status-changed", site, {
+                "formId": s["formId"], "formName": form["name"] if form else "", "submissionId": submission_id,
+                "status": status, "previousStatus": s["status"]})
         return self._submission_json({**s, "status": status})
+
+    async def set_submissions_status(self, site_id: str, form_id: str, body: Any, caller: SiteCaller) -> Json:
+        """``POST /sites/{id}/forms/{formId}/submissions/status`` ``{ids (at most 200), status}``: sets the status of many submissions of one
+        form; the ones that could not be changed are listed with a code."""
+        self.require(caller, SitePermissions.FORMS)
+        if not isinstance(body, dict):
+            raise SiteError("the body must be a JSON object")
+        form = await self._require_form(form_id)
+        if form["siteId"] != site_id:
+            raise SiteError("form not found", 404)
+        status = v.one_of(body, "status", SUBMISSION_STATUSES)
+        if not status:
+            raise SiteError("status is required", 400, "status")
+        ids = body.get("ids")
+        if not isinstance(ids, list) or len(ids) < 1 or len(ids) > 200 or any(not isinstance(i, str) for i in ids):
+            raise SiteError("ids must be a list of 1 to 200 submission ids", 400, "ids")
+        changed = 0
+        failed: list[Json] = []
+        for sub_id in dict.fromkeys(ids):
+            try:
+                s = await self.store.get_submission(sub_id) if ID_PATTERN.fullmatch(sub_id) else None
+                if not s or s["formId"] != form_id:
+                    failed.append({"id": sub_id, "code": "not_found"})
+                    continue
+                if s["status"] != status:
+                    await self.update_submission(sub_id, {"status": status}, caller)
+                    changed += 1
+            except SiteError as err:
+                failed.append({"id": sub_id, "code": err.code})
+            except Exception:  # noqa: BLE001
+                failed.append({"id": sub_id, "code": "failed"})
+        return {"changed": changed, "failed": failed}
+
+    async def get_submission(self, submission_id: str, caller: SiteCaller) -> Json:
+        """One submission (``site:forms``); 404 for an id that is not one.  The flow steps read it."""
+        self.require(caller, SitePermissions.FORMS)
+        return self._submission_json(await self._require_submission(submission_id))
+
+    async def submission_site_id(self, submission_id: str) -> str:
+        """The site a submission belongs to (for a step that keeps a flow scoped to its site)."""
+        return (await self._require_submission(submission_id))["siteId"]
+
+    async def update_submission_values(self, submission_id: str, body: Any, caller: SiteCaller) -> Json:
+        """``PUT /submissions/{id}/values`` ``{values: {<field>: text|number|boolean}}``: sets fields the form declares "set by a flow"
+        (``setByFlow``); any other field is 400 ``not_flow_field``.  Values are checked like a visitor's, numbers and booleans written as text."""
+        if not isinstance(body, dict):
+            raise SiteError("the body must be a JSON object")
+        self.require(caller, SitePermissions.FORMS)
+        s = await self._require_submission(submission_id)
+        form = await self._require_form(s["formId"])
+        values = body.get("values")
+        if not isinstance(values, dict):
+            raise SiteError("values must be an object of field names and values", 400, "values")
+        data = dict(s["data"])
+        for name, raw in values.items():
+            field = next((f for f in form["fields"] if f["name"] == name), None)
+            if not field or not field.get("setByFlow"):
+                raise SiteError(f'"{name}" is not a field the form lets a flow set', 400, "values", "not_flow_field")
+            if isinstance(raw, str):
+                text = raw
+            elif isinstance(raw, (bool, int, float)):
+                text = _js_string(raw)
+            else:
+                raise SiteError(f'the value of "{name}" must be text, a number or a boolean', 400, "values")
+            value = self._read_submitted({**field, "required": False}, text)  # type: ignore[attr-defined]
+            if value is None:
+                data.pop(name, None)
+            else:
+                data[name] = value
+        await self.store.set_submission_data(submission_id, data)
+        if any(n in values for n in form["publicFields"]) and self._shown_publicly(form, s["status"]):
+            await self._data_changed(FORMS_SOURCE)
+        await self.audit("site.submission.update", caller, f"submission:{submission_id}", "Submission values set by a flow",
+                         {"siteId": s["siteId"], "formId": s["formId"], "fields": list(values.keys())})
+        return self._submission_json({**s, "data": data})
 
     async def delete_submission(self, submission_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.FORMS)
         s = await self._require_submission(submission_id)
         await self.store.delete_submission(submission_id)
-        if s["status"] == "approved":
+        if s["status"] == "approved" or s["status"] in PUBLIC_UNMODERATED:
             await self._data_changed(FORMS_SOURCE)
         await self.audit("site.submission.delete", caller, f"submission:{submission_id}", "Submission deleted",
                          {"siteId": s["siteId"], "formId": s["formId"]})

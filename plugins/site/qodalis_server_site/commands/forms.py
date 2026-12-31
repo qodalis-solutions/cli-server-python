@@ -16,9 +16,9 @@ from .pages import STATUS_TONES
 
 FORM_KEYS: KeySpec = {
     "name": ("name", "text"), "submit-label": ("submitLabel", "text"), "success-message": ("successMessage", "text"), "error-message": ("errorMessage", "text"),
-    "consent-label": ("consentLabel", "text"), "notify": ("notify", "bool"), "retention-days": ("retentionDays", "int"), "public-fields": ("publicFields", "list"),
+    "consent-label": ("consentLabel", "text"), "notify": ("notify", "bool"), "moderation": ("moderation", "bool"), "retention-days": ("retentionDays", "int"), "public-fields": ("publicFields", "list"),
 }
-FORM_BODY_KEYS = ["name", "fields", "submitLabel", "successMessage", "errorMessage", "consentLabel", "notify", "retentionDays", "publicFields"]
+FORM_BODY_KEYS = ["name", "fields", "submitLabel", "successMessage", "errorMessage", "consentLabel", "notify", "moderation", "retentionDays", "publicFields"]
 
 
 async def target(c: Ctx, ref: str) -> Json:
@@ -113,6 +113,17 @@ def form_commands(service: SiteService) -> list[ICliCommandProcessor]:
             await service.update_submission(sid, {"status": status}, c.caller)
         c.out.success(f"{len(ids)} submission(s) marked {status}.")
 
+    def bulk(name: str, status: str, text: str) -> ICliCommandProcessor:
+        async def run(c: Ctx) -> None:
+            if not c.plain:
+                raise SiteError(f"usage: site forms submission {name} <submission>...", 400, None, "usage")
+            for sid in c.plain:
+                await service.update_submission(sid, {"status": status}, c.caller)
+            c.out.success(f"{len(c.plain)} submission(s) {status}.")
+
+        return command(service, command=name, description=f"{text} (needs site:forms)", usage=f"site forms submission {name} <submission>...",
+                       example=f"site forms submission {name} 01H...", permission=SitePermissions.FORMS, run=run)
+
     async def sub_rm_run(c: Ctx) -> Optional[int]:
         if not c.plain:
             raise SiteError("usage: site forms submission rm <submission>... --yes", 400, None, "usage")
@@ -127,11 +138,13 @@ def form_commands(service: SiteService) -> list[ICliCommandProcessor]:
         form = await target(c, need(c, 0, "site forms export <form>"))
         c.out.text(await service.export_submissions(form["id"], c.caller))
 
-    submission = group("submission", "One submission: show, mark, rm", [
+    submission = group("submission", "One submission: show, mark, approve, reject, rm", [
         command(service, command="show", description="Shows one submission of a form (needs site:forms)", usage="site forms submission show <form> <submission> [--json]",
                 example="site forms submission show shop:Contact 01H...", permission=SitePermissions.FORMS, parameters=[json_out_param], run=sub_show_run),
-        command(service, command="mark", description="Sets the status of submissions: new, read, spam or approved (approved ones may be shown on a site; needs site:forms)",
+        command(service, command="mark", description="Sets the status of submissions: new, read, approved, rejected, spam or done (approved ones are shown by a form with moderation; needs site:forms)",
                 usage="site forms submission mark <status> <submission>...", example="site forms submission mark read 01H...", permission=SitePermissions.FORMS, run=sub_mark_run),
+        bulk("approve", "approved", "Approves submissions: a form with moderation then shows them in its public lists"),
+        bulk("reject", "rejected", "Rejects submissions: they are never shown"),
         command(service, command="rm", description="Deletes submissions (needs site:forms)", usage="site forms submission rm <submission>... --yes", example="site forms submission rm 01H... --yes",
                 permission=SitePermissions.FORMS, parameters=[yes_param], run=sub_rm_run),
     ])
@@ -149,8 +162,8 @@ def form_commands(service: SiteService) -> list[ICliCommandProcessor]:
         command(service, command="rm", description="Deletes a form with its submissions (refused while a page or part shows it)", usage="site forms rm <form> --yes", example="site forms rm shop:Contact --yes",
                 permission=SitePermissions.EDIT, parameters=[yes_param], run=rm_run),
         command(service, command="submissions", description="Lists the submissions of a form, newest first (needs site:forms)",
-                usage="site forms submissions <form> [--status new|read|spam|approved] [--page n --size n] [--json]", example="site forms submissions shop:Contact --status new",
-                permission=SitePermissions.FORMS, parameters=[CliCommandParameterDescriptor("status", "new, read, spam or approved", False, "string"), json_out_param, *paging_params], run=submissions_run),
+                usage="site forms submissions <form> [--status new|read|approved|rejected|spam|done] [--page n --size n] [--json]", example="site forms submissions shop:Contact --status new",
+                permission=SitePermissions.FORMS, parameters=[CliCommandParameterDescriptor("status", "new, read, approved, rejected, spam or done", False, "string"), json_out_param, *paging_params], run=submissions_run),
         submission,
         command(service, command="export", description="Prints the submissions of a form as CSV (needs site:forms)", usage="site forms export <form>", example="site forms export shop:Contact",
                 permission=SitePermissions.FORMS, run=export_run),

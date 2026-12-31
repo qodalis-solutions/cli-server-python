@@ -257,7 +257,14 @@ class SiteThemeApplyMixin:
             record = None if r["themeId"] == BASE_THEME_ID else await self.store.get_theme(r["themeId"])  # type: ignore[attr-defined]
             if r["themeId"] != BASE_THEME_ID and not record:
                 raise SiteError(f'the theme "{r["themeId"]}" is not installed any more', 409, "restore", "theme_missing")
-            tokens = await self._read_theme({"theme": r.get("tokens")}, site["id"])  # type: ignore[attr-defined]
+            try:
+                tokens = await self._read_theme({"theme": r.get("tokens")}, site["id"])  # type: ignore[attr-defined]
+            except SiteError as err:
+                # every way a restore can be wrong is invalid_restore, the tokens' too
+                if err.code == "invalid_theme":
+                    errs = (err.extra or {}).get("errors") or [{}]
+                    raise SiteError(f"restore.tokens: {errs[0].get('message') or 'the tokens are not valid'}", 400, "restore", "invalid_restore") from err
+                raise
             if not tokens:
                 raise SiteError("restore needs the tokens of the earlier look", 400, "restore", "invalid_restore")
             nxt["themeId"] = None if r["themeId"] == BASE_THEME_ID else r["themeId"]

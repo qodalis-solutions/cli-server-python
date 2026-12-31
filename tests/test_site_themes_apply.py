@@ -160,6 +160,8 @@ def test_undo_the_answer_of_an_apply_sent_back_as_restore_puts_the_earlier_look_
     assert (null.status_code, null.json()["code"]) == (400, "invalid_restore")
     no_tokens = a.post(f"/sites/{site['id']}/theme", {"restore": {k: v for k, v in applied["undo"].items() if k != "tokens"}})
     assert (no_tokens.status_code, no_tokens.json()["code"]) == (400, "invalid_restore")
+    bad_tokens = a.post(f"/sites/{site['id']}/theme", {"restore": {**applied["undo"], "tokens": {"colors": {"background": "nope"}}}})
+    assert (bad_tokens.status_code, bad_tokens.json()["code"]) == (400, "invalid_restore")
 
 
 def test_a_theme_that_is_used_cannot_be_removed(env):

@@ -442,6 +442,7 @@ class SiteServiceBase:
             "footerMenuId": s["footerMenuId"], "footerText": s["footerText"], "indexable": s["indexable"],
             "theme": s["theme"], "homePageId": s["homePageId"], "header": s["header"], "footer": s["footer"],
             "dataCollections": s["dataCollections"], "mediaFolder": s.get("mediaFolder") or "",
+            "maintenance": s.get("maintenance") or None,
             "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "themeId": s.get("themeId") or "base", "themeVersion": s.get("themeVersion"), "themeScheme": s.get("themeScheme"),

@@ -193,6 +193,17 @@ def _base_headers(cache_control: str) -> dict[str, str]:
             "Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": cache_control}
 
 
+_ESCAPES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}
+
+
+def _maintenance_page(message: str) -> str:
+    """The small page of a site in maintenance: the owner's message (or a default), escaped."""
+    shown = "".join(_ESCAPES.get(c, c) for c in (message or "This site is being updated. Please come back in a few minutes."))
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Back soon</title></head><body><main style="font-family:system-ui,sans-serif;max-width:36rem;margin:20vh auto;padding:0 1rem">'
+            f"<h1>Back soon</h1><p>{shown}</p></main></body></html>")
+
+
 class SiteRootMiddleware:
     def __init__(self, app: Any, service: SiteService) -> None:
         self.app = app
@@ -228,6 +239,10 @@ class SiteRootMiddleware:
 
             return await pages.render(Request(scope), 503)
         head = scope["method"] == "HEAD"
+        # This site is in maintenance (a flow or a person set it): every address of it answers 503 with its message
+        if site.get("maintenance") is not None:
+            return Response(None if head else _maintenance_page(site["maintenance"]), status_code=503, media_type="text/html; charset=utf-8",
+                            headers={**_base_headers("no-store"), "Retry-After": "300"})
         max_age = f"public, max-age={service.cache_seconds}"
         query = scope.get("query_string", b"").decode("latin-1")
         search = f"?{query}" if query else ""

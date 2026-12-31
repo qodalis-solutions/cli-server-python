@@ -269,9 +269,9 @@ class SiteMcpToolProvider:
             ),
             McpTool(
                 "site_form_submissions_list",
-                "The submissions of a form, newest first: time, status (new, read, spam, approved), page and the data. Filter by status",
+                "The submissions of a form, newest first: time, status (new, read, approved, rejected, spam, done), page and the data. Filter by status",
                 object_schema({"formId": {"type": "string", "description": "The form id"},
-                               "status": {"type": "string", "description": "new, read, spam or approved"}, **PAGING}, ["formId"]),
+                               "status": {"type": "string", "description": "new, read, approved, rejected, spam or done"}, **PAGING}, ["formId"]),
                 _guarded(submissions_list), [SitePermissions.FORMS], dict(READ_ONLY),
             ),
         ]

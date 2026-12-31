@@ -116,7 +116,7 @@ def test_3_json_shapes(started):
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
         "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
-        "homePageId", "id", "indexable", "language", "logoMediaId", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
+        "homePageId", "id", "indexable", "language", "logoMediaId", "maintenance", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
@@ -125,7 +125,7 @@ def test_3_json_shapes(started):
     assert keys(full["seo"]) == sorted(["canonicalUrl", "description", "noindex", "ogImageMediaId", "title"])
     assert keys(version) == sorted(["active", "createdAt", "createdBy", "engineVersion", "fileCount", "id", "note", "number", "routes", "siteId", "siteRevision", "warnings"])
     assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
-    assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
+    assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "moderation", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
     assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
     assert keys(media) == sorted(["alt", "createdAt", "createdBy", "decorative", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"])
     assert keys(redirect) == sorted(["auto", "createdAt", "fromPath", "id", "siteId", "toPath"])
@@ -699,7 +699,7 @@ def test_7_limits_and_constants():
         2000, 4, 20, 50, 30, 50, 2500, 20 * 1024 * 1024, 50, 64 * 1024)
     assert sorted(RESERVED_ROOT_SLUGS) == ["404", "api", "assets", "qd", "ws"]
     assert list(PAGE_LAYOUTS) == ["default", "narrow", "landing"]
-    assert list(SUBMISSION_STATUSES) == ["new", "read", "spam", "approved"]
+    assert list(SUBMISSION_STATUSES) == ["new", "read", "approved", "rejected", "spam", "done"]
 
 
 # ------------------------------------------------------------------ 8. permissions

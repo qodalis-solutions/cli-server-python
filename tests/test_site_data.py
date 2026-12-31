@@ -42,8 +42,12 @@ class FakeStore:
     async def list_forms(self, site_id):
         return [f for f in self.forms if f["siteId"] == site_id]
 
+    async def get_form(self, id_):
+        return next((f for f in self.forms if f["id"] == id_), None)
+
     async def list_submissions(self, form_id, status, skip, take):
-        items = [s for s in self.submissions if s["formId"] == form_id and (status is None or s["status"] == status)]
+        wanted = None if status is None else [status] if isinstance(status, str) else list(status)
+        items = [s for s in self.submissions if s["formId"] == form_id and (wanted is None or s["status"] in wanted)]
         return {"items": items[skip:skip + take], "total": len(items)}
 
     async def get_submission(self, id_):
@@ -613,3 +617,14 @@ def test_sources_and_explorer_are_found_on_the_plugin_services():
     assert sources_of(services)() == [src]
     assert explorer_of(services)() == "explorer"
     assert sources_of(None)() == [] and explorer_of(None)() is None
+
+
+async def test_a_form_without_moderation_shows_everything_but_spam_and_rejected():
+    data, store, *_ = make()
+    store.forms.append(form(public=("name",), moderation=False))
+    store.submissions += [submission("s1", status="new", name="New"), submission("s2", status="read", name="Read"), submission("s3", status="done", name="Done"),
+                          submission("s4", status="approved", name="Ok"), submission("s5", status="spam", name="Spam"), submission("s6", status="rejected", name="No")]
+    rows = (await data.rows(site(), "forms/f1"))["rows"]
+    assert sorted(r["name"] for r in rows) == ["Done", "New", "Ok", "Read"]
+    assert (await data.row(site(), "forms/f1", "s1"))["name"] == "New"
+    assert await data.row(site(), "forms/f1", "s5") is None and await data.row(site(), "forms/f1", "s6") is None

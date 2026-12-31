@@ -437,8 +437,9 @@ class SqlSiteStore(SiteStore):
         async def run(c: _Ctx) -> list[Record]:
             q = c.q
             rows = await c.db.query(
-                f"SELECT {q('Id')}, {q('PathPrefix')}, {q('Hosts')}, {q('ActiveVersionId')} FROM {c.t('SiteSites')} WHERE {q('ActiveVersionId')} IS NOT NULL")
-            return [{"siteId": str(r["Id"]), "pathPrefix": str(r["PathPrefix"]), "hosts": _json(r["Hosts"], []), "activeVersionId": str(r["ActiveVersionId"])} for r in rows]
+                f"SELECT {q('Id')}, {q('PathPrefix')}, {q('Hosts')}, {q('ActiveVersionId')}, {q('Maintenance')} FROM {c.t('SiteSites')} WHERE {q('ActiveVersionId')} IS NOT NULL")
+            return [{"siteId": str(r["Id"]), "pathPrefix": str(r["PathPrefix"]), "hosts": _json(r["Hosts"], []), "activeVersionId": str(r["ActiveVersionId"]),
+                     **({"maintenance": str(_json(r["Maintenance"], {"message": ""}).get("message") or "")} if r.get("Maintenance") else {})} for r in rows]
 
         return await self._session(run)
 
