@@ -116,8 +116,9 @@ class SiteBlockPacks:
 
     def register(self, pack: Any, plugin: Optional[str] = None) -> Json:
         """``site.blocks.register(pack, plugin?)``: checks the pack with the engine's rules and holds it (the same plugin registering the same id again replaces it).
-        ``plugin`` is the id of the registering plugin (default: the first part of the pack id, up to the first ``-``): the pack id must be that id or start with
-        ``<plugin>-``, its ``publicRoutes`` must be under ``/api/qd/<plugin>/public/``, and a pack held for another plugin is never replaced.  A bad pack is refused,
+        A plugin the loader initialised gets ``site.blocks`` bound to its own identity (:meth:`bound_to`): the owner is then the loader's word and an argument of the
+        plugin is ignored.  A host that registers in code names the owner itself (``plugin``; default: the first part of the pack id, up to the first ``-``).  The pack id
+        must be that id or start with ``<plugin>-``, its ``publicRoutes`` must be under ``/api/qd/<plugin>/public/``, and a pack held for another plugin is never replaced.  A bad pack is refused,
         its errors are logged and returned; this never raises, so a plugin that registers a bad pack still loads.  The pack is copied (known properties only): a
         later change of the object the plugin kept changes nothing here.  ``{ok, errors, warnings}``."""
 
@@ -147,7 +148,7 @@ class SiteBlockPacks:
                 missing = [c for c in [*(["visitor-scripts"] if pack.get("js") else []), "site-blocks"] if c not in declared]
                 if missing:
                     return fail([issue(f'the plugin "{owner}" did not declare the capabilit{"y" if len(missing) == 1 else "ies"} {", ".join(missing)} '
-                                       "(capabilities of its entry): its block pack is refused", "capability_missing")])
+                                       "(capabilities in its plugin entry): its block pack is refused", "capability_missing")])
             held = self._packs.get(pack_id)
             if held is not None and held.owner != owner:
                 return fail([issue(f'the pack id "{pack_id}" is held by the plugin "{held.owner}"', "pack_id_taken")])
@@ -193,13 +194,23 @@ class SiteBlockPacks:
         json.dumps({k: v for k, v in out.items() if k != "files"})  # raises on a value the bundle could not carry
         return out
 
-    def unregister(self, pack_id: str) -> bool:
-        """``site.blocks.unregister(id)``: True when the pack was there.  Sites that use its blocks show placeholders and publish with a warning."""
+    def unregister(self, pack_id: str, plugin: Optional[str] = None) -> bool:
+        """``site.blocks.unregister(id)``: True when the pack was there.  Sites that use its blocks show placeholders and publish with a warning.  A plugin the loader
+        bound (``plugin``) removes only its own packs."""
+        if plugin is not None:
+            held = self._packs.get(pack_id)
+            if held is None or held.owner != plugin:
+                return False
         had = self._packs.pop(pack_id, None) is not None
         if had:
             self.revision += 1
             self._changed()
         return had
+
+    def bound_to(self, owner: str) -> "BoundBlockPacks":
+        """``site.blocks`` as one plugin sees it: bound to the plugin the loader is initialising (the owner is the loader's word, never the pack's id and never an
+        argument the plugin passes).  What the plugin hands the service is the same service otherwise."""
+        return BoundBlockPacks(self, owner)
 
     # -- reading
 
@@ -268,3 +279,26 @@ class SiteBlockPacks:
         held = self._packs.get(pack_id)
         found = next((f for f in held.pack["files"] if f["path"] == path), None) if held else None
         return _text(found) if found is not None else None
+
+
+class BoundBlockPacks:
+    """``site.blocks`` bound to one plugin (Node: ``boundPluginServices``): ``register(pack)`` takes the owner from the binding and ignores any owner the caller passes,
+    ``unregister(id)`` removes only the packs of the owner.  Every other attribute is the service's."""
+
+    __slots__ = ("_packs", "_owner")
+
+    def __init__(self, packs: SiteBlockPacks, owner: str) -> None:
+        object.__setattr__(self, "_packs", packs)
+        object.__setattr__(self, "_owner", owner)
+
+    def register(self, pack: Any, plugin: Optional[str] = None) -> Json:  # noqa: ARG002 - the argument is ignored on purpose
+        return self._packs.register(pack, self._owner)
+
+    def unregister(self, pack_id: str, plugin: Optional[str] = None) -> bool:  # noqa: ARG002
+        return self._packs.unregister(pack_id, self._owner)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._packs, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._packs, name, value)

@@ -159,3 +159,82 @@ def test_a_plugin_that_declares_none_has_no_capabilities_field_in_its_state(tmp_
     result = boot(tmp_path, lambda b: (b.add_plugin(site_entry), b.add_plugin(entry_of("plainx", None, outcome, False))))
     state = next(s for s in result.server_plugins.states() if s.name == "plainx")
     assert state.capabilities is None and "capabilities" not in state.to_dict()
+
+
+class Trying:
+    """A plugin that tries several registrations when the server mounts it, each as the owner the caller names (the way a hostile plugin would)."""
+
+    def __init__(self, plugin_id: str, attempts: list, results: list) -> None:
+        self.prefix = f"/api/v1/qd/{plugin_id}"
+        self.router = APIRouter()
+        self._attempts, self._results = attempts, results
+
+    def on_mount(self, server: Any) -> None:
+        blocks = server.builder.plugin_services.get("site.blocks")
+        for pack_, named in self._attempts:
+            self._results.append(blocks.register(pack_, named) if named is not None else blocks.register(pack_))
+
+
+def trying_entry(plugin_id: str, capabilities: list[str], attempts: list, results: list) -> Any:
+    def create_plugin(context: Any) -> Any:
+        return Trying(plugin_id, attempts, results)
+
+    create_plugin.plugin = QdPluginEntryInfo(id=plugin_id, package=f"acme-server-plugin-{plugin_id}", version="1.0.0", title=plugin_id, capabilities=capabilities)
+    create_plugin.order = 80
+    return create_plugin
+
+
+def test_the_loader_binds_site_blocks_to_the_plugin_it_initialises_another_plugins_name_as_an_argument_or_in_the_pack_id_never_makes_the_owner(tmp_path):
+    beta_results: list = []
+    alpha_results: list = []
+    result = boot(tmp_path, lambda b: (
+        b.add_plugin(site_entry),
+        # beta declares scripts, alpha only blocks
+        b.add_plugin(trying_entry("beta", ["site-blocks", "visitor-scripts"], [(pack("beta", False), None)], beta_results)),
+        b.add_plugin(trying_entry("alpha", ["site-blocks"], [
+            (pack("beta-fake", False), "beta"),  # named for beta
+            (pack("alpha-scripts", True), "beta"),  # beta's capabilities do not carry over
+            (pack("beta", False), "alpha"),  # the id of beta's pack
+            (pack("alpha", False), "beta"),  # its own id: the argument says beta, the owner is still alpha
+        ], alpha_results)),
+    ))
+    assert [(r["ok"], r["errors"][0]["code"] if r["errors"] else None) for r in beta_results] == [(True, None)]
+    assert [(r["ok"], r["errors"][0]["code"] if r["errors"] else None) for r in alpha_results] == [
+        (False, "invalid_pack_id"), (False, "capability_missing"), (False, "invalid_pack_id"), (True, None)]
+    blocks = result.builder.plugin_services.get("site.blocks")  # the host's own view: unbound
+    assert blocks.get("alpha")["plugin"] == "alpha" and blocks.get("beta")["plugin"] == "beta"
+    # the error text names only the entry
+    assert blocks.register(pack("zed", True), "zed")["ok"] is True  # the host's own code (no loader, no declaration) is not checked
+    assert "capabilities in its plugin entry" in alpha_results[1]["errors"][0]["message"] and "package.json" not in alpha_results[1]["errors"][0]["message"]
+    # a bound plugin removes only its own packs
+    assert blocks.bound_to("alpha").unregister("beta") is False and blocks.has("beta") is True
+    assert blocks.bound_to("beta").unregister("beta") is True
+
+
+def test_the_services_a_plugin_gets_in_its_entry_context_are_bound_too(tmp_path):
+    seen: dict = {}
+
+    def create_plugin(context: Any) -> Any:
+        seen["register"] = context.services.get("site.blocks").register(pack("gamma-x", False), "site")
+        seen["other"] = context.services.get("site")
+        return None
+
+    create_plugin.plugin = QdPluginEntryInfo(id="gamma", package="acme-server-plugin-gamma", version="1.0.0", title="gamma", capabilities=["site-blocks"])
+    create_plugin.order = 80
+    boot(tmp_path, lambda b: (b.add_plugin(site_entry), b.add_plugin(create_plugin)))
+    assert seen["register"]["ok"] is True  # owner gamma from the binding, not "site" from the argument
+    assert seen["other"] is not None
+
+
+def test_the_capabilities_of_a_plugin_waiting_for_its_dependencies_are_recorded_at_discovery_shown_and_checked_on_a_later_register(tmp_path):
+    outcome: dict = {}
+    waiting = entry_of("waiter", ["site-blocks"], outcome, False)
+    waiting.plugin = QdPluginEntryInfo(id="waiter", package="acme-server-plugin-waiter", version="1.0.0", title="waiter", capabilities=["site-blocks"], requires={"absent": "*"})
+    result = boot(tmp_path, lambda b: (b.add_plugin(site_entry), b.add_plugin(waiting)))
+    state = next(s for s in result.server_plugins.states() if s.name == "waiter")
+    assert state.status == "needs-dependencies" and state.capabilities == ["site-blocks"]
+    assert result.server_plugins.declared_capabilities["waiter"] == ["site-blocks"]
+    assert "result" not in outcome  # it never mounted
+    blocks = result.builder.plugin_services.get("site.blocks")
+    assert blocks.register(pack("waiter", True), "waiter")["errors"][0]["code"] == "capability_missing"
+    assert blocks.register(pack("waiter", False), "waiter")["ok"] is True

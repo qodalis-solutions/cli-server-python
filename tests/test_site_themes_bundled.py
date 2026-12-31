@@ -205,6 +205,59 @@ async def test_taking_a_theme_lock_for_apply_waits_for_the_bundled_install_and_d
     assert applying.result() is True
 
 
+def test_the_ids_of_the_bundled_themes_are_taken_before_anything_can_register_a_pack_with_one_is_refused_at_once_and_removing_a_theme_leaves_its_id_reserved(env):
+    from qodalis_server_site import QdSiteBuilder
+
+    d = env.folder({"harbor-3.1.1.zip": pack_theme("harbor"), "lumen-3.1.1.zip": pack_theme("lumen")})
+    plugin = QdSiteBuilder().background(False).set_console_dir(False).set_bundled_themes_dir(d).build()
+
+    def pack(pack_id: str) -> dict:
+        return {"id": pack_id, "name": pack_id, "blocks": [{"type": f"{pack_id}:grid", "name": "Grid", "category": "Shop", "template": "blocks/grid.html",
+                                                         "fields": [{"name": "title", "label": "Title", "type": "string"}]}],
+                "files": [{"path": "blocks/grid.html", "content": "<section>{{title}}</section>"}]}
+
+    # nothing has been installed yet (there is no running loop), and the ids are taken
+    taken = plugin.service.blocks.register(pack("harbor"))
+    assert (taken["ok"], taken["errors"][0]["code"]) == (False, "pack_id_is_theme")
+    assert 'theme with the id "harbor"' in taken["errors"][0]["message"]
+    assert plugin.service.blocks.register(pack("shop"))["ok"] is True
+    assert {"harbor", "lumen"} <= plugin.service.themes.known_ids
+    assert plugin.service.themes._bundled_ids == {"harbor", "lumen"}
+
+
+def test_removing_a_theme_that_replaced_a_bundled_one_leaves_the_bundled_id_reserved_for_the_packs(env):
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    a = Api(h)
+    upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", with_version("3.2.0")))
+    assert a.delete("/themes/harbor").status_code == 204
+    assert "harbor" in h.plugin.service.themes.known_ids
+    refused = h.plugin.service.blocks.register({"id": "harbor", "name": "H", "blocks": [{"type": "harbor:grid", "name": "G", "category": "Shop", "template": "blocks/g.html", "fields": []}],
+                                                "files": [{"path": "blocks/g.html", "content": "<p></p>"}]})
+    assert refused["errors"][0]["code"] == "pack_id_is_theme"
+
+
+def test_a_bundled_theme_that_cannot_be_installed_is_an_error_in_the_log_and_an_entry_in_the_health_list_site_not_silence(env):
+    class Failing(MemorySiteStore):
+        async def save_theme(self, theme: Any, files: Any, *, replace: bool = False) -> None:
+            raise RuntimeError("disk full")
+
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}), Failing())
+    h.client.portal.call(h.plugin.themes_ready)
+    h.client.portal.call(lambda: asyncio.sleep(0.1))
+    assert any("installing the bundled theme harbor failed: disk full" in m for m in env.warnings.messages)
+    entry = next(x for x in h.cli.builder.service_health.state() if x["id"] == "site")
+    assert (entry["name"], entry["state"]) == ("Site builder", "failing")
+    assert "disk full" in str(entry)
+
+
+def test_a_bundled_theme_that_installs_leaves_site_ok_in_the_health_list(env):
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h.client.portal.call(h.plugin.themes_ready)
+    h.client.portal.call(lambda: asyncio.sleep(0.1))
+    entry = next(x for x in h.cli.builder.service_health.state() if x["id"] == "site")
+    assert entry["state"] == "ok"
+
+
 def test_compare_versions_decides_the_start_install():
     assert compare_versions("3.0.0", "3.1.1") < 0 and compare_versions("3.1.1", "3.1.1") == 0 and compare_versions("3.5.0", "3.1.1") > 0
 

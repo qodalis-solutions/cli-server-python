@@ -570,7 +570,7 @@ class QdServerResult:
         """The transport the options or ``QD_EVENTS_TRANSPORT`` name (empty: whichever plugin is mounted, else memory)."""
         return ((self.options.events or {}).get("transport") or os.environ.get("QD_EVENTS_TRANSPORT", "")).strip().lower()
 
-    def mount_plugin(self, plugin: object, source: Optional[str] = None) -> None:
+    def mount_plugin(self, plugin: object, source: Optional[str] = None, owner: Optional[str] = None) -> None:
         """Mount a plugin using its built-in prefix.
 
         Reads ``prefix`` and ``router`` from the plugin result, and optionally
@@ -765,7 +765,7 @@ class QdServerResult:
             set_event_relay(_EventRelay(self.event_bus, plugin_source, strict=plugin_source in DATABASES_PLUGIN_SOURCES))
         on_mount = getattr(plugin, "on_mount", None)
         if callable(on_mount):
-            on_mount(_PluginServerView(self, plugin_bus))
+            on_mount(_PluginServerView(self, plugin_bus, owner))
         # The plugins mounted before this one are told that another plugin (and what it shares) is there now
         for earlier in list(self.mounted_plugins):
             changed = getattr(earlier, "plugins_changed", None)
@@ -838,19 +838,46 @@ class _PluginServerView:
     """What mount hands a plugin's ``on_mount``: the server itself, with an ``event_bus`` that stamps the plugin's id as the
     ``source`` of what it publishes."""
 
-    def __init__(self, server: Any, event_bus: Any) -> None:
+    def __init__(self, server: Any, event_bus: Any, owner: Optional[str] = None) -> None:
         object.__setattr__(self, "_server", server)
         object.__setattr__(self, "_event_bus", event_bus)
+        object.__setattr__(self, "_owner", owner)
 
     @property
     def event_bus(self) -> Any:
         return self._event_bus
+
+    @property
+    def builder(self) -> Any:
+        """The server's builder; for a plugin the loader initialised (``owner``) its ``plugin_services`` are bound to that plugin (``site.blocks`` registers as it)."""
+        builder = self._server.builder
+        return _PluginBuilderView(builder, self._owner) if self._owner else builder
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._server, name)
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._server, name, value)
+
+
+class _PluginBuilderView:
+    """The builder as one plugin sees it: the same, with ``plugin_services`` bound to the plugin (the loader's word on who it is)."""
+
+    def __init__(self, builder: Any, owner: str) -> None:
+        object.__setattr__(self, "_builder", builder)
+        object.__setattr__(self, "_owner", owner)
+
+    @property
+    def plugin_services(self) -> Any:
+        services = self._builder.plugin_services
+        bind = getattr(services, "bound", None)
+        return bind(self._owner) if callable(bind) else services
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._builder, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._builder, name, value)
 
 
 _BACKGROUND: set = set()
@@ -1878,9 +1905,9 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
 
     late_routes: list[Any] = []
 
-    def mount_late(plugin: Any, source: Optional[str] = None) -> None:
+    def mount_late(plugin: Any, source: Optional[str] = None, owner: Optional[str] = None) -> None:
         before = list(app.router.routes)
-        result.mount_plugin(plugin, source)
+        result.mount_plugin(plugin, source, owner)
         late_routes.extend(r for r in app.router.routes if r not in before)
 
     #: The vault's API options, once it started (the command is registered before the settings store settles).

@@ -52,9 +52,25 @@ class QdWeatherPlugin:
     _health: Any = field(default=None, repr=False)
     #: The site plugin's ``site.blocks`` where this plugin registered its block pack (None without the site plugin, or when the pack was refused).
     _blocks: Any = field(default=None, repr=False)
+    #: The host's application (set by :meth:`on_mount`): the route lives in an app of its own, the ``trust_proxy`` setting is the host's.
+    _app: Any = field(default=None, repr=False)
+
+    def pack_on(self) -> bool:
+        """Whether the pack is registered and not switched off in the site builder (Settings, Plugin blocks): a switched-off pack's public route answers 404."""
+        blocks = self._blocks
+        if blocks is None:
+            return False
+        has = getattr(blocks, "has", None)
+        return bool(has(WEATHER_PACK_ID)) if callable(has) else True
+
+    def trust_proxy(self) -> Any:
+        """The host's ``trust_proxy`` setting (what the address of a visitor is read with); ``False`` before the plugin is mounted."""
+        return getattr(getattr(self._app, "state", None), "qd_trust_proxy_hops", False)
 
     def on_mount(self, server: Any) -> None:
         """Hook of ``QdServerResult.mount_plugin``: Open-Meteo is listed in the health list as ``weather``, ``unknown`` until a call was made."""
+        self._app = getattr(server, "app", None)
+        # the loader hands this plugin its services bound to its own identity: ``site.blocks`` registers as this plugin and no other
         services = getattr(getattr(server, "builder", None), "plugin_services", None)
         if services is not None:
             if self._health is not None:
@@ -64,7 +80,7 @@ class QdWeatherPlugin:
             if self._blocks is not None:
                 self._blocks.unregister(WEATHER_PACK_ID)
             blocks = services.get("site.blocks") if services.has("site.blocks") else None
-            result = blocks.register(weather_block_pack(), WEATHER_PACK_ID) if blocks is not None else None
+            result = blocks.register(weather_block_pack()) if blocks is not None else None
             self._blocks = blocks if result is not None and result.get("ok") else None
         # The public route is open on a server that protects its API (it carries no credentials and answers only while the pack is registered)
         routes = getattr(server, "public_qd_routes", None)
@@ -152,9 +168,10 @@ class QdWeatherBuilder:
             prefix=WEATHER_API_PREFIX, router=router, module=WeatherModule(default, watch(lambda: self._fetch or weather_module._fetch_json)), cache=cache,
             console_pages=[page] if page else [],
         )
-        # the route answers only while the pack is registered (the site plugin is there); a page of a site on its own host name may read it, and only that origin
+        # the route answers only while the pack is registered and not switched off (the site plugin decides, ``blocks.has``); a page of a site on its own host name may
+        # read it, and only that origin; the limit counts the address of the visitor as the server resolves it (``trust_proxy``)
         plugin.asset_routes = [WeatherPublicAsset(create_weather_public_router(
-            answer_of, enabled=lambda: plugin._blocks is not None, origin_allowed=lambda origin: _origin_allowed(plugin, origin),
+            answer_of, enabled=plugin.pack_on, origin_allowed=lambda origin: _origin_allowed(plugin, origin), trust_proxy=plugin.trust_proxy,
         ))]
         plugin_ref.append(plugin)
         return plugin

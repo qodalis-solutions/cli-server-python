@@ -155,14 +155,55 @@ def test_the_limiter_counts_a_sliding_minute_and_is_capped():
     assert many("k0") is True  # the oldest keys were forgotten
 
 
-def test_the_address_a_limit_counts_an_ipv6_address_by_its_64_and_a_mapped_one_as_ipv4():
+def test_the_address_a_limit_counts_is_the_shared_key_an_ipv6_address_by_its_56_and_a_mapped_one_as_ipv4():
+    from qodalis_server_abstractions import ip_key
+
     assert address_key("203.0.113.9") == "203.0.113.9"
     assert address_key("::ffff:203.0.113.9") == "203.0.113.9"
-    assert address_key("2001:db8:1:2:aaaa:bbbb:cccc:dddd") == address_key("2001:db8:1:2::1") == "2001:db8:1:2"
-    assert address_key("2001:db8:1:3::1") != address_key("2001:db8:1:2::1")
-    assert address_key("fe80::1%eth0") == "fe80:0:0:0"
+    assert address_key("2001:db8:1:2:3:4:5:6") == address_key("2001:db8:1:2:ffff::1") == ip_key("2001:db8:1:2:3:4:5:6")
+    assert address_key("2001:db8:1:2:3:4:5:6") != address_key("2001:db8:1:200::1")
     assert address_key(None) == "unknown" and address_key("") == "unknown"
-    assert address_key("not an address") == "not an address"
+    # one helper for every plugin that limits public requests
+    from qodalis_server_site.actions import ip_key as site_ip_key
+
+    assert site_ip_key is ip_key
+
+
+def test_a_switched_off_pack_s_forecast_route_answers_404_switched_on_again_it_answers_200(start):
+    s = start(meteo())
+    assert s.get("city=Paris").status_code == 200
+    assert s.a.put("/block-packs/weather/disabled", {"disabled": True}).json()["disabled"] is True
+    off = s.get("city=Paris")
+    assert (off.status_code, off.json()) == (404, {"error": "not found"})
+    assert s.a.put("/block-packs/weather/disabled", {"disabled": False}).json()["disabled"] is False
+    assert s.get("city=Paris").status_code == 200
+
+
+def test_the_limit_counts_the_address_the_server_resolves_behind_a_trusted_proxy_not_the_proxy(start):
+    from qodalis_server import QdShellOptions
+
+    h = start_site("memory", server={"shell": QdShellOptions(trust_proxy=True)})
+    try:
+        weather = QdWeatherBuilder().set_fetch(meteo()).set_console_dir(False).build()
+        h.cli.mount_plugin(weather)
+
+        def ask(address: str) -> int:
+            return h.client.get(f"{PUBLIC}?city=Paris", headers={"X-Forwarded-For": address}).status_code
+
+        assert [ask("203.0.113.7") for _ in range(61)][-2:] == [200, 429]
+        # another visitor behind the same proxy has a bucket of their own (without the setting they would all share the proxy's)
+        assert ask("203.0.113.8") == 200
+        # an IPv6 visitor counts by the /56: another /64 of the same /56 shares the bucket
+        assert [ask("2001:db8:1:2::1") for _ in range(60)][-1] == 200
+        assert ask("2001:db8:1:3::9") == 429
+        assert ask("2001:db8:1:100::1") == 200
+    finally:
+        h.dispose()
+
+
+def test_without_the_trust_proxy_setting_the_forwarded_header_changes_nothing_everybody_shares_the_peer(start):
+    s = start(meteo())
+    assert [s.h.client.get(f"{PUBLIC}?city=Paris", headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code for i in range(61)][-2:] == [200, 429]
 
 
 def test_the_city_rules_and_the_fahrenheit_rounding_are_javascripts():

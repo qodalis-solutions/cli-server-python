@@ -382,6 +382,9 @@ class QdServerPlugins:
                 self._fail(record["name"], record["package"], record["version"], "marketplace", QD_PLUGIN_LOAD_ORDER.DEFAULT, exc)
                 if not isinstance(exc, _Skipped):
                     unprepared.append({"id": record["name"], "version": record["version"], "source": "marketplace"})
+        # What every plugin declares is known from here on, whether it loads, waits for a dependency or fails: a registration it makes later is checked against it
+        for c in candidates:
+            self.declared_capabilities[c.name] = list(c.capabilities)
         # The host's own packages (mount_plugin, add_module) count as loaded plugins
         entry_packages = {normalize_distribution(c.package) for c in candidates} | {normalize_distribution(r["package"]) for r in records}
         self._host_packages = [
@@ -704,7 +707,7 @@ class QdServerPlugins:
             event_bus=qd_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
             event_subscribers=host.event_subscribers.for_source(candidate.package) if host.event_subscribers is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
-            services=self._services, settings_file=self.settings_file(),
+            services=self._services.bound(candidate.name), settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
             connections=(
@@ -733,7 +736,7 @@ class QdServerPlugins:
                 )
             # A plugin waiting for its settings registers nothing, whatever it returned
             if not missing:
-                self._register(host, result, candidate.package)
+                self._register(host, result, candidate.package, candidate.name)
         except BaseException:
             host.builder.remove_installed_plugin(candidate.package)
             raise
@@ -751,13 +754,14 @@ class QdServerPlugins:
         self._states.append(state)
 
     @staticmethod
-    def _register(host: QdServerPluginsHost, result: Any, package: Optional[str] = None) -> None:
+    def _register(host: QdServerPluginsHost, result: Any, package: Optional[str] = None, owner: Optional[str] = None) -> None:
         if result is None:
             return
         if _is_mountable(result):
             # Mounting adds its ``module`` (commands) too
             # Mounted as the distribution the loader loaded, never as the id the plugin states about itself (contract 23)
-            host.mount(result, package) if package else host.mount(result)
+            # ``owner``: the plugin the loader is initialising; what it reaches through ``on_mount`` is bound to it (``site.blocks`` registers as that plugin)
+            host.mount(result, package, owner) if package else host.mount(result)
         elif _is_module(result):
             host.builder.add_module(result)
         else:
@@ -782,6 +786,33 @@ class QdPluginServices:
     def names(self, prefix: str = "") -> list[str]:
         """The names of the shared services that start with ``prefix`` (the flows plugin lists ``flows.steps:<pluginId>``)."""
         return [name for name in self._values if name.startswith(prefix)]
+
+    def bound(self, owner: str) -> "QdBoundServices":
+        """These services as the plugin ``owner`` sees them (Node: ``boundPluginServices``): a service that has a ``bound_to(owner)`` (``site.blocks``) is handed as the
+        view bound to that plugin, so what the plugin does through it is done as that plugin and no other (the owner is the loader's word, not an argument the plugin
+        passes).  Everything else is the shared registry as it is."""
+        return QdBoundServices(self, owner)
+
+
+class QdBoundServices:
+    """:class:`QdPluginServices` as one plugin sees it: ``get`` hands a service that offers ``bound_to(owner)`` as its view bound to the plugin."""
+
+    __slots__ = ("_services", "_owner")
+
+    def __init__(self, services: "QdPluginServices", owner: str) -> None:
+        object.__setattr__(self, "_services", services)
+        object.__setattr__(self, "_owner", owner)
+
+    def get(self, name: str) -> Any:
+        value = self._services.get(name)
+        bind = getattr(value, "bound_to", None) if value is not None else None
+        return bind(self._owner) if callable(bind) else value
+
+    def bound(self, owner: str) -> "QdBoundServices":
+        return self._services.bound(owner)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._services, name)
 
 
 @dataclass

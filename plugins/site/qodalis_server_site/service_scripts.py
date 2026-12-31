@@ -5,7 +5,6 @@ catalogue of presets, what a version records of its scripts and the check on act
 from __future__ import annotations
 
 import copy
-import json
 import re
 from typing import Any, Optional
 
@@ -20,6 +19,30 @@ Json = dict[str, Any]
 _SITE_SCRIPT_FILE = re.compile(r"/assets/site\.[0-9a-f]{20}\.js", re.A)
 _CONSENT_KEYS = ("text", "accept", "reject")
 _CONTROL = re.compile("[\x00-\x1f]")
+
+
+
+def block_types_of(documents: Any) -> set[str]:
+    """The types of the blocks in documents (any depth: the ``blocks`` and ``children`` lists of the trees); a text that merely contains ``"type":"x"`` is not a block
+    (Node: ``blockTypesOf``)."""
+    out: set[str] = set()
+
+    def walk(node: Any, depth: int) -> None:
+        if depth > 200 or not isinstance(node, (dict, list)):
+            return
+        if isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+            return
+        for key, value in node.items():
+            if key in ("blocks", "children") and isinstance(value, list):
+                for block in value:
+                    if isinstance(block, dict) and isinstance(block.get("type"), str):
+                        out.add(block["type"])
+            walk(value, depth + 1)
+
+    walk(documents, 0)
+    return out
 
 
 class SiteScriptsMixin:
@@ -68,14 +91,13 @@ class SiteScriptsMixin:
 
     @staticmethod
     def _used_pack_blocks(bundle: Json) -> dict[str, list[str]]:
-        """The block types of each pack that the pages and parts of a bundle use: ``{pack id: [type, ...]}`` (the way Node looks: the compact JSON of pages and parts
-        names the type as ``"type":"<pack>:<name>"``)."""
+        """The block types of each pack that the pages and parts of a bundle use: ``{pack id: [type, ...]}``.  Read from the block tree (``block_types_of``), never from
+        a substring of the text: a text that contains ``"type":"<pack>:<name>"`` is not a block."""
         packs = bundle.get("packs") or []
         if not packs:
             return {}
-        documents = json.dumps([bundle.get("pages"), bundle.get("parts") or []], separators=(",", ":"), ensure_ascii=False)
-        return {p["id"]: [b["type"] for b in p.get("blocks") or [] if '"type":' + json.dumps(b["type"], ensure_ascii=False) in documents]
-                for p in packs if f'"type":"{p["id"]}:' in documents}
+        types = block_types_of([bundle.get("pages"), bundle.get("parts") or []])
+        return {p["id"]: [b["type"] for b in p.get("blocks") or [] if b["type"] in types] for p in packs if any(t.startswith(p["id"] + ":") for t in types)}
 
     async def _version_meta(self, bundle: Json) -> Json:
         """What the build is made of, recorded on the version: the theme's source (and whether it was trusted) and the hashes of its script files, the identity of

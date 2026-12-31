@@ -13,6 +13,7 @@ from typing import Any, Iterator
 import pytest
 
 from qodalis_server_site.block_packs import MAX_BLOCK_PACKS, SiteBlockPacks, pack_hash
+from qodalis_server_site.service_scripts import block_types_of
 
 from .command_helpers import run_command
 from .site_helpers import PNG, STORES, Api, Harness
@@ -689,3 +690,57 @@ def test_the_origin_check_is_true_only_for_a_site_served_on_its_own_host_name(me
     assert memory.h.client.portal.call(check, "https://evil.example") is False
     assert memory.h.client.portal.call(check, "null") is False
     assert memory.h.client.portal.call(check, "") is False
+
+
+# ---------------------------------------------------------------------------------------------------------------- the final rules (Node 3d52c677, 16799e8b)
+
+
+def test_block_types_of_reads_the_block_tree_a_text_that_contains_a_type_is_not_a_block_and_a_setting_named_type_is_not_one():
+    text = '{"type":"shop:grid"} is how a block looks in JSON'
+
+    def doc(blocks: list) -> dict:
+        return {"document": {"version": 1, "blocks": blocks}}
+
+    assert sorted(block_types_of([doc([{"id": "b1", "type": "richText", "settings": {"body": text}}])])) == ["richText"]
+    deep = [doc([{"id": "b1", "type": "columns", "children": [{"id": "b2", "type": "columns", "children": [{"id": "b3", "type": "shop:grid", "settings": {}}]}]}])]
+    assert sorted(block_types_of(deep)) == ["columns", "shop:grid"]
+    # odd key order does not hide a block; a setting named type is not a block
+    assert sorted(block_types_of({"pages": [{"document": {"blocks": [{"settings": {}, "id": "x", "type": "shop:grid"}]}}]})) == ["shop:grid"]
+    assert sorted(block_types_of([{"blocks": [{"id": "a", "type": "hero", "settings": {"link": {"type": "shop:grid"}}}]}])) == ["hero"]
+
+
+@needs_engine
+def test_a_page_whose_text_merely_contains_the_type_of_a_pack_block_gives_no_pack_needs_origin_and_records_no_pack(memory: Rig):
+    r = memory
+    assert upload_to(r.a, "/themes/upload", pack_theme("harbor"), "h.zip").status_code == 201
+    r.blocks.register(shop())
+    assert r.a.post(f"/sites/{r.site['id']}/theme", {"themeId": "harbor", "chrome": "keep"}).status_code == 200
+    r.write([{"id": "t1", "type": "richText", "settings": {"body": 'A block looks like {"type":"shop:grid"} in JSON'}}])
+    version = ok_publish(r.a, r.site["id"], [r.site["homePageId"], r.page["id"]])
+    assert not any(w.startswith("pack_needs_origin") for w in version["warnings"])
+    assert r.a.get(f"/sites/{r.site['id']}").json()["packWarnings"] == []
+    assert r.blocks.registered("shop")
+    # a block of the pack deep in a tree is found
+    r.write([{"id": "c1", "type": "columns", "settings": {}, "children": [{"id": "g1", "type": "shop:grid", "settings": {"title": "Shelf"}}]}])
+    deeper = ok_publish(r.a, r.site["id"], [r.site["homePageId"], r.page["id"]])
+    assert any(w.startswith("pack_needs_origin: The block shop:grid (shop)") for w in deeper["warnings"])
+
+
+def test_the_bound_service_takes_the_owner_from_its_binding_never_from_an_argument_and_removes_only_its_own_packs(memory: Rig):
+    blocks = memory.blocks
+    alpha, beta = blocks.bound_to("alpha"), blocks.bound_to("beta")
+    # another plugin's name as an argument or in the pack id never makes the owner
+    assert alpha.register(other("beta-fake"), "beta")["errors"][0]["code"] == "invalid_pack_id"
+    assert alpha.register(other("beta"), "alpha")["errors"][0]["code"] == "invalid_pack_id"
+    assert alpha.register(other("alpha"), "beta")["ok"] is True
+    assert alpha.register(other("alpha-more"))["ok"] is True
+    assert beta.register(other("beta"))["ok"] is True
+    assert blocks.get("alpha")["plugin"] == "alpha" and blocks.get("beta")["plugin"] == "beta"
+    # the rest is the service's own
+    assert alpha.has("beta") is True and alpha.registered("alpha-more") is True
+    # a bound plugin removes only its own packs
+    assert alpha.unregister("beta", "alpha") is False and blocks.has("beta") is True
+    assert beta.unregister("beta") is True and blocks.has("beta") is False
+    # the unbound service (host code) names the owner itself and may remove anything
+    assert blocks.unregister("alpha-more") is True
+    assert blocks.unregister("alpha", "beta") is False

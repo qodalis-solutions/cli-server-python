@@ -53,6 +53,8 @@ _RESERVED_FILE = re.compile(r"(?:pages|parts|sections)/[^/]+\.json", re.ASCII)
 _COVER = re.compile(r"screenshots/cover\.(?:png|jpg|webp)", re.ASCII)
 _JSON_NAME = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
 _DIGITS = re.compile(r"[0-9]+", re.ASCII)
+#: The file name of a packed bundled theme: ``<id>-<version>.zip``.
+_BUNDLED_FILE = re.compile(r"([a-z][a-z0-9-]{1,39})-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.zip", re.ASCII)
 
 
 def is_served_theme_path(path: str) -> bool:
@@ -225,6 +227,8 @@ class SiteThemes:
         #: The ids of the installed themes, kept in memory so that a plugin registering a block pack can be told synchronously whether a theme has its id
         #: (loaded when the bundled install ends, then kept up to date by install and remove).
         self.known_ids: set[str] = set()
+        #: The ids of the themes packaged with the server (from the file names), known before they are installed: they stay reserved when the theme is removed.
+        self._bundled_ids: set[str] = set()
 
     @property
     def store(self) -> SiteStore:
@@ -232,11 +236,20 @@ class SiteThemes:
 
     # -- the bundled themes
 
-    def start_bundled(self, directory: Optional[str], after_store: Callable[[], Awaitable[Any]], warn: Callable[[str], None]) -> None:
+    def start_bundled(self, directory: Optional[str], after_store: Callable[[], Awaitable[Any]], warn: Callable[[str], None],
+                      problem: Optional[Callable[[str], None]] = None, settled: Optional[Callable[[], None]] = None) -> None:
         """Installs the packed themes of ``directory`` (``<id>-<version>.zip``) that the server does not have, or has in an older version, with source
         ``bundled`` (an upload of the same or a newer version stays).  A file that is not a valid theme, or a theme that fails to install, is logged and
-        skipped: the server always starts.  Begins at once when an event loop is running, else at the first use (every read waits for it)."""
-        self._config = (directory, after_store, warn)
+        skipped: the server always starts.  Begins at once when an event loop is running, else at the first use (every read waits for it).  The ids of the packaged
+        themes (``<id>-<version>.zip``) are taken here, before anything else can register, so a block pack cannot take one while the themes are still being installed.
+        ``problem(message)``: a bundled theme that cannot be installed (other than "another copy installed it at the same moment") is reported there as well as in the log; ``settled()``: the install is over."""
+        if directory and Path(directory).is_dir():
+            for name in sorted(p.name for p in Path(directory).iterdir()):
+                found = _BUNDLED_FILE.fullmatch(name)
+                if found:
+                    self._bundled_ids.add(found.group(1))
+                    self.known_ids.add(found.group(1))
+        self._config = (directory, after_store, warn, problem, settled)
         self._starting = None
         self.ensure_started()
 
@@ -258,7 +271,8 @@ class SiteThemes:
         if self._starting is not None:
             await asyncio.shield(self._starting)
 
-    async def _run_start(self, directory: Optional[str], after_store: Callable[[], Awaitable[Any]], warn: Callable[[str], None]) -> None:
+    async def _run_start(self, directory: Optional[str], after_store: Callable[[], Awaitable[Any]], warn: Callable[[str], None],
+                         problem: Optional[Callable[[str], None]] = None, settled: Optional[Callable[[], None]] = None) -> None:
         try:
             await after_store()
             if not directory or not Path(directory).is_dir():
@@ -279,9 +293,16 @@ class SiteThemes:
                         continue
                     await self.install(b.manifest, b.files, b.data, START_CALLER, InstallFlags(source="bundled", replace=True, downgrade=True, silent=True))
                 except Exception as err:  # noqa: BLE001
-                    # another copy of the server installed it at the same moment (409), or the store failed: the next start tries again
-                    if not (isinstance(err, SiteError) and err.status == 409):
-                        warn(f"site: installing the bundled theme {theme_id} failed: {err}")
+                    # another copy of the server installed it at the same moment (409), or the store failed: the next start tries again.  A bundled theme that cannot be
+                    # installed for any other reason (its id taken by a block pack, say) is an error, in the log and in the health list, never silent.
+                    if not (isinstance(err, SiteError) and err.status == 409 and err.code != "pack_id"):
+                        message = f"site: installing the bundled theme {theme_id} failed: {err}"
+                        warn(message)
+                        if problem is not None:
+                            try:
+                                problem(message)
+                            except Exception:  # noqa: BLE001
+                                pass
         except Exception as err:  # noqa: BLE001
             warn(f"site: the bundled themes were not installed: {err}")
         finally:
@@ -290,6 +311,11 @@ class SiteThemes:
                     self.known_ids.add(t["id"])
             except Exception:  # noqa: BLE001
                 pass  # the store failed: the ids are added as themes are installed
+            if settled is not None:
+                try:
+                    settled()
+                except Exception:  # noqa: BLE001
+                    pass
 
     # -- reading a package
 
@@ -684,7 +710,8 @@ class SiteThemes:
             if not await self.store.delete_theme(theme_id, unless_used=True):
                 sites[:] = await self.store.sites_using_theme(theme_id)
                 raise in_use()
-            self.known_ids.discard(theme_id)
+            if theme_id not in self._bundled_ids:
+                self.known_ids.discard(theme_id)
             await self.o.audit("site.theme.remove", caller, f"theme:{theme_id}", f'Theme "{theme["name"]}" {theme["version"]} removed',
                                {"themeId": theme_id, "version": theme["version"], "source": theme["source"]})
             # A bundled theme that an upload replaced goes back to the bundled copy (in the same lock: an upload cannot slip in between)

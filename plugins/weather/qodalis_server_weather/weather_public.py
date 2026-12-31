@@ -6,7 +6,6 @@ minutes), so a page of visitors costs Open-Meteo one request per place per cache
 from __future__ import annotations
 
 import inspect
-import ipaddress
 import re
 import time
 import unicodedata
@@ -15,6 +14,8 @@ from typing import Any, Awaitable, Callable, Optional, Union
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from qodalis_server_abstractions.client_address import ip_key
 
 from .weather_api import _JS_TRIM
 from .weather_data import PlaceNotFoundError, WeatherAnswer, map_weather_forecast
@@ -55,19 +56,21 @@ def normal_city(city: str) -> str:
     return _SPACES.sub(" ", city.strip(_JS_TRIM)).lower()
 
 
+def request_address(request: Request, trust_proxy: Any = None) -> Optional[str]:
+    """The address of the visitor as the server resolves it everywhere (``X-Forwarded-For`` behind the trusted proxy hops of ``trust_proxy``, else the socket peer; Node's
+    ``req.ip``).  ``trust_proxy``: the setting itself, or a function that reads it (the route lives in an app of its own, the setting is the host's)."""
+    from qodalis_server.shell_security import forwarded_client_ip
+
+    trusted = trust_proxy() if callable(trust_proxy) else trust_proxy
+    if trusted is None:
+        trusted = getattr(getattr(request.app, "state", None), "qd_trust_proxy_hops", False)
+    forwarded = forwarded_client_ip(request.headers, trusted)
+    return forwarded or (request.client.host if request.client else None)
+
+
 def address_key(ip: Optional[str]) -> str:
-    """The address a limit counts: an IPv6 address by its /64, an IPv4-mapped one as IPv4."""
-    if not ip:
-        return "unknown"
-    try:
-        address = ipaddress.ip_address(ip.split("%")[0])
-    except ValueError:
-        return ip
-    if isinstance(address, ipaddress.IPv4Address):
-        return str(address)
-    if address.ipv4_mapped is not None:
-        return str(address.ipv4_mapped)
-    return ":".join(f"{(int(address) >> shift) & 0xFFFF:x}" for shift in (112, 96, 80, 64))
+    """The address a limit counts: the shared ``ip_key`` of the abstractions (an IPv6 address by its /56, an IPv4-mapped one as IPv4)."""
+    return ip_key(ip) or "unknown"
 
 
 def create_minute_limiter(limit: int, now: Callable[[], float] = time.monotonic) -> Callable[[str], bool]:
@@ -98,10 +101,12 @@ def create_weather_public_router(
     now: Callable[[], float] = time.monotonic,
     enabled: Optional[Callable[[], bool]] = None,
     origin_allowed: Optional[Callable[[str], Union[bool, Awaitable[bool]]]] = None,
+    trust_proxy: Any = None,
 ) -> APIRouter:
     """The route.  ``answer_of(city)`` is the plugin's shared lookup (it raises ``PlaceNotFoundError`` for a place that is not found); ``enabled``: the route answers
-    only while this is true (the block pack is registered: the site plugin is there; default always); ``origin_allowed(origin)``: whether a page of the origin
-    (``https://www.example.com``) may read the route (a site served on its own host name); no CORS header is sent otherwise."""
+    only while this is true (the block pack is registered and not switched off in the site builder; default always); ``origin_allowed(origin)``: whether a page of the origin
+    (``https://www.example.com``) may read the route (a site served on its own host name); no CORS header is sent otherwise.  ``trust_proxy``: the host's setting
+    (or a function that reads it) for the address of a visitor; the limit counts :func:`address_key` of it."""
     router = APIRouter()
     allowed = create_minute_limiter(limit_per_minute, now)
     upstream = create_minute_limiter(upstream_per_minute, now)
@@ -132,7 +137,7 @@ def create_weather_public_router(
     async def forecast(request: Request) -> Any:
         if enabled is not None and not enabled():
             return JSONResponse({"error": "not found"}, status_code=404)
-        if not allowed(address_key(request.client.host if request.client else None)):
+        if not allowed(address_key(request_address(request, trust_proxy))):
             return await reply(request, 429, {"error": "too many requests"})
         cities = request.query_params.getlist("city")
         given_units = request.query_params.getlist("units")

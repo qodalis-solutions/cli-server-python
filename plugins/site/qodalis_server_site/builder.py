@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
+from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, register_plugin_health, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
 
 from .actions import SITE_ACTION_PRESSED_EVENT
 from .console_page import site_page
@@ -212,6 +212,23 @@ class QdSitePlugin:
     _background: bool = field(default=True, repr=False)
     _timer: Any = field(default=None, repr=False)
     _ready_task: Any = field(default=None, repr=False)
+    #: The entry ``site`` ("Site builder") of the server's health list: ``failing`` when a bundled theme could not be installed.
+    _health: Any = field(default=None, repr=False)
+    _themes_settled: bool = field(default=False, repr=False)
+    #: The last message of a bundled theme that could not be installed (kept until the health handle exists).
+    _bundled_failure: Optional[str] = field(default=None, repr=False)
+
+    def bundled_problem(self, message: str) -> None:
+        """A bundled theme could not be installed: an error entry in the health list (the log has it already)."""
+        self._bundled_failure = message
+        if self._health is not None:
+            self._health.failing(message)
+
+    def bundled_settled(self) -> None:
+        """The install of the bundled themes is over: the health entry is ``ok`` unless one of them failed."""
+        self._themes_settled = True
+        if self._health is not None and not self._bundled_failure:
+            self._health.ok()
 
     @property
     def mcp_providers(self) -> list[Any]:
@@ -244,6 +261,14 @@ class QdSitePlugin:
         """Hook called by ``QdServerResult.mount_plugin``: serves the published sites at the root, finds the jobs
         plugin's scheduler (mount it first) for the purge job (else an hourly timer) and prepares the store."""
         self._server = server
+        # The bundled themes are an entry of the health list (``site``): ``failing`` with the message when one cannot be installed
+        if self._health is not None:
+            self._health.unregister()
+        self._health = register_plugin_health(getattr(getattr(server, "builder", None), "plugin_services", None), "site", "Site builder", "The bundled themes")
+        if self._bundled_failure:
+            self._health.failing(self._bundled_failure)
+        elif self._themes_settled:
+            self._health.ok()
         app = getattr(server, "app", None)
         if app is not None:
             from starlette.middleware import Middleware
@@ -305,6 +330,9 @@ class QdSitePlugin:
         if unregister is not None:
             unregister()
             self._usage_unregister = None
+        if self._health is not None:
+            self._health.unregister()
+            self._health = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -638,7 +666,9 @@ class QdSiteBuilder:
         ))
         # The bundled themes are installed once the store is ready; reads of themes wait for it, the server does not
         bundled = self._bundled_themes_dir
-        service.themes.start_bundled(None if bundled is False else (bundled if isinstance(bundled, str) else default_bundled_themes_dir()), store.ready, service._warn)
+        service.themes.start_bundled(None if bundled is False else (bundled if isinstance(bundled, str) else default_bundled_themes_dir()), store.ready, service._warn,
+                                     lambda m: holder["plugin"].bundled_problem(m) if "plugin" in holder else holder.setdefault("failure", m),
+                                     lambda: holder["plugin"].bundled_settled() if "plugin" in holder else holder.setdefault("settled", True))
         from .commands import CliSiteCommandProcessor
 
         page = site_page(self._console_dir)
@@ -659,6 +689,9 @@ class QdSiteBuilder:
             _background=self._background,
         )
         holder["plugin"] = plugin
+        if holder.get("failure"):
+            plugin._bundled_failure = holder["failure"]
+        plugin._themes_settled = bool(holder.get("settled"))
         plugin._usage_unregister = _register_usage(service, services)
         # A live site at the root wins over the Console redirect of ``/`` (service ``server.root``), whatever order the plugins mount in
         root = self._services.get("server.root") if self._services is not None and callable(getattr(self._services, "get", None)) else None
