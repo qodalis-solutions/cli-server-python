@@ -570,6 +570,11 @@ class SiteMediaMixin:
                 raise bad("one of the options")
         return value
 
+    async def form_in_maintenance(self, form_id: str) -> Optional[Json]:
+        """``{"retryAfter"}`` when the site of the form is in maintenance (a post is then refused before its body is read), else None."""
+        form = await self.store.get_form(form_id) if ID_PATTERN.fullmatch(form_id or "") else None
+        return await self.actions.in_maintenance(form["siteId"]) if form else None  # type: ignore[attr-defined]
+
     async def submit_form(self, form_id: str, body: Json, ip: Optional[str]) -> Json:
         """A visitor's form post.  Returns ``{form, site, pagePath, blockId, spam}``; raises SiteError 400 (a field),
         404 (no such form) or 429 (too many from this address)."""
@@ -577,9 +582,9 @@ class SiteMediaMixin:
         if not form:
             raise SiteError("form not found", 404)
         site = await self.require_site(form["siteId"])
-        # a site in maintenance stores nothing and starts no flow: 503 (the route adds Retry-After)
+        # a site in maintenance stores nothing and starts no flow: 503 (the route adds Retry-After; it asks ``form_in_maintenance`` before it reads the body)
         if site.get("maintenance") is not None:
-            raise SiteError("this site is in maintenance", 503, None, "maintenance", {"retryAfter": site["maintenance"].get("retryAfter") or 300})
+            raise SiteError("the site is in maintenance; try again later", 503, None, "maintenance", {"retryAfter": site["maintenance"].get("retryAfter") or 300})
 
         def one(name: str) -> Optional[str]:
             value = body.get(name)

@@ -102,6 +102,11 @@ def create_public_router(service: SiteService) -> APIRouter:
     async def post_form(form_id: str, request: Request) -> Any:
         no_store = {"Cache-Control": "no-store"}
         wants_json = _accepts_json(request)
+        # a site in maintenance answers 503 with Retry-After before the body is read, whatever the client accepts (a browser form is not sent back to the page)
+        posting = await service.form_in_maintenance(form_id)
+        if posting:
+            return JSONResponse({"error": "the site is in maintenance; try again later", "code": "maintenance"}, status_code=503,
+                                headers={**no_store, "Retry-After": str(posting["retryAfter"])})
         body = await form_body(request, LIMITS.MAX_FORM_BODY_BYTES)
         try:
             outcome = await service.submit_form(form_id, body, client_ip(request))

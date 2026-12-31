@@ -228,6 +228,25 @@ def test_unknown_form_and_body_limit(start):
     assert big.status_code == 413
 
 
+def test_a_post_to_a_site_in_maintenance_answers_503_before_the_body_is_read_nothing_is_stored(start):
+    c = start()
+    assert c.a.post(f"/sites/{c.site['id']}/maintenance", {"on": True, "message": "Back at noon", "retryAfter": 120}).status_code == 200
+    expected = {"error": "the site is in maintenance; try again later", "code": "maintenance"}
+    for accept in (None, "application/json"):
+        res = c.post(VALID, accept)
+        assert (res.status_code, res.json(), res.headers["retry-after"], res.headers["cache-control"]) == (503, expected, "120", "no-store")
+        assert list(res.json()) == ["error", "code"]
+    # the body is not read: one over the limit, or one that is not valid, still gets the 503 (outside maintenance they are 413 and 400)
+    assert c.post({**VALID, "message": "x" * (70 * 1024)}, "application/json").status_code == 503
+    bad = c.h.client.post(f"{PUBLIC}/forms/{c.form['id']}", content=b"{not json", headers={"Content-Type": "application/json"}, follow_redirects=False)
+    assert (bad.status_code, bad.json()) == (503, expected)
+    assert c.a.get(f"/forms/{c.form['id']}/submissions").json()["total"] == 0
+    # an unknown form is still 404, and the form works again once maintenance is off
+    assert c.post(VALID, "application/json", form_id="01ARZ3NDEKTSV4RRFFQ69G5FAV").status_code == 404
+    assert c.a.post(f"/sites/{c.site['id']}/maintenance", {"on": False}).status_code == 200
+    assert c.post(VALID, "application/json").status_code == 201
+
+
 def test_json_mode(start):
     c = start()
     res = c.post(VALID, "application/json")
