@@ -386,6 +386,7 @@ async def test_a_second_send_on_a_running_conversation_is_turn_running_and_a_thi
         gate = asyncio.Event()
         gates.append(gate)
         await gate.wait()
+        yield {"type": "text", "delta": "ok"}
         yield END_STOP
 
     async def wait_for(n: int) -> None:
@@ -442,6 +443,7 @@ async def test_a_provider_that_throws_after_two_text_deltas_ends_in_error_stores
             yield {"type": "text", "delta": "two"}
             raise AiProviderError("overloaded", "https://secret.example/v1 said no")
         yield {"type": "text", "delta": "again"}
+        yield {"type": "text", "delta": "ok"}
         yield END_STOP
 
     h = make(provider=custom_provider(chat))
@@ -462,6 +464,7 @@ async def test_a_provider_that_throws_after_two_text_deltas_ends_in_error_stores
 async def test_a_provider_that_never_yields_with_an_idle_timeout_of_50_ms_ends_in_error_within_a_second(make: Any) -> None:
     async def chat(_request: Any, _connection: Any, _signal: Any) -> Any:
         await asyncio.Event().wait()
+        yield {"type": "text", "delta": "ok"}
         yield END_STOP
 
     h = make(provider=custom_provider(chat), idle_timeout_ms=50)
@@ -588,7 +591,7 @@ async def test_a_tool_that_reports_an_error_gives_the_model_an_error_result_and_
 
 
 async def test_the_model_asks_for_something_malformed_each_becomes_an_error_result_and_nothing_runs(make: Any) -> None:
-    h = make(script=[[call("c1", "no_such_tool"), call("c2", "t_change", {"v": 5}), call("c3", "t_read", "text"), call("c4", "t_read", {"q": "a"}), call("c4", "t_read", {"q": "b"}), END_CALLS], [END_STOP]])
+    h = make(script=[[call("c1", "no_such_tool"), call("c2", "t_change", {"v": 5}), call("c3", "t_read", "text"), call("c4", "t_read", {"q": "a"}), call("c4", "t_read", {"q": "b"}), END_CALLS], [{"type": "text", "delta": "ok"}, END_STOP]])
     conv = await h.conversation()
     await h.runner.send(conv["id"], h.caller, message("go"))
     await h.runner.idle(conv["id"])
@@ -613,3 +616,121 @@ async def test_the_stored_result_as_a_whole_is_at_most_one_mib_of_utf8_blocks_go
         assert r["truncated"] is True
     wide = next(m for m in await h.messages(conv["id"]) if m["role"] == "tool" and m["result"]["callId"] == "c1")["result"]
     assert "blocks" not in wide
+
+
+# ---- wave G: areas, preloaded tools, the guide topic, repeated failures, empty answers ----------------------------------------------------------------------
+
+OK_TEXT = {"type": "text", "delta": "ok"}
+
+
+async def run_turn(h: Harness, text: str) -> dict[str, Any]:
+    conv = await h.conversation()
+    await h.runner.send(conv["id"], h.caller, message(text))
+    await h.runner.idle(conv["id"])
+    return conv
+
+
+async def test_with_more_than_40_tools_the_instructions_name_the_areas_with_fewer_they_do_not(make: Any) -> None:
+    many = make(extra_tools=50, script=[[OK_TEXT, END_STOP]])
+    await run_turn(many, "go")
+    system = many.provider.requests[0]["system"]
+    assert "Tools of this server by area (find and load them with tools_search): " in system
+    assert system.index("The server is") < system.index("Tools of this server by area") < system.index("The person is")
+    few = make(script=[[OK_TEXT, END_STOP]])
+    await run_turn(few, "go")
+    assert "Tools of this server by area" not in few.provider.requests[0]["system"]
+
+
+async def test_the_tools_that_fit_the_message_are_loaded_before_the_first_step_with_no_event(make: Any) -> None:
+    h = make(extra_tools=50, script=[[OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "Run the tool 30 for me")
+    loaded = (await h.store.conversations.get(conv["id"]))["loadedTools"]
+    assert loaded == ["f_30"]
+    assert "f_30" in [t["name"] for t in h.provider.requests[0]["tools"]]
+    assert await h.types(conv["id"]) == ["turn", "text", "done"]
+    none = make(extra_tools=50, script=[[OK_TEXT, END_STOP]])
+    c2 = await run_turn(none, "go")
+    assert (await none.store.conversations.get(c2["id"]))["loadedTools"] == []
+    few = make(script=[[OK_TEXT, END_STOP]])
+    c3 = await run_turn(few, "Run the tool 30 for me")
+    assert (await few.store.conversations.get(c3["id"]))["loadedTools"] == []
+
+
+async def test_the_guide_topic_of_the_request_is_the_last_part_of_the_instructions_of_every_call(make: Any) -> None:
+    h = make(script=[[call("c1", "t_read"), END_CALLS], [OK_TEXT, END_STOP]])
+    await run_turn(h, "Create a flow that runs every day")
+    for r in h.provider.requests:
+        assert "Guide for this request (topic flows), follow it:" in r["system"]
+    assert h.provider.requests[0]["system"].index("Guide for this request") > h.provider.requests[0]["system"].index("The person is")
+    none = make(script=[[OK_TEXT, END_STOP]])
+    await run_turn(none, "hello there")
+    assert "Guide for this request" not in none.provider.requests[0]["system"]
+
+
+async def test_a_call_that_failed_is_not_run_again_in_the_same_turn_but_may_run_in_the_next(make: Any) -> None:
+    h = make(script=[[call("c1", "t_fail", {"q": "x", "nested": {"a": 1, "b": 2}}), END_CALLS],
+                     [call("c2", "t_fail", {"nested": {"b": 2, "a": 1}, "q": "x"}), call("c3", "t_read", {"q": "a"}), call("c4", "t_read", {"q": "a"}), END_CALLS],
+                     [OK_TEXT, END_STOP], [call("c5", "t_fail", {"q": "x", "nested": {"a": 1, "b": 2}}), END_CALLS], [OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "go")
+    results = [m["result"] for m in await h.messages(conv["id"]) if m["role"] == "tool"]
+    assert [(r["callId"], r["isError"]) for r in results] == [("c1", True), ("c2", True), ("c3", False), ("c4", False)]
+    assert results[1]["text"] == "You already made this exact call in this turn and it failed with: failed:x. Change the arguments, use another tool, or tell the person what is missing."
+    assert len([c for c in h.log.calls if c["tool"] == "t_fail"]) == 1
+    assert len([c for c in h.log.calls if c["tool"] == "t_read"]) == 2
+    await h.runner.send(conv["id"], h.caller, message("again"))
+    await h.runner.idle(conv["id"])
+    assert len([c for c in h.log.calls if c["tool"] == "t_fail"]) == 2
+
+
+async def test_a_refusal_is_remembered_too_a_denial_by_the_person_is_not(make: Any) -> None:
+    h = make(script=[[call("c1", "t_read", {"definition": {}}), call("c2", "no_such_tool", {"a": 1}), END_CALLS],
+                     [call("c3", "t_read", {"definition": {}}), call("c4", "no_such_tool", {"a": 1}), END_CALLS], [OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "go")
+    results = [m["result"] for m in await h.messages(conv["id"]) if m["role"] == "tool"]
+    assert [r["callId"] for r in results] == ["c1", "c2", "c3", "c4"]
+    assert results[0]["text"].startswith("Invalid arguments for tool t_read:")
+    assert results[2]["text"] == f"You already made this exact call in this turn and it failed with: {results[0]['text']}. Change the arguments, use another tool, or tell the person what is missing."
+    assert results[3]["text"] == "You already made this exact call in this turn and it failed with: Unknown tool. Change the arguments, use another tool, or tell the person what is missing."
+    assert all(r["isError"] for r in results)
+    d = make(script=[[call("d1", "t_change", {"v": "1"}), END_CALLS], [call("d2", "t_change", {"v": "1"}), END_CALLS]])
+    dc = await run_turn(d, "go")
+    await d.runner.decide(dc["id"], (await d.approval_of(dc["id"], "d1"))["id"], d.caller, {"decision": "deny"})
+    await d.runner.idle(dc["id"])
+    assert await d.approval_of(dc["id"], "d2") is not None
+
+
+async def test_a_failed_built_in_call_is_not_run_again_either(make: Any) -> None:
+    h = make(script=[[call("c1", "guide_read", {"topic": "nope"}), END_CALLS], [call("c2", "guide_read", {"topic": "nope"}), END_CALLS], [OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "go")
+    results = [m["result"] for m in await h.messages(conv["id"]) if m["role"] == "tool"]
+    assert "You already made this exact call in this turn and it failed with: Unknown topic: nope" in results[1]["text"]
+
+
+async def test_an_empty_answer_gets_one_more_step_with_a_note_that_is_not_stored(make: Any) -> None:
+    h = make(script=[[call("c1", "t_read"), END_CALLS], [END_STOP], [{"type": "text", "delta": "Here it is."}, END_STOP]])
+    conv = await run_turn(h, "go")
+    requests = h.provider.requests
+    assert len(requests) == 3
+    assert requests[2]["messages"][-1] == {"role": "user", "parts": [{"kind": "text", "text": "Your last step had no answer and no tool call. Call the tool you need now, or write the answer for the person."}]}
+    assert "Your last step had no answer" not in json.dumps(requests[1]["messages"])
+    stored = await h.messages(conv["id"])
+    assert "Your last step had no answer" not in json.dumps(stored)
+    assert len([m for m in stored if m["role"] == "user"]) == 1
+    assert "Here it is." in json.dumps(stored[-1])
+    assert (await h.done_of(conv["id"]))["status"] == "completed"
+
+
+async def test_two_empty_answers_end_the_turn_with_a_visible_text(make: Any) -> None:
+    h = make(script=[[END_STOP], [END_STOP]])
+    conv = await run_turn(h, "go")
+    last = (await h.messages(conv["id"]))[-1]
+    assert last["role"] == "assistant" and last["parts"] == [{"kind": "text", "text": "The model returned no answer. Ask again or rephrase the request."}]
+    assert (await h.done_of(conv["id"]))["status"] == "completed"
+    assert len(h.provider.requests) == 2
+
+
+async def test_the_extra_step_counts_toward_max_steps(make: Any) -> None:
+    h = make(settings={"maxSteps": 1}, script=[[END_STOP], [{"type": "text", "delta": "x"}, END_STOP]])
+    conv = await run_turn(h, "go")
+    assert (await h.done_of(conv["id"]))["status"] == "limit"
+    assert len(h.provider.requests) == 1

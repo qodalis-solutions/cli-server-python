@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from qodalis_server_ai.history import fit_history
+from qodalis_server_ai.history import fit_history, to_model_messages
 from qodalis_server_ai.instructions import build_instructions
 from qodalis_server_ai.model import AiProviderError
 from .ai_helpers import END_STOP, Harness, text
@@ -211,3 +211,32 @@ def test_instructions_vectors(case: dict[str, Any]) -> None:
 def test_the_three_stable_paragraphs_do_not_depend_on_the_person_or_the_page() -> None:
     a, b = VECTORS["instructions"]["cases"][:2]
     assert a["text"].split("\n\n")[:3] == b["text"].split("\n\n")[:3]
+
+
+def _with_result(text: str, structured: Any = None) -> dict[str, Any]:
+    m = result("c1", text)
+    m["result"] = {"callId": "c1", "text": text, **({"structured": structured} if structured is not None else {}), "isError": False, "truncated": False}
+    return m
+
+
+def _sent(m: dict[str, Any]) -> str:
+    return to_model_messages([m])[0]["text"]
+
+
+def test_structured_data_printed_with_indentation_goes_compact_and_the_stored_message_is_unchanged() -> None:
+    data = {"items": [{"id": 1, "name": "a"}], "total": 1}
+    stored = _with_result(json.dumps(data, indent=2), data)
+    assert _sent(stored) == '{"items":[{"id":1,"name":"a"}],"total":1}'
+    assert "\n" in stored["result"]["text"]
+
+
+def test_a_json_text_with_a_line_break_after_the_first_bracket_goes_compact_without_structured_data() -> None:
+    assert _sent(_with_result("[\n  1,\n  2\n]")) == "[1,2]"
+    assert _sent(_with_result('{\n  "a": 1\n}')) == '{"a":1}'
+
+
+def test_other_texts_text_that_differs_from_the_structured_data_and_invalid_json_are_unchanged() -> None:
+    assert _sent(_with_result("plain text")) == "plain text"
+    assert _sent(_with_result("[1, 2]")) == "[1, 2]"
+    assert _sent(_with_result("Found 1 item", {"a": 1})) == "Found 1 item"
+    assert _sent(_with_result("{\n  broken")) == "{\n  broken"

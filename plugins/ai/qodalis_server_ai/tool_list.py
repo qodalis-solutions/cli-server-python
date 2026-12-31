@@ -57,3 +57,30 @@ def select_tools(*, visible: Sequence[AiToolInfo], builtin: Sequence[AiToolInfo]
             if t["name"] == "server_info" or (page_plugin is not None and t["provider"] == page_plugin) or t["name"] in loaded:
                 add(t)
     return sorted(chosen.values(), key=lambda t: t["name"])
+
+
+#: The built-ins are not counted in the areas.
+_BUILTIN_TOOL_NAMES = ("tools_search", "guide_search", "guide_read")
+#: The most single tools named in the areas text.
+MAX_SINGLE_TOOLS = 30
+
+
+def tool_areas(visible: Sequence[AiToolInfo]) -> Optional[str]:
+    """The areas of the visible tools for the instructions; ``None`` when all of them are listed anyway (at most ``MAX_LISTED_TOOLS``).  The area of a tool is
+    its name up to the first ``_``; areas of two or more tools come as ``name count`` (count descending, then name), the single ones as a list of names."""
+    if len(visible) <= MAX_LISTED_TOOLS:
+        return None
+    counts: dict[str, int] = {}
+    for t in visible:
+        if t["name"] in _BUILTIN_TOOL_NAMES:
+            continue
+        area = t["name"].split("_", 1)[0].lower()
+        counts[area] = counts.get(area, 0) + 1
+    many = sorted(((a, n) for a, n in counts.items() if n >= 2), key=lambda x: (-x[1], x[0]))
+    singles = sorted(a for a, n in counts.items() if n == 1)
+    if not many and not singles:
+        return None
+    text = f"Tools of this server by area (find and load them with tools_search): {', '.join(f'{a} {n}' for a, n in many)}."
+    if singles:
+        text += f" Single tools: {', '.join(singles[:MAX_SINGLE_TOOLS])}{', …' if len(singles) > MAX_SINGLE_TOOLS else ''}."
+    return text

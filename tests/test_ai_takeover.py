@@ -356,6 +356,7 @@ async def test_a_model_call_in_flight_is_stopped_at_once_and_made_again_by_the_n
             await signal.wait()
             return
         yield text("whole")
+        yield {"type": "text", "delta": "ok"}
         yield END_STOP
 
     cp = copies(provider=custom_provider(chat))

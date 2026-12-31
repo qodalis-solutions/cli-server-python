@@ -25,6 +25,7 @@ from .console_page import ai_page
 from .controller import AiApiDeps, create_ai_router
 from .events import AI_CLIENT_EVENTS, AI_CONVERSATION_UPDATED, AiEventHub, AiStreams
 from .identity import AiIdentity
+from .instructions import server_info_of
 from .lease import AiLease
 from .memory_store import MemoryAiStore
 from .model import AI_PREFIX, AI_SERVICE, AiModelInfo
@@ -356,12 +357,9 @@ async def create_plugin(context: Any) -> Any:
         spawn(context.audit(record))
 
     async def server_info(caller: Any) -> dict[str, Any]:
-        """What the instructions say of the server: from the tool ``server_info`` (name, version and the features that are on)."""
+        """What the instructions say of the server: from the tool ``server_info`` (name, version and the plugins that are loaded)."""
         out = await tools.call(caller, "server_info", {})
-        info = out.get("structured") or json.loads(out["text"])
-        features = info.get("features")
-        return {"name": info["name"] if isinstance(info.get("name"), str) and info["name"] else "Qodalis server", "version": info["version"] if isinstance(info.get("version"), str) else "",
-                "plugins": [str(f) for f in features] if isinstance(features, list) else []}
+        return server_info_of(out.get("structured") or json.loads(out["text"]))
 
     # The running tool calls get this long before the conversations are left ``restarting`` and the streams end.  A restart gives uvicorn its drain
     # timeout to end open connections, so the grace is shorter than that (Node's 10 s default would race it): the streams always get ``restarting``

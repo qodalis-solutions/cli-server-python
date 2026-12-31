@@ -92,6 +92,9 @@ def fake_tools(log: ToolLog, audit: Optional[Callable[[dict[str, Any]], Any]] = 
     async def read(a: dict[str, Any], _c: Any) -> McpToolResult:
         return _text(f"read:{a.get('q', '')}")
 
+    async def fail(a: dict[str, Any], _c: Any) -> McpToolResult:
+        return McpToolResult(text=f"failed:{a.get('q', '')}", is_error=True)
+
     async def change(a: dict[str, Any], _c: Any) -> McpToolResult:
         return _text(f"changed:{a['v']}")
 
@@ -137,6 +140,7 @@ def fake_tools(log: ToolLog, audit: Optional[Callable[[dict[str, Any]], Any]] = 
 
     return [
         tool("t_read", "Reads a thing", {"q": {"type": "string"}}, [], read, annotations={"readOnlyHint": True}),
+        tool("t_fail", "Reads a thing and fails", {"q": {"type": "string"}, "nested": {"type": "object"}}, [], fail, annotations={"readOnlyHint": True}),
         tool("t_change", "Changes a thing", {"v": {"type": "string"}, "note": {"type": "string"}, "nested": {"type": "object"}}, ["v"], change, annotations={}, preview=change_preview),
         tool("t_flex", "A call whose class depends on its arguments", {"mode": {"type": "string"}}, ["mode"], flex, classify=lambda a, _c: "destructive" if a.get("mode") == "delete" else "change"),
         tool("t_wide", "Returns long text and long blocks", {}, [], wide, annotations={"readOnlyHint": True}),

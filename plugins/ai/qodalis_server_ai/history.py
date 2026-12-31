@@ -9,7 +9,7 @@ import json
 import math
 from typing import Any, Awaitable, Callable, Optional, Sequence
 
-from .results import MODEL_RESULT_LIMIT
+from .results import MODEL_RESULT_LIMIT, model_text
 from .truncate import truncate_middle
 
 
@@ -25,7 +25,7 @@ def to_model_messages(stored: Sequence[dict[str, Any]], provider_type: Optional[
             out.append({"role": "assistant", "parts": m["parts"] if same else [p for p in m["parts"] if p["kind"] != "reasoning"], **({"providerData": data} if same and data else {})})
         elif m.get("result"):
             r = m["result"]
-            out.append({"role": "tool", "callId": r["callId"], "text": truncate_middle(r["text"], MODEL_RESULT_LIMIT)[0], "isError": r["isError"]})
+            out.append({"role": "tool", "callId": r["callId"], "text": truncate_middle(model_text(r), MODEL_RESULT_LIMIT)[0], "isError": r["isError"]})
     return out
 
 
@@ -56,7 +56,7 @@ def _size_of(part: dict[str, Any]) -> int:
 def _chars_of(m: dict[str, Any]) -> int:
     """The characters of one stored message as the model call carries it."""
     if m["role"] == "tool":
-        return min(len((m.get("result") or {}).get("text", "")), MODEL_RESULT_LIMIT) + 16
+        return min(len(model_text(m["result"])) if m.get("result") else 0, MODEL_RESULT_LIMIT) + 16
     return sum(_size_of(p) for p in m["parts"]) + 16
 
 

@@ -14,16 +14,17 @@ import pytest
 from qodalis_server_ai.approvals import SHELL_ASK_TOOLS, args_hash, canonical_json, decide_approval
 from qodalis_server_ai.budget import billable_tokens, iso, utc_day_range, utc_month_range
 from qodalis_server_ai.guard import OWN_SETTINGS_MESSAGE, targets_own_settings
-from qodalis_server_ai.instructions import build_instructions
-from qodalis_server_ai.tool_list import filter_visible, matches_list, select_tools
+from qodalis_server_ai.builtin_tools import pick_guide_topic, run_builtin
+from qodalis_server_ai.instructions import build_instructions, server_info_of
+from qodalis_server_ai.tool_list import filter_visible, matches_list, select_tools, tool_areas
 from qodalis_server_ai.truncate import truncate_middle
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-30-ai-assistant-vectors.json"), encoding="utf-8") as f:
     VECTORS = json.load(f)
 
 
-def info(name: str, provider: str) -> dict[str, Any]:
-    return {"name": name, "description": f"tool {name}", "inputSchema": {"type": "object", "properties": {}}, "requiredPermissions": [], "provider": provider, "hasPreview": False}
+def info(name: str, provider: str, description: str | None = None) -> dict[str, Any]:
+    return {"name": name, "description": description if description is not None else f"tool {name}", "inputSchema": {"type": "object", "properties": {}}, "requiredPermissions": [], "provider": provider, "hasPreview": False}
 
 
 def when(text: str) -> datetime:
@@ -137,3 +138,27 @@ def test_instructions(case: dict[str, Any]) -> None:
 def test_the_three_stable_paragraphs_do_not_depend_on_the_person_or_the_page() -> None:
     a, b = VECTORS["instructions"]["cases"][:2]
     assert a["text"].split("\n\n")[:3] == b["text"].split("\n\n")[:3]
+
+
+@pytest.mark.parametrize("case", VECTORS["toolList"]["areas"]["cases"], ids=lambda c: c["name"])
+def test_tool_areas(case: dict[str, Any]) -> None:
+    assert tool_areas([info(name, "x") for name in case["visible"]]) == case["expected"]
+
+
+@pytest.mark.parametrize("case", VECTORS["toolList"]["search"]["cases"], ids=lambda c: c["name"])
+def test_tools_search(case: dict[str, Any]) -> None:
+    visible = [info(t["name"], t["provider"], t["description"]) for t in VECTORS["toolList"]["search"]["tools"]]
+    out = run_builtin("tools_search", {"query": case["query"], **({"limit": case["limit"]} if case.get("limit") else {})}, visible=visible, guide=[])
+    assert {"text": out["text"], "loaded": out["loaded"]} == case["expected"]
+    assert out["isError"] is False
+
+
+@pytest.mark.parametrize("case", VECTORS["guidePick"]["cases"], ids=lambda c: f"{c['message']} -> {c['expected']}")
+def test_guide_pick(case: dict[str, Any]) -> None:
+    picked = pick_guide_topic(case["message"], VECTORS["guidePick"]["guide"])
+    assert (picked["topic"] if picked else None) == case["expected"]
+
+
+def test_the_server_line_takes_the_plugins_from_plugins_never_from_features() -> None:
+    assert server_info_of({"name": "S", "version": "1", "features": ["mcp"], "plugins": ["ai", "users"]})["plugins"] == ["ai", "users"]
+    assert server_info_of({"name": "S", "version": "1", "features": ["mcp"]})["plugins"] == []
