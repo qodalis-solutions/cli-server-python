@@ -758,6 +758,18 @@ class SqlSiteStore(SiteStore):
     async def all_submissions(self, form_id: str) -> list[Record]:
         return await self._many("SiteSubmissions", [("FormId", form_id)], ["CreatedAt", "Id"], _submission_from)
 
+    async def submissions_page(self, form_id: str, after: Optional[tuple[str, str]], take: int) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            q = c.q
+            keyset = f" AND ({q('CreatedAt')} > ? OR ({q('CreatedAt')} = ? AND {q('Id')} > ?))" if after else ""
+            sql, extra = _page_sql(c.db.dialect, 0, take)
+            rows = await c.db.query(
+                f"SELECT * FROM {c.t('SiteSubmissions')} WHERE {q('FormId')} = ?{keyset} ORDER BY {q('CreatedAt')}, {q('Id')}{sql}",
+                [form_id, *([after[0], after[0], after[1]] if after else []), *extra])
+            return [_submission_from(r) for r in rows]
+
+        return await self._session(run)
+
     async def count_submissions_by_ip(self, form_id: str, ip_hash: str, since: str) -> int:
         async def run(c: _Ctx) -> int:
             q = c.q

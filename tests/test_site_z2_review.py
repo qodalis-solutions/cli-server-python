@@ -366,3 +366,49 @@ def test_a_recipe_moved_to_another_project_is_taken_out_of_the_old_one_with_the_
     back = w.call(lambda: w.service.actions.edit_automation_recipe(w.sid(), f"action:{action_id}", {"params": {"project": "DEMO", "title": "T"}}, boss))
     assert "warnings" not in back
     assert not any(m["subjectId"] == flow_id for m in w.members("OTHER")) and any(m["subjectId"] == flow_id for m in w.members("DEMO"))
+
+
+# ---- F S-L5: the submissions export reads a page at a time (keyset on created-at and id) ----
+
+from qodalis_server_site import service_menus_forms  # noqa: E402
+
+
+def _csv_of(rows, names):
+    """The CSV as the export always wrote it, from every row at once (what the streamed one must equal)."""
+    def cell(value):
+        text = "" if value is None else str(value)
+        if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+            text = "'" + text
+        return '"' + text.replace('"', '""') + '"' if any(ch in text for ch in '",\r\n') else text
+
+    lines = [",".join(["id", "createdAt", "status", "pagePath", *names])]
+    lines += [",".join(cell(x) for x in [s["id"], s["createdAt"], s["status"], s["pagePath"], *[s["data"].get(n) for n in names]]) for s in rows]
+    return "\r\n".join(lines) + "\r\n"
+
+
+@pytest.mark.parametrize("rows,page", [(7, 3), (6, 3), (1, 3), (0, 3), (5, 500)])
+def test_the_export_streams_pages_and_the_csv_is_the_same_as_reading_everything_at_once(start, monkeypatch, rows, page):  # noqa: F811
+    c = start()
+    store = c.h.plugin.service.store
+    names = [f["name"] for f in c.form["fields"]]
+    made = [{"id": f"U{n:02d}", "formId": c.form["id"], "siteId": c.site["id"], "createdAt": f"2026-12-14T10:00:{n // 2:02d}.000Z", "ipHash": "", "pagePath": "/contact",
+             "status": "new", "data": {"name": f"=Ana, {n}", "email": f"a{n}@example.com", "message": 'say "hi"'}} for n in range(rows)]  # pairs share a second: the id breaks the tie
+    for s in made:
+        c.h.client.portal.call(lambda s=s: store.save_submission(s))
+    monkeypatch.setattr(service_menus_forms, "EXPORT_PAGE_SIZE", page)
+    asked: list = []
+    real_page = store.submissions_page
+
+    async def spy(form_id, after, take):
+        asked.append((after, take))
+        return await real_page(form_id, after, take)
+
+    async def never():
+        raise AssertionError("every row was read at once")
+
+    store.submissions_page = spy
+    store.all_submissions = lambda form_id: never()
+    res = c.a.get(f"/forms/{c.form['id']}/submissions/export")
+    assert res.status_code == 200 and "text/csv" in res.headers["content-type"]
+    assert res.content.decode("utf-8") == _csv_of(made, names)
+    assert all(take == page for _, take in asked) and len(asked) == (rows // page) + 1 and asked[0][0] is None

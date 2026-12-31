@@ -15,6 +15,8 @@ from .service_base import FIELD_NAME, FIELD_TYPES, ID_PATTERN, RESERVED_FIELD_NA
 Json = dict[str, Any]
 
 _URL_SCHEME = re.compile(r"(https?://|mailto:|tel:)", re.IGNORECASE | re.ASCII)
+#: Rows of one page of the submissions export (the export reads a page at a time).
+EXPORT_PAGE_SIZE = 500
 _FORMULA_START = re.compile(r"[=+\-@\t\r]")
 _CSV_SPECIAL = re.compile(r'[",\r\n]')
 
@@ -459,11 +461,15 @@ class SiteMenusFormsMixin:
                          {"siteId": s["siteId"], "formId": s["formId"]})
 
     async def export_submissions(self, form_id: str, caller: SiteCaller) -> str:
-        """The submissions of a form as CSV: id, createdAt, status, pagePath, one column per field, ``_consent`` when the form asks for consent.
-        Cells that start like a formula are prefixed with a quote."""
+        """The whole CSV as one text (the commands print it); the route streams :meth:`export_submissions_stream`."""
+        return "".join([chunk async for chunk in await self.export_submissions_stream(form_id, caller)])
+
+    async def export_submissions_stream(self, form_id: str, caller: SiteCaller) -> Any:
+        """The submissions of a form as CSV, in chunks (an async iterator): id, createdAt, status, pagePath, one column per field, ``_consent`` when the form asks for consent.
+        Cells that start like a formula are prefixed with a quote.  The rows are read a page at a time (keyset on created-at and id, ``EXPORT_PAGE_SIZE`` rows), never all at
+        once.  The permission and the form are checked here, before the first chunk."""
         self.require(caller, SitePermissions.FORMS)
         form = await self._require_form(form_id)
-        rows = await self.store.all_submissions(form_id)
         names = [f["name"] for f in form["fields"]] + (["_consent"] if form.get("consentLabel") else [])
 
         def cell(value: Any) -> str:
@@ -472,9 +478,17 @@ class SiteMenusFormsMixin:
                 text = f"'{text}"
             return '"' + text.replace('"', '""') + '"' if _CSV_SPECIAL.search(text) else text
 
-        lines = [",".join(cell(c) for c in ["id", "createdAt", "status", "pagePath", *names])]
-        for s in rows:
-            data = s.get("data") or {}
-            lines.append(",".join(cell(c) for c in [s["id"], s["createdAt"], s["status"], s["pagePath"],
-                                                    *[data.get(n) for n in names]]))
-        return "\r\n".join(lines) + "\r\n"
+        async def chunks() -> Any:
+            yield ",".join(cell(c) for c in ["id", "createdAt", "status", "pagePath", *names]) + "\r\n"
+            after: Optional[tuple[str, str]] = None
+            while True:
+                rows = await self.store.submissions_page(form_id, after, EXPORT_PAGE_SIZE)
+                if not rows:
+                    return
+                yield "".join(",".join(cell(c) for c in [s["id"], s["createdAt"], s["status"], s["pagePath"], *[(s.get("data") or {}).get(n) for n in names]]) + "\r\n"
+                              for s in rows)
+                if len(rows) < EXPORT_PAGE_SIZE:
+                    return
+                after = (rows[-1]["createdAt"], rows[-1]["id"])
+
+        return chunks()

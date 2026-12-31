@@ -281,6 +281,10 @@ class MemorySiteStore(SiteStore):
     async def all_submissions(self, form_id: str) -> list[Record]:
         return [_copy(s) for s in sorted((s for s in self._submissions.values() if s["formId"] == form_id), key=lambda s: (s["createdAt"], s["id"]))]
 
+    async def submissions_page(self, form_id: str, after: Optional[tuple[str, str]], take: int) -> list[Record]:
+        mine = sorted((s for s in self._submissions.values() if s["formId"] == form_id), key=lambda s: (s["createdAt"], s["id"]))
+        return [_copy(s) for s in mine if after is None or (s["createdAt"], s["id"]) > tuple(after)][:take]
+
     async def count_submissions_by_ip(self, form_id: str, ip_hash: str, since: str) -> int:
         return sum(1 for s in self._submissions.values() if s["formId"] == form_id and s["ipHash"] == ip_hash and s["createdAt"] >= since)
 

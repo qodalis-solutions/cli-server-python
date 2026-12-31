@@ -159,7 +159,12 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def all_submissions(self, form_id: str) -> list[Record]:
-        """Every submission of the form, oldest first (CSV export)."""
+        """Every submission of the form, oldest first."""
+
+    @abstractmethod
+    async def submissions_page(self, form_id: str, after: Optional[tuple[str, str]], take: int) -> list[Record]:
+        """At most ``take`` submissions of a form in the order of the export (created-at, id, oldest first), the ones after the keyset ``after`` = ``(createdAt, id)`` of the
+        last one already read (``None``: from the start)."""
 
     @abstractmethod
     async def count_submissions_by_ip(self, form_id: str, ip_hash: str, since: str) -> int: ...

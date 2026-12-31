@@ -7,7 +7,7 @@ import re
 from typing import Any, Optional
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from qodalis_server.utils.body_limit import RequestBodyTooLarge, read_capped
 
@@ -426,9 +426,14 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.get("/forms/{form_id}/submissions/export")
     @guarded
     async def export_submissions(form_id: str, request: Request) -> Any:
-        csv = await service.export_submissions(form_id, caller_of(request))
-        return Response(content=csv.encode("utf-8"), status_code=200, media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="submissions-{form_id}.csv"'})
+        chunks = await service.export_submissions_stream(form_id, caller_of(request))  # the permission and the form are checked before the first byte
+
+        async def encoded() -> Any:
+            async for chunk in chunks:
+                yield chunk.encode("utf-8")
+
+        return StreamingResponse(encoded(), status_code=200, media_type="text/csv; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="submissions-{form_id}.csv"'})
 
     @router.get("/forms/{form_id}/submissions")
     @guarded
