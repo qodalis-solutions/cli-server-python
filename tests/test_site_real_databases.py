@@ -141,7 +141,7 @@ def _stripped(prefix: str, columns: dict) -> dict:
 
 async def test_migrations_from_nothing_and_step_by_step_each_step_run_twice_leave_the_same_tables(real):
     steps = await real.steps()
-    assert [s.id for s in steps] == ["1", "2", "3", "4"]
+    assert [s.id for s in steps] == ["1", "2", "3", "4", "5", "6", "7"]
     other = Real(real.kind)
     try:
         await real.up([0, 1, 2, 3], times=1)
@@ -194,6 +194,83 @@ def _stop(h, lazy) -> None:
         h.client.portal.call(lazy.close)
     finally:
         h.dispose()
+
+
+async def test_step_7_down_and_up_again_twice_and_fresh_steps_1_to_7_equal_steps_1_to_6_then_7(real):
+    steps = await real.steps()
+    fresh = Real(real.kind)
+    try:
+        await fresh.up(range(7))
+        expected = _stripped(fresh.prefix, await fresh.sql(fresh.columns))
+        await real.up(range(6))
+        released = _stripped(real.prefix, await real.sql(real.columns))  # the schema of 3.3.0
+        assert "SiteSites.SourceRevision" not in released and "SiteThemes.Id" not in released
+        await real.up([6], times=2)
+        upgraded = _stripped(real.prefix, await real.sql(real.columns))
+        assert {"SiteSites.SourceRevision", "SiteVersions.SourceRevision", "SiteSites.IsolateHost", "SiteThemes.Id"} <= set(upgraded)
+        assert upgraded == expected
+        for _ in range(2):
+            await real.sql(lambda db: steps[6].down(db))
+            assert _stripped(real.prefix, await real.sql(real.columns)) == released
+            await real.sql(lambda db: steps[6].down(db))  # down twice leaves the same
+            await real.sql(lambda db: steps[6].up(db))
+            await real.sql(lambda db: steps[6].up(db))
+            assert _stripped(real.prefix, await real.sql(real.columns)) == expected
+    finally:
+        await fresh.drop()
+
+
+def _insert(real: Real, table: str, columns: list[str], values: list) -> None:
+    real.run(lambda db: db.query(f"INSERT INTO {real.t(table)} ({', '.join(real.q(c) for c in columns)}) VALUES ({', '.join('?' for _ in columns)})", values))
+
+
+def test_upgrade_from_the_released_schema_to_step_7_rows_read_back_source_revision_starts_at_0_and_a_feeding_change_raises_it(real):
+    asyncio.run(real.up(range(6)))  # 3.3.0: steps 1 to 6
+    at = "2026-01-01T00:00:00.000Z"
+    _insert(real, "SiteSites", ["Id", "Name", "PathPrefix", "Hosts", "BaseUrl", "Language", "Title", "Description", "FooterText", "Indexable", "Theme", "HomePageId", "Revision", "CreatedAt", "UpdatedAt"],
+            ["s1", f"Old{EMOJI}", "/old", "[]", "", "en", "T", "D", "", 1, "{}", "p1", 1, at, at])
+    _insert(real, "SiteVersions", ["Id", "SiteId", "Number", "CreatedAt", "EngineVersion", "Routes", "FileCount", "Note", "Warnings"], ["v1", "s1", 1, at, "1.0.0", "[]", 0, "", "[]"])
+    real.run(lambda db: db.query(f"UPDATE {real.t('SiteSites')} SET {real.q('ActiveVersionId')} = ? WHERE {real.q('Id')} = ?", ["v1", "s1"]))
+    for start in range(2):  # the plugin's own migration run brings the database to step 7; the second start finds nothing to do
+        h, lazy = _start(real)
+        try:
+            a = Api(h)
+            store = h.plugin.service.store
+            site = a.get("/sites/s1").json()
+            assert [site["name"], site["pathPrefix"], site["activeVersionId"], site["isolateHost"], site["rebuildNeeded"]] == [f"Old{EMOJI}", "/old", "v1", False, start == 1]
+            site_record = h.client.portal.call(lambda: store.get_site("s1"))
+            version = h.client.portal.call(lambda: store.get_version("v1"))
+            assert site_record["sourceRevision"] == (0 if start == 0 else 1)
+            assert (version.get("sourceRevision") or 0) == 0 and version["number"] == 1
+            assert "siteRevision" not in a.get("/versions/v1").json()
+            if start == 0:
+                # a change that feeds the pages raises the counter in its own transaction
+                assert a.put("/sites/s1", {"title": "Changed"}).status_code == 200
+                assert h.client.portal.call(lambda: store.get_site("s1"))["sourceRevision"] == 1
+                assert a.get("/sites/s1").json()["rebuildNeeded"] is True
+                # a change that feeds nothing leaves it
+                assert a.post("/sites/s1/maintenance", {"on": True, "message": "m"}).status_code == 200
+                assert h.client.portal.call(lambda: store.get_site("s1"))["sourceRevision"] == 1
+        finally:
+            _stop(h, lazy)
+
+
+def test_a_version_of_before_has_no_site_revision_or_source_revision_and_rebuild_needed_reads_null_as_0(real):
+    h, lazy = _start(real)
+    try:
+        a = Api(h)
+        site = a.site()
+        version = publish_on_client(a, site["id"], [site["homePageId"]]).json()
+        assert "siteRevision" in a.get(f"/versions/{version['id']}").json()
+        real.run(lambda db: db.query(f"UPDATE {real.t('SiteVersions')} SET {real.q('SiteRevision')} = NULL, {real.q('SourceRevision')} = NULL"))
+        one = a.get(f"/versions/{version['id']}").json()
+        assert "siteRevision" not in one
+        assert "siteRevision" not in a.get(f"/sites/{site['id']}/versions").json()["items"][0]
+        assert a.get(f"/sites/{site['id']}").json()["rebuildNeeded"] is False
+        assert a.put(f"/sites/{site['id']}", {"title": "Changed"}).status_code == 200
+        assert a.get(f"/sites/{site['id']}").json()["rebuildNeeded"] is True
+    finally:
+        _stop(h, lazy)
 
 
 def test_the_store_works_from_an_empty_database_a_site_pages_a_publish_forms_submissions_redirects_and_paging_round_trip(real):
