@@ -10,6 +10,8 @@ from urllib.parse import parse_qs
 from qodalis_server.shell_security import forwarded_client_ip
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.formparsers import MultiPartException
 
 from qodalis_server.utils.body_limit import RequestBodyTooLarge, declares_json, read_capped
 
@@ -122,13 +124,44 @@ async def json_body(request: Request, limit: int = JSON_LIMIT) -> Any:
     return value
 
 
+async def _multipart_fields(request: Request, limit: int, parameter_limit: int) -> dict[str, Any]:
+    """The text fields of a ``multipart/form-data`` body (what a page's own script sends with ``fetch`` and ``FormData``), as ``{name: str | [str]}``, the same shape
+    and the same checks as a urlencoded body: the robot trap, ``_t``, ``_page`` and ``_block`` must be read from either.  A file part or a body that cannot be read is
+    a 400 (never an empty body, which would let a filled trap through); more fields than ``parameter_limit`` is as too large as in a urlencoded body."""
+    raw = await read_capped(request, limit)
+    sent = False
+
+    async def receive() -> dict[str, Any]:
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    try:
+        form = await Request(request.scope, receive).form(max_files=0, max_fields=parameter_limit, max_part_size=limit)
+    except (MultiPartException, StarletteHTTPException) as err:  # starlette turns a MultiPartException into a 400 HTTPException
+        if "too many fields" in str(getattr(err, "detail", None) or getattr(err, "message", None) or err).lower():
+            raise RequestBodyTooLarge() from None
+        raise SiteError("the form body cannot be read", 400, None, "invalid_body") from None
+    out: dict[str, Any] = {}
+    for key, value in form.multi_items():
+        if not isinstance(value, str):
+            raise SiteError("the form body cannot be read", 400, None, "invalid_body")
+        out[key] = [*out[key], value] if isinstance(out.get(key), list) else ([out[key], value] if key in out else value)
+    return out
+
+
 async def form_body(request: Request, limit: int, parameter_limit: int = 200) -> dict[str, Any]:
-    """An ``application/x-www-form-urlencoded`` body as ``{name: str | [str]}``; a JSON object is taken as it is (the server's JSON
+    """A form body (``application/x-www-form-urlencoded`` or ``multipart/form-data``) as ``{name: str | [str]}``; a JSON object is taken as it is (the server's JSON
     parser does the same for Node); ``{}`` for any other type."""
     if declares_json(request):
         value = await json_body(request, limit)
         return value if isinstance(value, dict) else {}
-    if str(request.headers.get("content-type", "")).split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+    kind = str(request.headers.get("content-type", "")).split(";", 1)[0].strip().lower()
+    if kind == "multipart/form-data":
+        return await _multipart_fields(request, limit, parameter_limit)
+    if kind != "application/x-www-form-urlencoded":
         return {}
     raw = await read_capped(request, limit)
     try:
