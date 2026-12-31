@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-data-explorer-mysql"
-version = "3.4.0"
+version = "3.5.0"
 description = "MySQL Data Explorer provider plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"

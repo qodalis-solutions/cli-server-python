@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-admin"
-version = "3.4.0"
+version = "3.5.0"
 description = "Admin plugin for Qodalis CLI servers: hosts the Qodalis Console"
 readme = "README.md"
 license = "MIT"
