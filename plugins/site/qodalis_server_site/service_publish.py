@@ -47,6 +47,11 @@ _BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}", re.A)
 #: ``/assets/site.<hash20>.js``, ``/assets/theme.<hash20>.*`` and ``/assets/pack.<id>.<hash20>.*`` are the rest of its output).  Any other ``.xml`` is a
 #: document type a browser may render as XHTML or SVG: a build never has one.
 ENGINE_XML_FILES = frozenset({"/sitemap.xml"})
+#: The engine's stylesheet: ``/assets/site.<first 12 hex of the SHA-256 of the CSS>.css`` (``site-engine`` ``site.ts``).
+SITE_STYLESHEET = re.compile(r"/assets/site\.([0-9a-f]{12})\.css", re.A)
+#: A name under ``/assets/`` that carries a hash (``<name>.<8 or more hex>.<ext>``): checked against the bytes at upload (``THEME_ASSET``, ``SITE_STYLESHEET``,
+#: the scripts), or refused.  The files whose hash was checked are the only ones sent ``immutable`` (``serve.IMMUTABLE_ASSET``).
+_HASHED_ASSET_NAME = re.compile(r"/assets/.*\.[0-9a-f]{8,}\.[A-Za-z0-9]+", re.A | re.S)
 
 
 def script_hash(body: str) -> str:
@@ -550,6 +555,11 @@ class SitePublishMixin:
                 named = _HASH_IN_NAME.fullmatch(path)
                 if named is None or sha256_hex(self._built_bytes(f, bad))[:20] != named.group(1):
                     raise bad(f"the name of {path} is not the hash of its content")
+            elif SITE_STYLESHEET.fullmatch(path):
+                if sha256_hex(self._built_bytes(f, bad))[:12] != SITE_STYLESHEET.fullmatch(path).group(1):  # type: ignore[union-attr]
+                    raise bad(f"the name of {path} is not the hash of its content")
+            elif _HASHED_ASSET_NAME.fullmatch(path):
+                raise bad(f"the name of {path} carries a hash, but not one the engine makes for this kind of file")
             # An item page's file ends in the segment `[key]` (and only that segment may hold brackets)
             shown = (path[:-len("/[key]")] or "/") if path.endswith("/[key]") else path
             if (not BUILD_PATH.fullmatch(shown) or "//" in path or len(path) > LIMITS.MAX_PATH_LENGTH

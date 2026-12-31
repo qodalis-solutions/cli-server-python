@@ -19,7 +19,7 @@ from .regions import scan_regions
 from .service import SiteService
 from .model import SITE_PUBLIC_PREFIX
 from .service_base import THEME_ASSET
-from .service_publish import expected_content_type
+from .service_publish import SITE_STYLESHEET, expected_content_type
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
 SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; "
@@ -31,6 +31,12 @@ THEME_FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 #: What every file of a version that is not a page is sent with: a sandbox with nothing loadable, whatever the file holds (a stylesheet, a script or a picture the
 #: page loads is not affected by the policy of its own response).
 NON_HTML_CSP = "sandbox; default-src 'none'"
+
+
+def is_hash_checked_asset(path: str) -> bool:
+    """A file whose name holds the hash of its bytes, checked at upload (a built theme or pack file, a script of the site, the engine's stylesheet): the only ones
+    sent ``immutable``."""
+    return THEME_ASSET.fullmatch(path) is not None or SITE_STYLESHEET.fullmatch(path) is not None
 
 
 def served_type(path: str) -> str:
@@ -305,7 +311,7 @@ class SiteRootMiddleware:
             collections = None if binary or built or not is_page else await region_collections(file)
             if collections is not None:
                 return await self._send_filled(scope, site, file, collections, None, head, headers)
-            out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
+            out = _base_headers("public, max-age=31536000, immutable" if is_hash_checked_asset(rel) else max_age)
             if is_page:
                 await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers, site), out)
             else:
