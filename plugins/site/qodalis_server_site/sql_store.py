@@ -288,6 +288,13 @@ def _theme_file_from(r: Record) -> Record:
     return {"path": str(r["Path"]), "contentType": str(r["ContentType"]), "size": _n(r["Size"]), "hash": str(r["Hash"]), "content": str(r["Content"] or "")}
 
 
+def _maintenance_entry(r: Record) -> Record:
+    if not r.get("Maintenance"):
+        return {}
+    m = _json(r["Maintenance"], {"message": ""})
+    return {"maintenance": str(m.get("message") or ""), **({"retryAfter": m["retryAfter"]} if m.get("retryAfter") else {})}
+
+
 class SqlSiteStore(SiteStore):
     """Needs the schema first: :meth:`ready` applies the migration source ``qd-site`` (or let the databases plugin apply it:
     ``store.migration_source``)."""
@@ -465,7 +472,7 @@ class SqlSiteStore(SiteStore):
             rows = await c.db.query(
                 f"SELECT {q('Id')}, {q('PathPrefix')}, {q('Hosts')}, {q('ActiveVersionId')}, {q('Maintenance')} FROM {c.t('SiteSites')} WHERE {q('ActiveVersionId')} IS NOT NULL")
             return [{"siteId": str(r["Id"]), "pathPrefix": str(r["PathPrefix"]), "hosts": _json(r["Hosts"], []), "activeVersionId": str(r["ActiveVersionId"]),
-                     **({"maintenance": str(_json(r["Maintenance"], {"message": ""}).get("message") or "")} if r.get("Maintenance") else {})} for r in rows]
+                     **_maintenance_entry(r)} for r in rows]
 
         return await self._session(run)
 

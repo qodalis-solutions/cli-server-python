@@ -167,6 +167,11 @@ class SiteMcpToolProvider:
             site = await s.update_site(site_id, {"scripts": [*[x for x in current if x["id"] != same], script]}, caller)
             return _json({"scripts": site["scripts"]}, f"Saved script {same}; {len(site['scripts'])} in all (not published)")
 
+        async def maintenance_set(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            body = {"on": args.get("on"), "message": args.get("message"), "retryAfter": args.get("retryAfter")}
+            result = await s.set_maintenance(str(args.get("siteId") or ""), {k: x for k, x in body.items() if x is not None}, caller)
+            return _json(result, "The site is in maintenance" if result["maintenance"] else "The site is out of maintenance")
+
         layouts = {"type": "string", "enum": ["default", "narrow", "landing"]}
         return [
             McpTool(
@@ -236,6 +241,17 @@ class SiteMcpToolProvider:
                     "script": {"type": "object", "description": "The script: { id, name, enabled, kind, preset?, values?, src?, attributes?, code?, placement: head|bodyEnd, pages: all|{only:[ids]}|{except:[ids]}, consent: none|analytics|marketing|preferences }"},
                 }, ["siteId", "script"]),
                 _guarded(script_set), [SitePermissions.SCRIPTS],
+            ),
+            McpTool(
+                "site_maintenance_set",
+                "Puts one site in maintenance or takes it out (needs site:admin): while on, every address of the site answers 503 with the message and a Retry-After; forms and buttons of the site refuse posts too. Nothing is deleted or unpublished",
+                object_schema({
+                    "siteId": {"type": "string", "description": "The site id"},
+                    "on": {"type": "boolean", "description": "true: in maintenance, false: out of it"},
+                    "message": {"type": "string", "description": "The text of the maintenance page (up to 300 characters)"},
+                    "retryAfter": {"type": "integer", "description": "Seconds the 503 asks clients to wait, 1 to 86400 (default 300)"},
+                }, ["siteId", "on"]),
+                _guarded(maintenance_set), [SitePermissions.ADMIN],
             ),
             McpTool(
                 "site_blocks_catalog",

@@ -73,7 +73,8 @@ class MemorySiteStore(SiteStore):
 
     async def routing_table(self) -> list[Record]:
         return [{"siteId": s["id"], "pathPrefix": s["pathPrefix"], "hosts": list(s["hosts"]), "activeVersionId": s["activeVersionId"],
-                 **({"maintenance": s["maintenance"]["message"]} if s.get("maintenance") else {})}
+                 **({"maintenance": s["maintenance"]["message"], **({"retryAfter": s["maintenance"]["retryAfter"]} if s["maintenance"].get("retryAfter") else {})}
+                    if s.get("maintenance") else {})}
                 for s in self._sites.values() if s.get("activeVersionId")]
 
     async def count_sites(self) -> int:

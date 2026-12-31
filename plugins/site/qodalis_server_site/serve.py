@@ -243,7 +243,7 @@ class SiteRootMiddleware:
         # This site is in maintenance (a flow or a person set it): every address of it answers 503 with its message
         if site.get("maintenance") is not None:
             return Response(None if head else _maintenance_page(site["maintenance"]), status_code=503, media_type="text/html; charset=utf-8",
-                            headers={**_base_headers("no-store"), "Retry-After": "300"})
+                            headers={**_base_headers("no-store"), "Retry-After": str(site.get("retryAfter") or 300)})
         max_age = f"public, max-age={service.cache_seconds}"
         query = scope.get("query_string", b"").decode("latin-1")
         search = f"?{query}" if query else ""

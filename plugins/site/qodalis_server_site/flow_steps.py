@@ -376,7 +376,8 @@ def create_site_flow_steps(service: Any, scope_of: Optional[ScopeOf] = None) -> 
         on = ctx.config.get("on") is True or ctx.config.get("on") == "true"
 
         async def work() -> Any:
-            body: dict[str, Any] = {"on": on, **({"message": ctx.config["message"]} if ctx.config.get("message") is not None else {})}
+            body: dict[str, Any] = {"on": on, **({"message": ctx.config["message"]} if ctx.config.get("message") is not None else {}),
+                                    **({"retryAfter": int(ctx.config["retryAfter"])} if ctx.config.get("retryAfter") else {})}
             return FlowStepPort(port="out", output=await service.set_maintenance(site["id"], body, _caller_of(ctx)))
 
         return await run(work)
@@ -554,7 +555,8 @@ def create_site_flow_steps(service: Any, scope_of: Optional[ScopeOf] = None) -> 
             ports=["out"], required_permissions=[SitePermissions.ADMIN],
             config_schema={"type": "object", "properties": {
                 "site": _SITE_PROPERTY, "on": {"type": "boolean", "title": "On", "default": True},
-                "message": {"type": "string", "title": "Message", "description": "Shown to visitors (at most 300 characters)"}}, "required": ["site", "on"]},
+                "message": {"type": "string", "title": "Message", "description": "Shown to visitors (at most 300 characters)"},
+                "retryAfter": {"type": "integer", "title": "Retry after (seconds)", "description": "1 to 86400; 300 when empty"}}, "required": ["site", "on"]},
             output_schema={"type": "object", "properties": {"maintenance": {"type": "boolean"}}},
             execute=maintenance_set),
     ]

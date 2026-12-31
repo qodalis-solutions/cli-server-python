@@ -579,7 +579,7 @@ class SiteMediaMixin:
         site = await self.require_site(form["siteId"])
         # a site in maintenance stores nothing and starts no flow: 503 (the route adds Retry-After)
         if site.get("maintenance") is not None:
-            raise SiteError("this site is in maintenance", 503, None, "maintenance")
+            raise SiteError("this site is in maintenance", 503, None, "maintenance", {"retryAfter": site["maintenance"].get("retryAfter") or 300})
 
         def one(name: str) -> Optional[str]:
             value = body.get(name)

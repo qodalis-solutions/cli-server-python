@@ -151,8 +151,8 @@ class SiteTextsMixin:
                                         "updatedAt": now, "updatedBy": actor_name(caller)}, create=False, expected_revision=part["revision"])
 
     async def set_maintenance(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
-        """``POST /sites/{id}/maintenance`` ``{on, message?}``: puts one site in maintenance (every address of it answers 503 with the message, up to 300
-        characters) or takes it out.  Needs ``site:admin``.  The server-wide maintenance of the admin plugin stays what it is."""
+        """``POST /sites/{id}/maintenance`` ``{on, message?, retryAfter?}``: puts one site in maintenance (every address of it answers 503 with the message, up to 300
+        characters, and ``Retry-After: <retryAfter>``, 1 to 86400 seconds, 300 when not given) or takes it out.  Needs ``site:admin``.  The server-wide maintenance of the admin plugin stays what it is."""
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.ADMIN)  # type: ignore[attr-defined]
@@ -160,13 +160,17 @@ class SiteTextsMixin:
         if on is None:
             raise SiteError("on must be true or false", 400, "on")
         message: Optional[str] = v.text(body, "message", 300) or ""
+        retry = body.get("retryAfter")
+        if retry is not None and (isinstance(retry, bool) or not isinstance(retry, (int, float)) or retry != int(retry) or not 1 <= retry <= 86400):
+            raise SiteError("retryAfter must be a whole number of seconds from 1 to 86400", 400, "retryAfter")
+        retry_after = int(retry) if isinstance(retry, (int, float)) and retry != 300 else None
         async with self._lock_site(site_id):  # type: ignore[attr-defined]
             site = await self.require_site(site_id)  # type: ignore[attr-defined]
-            nxt = {**site, "maintenance": {"message": message} if on else None, "revision": site["revision"] + 1, "updatedAt": self.iso()}  # type: ignore[attr-defined]
+            nxt = {**site, "maintenance": ({"message": message, **({"retryAfter": retry_after} if retry_after else {})}) if on else None, "revision": site["revision"] + 1, "updatedAt": self.iso()}  # type: ignore[attr-defined]
             try:
                 await self.store.save_site(nxt, create=False, expected_revision=site["revision"])  # type: ignore[attr-defined]
             except RevisionConflictError:
                 raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
             await self.audit("site.site.maintenance", caller, f"site:{site_id}", f"Maintenance {'on' if on else 'off'}",  # type: ignore[attr-defined]
                              {"siteId": site_id, "on": on})
-            return {"siteId": site_id, "maintenance": on, "message": message if on else ""}
+            return {"siteId": site_id, "maintenance": on, "message": message if on else "", "retryAfter": (retry_after or 300) if on else None}

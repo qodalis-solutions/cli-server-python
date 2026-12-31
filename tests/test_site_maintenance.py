@@ -27,11 +27,11 @@ def test_the_site_json_carries_maintenance_null_or_the_message_while_it_is_on(st
     assert site["maintenance"] is None
     assert a.get(f"/sites/{site['id']}").json()["maintenance"] is None
     done = a.post(f"/sites/{site['id']}/maintenance", {"on": True, "message": "Back at noon"})
-    assert done.status_code == 200 and done.json() == {"siteId": site["id"], "maintenance": True, "message": "Back at noon"}
+    assert done.status_code == 200 and done.json() == {"siteId": site["id"], "maintenance": True, "message": "Back at noon", "retryAfter": 300}
     assert a.get(f"/sites/{site['id']}").json()["maintenance"] == {"message": "Back at noon"}
     assert a.get("/sites").json()["items"][0]["maintenance"] == {"message": "Back at noon"}
     off = a.post(f"/sites/{site['id']}/maintenance", {"on": False, "message": "ignored"})
-    assert off.json() == {"siteId": site["id"], "maintenance": False, "message": ""}
+    assert off.json() == {"siteId": site["id"], "maintenance": False, "message": "", "retryAfter": None}
     assert a.get(f"/sites/{site['id']}").json()["maintenance"] is None
 
 
@@ -122,3 +122,22 @@ def test_a_public_form_post_to_a_site_in_maintenance_is_503_and_stores_nothing(s
     assert a.get(f"/forms/{form['id']}/submissions").json()["total"] == 1
     assert a.post(f"/sites/{site['id']}/maintenance", {"on": False}).status_code == 200
     assert h.client.post(url, data={"email": "x@y.z"}, headers={"Accept": "application/json"}, follow_redirects=False).status_code == 201
+
+
+def test_retry_after_is_stored_with_the_message_used_by_the_503_pages_and_the_refused_posts_and_checked(start):
+    h, a = start()
+    site = a.site(pathPrefix="/p")
+    publish(a, site["id"], [site["homePageId"]])
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "C", "fields": [{"name": "email", "label": "Email", "type": "email", "required": True}]}).json()
+    for bad in (0, 86401, 1.5, "60", True):
+        assert a.post(f"/sites/{site['id']}/maintenance", {"on": True, "retryAfter": bad}).status_code == 400
+    done = a.post(f"/sites/{site['id']}/maintenance", {"on": True, "message": "Soon", "retryAfter": 3600})
+    assert done.json() == {"siteId": site["id"], "maintenance": True, "message": "Soon", "retryAfter": 3600}
+    assert a.get(f"/sites/{site['id']}").json()["maintenance"] == {"message": "Soon", "retryAfter": 3600}
+    assert a.client.get("/p").headers["retry-after"] == "3600"
+    post = h.client.post(f"/api/qd/site/public/forms/{form['id']}", data={"email": "a@b.c"}, headers={"Accept": "application/json"}, follow_redirects=False)
+    assert (post.status_code, post.headers["retry-after"]) == (503, "3600")
+    # 300 is the default: not stored, still answered
+    again = a.post(f"/sites/{site['id']}/maintenance", {"on": True, "retryAfter": 300}).json()
+    assert again["retryAfter"] == 300 and a.get(f"/sites/{site['id']}").json()["maintenance"] == {"message": ""}
+    assert a.client.get("/p").headers["retry-after"] == "300"

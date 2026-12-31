@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from qodalis_server_abstractions import ICliCommandProcessor, col
@@ -9,7 +10,7 @@ from qodalis_server_abstractions import ICliCommandProcessor, col
 from ..model import SiteError, SitePermissions
 from ..service import SiteService
 from .helpers import (
-    KeySpec, Ctx, Json, MISSING, arg, command, confirmed, given_object, group, in_site, json_out_param, keys_help, need, paging, paging_params, print_json, print_list, q_param,
+    KeySpec, Ctx, _param, Json, MISSING, arg, command, confirmed, given_object, group, in_site, json_out_param, keys_help, need, paging, paging_params, print_json, print_list, q_param,
     read_pairs, resolve_site, revision_of, revision_param, structured, yes_param,
 )
 
@@ -166,7 +167,36 @@ def info_commands(service: SiteService) -> list[ICliCommandProcessor]:
             return print_json(c, stats)
         c.out.key_value({"Sites": stats["sites"], "Pages": stats["pages"], "New submissions": stats["newSubmissions"]})
 
+    async def maintenance_run(c: Ctx) -> None:
+        site = await resolve_site(c, need(c, 0, "site maintenance <site> [on|off]"))
+        mode = c.plain[1] if len(c.plain) > 1 else None
+        if mode is None:
+            m = site.get("maintenance")
+            state = {"siteId": site["id"], "maintenance": bool(m), "message": (m or {}).get("message", ""), "retryAfter": ((m or {}).get("retryAfter") or 300) if m else None}
+            if c.wants_json:
+                return print_json(c, state)
+            c.out.text(f"Site \"{site['name']}\" is in maintenance (503, Retry-After {state['retryAfter']}): {state['message'] or 'no message'}" if m
+                       else f"Site \"{site['name']}\" is not in maintenance.")
+            return None
+        if mode not in ("on", "off"):
+            raise SiteError("usage: site maintenance <site> [on|off] [--message <text>] [--retry-after <seconds>]", 400, None, "usage")
+        retry = arg(c, "retry-after")
+        if retry is not None and not re.fullmatch(r"[0-9]{1,6}", retry):
+            raise SiteError("--retry-after is a whole number of seconds from 1 to 86400", 400, "retryAfter")
+        message = arg(c, "message")
+        body: Json = {"on": mode == "on", **({"message": message} if message is not None else {}), **({"retryAfter": int(retry)} if retry is not None else {})}
+        done = await c.service.set_maintenance(site["id"], body, c.caller)
+        if c.wants_json:
+            return print_json(c, done)
+        c.out.success(f"Site \"{site['name']}\" is in maintenance (503, Retry-After {done['retryAfter']})." if mode == "on" else f"Site \"{site['name']}\" is out of maintenance.")
+        return None
+
     return [
+        command(service, command="maintenance", description="Shows or changes the maintenance of one site: while on, every address of it answers 503 (needs site:admin to turn it on or off)",
+                usage="site maintenance <site> [on|off] [--message <text>] [--retry-after <seconds>] [--json]",
+                example='site maintenance shop on --message "Back at noon" --retry-after 3600', permission=SitePermissions.READ,
+                parameters=[_param("message", "The text of the maintenance page (up to 300 characters; with on)"),
+                            _param("retry-after", "Seconds the 503 asks clients to wait, 1 to 86400 (default 300; with on)"), json_out_param], run=maintenance_run),
         command(service, command="info", description="The engine, the render mode and the file types uploads accept", usage="site info [--json]", example="site info",
                 permission=SitePermissions.READ, parameters=[json_out_param], run=info_run),
         command(service, command="stats", description="How many sites and pages there are and how many submissions are new", usage="site stats [--json]", example="site stats",

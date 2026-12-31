@@ -17,13 +17,13 @@ from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
 
 NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
-         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply", "site_scripts_list", "site_script_set"]
+         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply", "site_scripts_list", "site_script_set", "site_maintenance_set"]
 READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_scripts_list"]
 PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_parts_list": "site:read",
                "site_part_get": "site:read", "site_blocks_catalog": "site:read",
                "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_data_collections": "site:read",
                "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms",
-               "site_themes_list": "site:read", "site_theme_apply": "site:design", "site_scripts_list": "site:read", "site_script_set": "site:scripts"}
+               "site_themes_list": "site:read", "site_theme_apply": "site:design", "site_scripts_list": "site:read", "site_script_set": "site:scripts", "site_maintenance_set": "site:admin"}
 
 
 def doc(*blocks: tuple[str, str]) -> dict[str, Any]:
@@ -159,3 +159,15 @@ async def test_site_themes_list_pages_and_filters_and_site_theme_apply_puts_a_th
     assert refused.is_error and "site:design" in refused.text
     assert not (await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "base"}, ["site:read", "site:design"])).is_error
     assert not (await rig.call("site_themes_list", {}, ["site:read"])).is_error
+
+
+async def test_site_maintenance_set_turns_one_site_on_with_a_retry_after_and_off(rig: Rig) -> None:
+    on = await rig.call("site_maintenance_set", {"siteId": rig.site["id"], "on": True, "message": "Back soon", "retryAfter": 3600})
+    assert not on.is_error and on.text == "The site is in maintenance"
+    assert on.structured == {"siteId": rig.site["id"], "maintenance": True, "message": "Back soon", "retryAfter": 3600}
+    assert (await rig.call("site_maintenance_set", {"siteId": rig.site["id"], "on": True, "retryAfter": 0})).is_error
+    assert (await rig.call("site_maintenance_set", {"siteId": rig.site["id"], "on": True, "retryAfter": 86401})).is_error
+    refused = await rig.call("site_maintenance_set", {"siteId": rig.site["id"], "on": False}, ["site:read", "site:design"])
+    assert refused.is_error and "site:admin" in refused.text
+    off = await rig.call("site_maintenance_set", {"siteId": rig.site["id"], "on": False})
+    assert off.text == "The site is out of maintenance" and off.structured["retryAfter"] is None
