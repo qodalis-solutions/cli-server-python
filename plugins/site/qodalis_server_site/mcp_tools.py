@@ -40,8 +40,8 @@ def caller_of(context: McpCallContext) -> SiteCaller:
 
 def _guarded(service: SiteService, fn: Handler) -> Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
     async def call(args: dict[str, Any], context: McpCallContext) -> McpToolResult:
-        caller = caller_of(context)
         try:
+            caller = caller_of(context)
             return await fn(args, caller)
         except SiteError as exc:
             # an unknown site names the sites the caller may read, so a model that guessed an id can pick one

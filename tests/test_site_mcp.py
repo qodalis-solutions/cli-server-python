@@ -208,7 +208,7 @@ async def test_an_unknown_site_names_the_sites_the_caller_may_read_a_caller_with
     assert missing.is_error
     assert re.fullmatch(r"site not found: my-site; sites: Alpha \([0-9A-Z]{26}\), Demo \([0-9A-Z]{26}\)", missing.text)
     assert f"Demo ({rig.site['id']})" in missing.text and f"Alpha ({other['id']})" in missing.text
-    assert (await rig.call("site_page_create", {"siteId": "nope", "title": "x"}, ["site:edit"])).text == "site not found: nope; there are no sites"
+    assert (await rig.call("site_page_create", {"siteId": "nope", "title": "x"}, ["site:edit"])).text == "site not found: nope"
     assert re.match(r"site not found: nope; sites: Alpha .*Demo ", (await rig.call("site_pages_list", {"siteId": "nope"}, ["site:read"])).text)
 
 
@@ -219,3 +219,14 @@ async def test_the_list_of_sites_is_capped_at_ten(rig: Rig) -> None:
     text = (await rig.call("site_pages_list", {"siteId": "x"})).text
     assert text.endswith(", …")
     assert len(re.findall(r"\([0-9A-Z]{26}\)", text)) == 10
+
+
+async def test_an_error_while_resolving_the_caller_is_an_error_result_not_an_exception(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    from qodalis_server_site import mcp_tools
+
+    def broken(_context: Any) -> Any:
+        raise RuntimeError("no caller")
+
+    monkeypatch.setattr(mcp_tools, "caller_of", broken)
+    result = await rig.call("site_pages_list", {"siteId": rig.site["id"]})
+    assert result.is_error and result.text == "no caller"

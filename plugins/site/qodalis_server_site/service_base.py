@@ -142,13 +142,23 @@ def single_statement(query: str) -> str:
 SYSTEM_CALLER = SiteCaller()
 
 
-def not_found_with_list(what: str, given: str, label: str, items: list) -> str:
-    """The message of an unknown site (or form) for a caller who may read them: ``<what> not found: <given>; <label>: name (id), ...`` (sorted by name, at most 10, then ``, …``)."""
+def not_found_with_list(what: str, given: str, label: str, items: Optional[list]) -> str:
+    """The message of an unknown site (or form): ``<what> not found: <given>; <label>: name (id), ...`` for a caller who may read them (sorted by name, ordinal, ties
+    by id; at most 10, then ``, …``; an entry without a name is its id alone), ``...; there are no <label>`` when there is none, and only ``<what> not found: <given>``
+    when ``items`` is ``None`` (the caller may not read them: nothing is said about what exists)."""
+    if items is None:
+        return f"{what} not found: {given}"
     if not items:
         return f"{what} not found: {given}; there are no {label}"
-    ordered = sorted(items, key=lambda i: i["name"].lower())
-    shown = ", ".join(f"{i['name']} ({i['id']})" for i in ordered[:10])
+    ordered = sorted(items, key=lambda i: (_ordinal(i.get("name") or ""), _ordinal(i["id"])))
+    shown = ", ".join(f"{i['name']} ({i['id']})" if i.get("name") else i["id"] for i in ordered[:10])
     return f"{what} not found: {given}; {label}: {shown}{', …' if len(items) > 10 else ''}"
+
+
+def _ordinal(text: str) -> list[int]:
+    """A sort key that compares UTF-16 code units, like the other servers (Python compares code points)."""
+    units = text.encode("utf-16-be")
+    return [int.from_bytes(units[i:i + 2], "big") for i in range(0, len(units), 2)]
 
 
 @dataclass
@@ -521,8 +531,8 @@ class SiteServiceBase:
         return site
 
     async def site_not_found_message(self, given: str, caller: SiteCaller) -> str:
-        """The error text of an unknown site for an MCP tool or a command (never for a visitor): names the sites the caller may read, none without ``site:read``."""
-        sites = await self.store.list_sites() if caller.can("site:read") else []
+        """The error text of an unknown site for an MCP tool or a command (never for a visitor): names the sites the caller may read, nothing about them without ``site:read``."""
+        sites = await self.store.list_sites() if caller.can("site:read") else None
         return not_found_with_list("site", given, "sites", sites)
 
     async def find_site(self, ref: str) -> Optional[Record]:

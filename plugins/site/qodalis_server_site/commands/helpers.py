@@ -206,7 +206,7 @@ async def resolve_site(c: Ctx, ref: str) -> Json:
         if len(tier) > 1:
             listed = _candidates(tier, lambda s: f"{s['name']} ({s['id']})")
             raise SiteError(f'"{ref}" names more than one site: {listed}; use the id', 409, None, "ambiguous")
-    listed = [{"id": s["id"], "name": s["name"]} for s in sites] if c.caller.can("site:read") else []
+    listed = [{"id": s["id"], "name": s["name"]} for s in sites] if c.caller.can("site:read") else None
     raise SiteError(not_found_with_list("site", ref, "sites", listed), 404)
 
 
@@ -244,7 +244,7 @@ async def resolve_named(c: Ctx, ref: str, what: str, read: Callable[[str, Json],
     if len(found) > 1:
         raise SiteError(f'"{name}" names more than one {what} of {site["name"]}: {_candidates(found, label)}; use the id', 409, None, "ambiguous")
     if what == "form" and items:
-        raise SiteError(not_found_with_list("form", name, f"forms of {site['name']}", [{"id": i["id"], "name": i.get("name") or i["id"]} for i in items]), 404)
+        raise SiteError(not_found_with_list("form", name, f"forms of {site['name']}", [{"id": i["id"], "name": i.get("name") or ""} for i in items]), 404)
     raise SiteError(f"{what} not found: {name} in {site['name']}", 404)
 
 
