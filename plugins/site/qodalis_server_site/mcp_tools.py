@@ -193,9 +193,13 @@ class SiteMcpToolProvider:
         async def script_set(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
             site_id = str(args.get("siteId") or "")
             script = args.get("script")
-            current = (await s.list_scripts(site_id, caller))["scripts"]
+            await s.list_scripts(site_id, caller)  # the permission to read and a missing site
+            # the scripts and the revision come from one read, and the save sends that revision back: a change made in between (the Console, another client) is a conflict
+            # (the error "the site was changed by someone else"), not a script lost without a word
+            record = await s.require_site(site_id)
+            current = record.get("scripts") or []
             same = script.get("id") if isinstance(script, dict) else None
-            site = await s.update_site(site_id, {"scripts": [*[x for x in current if x["id"] != same], script]}, caller)
+            site = await s.update_site(site_id, {"scripts": [*[x for x in current if x["id"] != same], script], "revision": record["revision"]}, caller)
             return _json({"scripts": site["scripts"]}, f"Saved script {same}; {len(site['scripts'])} in all (not published)")
 
         async def maintenance_set(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:

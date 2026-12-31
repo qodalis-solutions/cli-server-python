@@ -113,3 +113,44 @@ def test_a_sandboxed_theme_script_takes_the_page_and_its_packs_into_the_sandbox(
     trusted = {**version, "themeTrusted": True}
     assert _live_runs(trusted, {"id": "t", "hasScripts": True, "source": "bundled"}) is True
     assert _live_runs({**version, "themeScripts": None}, {"id": "t", "hasScripts": True, "source": "uploaded"}) is True
+
+
+# ---- E (S3): MCP site_script_set sends the revision it read ----
+
+import asyncio  # noqa: E402
+
+from qodalis_server.mcp import McpCallContext  # noqa: E402
+from qodalis_server_site.mcp_tools import SiteMcpToolProvider  # noqa: E402
+from qodalis_server_site.memory_store import MemorySiteStore  # noqa: E402
+from qodalis_server_site.service import SiteService  # noqa: E402
+from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions  # noqa: E402
+
+_SCRIPT = {"id": "hello", "name": "Hello", "enabled": True, "kind": "code", "code": "window.__hello = 1;", "placement": "bodyEnd", "pages": "all", "consent": "none"}
+
+
+def test_mcp_script_set_is_a_conflict_when_the_site_changed_after_it_was_read():
+    service = SiteService(SiteServiceOptions(store=MemorySiteStore()))
+    tool = {t.name: t for t in SiteMcpToolProvider(service).get_tools(McpCallContext())}["site_script_set"]
+
+    async def go() -> None:
+        await service.store.ready()
+        site = await service.create_site({"name": "Demo"}, SYSTEM_CALLER)
+        real = service.require_site
+        reads = []
+
+        async def changing(site_id):
+            found = await real(site_id)
+            reads.append(site_id)
+            if len(reads) == 2:  # the first read is the permission check; right after the second (the one the tool saves from) someone else saves the site
+                await service.update_site(site_id, {"description": "changed"}, SYSTEM_CALLER)
+            return found
+
+        service.require_site = changing
+        refused = await tool.call({"siteId": site["id"], "script": _SCRIPT}, McpCallContext())
+        assert refused.is_error and "changed by someone else" in refused.text
+        assert (await real(site["id"])).get("scripts") in (None, [])
+        service.require_site = real
+        saved = await tool.call({"siteId": site["id"], "script": _SCRIPT}, McpCallContext())
+        assert not saved.is_error and len(saved.structured["scripts"]) == 1
+
+    asyncio.run(go())
