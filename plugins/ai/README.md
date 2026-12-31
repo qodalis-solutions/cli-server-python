@@ -98,7 +98,7 @@ model. Approving and denying are audited (`ai.approval.approved`, `ai.approval.d
 ## Tools the model gets
 
 The model gets what the person may use (`QdTools.list` for the person), filtered by `tools` and `exclude`. Up to 40 tools are sent in full. With more, the
-model gets its built-in tools, the tools of the page the person is on and the ones it found with `tools_search` (the limit of one answer is 8).
+model gets its built-in tools, the tools of the page the person is on and the ones it found with `tools_search` (the answer lists names and descriptions, 12 tools by default, at most 20).
 
 Built-in tools (all `read`): `tools_search`, `guide_search`, `guide_read` (the operator guide bundled with the plugin) and `server_info`.
 
