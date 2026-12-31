@@ -52,7 +52,7 @@ def test_non_json_values_are_stored_as_json_would_never_raising() -> None:
 
 
 async def test_a_tool_result_with_non_json_structured_data_does_not_end_the_turn(make: Any) -> None:
-    h = make(script=[[call("c1", "t_read"), END_CALLS], [END_STOP]])
+    h = make(script=[[call("c1", "t_read"), END_CALLS], [{"type": "text", "delta": "ok"}, END_STOP]])
     real = h.tools.call
 
     async def odd(caller: Any, name: str, args: Any, **options: Any) -> dict[str, Any]:
@@ -90,7 +90,7 @@ async def test_a_null_cache_price_falls_back_to_the_input_price(make: Any) -> No
     prices = {"input": 3, "output": 15, "cacheRead": None, "cacheWrite": None}
     h = make(settings={"models": [{"id": "test-model", "listed": "manual", "capabilities": {"tools": True, "parallelTools": True, "streaming": True, "images": False, "files": False, "reasoning": False,
                                                                                              "structuredOutput": False, "promptCaching": True, "contextWindow": 8000, "maxOutput": 1000, "prices": prices}}]},
-             script=[[{"type": "usage", "input": 1000, "output": 0, "cacheRead": 1000, "cacheWrite": 1000}, END_STOP]])
+             script=[[{"type": "usage", "input": 1000, "output": 0, "cacheRead": 1000, "cacheWrite": 1000}, {"type": "text", "delta": "ok"}, END_STOP]])
     conv = await h.conversation()
     await h.runner.send(conv["id"], h.caller, message("go"))
     await h.runner.idle(conv["id"])
@@ -135,6 +135,7 @@ def deaf_provider() -> Any:
     """A provider that never yields and ignores its signal, as an HTTP read blocked on the network does."""
     async def chat(_request: Any, _connection: Any, _signal: Any) -> Any:
         await asyncio.Event().wait()
+        yield {"type": "text", "delta": "ok"}
         yield END_STOP
 
     return custom_provider(chat)

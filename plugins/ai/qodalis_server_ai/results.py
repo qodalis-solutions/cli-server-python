@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any, Callable, Optional, Union
 
 from qodalis_server_abstractions.secrets import redact_secret_values
 
 from .safe_json import dumps as safe_dumps
+from .safe_json import dumps_pretty
 from .truncate import truncate_middle
 
 #: The characters of a tool result the model gets, the bytes kept in the stored message, and the characters in a ``tool-result`` event.
@@ -16,6 +18,24 @@ STORED_RESULT_LIMIT = 1024 * 1024
 EVENT_RESULT_LIMIT = 4000
 #: The most the blocks of a result may weigh (JSON text) in an event.
 EVENT_BLOCKS_LIMIT = 16 * 1024
+
+
+_PRETTY_START = re.compile(r"^[{\[]\r?\n")
+
+
+def model_text(result: dict[str, Any]) -> str:
+    """The text of a stored result as the model gets it, before the cut: JSON the renderers printed with indentation goes compact (the stored text and
+    what the Console shows stay as they are).  Structured data whose pretty-printed form is the text, or a text that parses as JSON and starts with ``{``
+    or ``[`` and a line break, is written without spaces; any other text is unchanged."""
+    text, structured = result["text"], result.get("structured")
+    try:
+        if structured is not None:
+            return safe_dumps(structured) if dumps_pretty(structured) == text else text
+        if _PRETTY_START.match(text):
+            return safe_dumps(json.loads(text))
+    except (ValueError, TypeError, RecursionError):
+        return text
+    return text
 
 
 def is_plain_object(v: Any) -> bool:

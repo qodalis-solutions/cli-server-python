@@ -20,9 +20,9 @@ from typing import Any, Awaitable, Callable, Optional
 from .safe_json import json_safe  # noqa: F401
 from qodalis_server_abstractions.secrets import redact_secret_values  # noqa: F401  (re-exported for the tests)
 
-from .approvals import approval_view, args_hash, decide_approval
+from .approvals import approval_view, args_hash, canonical_json, decide_approval
 from .budget import budget_problem, iso, used_today_by
-from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, run_builtin
+from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, pick_guide_topic, rank_tools, run_builtin
 from .errors import AiError
 from .completion import UNKNOWN_CAPABILITIES
 from .guard import OWN_SETTINGS_MESSAGE, targets_own_settings
@@ -36,7 +36,7 @@ from .results import EVENT_RESULT_LIMIT, MODEL_RESULT_LIMIT, STORED_RESULT_LIMIT
 from .sentences import SENTENCES
 from .store import AiStore
 from .title import make_title
-from .tool_list import AiToolInfo, filter_visible, select_tools
+from .tool_list import MAX_LISTED_TOOLS, AiToolInfo, filter_visible, select_tools, tool_areas
 
 __all__ = ["AiError", "AiTurnRunner", "EVENT_RESULT_LIMIT", "MAX_TURNS_PER_USER", "MODEL_RESULT_LIMIT", "STORED_RESULT_LIMIT"]
 
@@ -83,6 +83,11 @@ def provider_failure(error: Any) -> dict[str, str]:
     return {"code": "provider_unavailable", "message": SENTENCES["unavailable"]}
 
 
+def _call_key(name: str, args: Any) -> str:
+    """The key of a call in the failures of a turn: the tool name and the canonical JSON of its arguments."""
+    return f"{name} {canonical_json(args)}"
+
+
 class Run:
     def __init__(self, conversation_id: str, caller: dict[str, Any]) -> None:
         self.conversation_id = conversation_id
@@ -95,6 +100,12 @@ class Run:
         self.task: Optional[asyncio.Task[None]] = None
         #: Model calls made by this run.
         self.steps = 0
+        #: An empty answer was met once in this turn: the next one is not asked again.
+        self.nudged = False
+        #: The next model call is the one after an empty answer: its request ends with the note that asks for the answer.
+        self.nudging = False
+        #: The calls of this turn that returned an error (tool name and canonical JSON of the arguments) with the first 500 characters of the error.
+        self.failed: dict[str, str] = {}
         #: A graceful shutdown began: no new provider call or tool call starts, the turn is left ``restarting``.
         self.halt = asyncio.Event()
         #: The shutdown grace ran out on a tool call: its outcome is not stored (the next copy says it is unknown).
@@ -687,8 +698,11 @@ class AiTurnRunner:
             blocked = await self._budget_problem(run.user_id, used)
             if blocked:
                 return await self.finish(run, "error", blocked["code"], blocked["message"])
+            if run.steps == 0:
+                await self.preload_tools(run)
             run.steps += 1
             outcome = await self.model_call(run, used)
+            run.nudging = False
             if outcome["kind"] == "halted" or self.halted(run):
                 return await self.suspend(run)
             if outcome["kind"] == "stopped":
@@ -697,6 +711,10 @@ class AiTurnRunner:
                 return await self.finish(run, "error", outcome["code"], outcome["message"])
             if outcome["kind"] == "answer":
                 return await self.finish(run, "completed")
+            if outcome["kind"] == "empty":
+                run.nudged = True
+                run.nudging = True
+                continue
             await self.run_calls(run, outcome["calls"])
             if self.halted(run):
                 return await self.suspend(run)
@@ -937,6 +955,14 @@ class AiTurnRunner:
             text = (end.get("message") or "").strip() or SENTENCES["refused"]
             parts = [*parts, {"kind": "text", "text": text}]
             await self.emit(run.conversation_id, "text", {"messageId": state.message_id, "delta": text})
+        # The model stopped with nothing to say: once per turn it is asked again, then the person is told
+        if end["reason"] == "stop" and not calls and not any(p["kind"] == "text" and p["text"].strip() for p in parts):
+            if not run.nudged:
+                if parts:
+                    await self.store_assistant(run, state.message_id, parts, end.get("providerData"), model)
+                return {"kind": "empty"}
+            parts = [*parts, {"kind": "text", "text": SENTENCES["noAnswer"]}]
+            await self.emit(run.conversation_id, "text", {"messageId": state.message_id, "delta": SENTENCES["noAnswer"]})
         # A second use of an id in one answer gets its own id: the history sent back to the provider must not repeat one
         # ... and so does an id an earlier step of the conversation used (providers that count calls from 0 repeat them)
         seen = {p["callId"] for m in stored for p in m["parts"] if p["kind"] == "tool-call"}
@@ -1082,7 +1108,11 @@ class AiTurnRunner:
         last_user = next((m for m in reversed(stored) if m["role"] == "user"), None)
         context = last_user.get("context") if last_user else None
         page = (context or {}).get("page")
-        selected = select_tools(visible=await self.visible_tools(run), builtin=BUILTIN_TOOLS, page_plugin=page["plugin"] if page else None, loaded=conversation["loadedTools"])
+        visible = await self.visible_tools(run)
+        selected = select_tools(visible=visible, builtin=BUILTIN_TOOLS, page_plugin=page["plugin"] if page else None, loaded=conversation["loadedTools"])
+        last_text = " ".join(p["text"] if p["kind"] == "text" else "" for p in last_user["parts"]).strip() if last_user else ""
+        topic = pick_guide_topic(last_text, self.guide) if last_text else None
+        areas = tool_areas(visible)
         make = self.deps.instructions or build_instructions
         tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]} for t in selected]
         server = None
@@ -1094,7 +1124,8 @@ class AiTurnRunner:
             except Exception:  # noqa: BLE001
                 server = None
         system = make({"server": server or NO_SERVER, "person": {"name": self.caller_of(run)["userName"], "language": (context or {}).get("language") or "en"},
-                       **({"context": context} if context else {}), "extra": settings["instructions"]})
+                       **({"toolAreas": areas} if areas else {}), **({"context": context} if context else {}), "extra": settings["instructions"],
+                       **({"guide": {"topic": topic["topic"], "text": topic["text"]}} if topic else {})})
         capabilities = model["capabilities"] or {}
         request: dict[str, Any] = {"model": settings["model"], "system": system, "messages": to_model_messages(stored, model["provider"].type), "tools": tools,
                                    "maxOutputTokens": min(capabilities.get("maxOutput") or 4096, MAX_OUTPUT_TOKENS)}
@@ -1104,6 +1135,9 @@ class AiTurnRunner:
                 request["messages"] = fitted["messages"]
                 if squeeze is not None:
                     squeeze["changed"] = fitted.get("summaryUpTo") != conversation.get("summaryUpTo")
+        # The call after an empty answer: the note is only sent, never stored or shown
+        if run.nudging:
+            request["messages"] = [*request["messages"], {"role": "user", "parts": [{"kind": "text", "text": SENTENCES["writeAnswer"]}]}]
         if settings.get("effort") and capabilities.get("reasoning"):
             request["effort"] = settings["effort"]
         return request
@@ -1147,12 +1181,19 @@ class AiTurnRunner:
         builtin = name in BUILTIN_NAMES
         info = next((t for t in (BUILTIN_TOOLS if builtin else visible) if t["name"] == name), None)
 
-        async def refuse(text: str, args: Any) -> None:
+        async def refuse(text: str, args: Any, own: bool = True) -> None:
+            # ``own``: the refusal is the call's own failure (the same call fails the same way again), so the turn remembers it
+            if own:
+                self.remember_failure(run, name, args, {"text": text, "isError": True})
             await self.emit(run.conversation_id, "tool-call", {"callId": call["callId"], "name": name, "title": title_of(info["description"]) if info else "", "args": redact_deep(args), "class": "read"})
             await store_result(self, run, call["callId"], {"text": text, "isError": True})
 
         if call["duplicate"]:
-            return await refuse(SENTENCES["duplicate"], call["args"])
+            return await refuse(SENTENCES["duplicate"], call["args"], False)
+        # The same call that failed earlier in this turn, whatever made it fail, is not run again (nor asked about)
+        earlier = run.failed.get(_call_key(name, call["args"]))
+        if earlier is not None:
+            return await refuse(SENTENCES["repeatedCall"].replace("{error}", earlier), call["args"], False)
         if info is None:
             return await refuse(SENTENCES["unknownTool"], call["args"])
         if not is_plain_object(call["args"]):
@@ -1182,6 +1223,7 @@ class AiTurnRunner:
             raw = await self.execute(run, name, args, visible)
             if run.abandoned:
                 return
+            self.remember_failure(run, name, args, raw)
             await store_result(self, run, call["callId"], raw)
             return
         await self.ask_approval(run, call, args, cls, decision["canGrant"], builtin)
@@ -1217,6 +1259,31 @@ class AiTurnRunner:
             # A tool the person may no longer use is not a tool for them
             return {"text": SENTENCES["unknownTool"] if type(error).__name__ == "QdToolNotFoundError" else f"Error executing tool: {error}", "isError": True}
 
+    @staticmethod
+    def remember_failure(run: Run, name: str, args: Any, raw: dict[str, Any]) -> None:
+        """A call that ended in an error (its own, or a refusal of it: arguments, unknown tool) is remembered for the rest of the turn (the first 500 characters
+        of the error).  A stop or a cancel is not the failure of the call."""
+        if not raw["isError"] or run.controller.is_set():
+            return
+        run.failed[_call_key(name, args)] = raw["text"][:500]
+
+    async def preload_tools(self, run: Run) -> None:
+        """Before the first model step of a turn, on a server with more tools than are listed: the tools that fit the person's message best (score 3 or more:
+        a word of the message is a segment of the tool's name or its plugin) are loaded as a ``tools_search`` would.  Nothing is shown and no event is written."""
+        try:
+            visible = await self.visible_tools(run)
+            if len(visible) <= MAX_LISTED_TOOLS:
+                return
+            last = next((m for m in reversed(await self.deps.store.messages.all(run.conversation_id)) if m["role"] == "user"), None)
+            text = " ".join(p["text"] if p["kind"] == "text" else "" for p in last["parts"]).strip() if last else ""
+            if not text:
+                return
+            found = [tool["name"] for tool, score in rank_tools(text, 8, visible) if score >= 3]
+            if found and not await self.not_ours(run):
+                await self.load_tools(run.conversation_id, found)
+        except Exception as error:  # noqa: BLE001
+            self._debug(f"ai: the tools for the request of conversation {run.conversation_id} were not loaded: {error}")
+
     async def load_tools(self, conversation_id: str, found: list[str]) -> None:
         conversation = await self.deps.store.conversations.get(conversation_id)
         await self.deps.store.conversations.update(conversation_id, {"loadedTools": merge_loaded(conversation["loadedTools"], found)})
@@ -1248,6 +1315,7 @@ class AiTurnRunner:
                 raw = await self.run_approved(run, approval)
                 if run.abandoned:
                     return
+                self.remember_failure(run, approval["tool"], approval["args"], raw)
                 changed = approval["argsHash"] != args_hash(part["args"] if is_plain_object(part["args"]) else {})
                 if changed:
                     raw = {**raw, "text": f"[The person changed the arguments before approving. The call ran with: {json.dumps(approval['args'], separators=(',', ':'), ensure_ascii=False)}]\n{raw['text']}"}

@@ -35,3 +35,8 @@ def json_safe(value: Any) -> Any:
 def dumps(value: Any) -> str:
     """Compact JSON of any value (UTF-8 kept as it is)."""
     return json.dumps(_no_nan(value), separators=(",", ":"), ensure_ascii=False, default=_default, allow_nan=False)
+
+
+def dumps_pretty(value: Any) -> str:
+    """JSON with two-space indentation, as ``JSON.stringify(value, null, 2)`` writes it."""
+    return json.dumps(_no_nan(value), indent=2, ensure_ascii=False, default=_default, allow_nan=False)
