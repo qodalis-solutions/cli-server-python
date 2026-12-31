@@ -2,7 +2,7 @@
 # package @qodalis/site-engine. The build fails when they cannot be packed, so a clean checkout builds a demo that seeds.
 # CI passes the version the release manager pinned (SITE_ENGINE_VERSION in .github/workflows/publish.yml).
 FROM node:22-slim AS themes
-ARG SITE_ENGINE_VERSION=3.4.0
+ARG SITE_ENGINE_VERSION=3.6.1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /engine
 RUN npm install --no-save --no-package-lock --ignore-scripts "@qodalis/site-engine@${SITE_ENGINE_VERSION}"
