@@ -578,3 +578,22 @@ def test_permissions_apply_and_suggest_need_design_and_read_add_needs_edit_a_new
     assert suggest.status_code == 200
     assert post(f"/sites/{sid}/preview", "none", {}).status_code == 403
     assert post(f"/sites/{sid}/preview", "reader", {"pageId": "x"}).json()["code"] == "render_on_client"
+
+
+def test_a_theme_change_counts_the_own_blocks_of_the_earlier_theme_by_walking_the_documents_not_by_searching_their_text(env):
+    _h, a = env
+    site = a.site()
+    a.post(f"/sites/{site['id']}/theme", {"themeId": "harbor", "chrome": "keep"})
+    row = {"label": "Mon", "days": "mon", "hours": "09:00 - 17:00"}
+    nested = {"id": "h2", "type": "harbor:hours", "settings": {"title": "More", "rows": [row]}}
+    document = {"version": 1, "blocks": [
+        {"id": "h1", "type": "harbor:hours", "settings": {"title": "Hours", "rows": [row]}},
+        nested,
+        # the type only appears as text of a heading: not a block of the theme
+        {"id": "t1", "type": "heading", "settings": {"text": "harbor:hours harbor:hours"}},
+    ]}
+    r0 = a.post(f"/sites/{site['id']}/pages", {"title": "Hours", "document": document}); assert r0.status_code == 201, r0.text
+    back = a.post(f"/sites/{site['id']}/theme", {"themeId": "base"})
+    assert back.status_code == 200, back.text
+    found = [w for w in back.json()["warnings"] if w["code"] == "blocks_unavailable"]
+    assert len(found) == 1 and found[0]["params"]["count"] == 2 and found[0]["params"]["from"] == "harbor"
