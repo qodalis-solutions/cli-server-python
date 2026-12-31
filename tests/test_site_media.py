@@ -41,7 +41,7 @@ def test_uploads_a_png(start):
     assert body["path"].endswith("/site-media/demo/My-Photo-1.png")
     assert body["etag"]
     assert body["url"] == f"/api/qd/site/public/media/{body['id']}/My-Photo-1.png"
-    assert sorted(body.keys()) == ["alt", "createdAt", "createdBy", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"]
+    assert sorted(body.keys()) == ["alt", "createdAt", "createdBy", "decorative", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"]
 
 
 @pytest.mark.parametrize("name,data,ctype,ext", [
@@ -65,7 +65,7 @@ def test_pdf_needs_no_alt_image_needs_one(start):
     assert upload(a, site["id"], PNG, "a.png", {"alt": "x" * 500}).status_code == 201
 
 
-@pytest.mark.parametrize("data,name", [(SVG, "a.svg"), (b"<html></html>", "a.png"), (b"hello", "a.pdf"), (b"", "a.png")])
+@pytest.mark.parametrize("data,name", [(b"<html><svg/></html>", "a.svg"), (b"<html></html>", "a.png"), (b"hello", "a.pdf"), (b"", "a.png")])
 def test_refuses_unsupported_types(start, data, name):
     a, site = start()
     res = a.client.post(f"{ADMIN}/sites/{site['id']}/media", data={"alt": "x"}, files={"file": (name, data, "image/png")})

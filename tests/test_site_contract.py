@@ -116,7 +116,7 @@ def test_3_json_shapes(started):
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
         "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
-        "homePageId", "id", "indexable", "language", "logoMediaId", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "theme", "themeId", "themeScheme", "themeVersion", "title", "updatedAt", "url"])
+        "homePageId", "id", "indexable", "language", "logoMediaId", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
@@ -127,7 +127,7 @@ def test_3_json_shapes(started):
     assert keys(menu) == sorted(["id", "items", "name", "siteId", "updatedAt"])
     assert keys(form) == sorted(["consentLabel", "errorMessage", "fields", "id", "name", "newCount", "notify", "publicFields", "retentionDays", "siteId", "submissionCount", "submitLabel", "successMessage", "updatedAt"])
     assert keys(submission) == sorted(["createdAt", "data", "formId", "id", "pagePath", "status"])
-    assert keys(media) == sorted(["alt", "createdAt", "createdBy", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"])
+    assert keys(media) == sorted(["alt", "createdAt", "createdBy", "decorative", "etag", "height", "id", "mime", "name", "path", "siteId", "size", "status", "url", "width"])
     assert keys(redirect) == sorted(["auto", "createdAt", "fromPath", "id", "siteId", "toPath"])
     for i in [site["id"], site["homePageId"], page["id"], menu["id"], form["id"], media["id"], redirect["id"], version["id"], submission["id"]]:
         assert ULID.match(i), i
@@ -344,8 +344,11 @@ def test_6_uploads(started):
     site = a.site()
     png = upload(a, site["id"], PNG, "x.bin", {"alt": "ok"})
     assert [png.status_code, png.json()["mime"], png.json()["name"]] == [201, "image/png", "x.png"]
-    svg = upload(a, site["id"], b"<svg/>", "a.svg", {"alt": "x"})
-    assert [svg.status_code, svg.json()["code"]] == [415, "unsupported_type"]
+    # SVG is a media type now (decided by its root element); an unsafe one is 400 unsafe_svg (see test_site_media_svg.py)
+    svg = upload(a, site["id"], b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>', "a.svg", {"alt": "x"})
+    assert [svg.status_code, svg.json()["mime"]] == [201, "image/svg+xml"]
+    html = upload(a, site["id"], b"<html><svg/></html>", "a.svg", {"alt": "x"})
+    assert [html.status_code, html.json()["code"]] == [415, "unsupported_type"]
     no_alt = upload(a, site["id"], PNG, "a.png", {})
     assert [no_alt.status_code, no_alt.json()["field"]] == [400, "alt"]
     file = h.client.get(f"{png.json()['url']}?v={etag_prefix(png.json()['etag'])}")
@@ -509,7 +512,7 @@ def test_9d_an_uploaded_build_is_checked(a):
     for label, files in refused:
         res = upload_build(files)
         assert (label, res.status_code, res.json().get("code")) == (label, 400, "invalid_build")
-    fine = with_home('<iframe src="https://www.youtube-nocookie.com/embed/x"></iframe><iframe src="https://player.vimeo.com/video/1"></iframe><p>about &lt;script&gt; and javascript: in text</p>')
+    fine = with_home('<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"></iframe><iframe src="https://player.vimeo.com/video/1"></iframe><p>about &lt;script&gt; and javascript: in text</p>')
     assert upload_build(fine).status_code == 201
 
 

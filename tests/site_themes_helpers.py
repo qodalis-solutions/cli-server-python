@@ -3,6 +3,8 @@ optionally changed, and a server with the site plugin whose bundled themes folde
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -12,7 +14,7 @@ from typing import Any, Callable, Optional
 
 from qodalis_server_site.theme_zip import write_zip
 
-from .site_helpers import ADMIN, Api, Harness, start_site
+from .site_helpers import ADMIN, Api, Harness, fake_build_site, start_site
 
 HERE = Path(__file__).resolve()
 #: The engine repository: ``$QD_SITE_ENGINE``, or the ``site-engine`` folder beside the workspace (or beside the worktrees' folder).
@@ -95,3 +97,76 @@ def start_themes(kind: str = "memory", bundled: Any = False, **kw: Any) -> Harne
 
 def upload_to(a: Api, path: str, data: bytes, name: str = "theme.zip") -> Any:
     return a.client.post(f"{ADMIN}{path}", files={"file": (name, data, "application/zip")})
+
+
+# ---------------------------------------------------------------------------------------------------------------- building a site with a theme
+
+ASSET_TYPES = {"js": "text/javascript", "css": "text/css", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif",
+               "avif": "image/avif", "svg": "image/svg+xml", "woff2": "font/woff2"}
+BINARY_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "gif", "avif", "woff2")
+SANDBOX = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+
+def digest(raw: bytes) -> str:
+    """The first 20 hex characters of the SHA-256 of the bytes: the hash in the name of a built theme file."""
+    return hashlib.sha256(raw).hexdigest()[:20]
+
+
+def built_theme_files(bundle: dict) -> list[dict]:
+    """What the engine builds of the theme a bundle carries (the bundle as the API sent it: binary files are base64): its scripts, stylesheets, pictures and fonts as
+    ``/assets/theme.<hash>.<ext>``, the binary ones with ``encoding: base64``."""
+    theme = bundle.get("theme")
+    if not theme:
+        return []
+    out: list[dict] = []
+    for js in theme.get("js", []):
+        out.append({"path": f"/assets/theme.{digest(js['content'].encode('utf-8'))}.js", "contentType": "text/javascript", "content": js["content"]})
+    for css in theme.get("css", []):
+        out.append({"path": f"/assets/theme.{digest(css.encode('utf-8'))}.css", "contentType": "text/css", "content": css})
+    seen: set[str] = set()
+    for f in theme.get("files", []):
+        ext = f["path"].rsplit(".", 1)[-1].lower()
+        if ext not in ASSET_TYPES or ext in ("js", "css"):
+            continue
+        raw = base64.b64decode(f["content"]) if f.get("encoding") == "base64" else f["content"].encode("utf-8")
+        path = f"/assets/theme.{digest(raw)}.{ext}"
+        if path in seen:
+            continue
+        seen.add(path)
+        if ext in BINARY_EXTENSIONS:
+            out.append({"path": path, "contentType": ASSET_TYPES[ext], "content": base64.b64encode(raw).decode("ascii"), "encoding": "base64"})
+        else:
+            out.append({"path": path, "contentType": ASSET_TYPES[ext], "content": raw.decode("utf-8")})
+    return out
+
+
+def themed_build(bundle: dict, on_404: bool = True) -> dict:
+    """The fake engine's build plus the theme's files, and a ``<script src defer>`` tag for each of the theme's scripts at the end of every page (the 404 page too
+    unless ``on_404`` is false)."""
+    built = fake_build_site(bundle)
+    extra = built_theme_files(bundle)
+    base = bundle["site"]["basePath"]
+    tags = "".join(f'<script src="{base}{f["path"]}" defer></script>' for f in extra if f["path"].endswith(".js"))
+    files = []
+    for f in built["files"]:
+        if f["contentType"] == "text/html" and tags and (on_404 or f["path"] != "/404"):
+            content = f["content"]
+            f = {**f, "content": content.replace("</body>", tags + "</body>") if "</body>" in content else content + tags}
+        files.append(f)
+    return {**built, "files": [*files, *extra]}
+
+
+def upload_build(a: Api, site_id: str, made: dict, built: dict, pages: list, **extra: Any) -> Any:
+    """``POST /versions`` with a build of the bundle ``made`` (the answer of ``/bundle``)."""
+    return a.post(f"/sites/{site_id}/versions", {"stamp": made["stamp"], "publish": pages, "unpublish": [], "files": built["files"], "routes": built["routes"], **extra})
+
+
+def publish_themed(a: Api, site_id: str, pages: list, edit: Optional[Callable[[list], list]] = None, on_404: bool = True) -> Any:
+    """The client path of publishing a themed site: bundle, build (the fake engine with the theme), upload.  ``edit`` may change the built files first."""
+    res = a.post(f"/sites/{site_id}/bundle", {"publish": pages, "unpublish": []})
+    assert res.status_code == 200, res.text
+    made = res.json()
+    built = themed_build(made["bundle"], on_404)
+    if edit:
+        built = {**built, "files": edit(built["files"])}
+    return upload_build(a, site_id, made, built, pages)

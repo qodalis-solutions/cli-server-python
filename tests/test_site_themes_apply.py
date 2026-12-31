@@ -3,9 +3,9 @@ sections added from a theme, the menus a theme's header and footer would be boun
 tests of the preview and of publishing with a theme is a refusal here (409 ``render_on_client``); the serve-time policy and the build checks come with their own
 step.  The packages are the engine repo's own themes.
 
-Not ported, because they need SVG media (every picture of harbor's home and about pages is an SVG, which site media do not take yet): "pictures of a theme (SVG
-too) become media of the site with the alt text the package declares", the media part of "pages and sections of the theme can be added later" (the pictures
-are skipped with ``media_skipped``), and "a picture the theme marks decorative stays decorative"."""
+Pictures: every picture of harbor's home and about pages is an SVG; they come in as media (checked with ``svg_problem``) with the alt text of the package or, for
+``<field>Alt: ""``, as decorative pictures.
+"""
 
 from __future__ import annotations
 
@@ -370,13 +370,57 @@ def test_a_new_site_from_the_built_in_look_with_a_preset(env):
     assert a.post("/sites", {"name": "Plain 2", "pathPrefix": "/plain2", "themeId": "base", "pages": ["home"]}).json()["code"] == "unknown_theme_page"
 
 
-def test_pictures_of_a_theme_that_site_media_do_not_take_are_skipped_with_a_warning_not_an_error(env):
+def test_pictures_of_a_theme_svg_too_become_media_of_the_site_with_the_alt_text_the_package_declares(env):
     _h, a = env
-    res = a.post("/sites", {"name": "Pics", "pathPrefix": "/pics", "themeId": "harbor", "pages": ["services"]})
+    res = a.post("/sites", {"name": "Pics", "pathPrefix": "/pics", "themeId": "harbor", "pages": ["home", "about"]})
     assert res.status_code == 201, res.text
-    skipped = [w for w in res.json()["warnings"] if w["code"] == "media_skipped"]
-    # SVG pictures are a later step of the media: they are skipped and the field stays empty
-    assert all(sorted(w) == ["code", "message", "params"] and w["params"]["count"] >= 1 for w in skipped)
+    assert [w for w in res.json()["warnings"] if w["code"] == "media_skipped"] == []
+    media = a.get(f"/sites/{res.json()['id']}/media?size=100").json()["items"]
+    assert len(media) > 3
+    assert all(m["mime"] == "image/svg+xml" and "/theme/harbor/" in m["path"] for m in media)
+    # the alt text of the package, not the file name
+    assert "Abstract harbour front: a row of quay houses with arched windows, a low sun and a small sailing boat on dark water" in [m["alt"] for m in media]
+    assert not any(m["alt"] == m["name"] for m in media)
+    # and the served file is sandboxed
+    served = a.client.get(media[0]["url"])
+    assert (served.status_code, served.headers["content-type"], served.headers["content-security-policy"]) == (
+        200, "image/svg+xml", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+
+
+def test_a_picture_the_theme_marks_decorative_stays_decorative_one_with_no_alt_at_all_falls_back_to_its_file_name(env):
+    h, a = env
+    import re as _re
+
+    def edit(files: list, _manifest: dict) -> None:
+        f = next(x for x in files if x["path"] == "pages/about.json")
+        text = bytes(f["content"]).decode("utf-8")
+        text = _re.sub(r'"imageAlt": "Abstract interior[^"]*"', '"imageAlt": ""', text, count=1)
+        text = _re.sub(r',\s*"imageAlt": "Partner mark: a circle[^"]*"', "", text, count=1)
+        f["content"] = text.encode("utf-8")
+
+    from .site_themes_helpers import with_version
+
+    def both(files: list, manifest: dict) -> None:
+        with_version("9.9.9")(files, manifest)
+        edit(files, manifest)
+
+    assert upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", both), "harbor.zip").status_code in (200, 201)
+    site = a.site(pathPrefix="/demo")
+    res = a.post(f"/sites/{site['id']}/theme/add", {"themeId": "harbor", "pages": ["about"]})
+    assert res.status_code == 201, res.text
+    media = a.get(f"/sites/{site['id']}/media?size=100").json()["items"]
+    arches = next(m for m in media if m["name"].startswith("interior-arches"))
+    assert (arches["alt"], arches["decorative"]) == ("", True)
+    circle = next(m for m in media if m["name"].startswith("mark-1"))
+    assert circle["decorative"] is False and circle["alt"] == circle["name"]
+    assert sum(1 for m in media if m["decorative"]) == 1
+    # a person: alt is still required unless the picture is ticked decorative
+    from .site_helpers import PNG, upload
+
+    assert upload(a, site["id"], PNG, "dot.png", {}).status_code == 400
+    assert upload(a, site["id"], PNG, "dot.png", {"decorative": "maybe"}).status_code == 400
+    ok = upload(a, site["id"], PNG, "dot.png", {"decorative": "true"})
+    assert (ok.status_code, ok.json()["decorative"], ok.json()["alt"]) == (201, True, "")
 
 
 def test_pages_and_sections_of_the_theme_can_be_added_to_a_site_later_drafts_with_free_addresses_links_kept_nothing_published(env):

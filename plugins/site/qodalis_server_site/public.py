@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import re
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
@@ -19,6 +20,24 @@ from .service import SiteService
 _BLOCK = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 
 
+#: What every file of a theme or a block pack, and an SVG of the media, is sent with: sandboxed, nothing loadable but inline styles.
+SANDBOX_FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+
+def anonymous(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """Anonymous routes carry no credentials: a sandboxed page of a site (no origin of its own) may read them (``Access-Control-Allow-Origin: *``).  Put it
+    outside ``guarded`` so the error answers carry the header too."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        result = await fn(*args, **kwargs)
+        if isinstance(result, Response):
+            result.headers["Access-Control-Allow-Origin"] = "*"
+        return result
+
+    return wrapper
+
+
 def _accepts_json(request: Request) -> bool:
     return "application/json" in request.headers.get("accept", "").lower()
 
@@ -27,6 +46,7 @@ def create_public_router(service: SiteService) -> APIRouter:
     router = APIRouter()
 
     @router.api_route("/media/{media_id}/{file_name}", methods=["GET", "HEAD"])
+    @anonymous
     @guarded
     async def media(media_id: str, file_name: str, request: Request) -> Any:  # noqa: ARG001
         found = await service.open_media(media_id)
@@ -39,7 +59,10 @@ def create_public_router(service: SiteService) -> APIRouter:
         headers = {
             "Content-Type": record["contentType"], "Accept-Ranges": "bytes",
             "Cache-Control": "public, max-age=31536000, immutable" if current else "public, max-age=300",
-            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "ETag": quoted,
+            "X-Content-Type-Options": "nosniff", "ETag": quoted,
+            # An SVG is a document that can hold scripts and styles: it is shown only in an image, and as a page of its own it is sandboxed and empty (what the file
+            # holds now may differ from what was checked)
+            "Content-Security-Policy": SANDBOX_FILE_CSP if record["contentType"] == "image/svg+xml" else "default-src 'none'; sandbox",
         }
         if etag_matches(request.headers.get("if-none-match"), record["etag"]):
             return Response(status_code=304, headers=headers)
@@ -60,6 +83,7 @@ def create_public_router(service: SiteService) -> APIRouter:
         return StreamingResponse(found["read"](start, end), status_code=status, headers=headers)
 
     @router.post("/forms/{form_id}")
+    @anonymous
     @guarded
     async def post_form(form_id: str, request: Request) -> Any:
         no_store = {"Cache-Control": "no-store"}
@@ -85,6 +109,7 @@ def create_public_router(service: SiteService) -> APIRouter:
         return RedirectResponse(target, status_code=303, headers=no_store)
 
     @router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], include_in_schema=False)
+    @anonymous
     async def unknown(rest: str) -> Any:  # noqa: ARG001
         return JSONResponse({"error": "not found", "code": "not_found"}, status_code=404)
 

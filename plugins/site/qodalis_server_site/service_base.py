@@ -54,7 +54,18 @@ COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.A
 PREFIX_PATTERN = re.compile(r"(/[a-z0-9][a-z0-9-]{0,62}){1,3}", re.ASCII)
 HOST_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", re.ASCII)
 BUILD_PATH = re.compile(r"/[A-Za-z0-9._~/-]*", re.ASCII)
-BUILD_TYPES = ("text/html", "text/css", "application/xml", "text/plain")
+#: A file a theme or a block pack brought, as built: ``/assets/theme.<hash>.<ext>`` or ``/assets/pack.<id>.<hash>.<ext>`` (the hash is the first 20 hex characters
+#: of its SHA-256), or a script file of the site's own (``/assets/site.<hash>.js``: the engine's forms and consent files, later the owner's scripts).
+THEME_ASSET = re.compile(r"/assets/(?:(?:theme|pack\.[a-z][a-z0-9-]{1,39})\.[0-9a-f]{20}\.(js|css|png|jpg|jpeg|webp|gif|avif|svg|woff2)|site\.[0-9a-f]{20}\.(js))", re.ASCII)
+ASSET_TYPES = {"js": "text/javascript", "css": "text/css", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+               "gif": "image/gif", "avif": "image/avif", "svg": "image/svg+xml", "woff2": "font/woff2"}
+BUILD_TYPES = tuple(dict.fromkeys(("text/html", "text/css", "application/xml", "text/plain", *ASSET_TYPES.values())))
+_BINARY_TYPE = re.compile(r"(?:image/(?:png|jpeg|webp|gif|avif)|font/woff2)", re.ASCII)
+
+
+def is_binary_type(content_type: str) -> bool:
+    """Built files that hold bytes, not text: sent and stored as base64."""
+    return _BINARY_TYPE.fullmatch(content_type) is not None
 BLOCK_ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}", re.ASCII)
@@ -446,7 +457,8 @@ class SiteServiceBase:
     async def get_site(self, site_id: str) -> Json:
         site = await self.require_site(site_id)
         # ``mediaFolderResolved`` (read-only, only here): the folder uploads go to right now; ``None`` without the Files service or a writable root
-        return {**await self._site_json(site), "mediaFolderResolved": await self._media_folder_resolved(site)}
+        return {**await self._site_json(site), "mediaFolderResolved": await self._media_folder_resolved(site),
+                "themeScripts": await self.theme_script_state(site)}  # type: ignore[attr-defined]
 
     async def _media_folder_resolved(self, site: Record) -> Optional[str]:
         if site.get("mediaFolder"):

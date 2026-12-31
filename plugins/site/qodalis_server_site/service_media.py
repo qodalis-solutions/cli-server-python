@@ -17,7 +17,8 @@ from urllib.parse import quote
 
 from .inputs import JS_WS
 from .media_files import base_name, error_kind, file_error_info, normalize_file_path
-from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, UNLINKED_MEDIA_FOLDER, WOFF2, media_url, safe_file_name, sniff_media_type
+from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, SVG, UNLINKED_MEDIA_FOLDER, WOFF2, media_url, safe_file_name, sniff_media_type
+from .svg_check import svg_problem
 from .slug import slugify
 from qodalis_server.filesystem.file_service import UploadFile
 
@@ -27,6 +28,8 @@ from .service_base import BLOCK_ID, BUILD_PATH, ID_PATTERN, SITE_IP_HASH_PREFIX,
 Json = dict[str, Any]
 
 _TRUE_WORDS = ("on", "true", "1", "yes")
+#: A file that starts like text (an optional byte order mark and white space, then ``<``): an SVG is decided by its root element, so it is read whole.
+_TEXT_START = re.compile("(?:\xef\xbb\xbf)?[ \t\n\x0b\x0c\r\xa0]*<")
 _EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 _TEL = re.compile(r"[0-9+()\-.\s]{3,40}")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
@@ -93,10 +96,17 @@ class SiteMediaMixin:
     @staticmethod
     def _media_json(m: Json, status: str) -> Json:
         return {"id": m["id"], "siteId": m["siteId"], "path": m["path"], "name": m["fileName"], "mime": m["contentType"], "size": m["size"],
-                "width": m["width"], "height": m["height"], "alt": m["alt"], "etag": m["etag"], "status": status,
+                "width": m["width"], "height": m["height"], "alt": m["alt"], "decorative": bool(m.get("decorative")), "etag": m["etag"], "status": status,
                 "url": media_url(m), "createdAt": m["createdAt"], "createdBy": m["createdBy"]}
 
-    async def _check_file(self, path: str) -> Json:
+    @staticmethod
+    def _check_svg(data: bytes, field: str) -> None:
+        """An SVG with a script, an event handler, an external address or a ``foreignObject`` (``svg_problem``) is 400 ``unsafe_svg`` with that message."""
+        problem = svg_problem(bytes(data).decode("utf-8", "replace"))
+        if problem:
+            raise SiteError(problem, 400, field, "unsafe_svg")
+
+    async def _check_file(self, path: str, strict_svg: bool = True) -> Json:
         """The file at ``path`` as a site accepts it (type by its first bytes, size limits); a site error otherwise."""
         files = self._file_api()
         try:
@@ -105,9 +115,16 @@ class SiteMediaMixin:
                 raise SiteError("the path is a folder", 400, "path", "not_a_file")
             if stat.size > self.max_upload_bytes:  # type: ignore[attr-defined]
                 raise SiteError(f"the file is larger than {self.options.max_upload_mb:g} MB", 413, "path", "too_large")  # type: ignore[attr-defined]
-            media_type = sniff_media_type(await files.read_bytes(path, 512))
+            head = await files.read_bytes(path, 512)
+            # An SVG is decided by its root element, which a long comment or doctype can push past the first bytes: a file that starts like text is
+            # read whole (it is at most the upload limit)
+            textual = _TEXT_START.match(bytes(head).decode("latin-1")) is not None
+            data = await files.read_bytes(path, stat.size) if textual and stat.size > len(head) else head
+            media_type = sniff_media_type(data)
             if not media_type:
                 raise SiteError(f"the file is not one of: {', '.join(MEDIA_TYPES)}", 415, "path", "unsupported_type")
+            if strict_svg and media_type is SVG:
+                self._check_svg(data, "path")
             if media_type is WOFF2 and stat.size > MAX_FONT_BYTES:
                 raise SiteError("a font is at most 2 MB", 413, "path", "too_large")
             return {"type": media_type, "size": stat.size, "etag": stat.etag or "", "name": stat.name or base_name(path)}
@@ -132,7 +149,8 @@ class SiteMediaMixin:
                 return m, "missing"
             if (stat.etag or "") == m["etag"]:
                 return m, "ok"
-            checked = await self._check_file(m["path"])
+            # A file whose content changed is not refused when it is an SVG that no longer passes the check: it reads `changed`, and is served only sandboxed
+            checked = await self._check_file(m["path"], False)
             same = checked["size"] == m["size"] and checked["type"].content_type == m["contentType"]
             patch = {"etag": checked["etag"], "size": checked["size"], "contentType": checked["type"].content_type,
                      "width": m["width"] if same else None, "height": m["height"] if same else None}
@@ -179,6 +197,20 @@ class SiteMediaMixin:
         if len(alt) > 500:
             raise SiteError("alt is longer than 500 characters", 400, "alt")
         return alt
+
+    @staticmethod
+    def _read_decorative(fields: Json, alt: str) -> Optional[bool]:
+        """``decorative: true`` marks a picture the page needs no description for: its alt text must be empty (``decorative_with_alt`` otherwise).  Absent:
+        None (an update leaves it as it is).  A multipart upload sends the text ``true`` or ``false``."""
+        if "decorative" not in fields:
+            return None
+        raw = fields["decorative"]  # a JSON null is refused like any other value that is not a boolean
+        value = True if raw == "true" else False if raw == "false" else raw
+        if not isinstance(value, bool):
+            raise SiteError("decorative must be true or false", 400, "decorative")
+        if value and alt:
+            raise SiteError("a decorative picture has no alt text: send an empty alt or leave it out", 400, "alt", "decorative_with_alt")
+        return value
 
     @staticmethod
     def _read_dimension(fields: Json, name: str, media_type: Any) -> Optional[int]:
@@ -246,23 +278,25 @@ class SiteMediaMixin:
             raise SiteError(f"path is longer than {LIMITS.MAX_PATH_LENGTH} characters", 400, "path")
         alt_given = "alt" in body  # a null alt is given too: it clears the alt of a file that needs none, and is refused for an image
         alt = self._read_alt(body)
+        decorative = self._read_decorative(body, alt)
         async with self._lock_site(site_id):  # type: ignore[attr-defined]
             checked = await self._check_file(path)
             existing = await self.store.get_media_by_path(site_id, path)  # type: ignore[attr-defined]
             if existing:
                 media, _ = await self._refresh_link(existing)
-                if alt_given and alt != media["alt"]:
-                    if checked["type"].image and not alt:
-                        raise SiteError("alt is required for images", 400, "alt")
-                    media = {**media, "alt": alt}
+                if (alt_given and alt != media["alt"]) or (decorative is not None and decorative != bool(media.get("decorative"))):
+                    now_decorative = decorative if decorative is not None else (False if alt else bool(media.get("decorative")))
+                    if checked["type"].image and not alt and not now_decorative:
+                        raise SiteError("alt is required for images (or mark the picture decorative)", 400, "alt")
+                    media = {**media, "alt": alt, "decorative": now_decorative}
                     await self.store.save_media(media, create=False)  # type: ignore[attr-defined]
                     await self.audit("site.media.update", caller, f"media:{media['id']}", f'File "{media["fileName"]}" changed', {"siteId": site_id})  # type: ignore[attr-defined]
                 return self._media_json(media, "ok"), False
-            if checked["type"].image and not alt:
-                raise SiteError("alt is required for images", 400, "alt")
+            if checked["type"].image and not alt and not decorative:
+                raise SiteError("alt is required for images (or mark the picture decorative)", 400, "alt")
             media = {"id": new_id(), "siteId": site_id, "path": path, "fileName": base_name(path), "contentType": checked["type"].content_type,
                      "etag": checked["etag"], "size": checked["size"], "width": self._read_dimension(body, "width", checked["type"]),
-                     "height": self._read_dimension(body, "height", checked["type"]), "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
+                     "height": self._read_dimension(body, "height", checked["type"]), "alt": alt, "decorative": decorative is True, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
             await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
             await self.audit("site.media.link", caller, f"media:{media['id']}", f'File "{path}" linked', {"siteId": site_id})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
@@ -286,11 +320,16 @@ class SiteMediaMixin:
         media_type = sniff_media_type(buffer)
         if not media_type:
             raise SiteError(f"the file is not one of: {', '.join(MEDIA_TYPES)}", 415, "file", "unsupported_type")
+        if media_type is SVG:
+            self._check_svg(buffer, "file")
         if media_type is WOFF2 and len(buffer) > MAX_FONT_BYTES:
             raise SiteError("a font is at most 2 MB", 413, "file", "too_large")
         alt = self._read_alt(fields)
+        if decorative is not None:
+            fields = {**fields, "decorative": decorative}
+        decorative = self._read_decorative(fields, alt)
         if media_type.image and not alt and not decorative:
-            raise SiteError("alt is required for images", 400, "alt")
+            raise SiteError("alt is required for images (or mark the picture decorative)", 400, "alt")
         width = self._read_dimension(fields, "width", media_type)
         height = self._read_dimension(fields, "height", media_type)
         name = safe_file_name(file.get("originalname") or "file", media_type)
@@ -342,13 +381,17 @@ class SiteMediaMixin:
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         media = await self._require_media(media_id)
-        if "alt" not in body:
+        # a null alt is given too: it clears the alt of a file that needs none, and is refused for an image
+        alt = (v.text(body, "alt", 500) or "") if "alt" in body else None
+        decorative = self._read_decorative(body, alt or "")
+        if alt is None and decorative is None:
             checked, status = await self._refresh_link(media)
             return self._media_json(checked, status)
-        alt = v.text(body, "alt", 500) or ""  # null clears the alt (400 for an image)
-        if media["contentType"].startswith("image/") and not alt:
-            raise SiteError("alt is required for images", 400, "alt")
-        nxt = {**media, "alt": alt}
+        now_decorative = decorative if decorative is not None else (False if alt else bool(media.get("decorative")))
+        next_alt = "" if now_decorative else (alt if alt is not None else media["alt"])
+        if media["contentType"].startswith("image/") and not next_alt and not now_decorative:
+            raise SiteError("alt is required for images (or mark the picture decorative)", 400, "alt")
+        nxt = {**media, "alt": next_alt, "decorative": now_decorative}
         await self.store.save_media(nxt, create=False)  # type: ignore[attr-defined]
         await self.audit("site.media.update", caller, f"media:{media_id}", f'File "{media["fileName"]}" changed', {"siteId": media["siteId"]})  # type: ignore[attr-defined]
         checked, status = await self._refresh_link(nxt)

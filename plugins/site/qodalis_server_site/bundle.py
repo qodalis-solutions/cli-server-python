@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from typing import Any, Optional
@@ -76,7 +77,27 @@ def sha256_hex(data: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _wire_file(f: Any) -> Any:
+    content = f.get("content") if isinstance(f, dict) else None
+    if isinstance(content, str) or content is None:
+        return f
+    return {"path": f["path"], "content": base64.b64encode(bytes(content)).decode("ascii"), "encoding": "base64"}
+
+
+def wire_bundle(bundle: Any) -> Any:
+    """The bundle as JSON: the pictures and fonts of its theme (bytes in memory) are ``{path, content: <base64>, encoding: "base64"}``; a client that builds turns
+    them back into bytes before it gives the bundle to the engine.  Everything else is the bundle as it is (packs are not ported yet: the seam is ``packs``)."""
+    if not isinstance(bundle, dict) or (not bundle.get("theme") and not bundle.get("packs")):
+        return bundle
+    out = dict(bundle)
+    if bundle.get("theme"):
+        out["theme"] = {**bundle["theme"], "files": [_wire_file(f) for f in bundle["theme"].get("files", [])]}
+    if bundle.get("packs"):
+        out["packs"] = [{**p, "files": [_wire_file(f) for f in p.get("files", [])]} for p in bundle["packs"]]
+    return out
+
+
 def stamp_of(bundle: Any) -> str:
-    """The stamp of a bundle: SHA-256 of its canonical serialization.  Opaque to clients: the same stored state gives
-    the same stamp and any change to what the bundle holds changes it."""
-    return sha256_hex(canonical_json(bundle))
+    """The stamp of a bundle: SHA-256 of its canonical serialization in its wire form (what the server made, so a client's build can be checked against it).
+    Opaque to clients: the same stored state gives the same stamp and any change to what the bundle holds changes it."""
+    return sha256_hex(canonical_json(wire_bundle(bundle)))

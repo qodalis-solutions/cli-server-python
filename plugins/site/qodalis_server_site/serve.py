@@ -4,6 +4,7 @@ never ``/api/``, ``/ws/`` or ``/qd/``; what no site serves goes on to the host a
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import re
@@ -16,10 +17,16 @@ from .data import SourceUnavailableError, is_site_key
 from .inputs import whatwg_href
 from .regions import scan_regions
 from .service import SiteService
+from .service_base import THEME_ASSET
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
 SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; "
             "frame-src https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'self'")
+
+#: What every file of a theme or a block pack is sent with (spec "How the servers send theme and pack files").
+THEME_FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+_HOST_HEADER = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
 
 _SURROGATES = re.compile("[\ud800-\udfff]")
 _REGION_CACHE: dict[str, Optional[list[str]]] = {}
@@ -119,6 +126,68 @@ def is_unsafe_request_path(raw: str) -> bool:
     return any(p.startswith(("//", "/\\")) or _UNSAFE_CHARS.search(p) for p in (raw, decoded))
 
 
+def script_page_csp(origin: str, prefix: str, scripts: list[str], routes: Optional[list[str]] = None) -> str:
+    """The policy of a page that runs theme or pack scripts (spec "Safety of theme scripts"): the scripts only from their exact addresses, the page in a sandbox
+    without ``allow-same-origin`` (so it has an origin of its own, and cannot read the Console's storage or cookies).  Origins are written out because ``'self'``
+    is unreliable in a sandboxed page."""
+    assets = f"{origin}{prefix}/assets/"
+    connect = [f"{origin}/api/qd/site/public/", *(f"{origin}{r}" for r in (routes or []))]
+    return "; ".join([
+        "default-src 'none'",
+        f"script-src {' '.join(origin + a for a in scripts)}",
+        f"style-src {assets}",
+        "img-src 'self' data: https:",
+        f"font-src {origin}",
+        f"connect-src {' '.join(connect)}",
+        "media-src 'self' https:",
+        "form-action 'self'",
+        "frame-ancestors 'self'",
+        "base-uri 'none'",
+        "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation",
+    ])
+
+
+def trusted_page_csp(scripts: list[str], hosts: list[str], origin: str, routes: Optional[list[str]] = None) -> str:
+    """The policy of a page that runs only the engine's own scripts (forms, consent): no sandbox, the scripts only from their exact addresses and the outside hosts
+    the site's scripts name (``scriptHosts`` of the version), which may also be connected to."""
+    outside = [f"https://{h}" for h in hosts]
+    connect = " ".join([f"{origin}/api/qd/site/public/", *(f"{origin}{r}" for r in (routes or []))])
+    return "; ".join([
+        "default-src 'none'",
+        f"script-src {' '.join([*scripts, *outside])}",
+        "style-src 'self'",
+        f"img-src 'self' data: https: {' '.join(outside)}".strip(),
+        "font-src 'self'",
+        f"connect-src {connect} {' '.join(outside)}".strip(),
+        "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+        "form-action 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
+    ])
+
+
+def request_origin(scope: dict, headers: dict[str, str]) -> Optional[str]:
+    """``<scheme>://<host>`` of a request for the page policy (the ``Host`` header as sent, behind a trusted proxy the scheme it says); None when the ``Host`` header
+    is not a plain host (a value with ``;`` or a space would write into the policy): such a page gets the plain site policy."""
+    host = headers.get("host", "")
+    if not _HOST_HEADER.fullmatch(host):
+        return None
+    scheme = scope.get("scheme") or "http"
+    if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
+        scheme = headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() or scheme
+    return f"{scheme}://{host}" if scheme in ("http", "https") else None
+
+
+async def apply_page_policy(service: SiteService, site: dict, version_id: str, html: str, origin: Optional[str], out: dict[str, str]) -> None:
+    """The Content-Security-Policy of an HTML response, decided when it is served from the scripts the page links and the current settings (see
+    ``SiteService.page_policy``)."""
+    if origin is None:
+        return
+    policy = await service.page_policy(site, version_id, html, origin)
+    if policy:
+        out["Content-Security-Policy"] = policy["csp"]
+
+
 def _base_headers(cache_control: str) -> dict[str, str]:
     return {"Content-Security-Policy": SITE_CSP, "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": cache_control}
@@ -171,14 +240,24 @@ class SiteRootMiddleware:
         # an item page's own file (``<path>/[key]``) is a template: never sent as it is
         file = None if unsafe or rel.endswith("/[key]") else await service.store.get_version_file(site["activeVersionId"], rel)
         if file:
-            collections = await region_collections(file)
+            binary = file.get("encoding") == "base64"
+            built = THEME_ASSET.fullmatch(rel) is not None
+            collections = None if binary or built else await region_collections(file)
             if collections is not None:
                 return await self._send_filled(scope, site, file, collections, None, head, headers)
             out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
+            # A file a theme or a plugin brought (an SVG above all) never runs anything, whatever the checks missed: sandboxed, nothing loadable, never sniffed
+            if built:
+                out["Content-Security-Policy"] = THEME_FILE_CSP
+            if re.match(r"text/html", file["contentType"]):
+                await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers), out)
             out["ETag"] = file["etag"]
+            # fonts, pictures and scripts of a theme are read by a sandboxed page, which has no origin: they carry no credentials
+            if built:
+                out["Access-Control-Allow-Origin"] = "*"
             if headers.get("if-none-match") == file["etag"] and file["status"] == 200:
                 return Response(status_code=304, headers=out)
-            return _send_file(out, file, file["content"].encode("utf-8"), head)
+            return _send_file(out, file, base64.b64decode(file["content"]) if binary else file["content"].encode("utf-8"), head)
         redirect = None if unsafe else await service.store.find_redirect(site["siteId"], rel)
         if redirect:
             internal = redirect["toPath"].startswith("/")
@@ -199,7 +278,7 @@ class SiteRootMiddleware:
         # ``site_not_found_owner`` (the server's not-found handler, after every route), which answers with this site's 404 page
         if site["pathPrefix"] == "" and not site["hosts"] and service.error_pages() is not None:
             return None
-        return await _site_not_found(service, site, head, max_age)
+        return await _site_not_found(service, site, head, max_age, request_origin(scope, headers))
 
 
     async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
@@ -249,6 +328,8 @@ class SiteRootMiddleware:
                     out["Retry-After"] = "30"
                 out["Content-Type"] = "text/html; charset=utf-8"
                 content = not_found["content"] if not_found else ("Unavailable" if down else "Not found")
+                if not_found:
+                    await apply_page_policy(service, entry, entry["activeVersionId"], content, request_origin(scope, request_headers), out)
                 body = (content if isinstance(content, (bytes, bytearray)) else str(content).encode("utf-8"))
                 if head:
                     out["Content-Length"] = str(len(body))
@@ -267,15 +348,18 @@ class SiteRootMiddleware:
         data = body_text.encode("utf-8")
         etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
         out = _base_headers(f"public, max-age={_age(data_age)}")
+        await apply_page_policy(service, entry, entry["activeVersionId"], body_text, request_origin(scope, request_headers), out)
         out["ETag"] = etag
         if request_headers.get("if-none-match") == etag:
             return Response(status_code=304, headers=out)
         return _send_file(out, {**file, "status": file.get("status") or 200}, data, head)
 
 
-async def _site_not_found(service: SiteService, site: dict, head: bool, max_age: str) -> Response:
+async def _site_not_found(service: SiteService, site: dict, head: bool, max_age: str, origin: Optional[str]) -> Response:
     not_found = await service.store.get_version_file(site["activeVersionId"], "/404")
     out = _base_headers(max_age)
+    if not_found:
+        await apply_page_policy(service, site, site["activeVersionId"], not_found["content"], origin, out)
     out["Content-Type"] = "text/html; charset=utf-8"
     body = (not_found["content"] if not_found else "Not found").encode("utf-8")
     if head:
@@ -297,7 +381,8 @@ def site_not_found_owner(service: SiteService) -> Any:
         site = pick_site(await service.routing_table(), request_hostname(scope), path)
         if site is None or site["pathPrefix"] != "" or site["hosts"]:
             return None
-        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}")
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers))
 
     return owner
 
