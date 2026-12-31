@@ -199,6 +199,8 @@ class SiteThemeStore:
         #: Installs from the store go one at a time: one holds up to about 150 MB while it is unpacked.
         self._install_lock = asyncio.Lock()
         self._pictures: dict[str, tuple[bytes, str]] = {}
+        # one download per picture at a time: requests for a key that is not kept yet share the pending one
+        self._picture_pending: dict[str, "asyncio.Future[tuple[bytes, str]]"] = {}
 
     # ------------------------------------------------------------------ talking to the store
 
@@ -439,6 +441,19 @@ class SiteThemeStore:
         kept = self._pictures.get(key)
         if kept is not None:
             return kept
+        pending = self._picture_pending.get(key)
+        if pending is None:
+            pending = self._picture_pending[key] = asyncio.ensure_future(self._load_picture(key, name, version, file))
+            pending.add_done_callback(lambda done, k=key: self._picture_done(k, done))
+        # shielded: a caller that goes away does not stop the download the others wait for
+        return await asyncio.shield(pending)
+
+    def _picture_done(self, key: str, done: "asyncio.Future[tuple[bytes, str]]") -> None:
+        self._picture_pending.pop(key, None)
+        if not done.cancelled():
+            done.exception()  # retrieved here, so a failure nobody awaits any more is not reported as never retrieved
+
+    async def _load_picture(self, key: str, name: str, version: Optional[str], file: str) -> tuple[bytes, str]:
         item = await self._ask_item(name, version)
         # only the item that was asked for: the store answers the newest version for one it does not have, and an unknown version has no pictures.  An item that is not
         # compatible with this server has no ``version`` (its ``latest`` is what the list shows), so its pictures are those of ``latest``.
