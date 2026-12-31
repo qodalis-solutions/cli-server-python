@@ -116,3 +116,42 @@ def test_h1_a_stored_page_links_an_https_script_only_from_a_host_the_version_rec
     csp = h.client.get("/demo").headers["content-security-policy"]
     assert "evil.example" not in csp
     assert "https://chat.example.com" in csp
+
+
+SITEMAP_WITH_LIST = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<url><loc>http://127.0.0.1/</loc></url>\n'
+                     '<!--qs:list {"collection":"content\\u002farticles"}--><!--qs:each--><url><loc>http://127.0.0.1/blog/{{id|seg}}</loc></url><!--/qs:each--><!--/qs:list-->\n</urlset>\n')
+
+
+def with_sitemap(content):
+    def edit(files):
+        return [{**f, "content": content} if f["path"] == "/sitemap.xml" else f for f in files]
+
+    return edit
+
+
+def test_h1_a_site_with_a_base_url_and_a_dynamic_list_publishes_and_its_filled_sitemap_is_sandboxed(started):
+    """The engine itself writes list markers into /sitemap.xml: the upload must take them, serve the file filled, and never give it the page policy."""
+    a, h, site = started
+    a.put(f"/sites/{site['id']}", {"baseUrl": "http://127.0.0.1"})
+    res = upload(a, h, site, edit=with_sitemap(SITEMAP_WITH_LIST))
+    assert res.status_code == 201, res.text
+    got = h.client.get("/demo/sitemap.xml")
+    assert got.status_code == 200 and got.headers["content-type"].startswith("application/xml")
+    assert got.headers["content-security-policy"] == NON_HTML_CSP and got.headers["x-content-type-options"] == "nosniff"
+    assert "<!--qs:" not in got.text
+
+
+@pytest.mark.parametrize("content", [
+    SITEMAP_WITH_LIST.replace("</urlset>", "<script src=\"https://evil.example/x.js\"></script></urlset>"),
+    SITEMAP_WITH_LIST.replace("</urlset>", "<html xmlns=\"http://www.w3.org/1999/xhtml\"></html></urlset>"),
+    SITEMAP_WITH_LIST.replace("sitemaps.org/schemas/sitemap/0.9", "w3.org/1999/xhtml"),
+    SITEMAP_WITH_LIST.replace("<urlset ", "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg><urlset "),
+    SITEMAP_WITH_LIST + '<!--qs:item {"collection":"c"}-->',
+    SITEMAP_WITH_LIST + "<!--qs:pager-->",
+    SITEMAP_WITH_LIST + "<!--qs:x-->",
+])
+def test_h1_the_sitemap_may_hold_only_the_list_markers_and_nothing_that_runs(started, content):
+    a, h, site = started
+    a.put(f"/sites/{site['id']}", {"baseUrl": "http://127.0.0.1"})
+    res = upload(a, h, site, edit=with_sitemap(content))
+    assert res.status_code == 400 and res.json()["code"] == "invalid_build", res.text

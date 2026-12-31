@@ -19,7 +19,7 @@ from .regions import scan_regions
 from .service import SiteService
 from .model import SITE_PUBLIC_PREFIX
 from .service_base import THEME_ASSET
-from .service_publish import SITE_STYLESHEET, expected_content_type
+from .service_publish import ENGINE_XML_FILES, SITE_STYLESHEET, expected_content_type
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
 SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; "
@@ -307,10 +307,10 @@ class SiteRootMiddleware:
             built = THEME_ASSET.fullmatch(rel) is not None
             kind = served_type(rel)
             is_page = kind == "text/html"
-            # only a page (``text/html`` by its path) is ever filled and sent with the page policy
-            collections = None if binary or built or not is_page else await region_collections(file)
+            # only a page (``text/html`` by its path) and the files the engine itself fills (the sitemap) are ever filled; only a page gets the page policy
+            collections = None if binary or built or not (is_page or rel in ENGINE_XML_FILES) else await region_collections(file)
             if collections is not None:
-                return await self._send_filled(scope, site, file, collections, None, head, headers)
+                return await self._send_filled(scope, site, file, collections, None, head, headers, is_page=is_page)
             out = _base_headers("public, max-age=31536000, immutable" if is_hash_checked_asset(rel) else max_age)
             if is_page:
                 await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers, site), out)
@@ -350,7 +350,7 @@ class SiteRootMiddleware:
 
 
     async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
-                           request_headers: dict[str, str]) -> Response:
+                           request_headers: dict[str, str], is_page: bool = True) -> Response:
         """A file with regions, filled for this request: rows only of the collections the site may use (any other is "unavailable", whatever the file says).  An
         item file needs its row: none is a 404 of the site, a source that is down (or a collection the site no longer may use) a 503 with ``Retry-After: 30`` and
         the 404 design."""
@@ -416,7 +416,12 @@ class SiteRootMiddleware:
         data = body_text.encode("utf-8")
         etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
         out = _base_headers(f"public, max-age={_age(data_age)}")
-        await apply_page_policy(service, entry, entry["activeVersionId"], body_text, request_origin(scope, request_headers, entry), out)
+        if is_page:
+            await apply_page_policy(service, entry, entry["activeVersionId"], body_text, request_origin(scope, request_headers, entry), out)
+        else:
+            # a file the engine fills that is not a page (the sitemap): its fixed type, sandboxed, never the page policy
+            file = {**file, "contentType": served_type(file.get("path") or "/sitemap.xml")}
+            out["Content-Security-Policy"] = NON_HTML_CSP
         out["ETag"] = etag
         if request_headers.get("if-none-match") == etag:
             return Response(status_code=304, headers=out)

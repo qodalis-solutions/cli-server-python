@@ -47,6 +47,15 @@ _BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}", re.A)
 #: ``/assets/site.<hash20>.js``, ``/assets/theme.<hash20>.*`` and ``/assets/pack.<id>.<hash20>.*`` are the rest of its output).  Any other ``.xml`` is a
 #: document type a browser may render as XHTML or SVG: a build never has one.
 ENGINE_XML_FILES = frozenset({"/sitemap.xml"})
+#: Markers the engine writes into a file that is not a page (the sitemap, for a dynamic list): ``<!--qs:list {json}-->``, ``<!--qs:each-->`` and their closings
+_ENGINE_FILE_MARKER = re.compile(r"<!--/?qs:(?:list(?: \{[^<>]*\})?|each)-->")
+#: What may never be in such a file: a script, an HTML root, or an XHTML or SVG namespace (a browser would run the file as a page)
+_RUNS_IN_BROWSER = re.compile(r"<\s*script|<\s*html|<\s*svg|xmlns\s*=\s*[\"']?\s*http://www\.w3\.org/(?:1999/xhtml|2000/svg)", re.I)
+
+
+def _foreign_marker(text: str) -> bool:
+    """Whether the text holds a region marker other than the list markers of the sitemap."""
+    return any(not _ENGINE_FILE_MARKER.fullmatch(m.group(0)) for m in re.finditer(r"<!--/?qs:[^>]*-->", text))
 #: The engine's stylesheet: ``/assets/site.<first 12 hex of the SHA-256 of the CSS>.css`` (``site-engine`` ``site.ts``).
 SITE_STYLESHEET = re.compile(r"/assets/site\.([0-9a-f]{12})\.css", re.A)
 #: A name under ``/assets/`` that carries a hash (``<name>.<8 or more hex>.<ext>``): checked against the bytes at upload (``THEME_ASSET``, ``SITE_STYLESHEET``,
@@ -576,7 +585,9 @@ class SitePublishMixin:
             if expected != "text/html":
                 # only an HTML page is ever filled or sent with the page policy: a region marker in any other file is an attempt to make it one
                 if f.get("encoding") != "base64" and "<!--qs:" in f["content"]:
-                    raise bad(f"the file {path} holds a region marker, which only a page may have")
+                    # the one exception: a file the engine itself fills (the sitemap lists the addresses of a dynamic list) may hold the list markers and nothing that runs
+                    if path not in ENGINE_XML_FILES or _foreign_marker(f["content"]) or _RUNS_IN_BROWSER.search(f["content"]):
+                        raise bad(f"the file {path} holds a region marker, which only a page may have")
                 if path.endswith(".xml") and path not in ENGINE_XML_FILES:
                     raise bad(f"the file {path} is an XML document, which a site does not have (only {', '.join(sorted(ENGINE_XML_FILES))})")
             if expected == "text/html":
