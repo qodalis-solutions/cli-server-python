@@ -29,9 +29,9 @@ _ANY_WS_CLASS = "\t\n\x0b\x0c\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\
 
 _ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 _PAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
-#: An absolute https address: a host with a dot, an optional port, no credentials, no white space, quote or angle bracket.
+#: An absolute https address: a host with a dot, an optional port (1 to 65535 in plain digits), no credentials, no white space, quote or angle bracket.
 HTTPS_SRC = re.compile(
-    r"https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(:[0-9]{1,5})?"
+    r"https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?"
     "([/?#][^" + _ANY_WS_CLASS + "\"'<>\\\\`\x00-\x1f\x7f]*)?",
     re.ASCII,
 )

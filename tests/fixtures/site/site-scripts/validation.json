@@ -609,6 +609,426 @@
     ]
   },
   {
+    "name": "src with port 1",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:1/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "src with port 443",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:443/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "src with port 65535",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:65535/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "src with the port \"0\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:0/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"65536\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:65536/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"99999\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:99999/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"100000\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:100000/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"+80\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:+80/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"-80\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:-80/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"08080\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:08080/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"80a\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:80a/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with the port \"0x50\"",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com:0x50/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with a space in the port",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://a.example.com: 80/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "src with an IPv6 literal and a port",
+    "scripts": [
+      {
+        "id": "e1",
+        "name": "Widget",
+        "kind": "external",
+        "src": "https://[::1]:8443/x.js",
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].src",
+        "code": "invalid_src"
+      }
+    ]
+  },
+  {
+    "name": "preset address with port 65535",
+    "scripts": [
+      {
+        "id": "p1",
+        "name": "umami",
+        "kind": "preset",
+        "preset": "umami",
+        "values": {
+          "websiteId": "9f3b1c2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          "scriptUrl": "https://u.example.org:65535/script.js"
+        },
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "preset address with the port \"0\"",
+    "scripts": [
+      {
+        "id": "p1",
+        "name": "umami",
+        "kind": "preset",
+        "preset": "umami",
+        "values": {
+          "websiteId": "9f3b1c2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          "scriptUrl": "https://u.example.org:0/script.js"
+        },
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].values.scriptUrl",
+        "code": "invalid_preset_value"
+      }
+    ]
+  },
+  {
+    "name": "preset address with the port \"65536\"",
+    "scripts": [
+      {
+        "id": "p1",
+        "name": "umami",
+        "kind": "preset",
+        "preset": "umami",
+        "values": {
+          "websiteId": "9f3b1c2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          "scriptUrl": "https://u.example.org:65536/script.js"
+        },
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].values.scriptUrl",
+        "code": "invalid_preset_value"
+      }
+    ]
+  },
+  {
+    "name": "preset address with the port \"99999\"",
+    "scripts": [
+      {
+        "id": "p1",
+        "name": "umami",
+        "kind": "preset",
+        "preset": "umami",
+        "values": {
+          "websiteId": "9f3b1c2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          "scriptUrl": "https://u.example.org:99999/script.js"
+        },
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].values.scriptUrl",
+        "code": "invalid_preset_value"
+      }
+    ]
+  },
+  {
+    "name": "preset address with the port \"\"",
+    "scripts": [
+      {
+        "id": "p1",
+        "name": "umami",
+        "kind": "preset",
+        "preset": "umami",
+        "values": {
+          "websiteId": "9f3b1c2e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+          "scriptUrl": "https://u.example.org:/script.js"
+        },
+        "enabled": true,
+        "placement": "head",
+        "pages": "all",
+        "consent": "none"
+      }
+    ],
+    "errors": [
+      {
+        "path": "scripts[0].values.scriptUrl",
+        "code": "invalid_preset_value"
+      }
+    ]
+  },
+  {
     "name": "src with a port, a query and a fragment",
     "scripts": [
       {
