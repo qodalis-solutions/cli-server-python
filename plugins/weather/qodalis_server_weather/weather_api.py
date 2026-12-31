@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -50,21 +50,9 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def create_weather_router(
-    default_location: Callable[[], str],
-    fetch: WeatherFetch,
-    cache: WeatherCache,
-) -> APIRouter:
-    """The routes; ``default_location`` is read on every request without a ``location``."""
-    router = APIRouter()
-
-    def place_of(request: Request) -> str | JSONResponse:
-        given = request.query_params.getlist("location")
-        location = given[0].strip(_JS_TRIM) if len(given) == 1 else ""  # a repeated location counts as none
-        if len(location.encode("utf-16-le", "surrogatepass")) // 2 > MAX_LOCATION_LENGTH:  # UTF-16 code units, like JS
-            return _error(400, LOCATION_TOO_LONG)
-        return location or default_location()
-
+def make_answer_lookup(fetch: WeatherFetch, cache: WeatherCache) -> Callable[[str], Awaitable[WeatherAnswer]]:
+    """``answer_of(place)``: the answer for a place from the cache (the server's, or this one), looked up once at a time per place; raises ``PlaceNotFoundError`` for
+    a place Open-Meteo does not know and the fetch's own error for any other failure (nothing unusable is cached).  The routes of the API and the public route share it."""
     #: Fetches running per place (the cache's key): requests for a place being fetched wait for that fetch.
     pending: dict[str, asyncio.Task[WeatherAnswer]] = {}
 
@@ -74,22 +62,45 @@ def create_weather_router(
         cache.set(place, answer)
         return answer
 
+    async def answer_of(place: str) -> WeatherAnswer:
+        if cache.shared is not None:
+            return await cache.fetch_shared(place, lambda: asyncio.to_thread(fetch_weather_answer, place, fetch))
+        answer = cache.get(place)
+        if answer is None:
+            key = WeatherCache.key(place)
+            task = pending.get(key)
+            if task is None:
+                task = asyncio.ensure_future(fetched(place))
+                pending[key] = task
+                task.add_done_callback(lambda _t, k=key: pending.pop(k, None))
+            answer = await asyncio.shield(task)
+        return answer
+
+    return answer_of
+
+
+def create_weather_router(
+    default_location: Callable[[], str],
+    fetch: WeatherFetch,
+    cache: WeatherCache,
+    answer_lookup: Callable[[str], Awaitable[WeatherAnswer]] | None = None,
+) -> APIRouter:
+    """The routes; ``default_location`` is read on every request without a ``location``; ``answer_lookup``: the shared lookup of the plugin (default: a new one)."""
+    router = APIRouter()
+
+    def place_of(request: Request) -> str | JSONResponse:
+        given = request.query_params.getlist("location")
+        location = given[0].strip(_JS_TRIM) if len(given) == 1 else ""  # a repeated location counts as none
+        if len(location.encode("utf-16-le", "surrogatepass")) // 2 > MAX_LOCATION_LENGTH:  # UTF-16 code units, like JS
+            return _error(400, LOCATION_TOO_LONG)
+        return location or default_location()
+
+    answer_of = answer_lookup or make_answer_lookup(fetch, cache)
+
     async def lookup(place: str, mapper: Callable[[WeatherAnswer], Any]) -> Any:
         """The mapped answer for a place, or the error response; a mapping failure is a 502 like a fetch failure."""
         try:
-            if cache.shared is not None:
-                answer = await cache.fetch_shared(place, lambda: asyncio.to_thread(fetch_weather_answer, place, fetch))
-                return mapper(answer)
-            answer = cache.get(place)
-            if answer is None:
-                key = WeatherCache.key(place)
-                task = pending.get(key)
-                if task is None:
-                    task = asyncio.ensure_future(fetched(place))
-                    pending[key] = task
-                    task.add_done_callback(lambda _t, k=key: pending.pop(k, None))
-                answer = await asyncio.shield(task)
-            return mapper(answer)
+            return mapper(await answer_of(place))
         except PlaceNotFoundError as exc:
             return _error(404, str(exc))
         except Exception as exc:  # noqa: BLE001 - fetch failed, non-2xx, or an unusable answer

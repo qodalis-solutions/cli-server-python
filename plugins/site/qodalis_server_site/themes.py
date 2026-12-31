@@ -132,6 +132,8 @@ class SiteThemesOptions:
     reserved_segments: Callable[[], list[str]]
     #: Raises a server event (``site:theme-installed``, ``site:theme-removed``); a failure is the host's to log.
     emit: Callable[[str, Json], Awaitable[None]]
+    #: Whether a block pack of a plugin has this id (a theme and a pack never share one: 409 ``pack_id`` at install).
+    has_pack: Optional[Callable[[str], bool]] = None
 
 
 @dataclass
@@ -180,6 +182,9 @@ class SiteThemes:
         self._config: Optional[tuple] = None
         self._starting: Optional["asyncio.Future[None]"] = None
         self._built: dict[str, tuple[str, Json]] = {}
+        #: The ids of the installed themes, kept in memory so that a plugin registering a block pack can be told synchronously whether a theme has its id
+        #: (loaded when the bundled install ends, then kept up to date by install and remove).
+        self.known_ids: set[str] = set()
 
     @property
     def store(self) -> SiteStore:
@@ -237,6 +242,12 @@ class SiteThemes:
                         warn(f"site: installing the bundled theme {theme_id} failed: {err}")
         except Exception as err:  # noqa: BLE001
             warn(f"site: the bundled themes were not installed: {err}")
+        finally:
+            try:
+                for t in await self.store.all_themes():
+                    self.known_ids.add(t["id"])
+            except Exception:  # noqa: BLE001
+                pass  # the store failed: the ids are added as themes are installed
 
     # -- reading a package
 
@@ -353,6 +364,8 @@ class SiteThemes:
 
     async def install(self, manifest: Json, files: list, packed: bytes, caller: Any, flags: InstallFlags, warnings: Optional[list] = None) -> tuple[Json, bool]:
         """Stores a checked package.  Also used by the export of a site and by the bundled themes.  ``(theme, created)``."""
+        if self.o.has_pack is not None and self.o.has_pack(manifest["id"]):
+            raise SiteError(f'the id "{manifest["id"]}" is taken by a block pack of a plugin: a theme cannot have it', 409, None, "pack_id")
         warnings = warnings or []
         source = flags.source or "upload"
         stored: list[Json] = []
@@ -380,6 +393,7 @@ class SiteThemes:
                     await self.store.save_theme(record, stored, replace=bool(installed))
                 except StoreConflictError:
                     raise SiteError("the theme was installed at the same moment; try again", 409, None, "conflict") from None
+                self.known_ids.add(record["id"])
         previous = installed
         # The same package again changes nothing
         if same:
@@ -523,6 +537,7 @@ class SiteThemes:
             if not await self.store.delete_theme(theme_id, unless_used=True):
                 sites[:] = await self.store.sites_using_theme(theme_id)
                 raise in_use()
+            self.known_ids.discard(theme_id)
             await self.o.audit("site.theme.remove", caller, f"theme:{theme_id}", f'Theme "{theme["name"]}" {theme["version"]} removed',
                                {"themeId": theme_id, "version": theme["version"], "source": theme["source"]})
             # A bundled theme that an upload replaced goes back to the bundled copy (in the same lock: an upload cannot slip in between)

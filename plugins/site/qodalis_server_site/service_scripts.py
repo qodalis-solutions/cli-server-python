@@ -5,6 +5,7 @@ catalogue of presets, what a version records of its scripts and the check on act
 from __future__ import annotations
 
 import copy
+import json
 import re
 from typing import Any, Optional
 
@@ -28,7 +29,8 @@ class SiteScriptsMixin:
         self.require(caller, SitePermissions.READ)  # type: ignore[attr-defined]
         site = await self.require_site(site_id)  # type: ignore[attr-defined]
         return {"scripts": copy.deepcopy(site.get("scripts") or []), "consent": copy.deepcopy(site.get("consent") or {}),
-                "themeScripts": await self.theme_script_state(site)}  # type: ignore[attr-defined]
+                "themeScripts": await self.theme_script_state(site),  # type: ignore[attr-defined]
+                "packWarnings": await self.pack_origin_warnings(site)}
 
     def script_presets(self) -> Json:
         """``GET /script-presets``: the catalogue of script presets (analytics and the like) the engine knows, for the Console and the commands."""
@@ -64,9 +66,23 @@ class SiteScriptsMixin:
             raise SiteError(f"consent has an unknown key: {extra}", 400, "consent")
         return out
 
+    @staticmethod
+    def _used_pack_blocks(bundle: Json) -> dict[str, list[str]]:
+        """The block types of each pack that the pages and parts of a bundle use: ``{pack id: [type, ...]}`` (the way Node looks: the compact JSON of pages and parts
+        names the type as ``"type":"<pack>:<name>"``)."""
+        packs = bundle.get("packs") or []
+        if not packs:
+            return {}
+        documents = json.dumps([bundle.get("pages"), bundle.get("parts") or []], separators=(",", ":"), ensure_ascii=False)
+        return {p["id"]: [b["type"] for b in p.get("blocks") or [] if '"type":' + json.dumps(b["type"], ensure_ascii=False) in documents]
+                for p in packs if f'"type":"{p["id"]}:' in documents}
+
     async def _version_meta(self, bundle: Json) -> Json:
-        """What the build is made of, recorded on the version: the theme's source (and whether it was trusted) and the hashes of its script files, and the identity of
-        each of the owner's scripts that is on (with a label to tell a person which one it is)."""
+        """What the build is made of, recorded on the version: the theme's source (and whether it was trusted) and the hashes of its script files, the identity of
+        each of the owner's scripts that is on (with a label to tell a person which one it is), and the block packs its pages use (``packs``: ``{id, hash}``, and
+        ``packBlocks``: the block types of each, for the warnings about a sandboxed page)."""
+        from .block_packs import pack_hash
+
         from .service_publish import script_hash
 
         theme = bundle.get("theme")
@@ -76,9 +92,42 @@ class SiteScriptsMixin:
         scripts = (bundle.get("site") or {}).get("scripts") or []
         ids = enabled_script_ids(scripts)
         labels = {script_identity(x): {"id": x["id"], "name": x["name"], "kind": x["kind"]} for x in scripts if x.get("enabled") is True}
+        used = self._used_pack_blocks(bundle)
+        packs = [{"id": p["id"], "hash": pack_hash(p)} for p in bundle.get("packs") or [] if p["id"] in used]
         return {**({"themeSource": source, "themeTrusted": is_trusted_theme(record)} if source else {}),
                 **({"themeScripts": theme_scripts} if theme_scripts else {}),
-                **({"scriptIds": ids, "scriptLabels": labels} if ids else {})}
+                **({"scriptIds": ids, "scriptLabels": labels} if ids else {}),
+                **({"packs": packs, "packBlocks": {k: v for k, v in used.items() if v}} if packs else {})}
+
+    async def _origin_warnings(self, theme_id: Optional[str], scripts: Optional[list], used: dict[str, list[str]]) -> list[Json]:
+        """The blocks of packs that name ``publicRoutes`` on a page whose theme script runs sandboxed (an uploaded theme's script, none of the owner's): the page has no
+        origin, so the block cannot reach its data.  ``used``: ``{pack id: [block type]}`` of the pages."""
+        record = await self.store.get_theme(theme_id) if theme_id else None  # type: ignore[attr-defined]
+        if not record or not record.get("hasScripts") or not self.themes.scripts_active(record) or is_trusted_theme(record):  # type: ignore[attr-defined]
+            return []
+        if any(isinstance(x, dict) and x.get("enabled") is True for x in scripts or []):
+            return []
+        out: list[Json] = []
+        for pack in self.blocks.bundle_packs():  # type: ignore[attr-defined]
+            if not pack.get("publicRoutes"):
+                continue
+            for block in pack["blocks"]:
+                if block["type"] in used.get(pack["id"], []):
+                    out.append({"code": "pack_needs_origin", "params": {"block": block["type"], "pack": pack["id"], "theme": record["id"]}})
+        return out
+
+    async def _pack_origin_texts(self, bundle: Json) -> list[str]:
+        """The same as publish warnings (text), for a bundle about to be published."""
+        found = await self._origin_warnings((bundle.get("theme") or {}).get("id"), (bundle.get("site") or {}).get("scripts"), self._used_pack_blocks(bundle))
+        return [f'pack_needs_origin: The block {w["params"]["block"]} ({w["params"]["pack"]}) cannot load its data on this page while the script of the theme "{w["params"]["theme"]}" '
+                "is sandboxed; trust the theme or switch its script off" for w in found]
+
+    async def pack_origin_warnings(self, site: Json) -> list[Json]:
+        """``packWarnings`` of a site: what its live version has that the sandbox of its theme's script stops (``GET /sites/{id}``, next to ``themeScripts``)."""
+        version = await self.store.get_version(site["activeVersionId"]) if site.get("activeVersionId") else None  # type: ignore[attr-defined]
+        if not version:
+            return []
+        return await self._origin_warnings(version.get("themeId"), site.get("scripts"), version.get("packBlocks") or {})
 
     async def _scripts_only_in(self, version: Json, site: Json) -> list[Json]:
         """The owner's scripts a version has that the site's own scripts do not have now, by identity (kind, address, integrity, crossorigin and attributes, code or

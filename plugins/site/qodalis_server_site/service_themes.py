@@ -18,6 +18,7 @@ _SCRIPT_TAG = re.compile(r"<script\b([^>]*)>", re.A)
 _SRC_ATTRIBUTE = re.compile(r'\b(?:data-)?src="([^"]+)"', re.A)
 _THEME_SCRIPT = re.compile(r"theme\.([0-9a-f]{20})\.js", re.A)
 _SITE_SCRIPT = re.compile(r"site\.[0-9a-f]{20}\.js", re.A)
+_PACK_SCRIPT = re.compile(r"pack\.([a-z][a-z0-9-]*)\.([0-9a-f]{20})\.js", re.A)
 
 
 def _unescape(text: str) -> str:
@@ -118,8 +119,10 @@ class SiteThemesMixin:
         never runs an untrusted theme's script: the owner's scripts need the real origin (cookies, ``localStorage``), which the sandbox of an untrusted theme's page
         takes away.  A page that runs an untrusted theme's script (and none of the owner's) is sandboxed: ``serve.script_page_csp``.  A theme's script is trusted
         (no sandbox) only if the version was built with a trusted theme (bundled, or marked trusted), the theme installed now with that id is still trusted and still
-        has a script with that hash; any other theme script of the version (its recorded hash) is sandboxed, one the version does not know is left out.  Block
-        packs are not ported yet: a pack's script is never allowed."""
+        has a script with that hash; any other theme script of the version (its recorded hash) is sandboxed, one the version does not know is left out.  A block
+        pack's script is code of a server plugin: it runs while the plugin has the pack registered and on (whatever ``themeScripts`` says: that setting is about
+        themes), and only the script the registered pack has now (a replaced or switched-off pack's older file is not allowed); the page may then connect to the
+        pack's ``publicRoutes`` (rows of the truth table in "Block packs rules" of the Node plugin's CHOICES.md)."""
         from .serve import script_page_csp, trusted_page_csp
         from .service_publish import script_hash
 
@@ -136,6 +139,7 @@ class SiteThemesMixin:
         base = f"{site['pathPrefix']}/assets/"
         own: list[str] = []
         engine: list[str] = []
+        packs: list[str] = []
         themed: dict[str, str] = {}
         for address in linked:
             if address.startswith("https://"):
@@ -147,6 +151,9 @@ class SiteThemesMixin:
                     target = engine if f"/assets/{name}" in engine_addresses else own
                     if address not in target:
                         target.append(address)
+                elif name.startswith("pack."):
+                    if address not in packs:
+                        packs.append(address)
                 else:
                     m = _THEME_SCRIPT.fullmatch(name)
                     if m:
@@ -165,11 +172,23 @@ class SiteThemesMixin:
         sandboxed_themed = [a for a, h in themed.items() if theme_runs and a not in trusted_themed and h in built["scripts"]]
         run_themed = [*trusted_themed, *(sandboxed_themed if not own else [])]
         trusted = not sandboxed_themed or bool(own)
-        scripts = [*engine, *run_themed, *[a for a in own if not a.startswith("https:")]]
+        pack_ids: list[str] = []
+        run_packs: list[str] = []
+        for address in packs:
+            m = _PACK_SCRIPT.fullmatch(address[len(base):])
+            # only a script the registered pack has now
+            if m is None or m.group(2) not in self.blocks.script_hashes(m.group(1)):  # type: ignore[attr-defined]
+                continue
+            run_packs.append(address)
+            if m.group(1) not in pack_ids:
+                pack_ids.append(m.group(1))
+        routes = list(dict.fromkeys(r for i in pack_ids for r in self.blocks.routes_of(i)))  # type: ignore[attr-defined]
+        scripts = [*engine, *run_packs, *run_themed, *[a for a in own if not a.startswith("https:")]]
         if not scripts and not own:
             return None
+        # rows of the truth table of "Block packs rules"
         if not trusted:
-            return {"csp": script_page_csp(origin, site["pathPrefix"], scripts)}
+            return {"csp": script_page_csp(origin, site["pathPrefix"], scripts, routes)}
         outside: list[str] = list(built["hosts"])
         for a in own:
             if a.startswith("https:"):
@@ -177,4 +196,6 @@ class SiteThemesMixin:
                 if host and host not in outside:
                     outside.append(host)
         wide = bool(own) or bool(trusted_themed)
-        return {"csp": trusted_page_csp([origin + a for a in scripts], outside, origin, connect_self=wide)}
+        # `connect-src 'self'` only where a script that needs it runs (the owner's, a trusted theme's); the engine's and the packs' reach the public routes of the site
+        # and the pack's own
+        return {"csp": trusted_page_csp([origin + a for a in scripts], outside, origin, routes, connect_self=wide)}

@@ -14,7 +14,12 @@ from .weather_builder import QdWeatherBuilder
 from .weather_module import DEFAULT_WEATHER_LOCATION
 
 #: The plugin, for ``builder.add_plugin`` (the marketplace's record says it for an installed copy).
-plugin = QdPluginEntryInfo(id="weather", package="qodalis-server-plugin-weather", title="Weather", icon="🌤️")
+#: The site plugin is optional: with it the plugin adds the block ``weather:forecast`` to the builder (``site.blocks``) and serves the public forecast it reads.
+#: The ``capabilities`` the Node plugin declares (``site-blocks``, ``visitor-scripts``, ``public-routes``, ``outbound-http``) are a later step.
+plugin = QdPluginEntryInfo(id="weather", package="qodalis-server-plugin-weather", title="Weather", icon="🌤️", optional={"site": "*"})
+
+#: After the site plugin (its order is 60), so ``site.blocks`` exists when the weather block is offered.
+order = 80
 
 
 def settings() -> list[QdConfigSettingDefinition]:

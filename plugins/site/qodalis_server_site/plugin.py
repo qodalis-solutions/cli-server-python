@@ -47,6 +47,9 @@ def _settings() -> list[QdConfigSettingDefinition]:
                                    type="number", default=20, validation=QdConfigValidation(min=1, max=1000)),
         QdConfigSettingDefinition(key="themeScripts", label="Theme scripts", description="Whether the scripts of installed themes run on the sites: allow, official (bundled and Plugin store themes only) or deny",
                                    type="enum", default="allow", validation=QdConfigValidation(options=["allow", "official", "deny"])),
+        QdConfigSettingDefinition(key="disabledBlockPacks", label="Block packs switched off",
+                                   description="The ids of block packs (blocks that other plugins add to the builder) that are switched off: their blocks are placeholders and their scripts do not run (`site blocks disable <id>`)",
+                                   type="string[]", default=[]),
     ]
 
 
@@ -103,6 +106,15 @@ async def create_plugin(context: Any) -> Any:
     if number("dataCacheSeconds") is not None:
         builder.data_cache_seconds(number("dataCacheSeconds"))
     builder.theme_scripts(lambda: text("themeScripts") if text("themeScripts") in ("allow", "official", "deny") else "allow")
+
+    def disabled_packs() -> list:
+        value = provider.value("settings", "disabledBlockPacks")
+        return [str(x) for x in value] if isinstance(value, list) else []
+
+    async def save_disabled_packs(ids: list) -> None:
+        await provider.update("settings", {"disabledBlockPacks": ids}, None)
+
+    builder.block_pack_settings(disabled_packs, save_disabled_packs)
     builder.use_services(context.services)
     if context.options.get("background") is False:
         builder.background(False)
@@ -116,5 +128,7 @@ async def create_plugin(context: Any) -> Any:
         configure(builder)
     result = builder.build()
     context.services.set("site", result.service)
+    # Other plugins add blocks to the builder through this (``services.get("site.blocks").register(pack, "plugin-id")``); optional for them
+    context.services.set("site.blocks", result.service.blocks)
     await result.start()
     return result

@@ -9,6 +9,7 @@ from qodalis_server_abstractions import CliCommandProcessor, CliOutput, CliProce
 
 from ..service import SiteService
 from .actions import actions_group
+from .blocks import blocks_group
 from .data import data_group
 from .forms import forms_group
 from .helpers import terminal_caller
@@ -27,7 +28,7 @@ __all__ = ["CliSiteCommandProcessor", "terminal_caller"]
 
 
 class CliSiteCommandProcessor(CliCommandProcessor):
-    """``site``: ``info``, ``stats``, ``sites``, ``pages``, ``parts``, ``menus``, ``media``, ``forms``, ``data``, ``scripts``, ``theme``, ``themes``, ``publish``, ``versions``,
+    """``site``: ``info``, ``stats``, ``sites``, ``pages``, ``parts``, ``menus``, ``media``, ``forms``, ``data``, ``scripts``, ``theme``, ``themes``, ``blocks``, ``publish``, ``versions``,
     ``redirects``, ``export``, ``flows`` and ``actions``."""
 
     command = "site"
@@ -40,7 +41,7 @@ class CliSiteCommandProcessor(CliCommandProcessor):
     def __init__(self, service: SiteService) -> None:
         self._processors: list[ICliCommandProcessor] = [
             *info_commands(service), sites_group(service), pages_group(service), parts_group(service), menus_group(service), media_group(service), forms_group(service),
-            data_group(service), texts_group(service), scripts_group(service), theme_group(service), themes_group(service), publish_command(service), versions_group(service), redirects_group(service), export_command(service), flows_group(service), actions_group(service),
+            data_group(service), texts_group(service), scripts_group(service), theme_group(service), themes_group(service), blocks_group(service), publish_command(service), versions_group(service), redirects_group(service), export_command(service), flows_group(service), actions_group(service),
         ]
 
     @property

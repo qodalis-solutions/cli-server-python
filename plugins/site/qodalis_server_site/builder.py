@@ -420,6 +420,9 @@ class QdSiteBuilder:
         self._log: Optional[logging.Logger] = None
         self._theme_scripts: str | Callable[[], str] = "allow"
         self._bundled_themes_dir: str | bool | None = None
+        self._block_packs_disabled: Optional[Callable[[], list]] = None
+        self._block_packs_save: Optional[Callable[[list], Awaitable[None]]] = None
+        self._capabilities_of: Optional[Callable[[str], Optional[list]]] = None
 
     # -- store
 
@@ -503,6 +506,19 @@ class QdSiteBuilder:
         if not callable(mode) and mode not in ("allow", "official", "deny"):
             raise ValueError("theme_scripts: allow, official or deny")
         self._theme_scripts = mode
+        return self
+
+    def block_pack_settings(self, disabled: Callable[[], list], save: Callable[[list], Awaitable[None]]) -> "QdSiteBuilder":
+        """The setting ``disabledBlockPacks``: ``disabled()`` gives the ids of the packs switched off (read on every use) and ``await save(ids)`` stores a change.  Without
+        it the switches are kept in memory."""
+        self._block_packs_disabled = disabled
+        self._block_packs_save = save
+        return self
+
+    def capabilities_of(self, read: Callable[[str], Optional[list]]) -> "QdSiteBuilder":
+        """The seam of the plugin capabilities: ``read(plugin id)`` gives what a loaded plugin declared (a pack with scripts needs ``visitor-scripts``, any pack
+        ``site-blocks``), or ``None`` for a plugin the server did not load (not checked).  Not set (the default): every plugin may register a pack."""
+        self._capabilities_of = read
         return self
 
     def set_bundled_themes_dir(self, directory: str | bool) -> "QdSiteBuilder":
@@ -602,6 +618,7 @@ class QdSiteBuilder:
             tasks=lambda: services.get("tasks") if services is not None and callable(getattr(services, "has", None)) and services.has("tasks") else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
             theme_scripts=self._theme_scripts, bundled_themes_dir=self._bundled_themes_dir,
+            block_packs_disabled=self._block_packs_disabled, block_packs_save=self._block_packs_save, capabilities_of=self._capabilities_of,
         ))
         # The bundled themes are installed once the store is ready; reads of themes wait for it, the server does not
         bundled = self._bundled_themes_dir
@@ -620,7 +637,7 @@ class QdSiteBuilder:
             console_pages=[page] if page else [],
             extra_routers=[(SITE_PUBLIC_PREFIX, create_public_router(service))],
             public_qd_routes=[f"{SITE_PUBLIC_PREFIX}/*"],
-            shared=[("site", service)],
+            shared=[("site", service), ("site.blocks", service.blocks)],
             flow_steps={"plugin": "site", "steps": create_site_flow_steps(service, scope_of=scope_of)},
             _scheduler=self._scheduler,
             _background=self._background,

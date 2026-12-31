@@ -72,7 +72,7 @@ def _ids(value: Any) -> list[str]:
 
 
 class SiteMcpToolProvider:
-    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_themes_list`` and ``site_scripts_list`` (``site:read``) and
+    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_block_packs_list``, ``site_themes_list`` and ``site_scripts_list`` (``site:read``) and
     ``site_form_submissions_list`` (``site:forms``) are read-only; ``site_page_create`` and ``site_page_update``
     (``site:edit``), ``site_theme_apply`` (``site:design``), ``site_script_set`` (``site:scripts``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
     change data and are left out of a read-only server."""
@@ -130,7 +130,12 @@ class SiteMcpToolProvider:
             return _json(done, f"Theme {done['site']['themeId']} is on the site (not published)")
 
         async def blocks_catalog(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
-            return _json(s.catalog())
+            site = args.get("site")
+            return _json(await s.catalog_of_site(site) if isinstance(site, str) and site else s.catalog())
+
+        async def block_packs_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            result = s.list_block_packs(_paging(args))
+            return _json(result, "\n".join(f"{p['id']}: {', '.join(b['type'] for b in p['blocks'])}" for p in result["items"]) or "No block packs")
 
         async def page_create(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
             body = {k: v for k, v in args.items() if k != "siteId"}
@@ -273,8 +278,15 @@ class SiteMcpToolProvider:
             McpTool(
                 "site_blocks_catalog",
                 "The block catalogue: every block type with its category, whether it holds other blocks, and its settings (name, type, required, limits, options). A page document is `{ version: 1, blocks: [{ id, type, settings, children? }] }`",
-                object_schema({}),
+                object_schema({"site": {"type": "string", "description": "A site id: its catalogue also has the block styles of its theme and the blocks of the plugins (block packs); without it the engine's own catalogue"}}),
                 _guarded(blocks_catalog), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_block_packs_list",
+                "The block packs other plugins added to the builder (for example `weather`): each pack with its blocks (`<plugin>:<name>`), whether it has a script and the public routes the script may call. "
+                "Use a pack block in a page like any block",
+                object_schema({**PAGING}),
+                _guarded(block_packs_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_page_create",

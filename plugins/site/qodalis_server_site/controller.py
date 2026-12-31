@@ -690,6 +690,49 @@ def create_site_router(service: SiteService) -> APIRouter:
         await service.remove_theme(theme_id, caller_of(request))
         return no_content()
 
+    # Block packs: blocks that other plugins add (``site.blocks``).  Reads need site:read (the route gate); switching one off or on needs site:admin (the service checks)
+    @router.get("/block-packs")
+    @guarded
+    async def list_block_packs(request: Request) -> Any:
+        return ok(service.list_block_packs(q(request)))
+
+    @router.put("/block-packs/{pack_id}/disabled")
+    @guarded
+    async def put_block_pack_disabled(pack_id: str, request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.ADMIN)  # before the body is read
+        body = await json_body(request)
+        if not isinstance(body, dict) or not isinstance(body.get("disabled"), bool):
+            raise SiteError("disabled must be true or false", 400, "disabled")
+        return ok(await service.set_block_pack_disabled(pack_id, body["disabled"], caller))
+
+    @router.post("/block-packs/{pack_id}/disable")
+    @guarded
+    async def disable_block_pack(pack_id: str, request: Request) -> Any:
+        return ok(await service.set_block_pack_disabled(pack_id, True, caller_of(request)))
+
+    @router.post("/block-packs/{pack_id}/enable")
+    @guarded
+    async def enable_block_pack(pack_id: str, request: Request) -> Any:
+        return ok(await service.set_block_pack_disabled(pack_id, False, caller_of(request)))
+
+    @router.get("/block-packs/{pack_id}/files/{path:path}")
+    @guarded
+    async def block_pack_file(pack_id: str, path: str, request: Request) -> Any:
+        found = service.block_pack_file(pack_id, path)
+        etag = '"' + found["hash"][:32] + '"'
+        # sandboxed and never sniffed, like every file of a package
+        headers = {"Content-Type": found["contentType"], "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                   "Cache-Control": "private, no-cache", "ETag": etag}
+        if _same_tag(request.headers.get("if-none-match", ""), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=found["bytes"], status_code=200, headers=headers)
+
+    @router.get("/block-packs/{pack_id}")
+    @guarded
+    async def show_block_pack(pack_id: str) -> Any:
+        return ok(service.get_block_pack(pack_id))
+
     @router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     async def unknown(rest: str) -> Any:  # noqa: ARG001
         return not_found()

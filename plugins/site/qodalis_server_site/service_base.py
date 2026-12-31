@@ -11,6 +11,7 @@ import asyncio
 import contextvars
 import copy
 import re
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from typing import Any, Awaitable, Callable, Optional, Union
 from . import inputs as v
 from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
 
+from .block_packs import SiteBlockPacks
 from .bundle import canonical_json
 from .data import SiteData, SiteDataOptions, explorer_of, sources_of
 from .documents import load_catalog
@@ -52,6 +54,8 @@ SITE_IP_HASH_PREFIX = "qd-site:"
 #: data set's id is the shorter.)
 DATASET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}", re.ASCII)
 COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.ASCII)
+#: The id of a block pack (the engine's).
+_PACK_ID = re.compile(r"[a-z][a-z0-9-]{1,39}", re.ASCII)
 PREFIX_PATTERN = re.compile(r"(/[a-z0-9][a-z0-9-]{0,62}){1,3}", re.ASCII)
 HOST_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", re.ASCII)
 BUILD_PATH = re.compile(r"/[A-Za-z0-9._~/-]*", re.ASCII)
@@ -181,6 +185,12 @@ class SiteServiceOptions:
     theme_scripts: Union[str, Callable[[], str]] = "allow"
     #: Where the packed bundled themes are (``<id>-<version>.zip``, made by ``scripts/pack_themes.py``); ``None``: the folder inside the package; ``False``: none.
     bundled_themes_dir: Union[str, bool, None] = None
+    #: Setting ``disabledBlockPacks``: ``() -> [pack id]`` read on every use and ``async (ids) -> None`` to save a change; without them the switches are kept in memory.
+    block_packs_disabled: Optional[Callable[[], list]] = None
+    block_packs_save: Optional[Callable[[list], Awaitable[None]]] = None
+    #: The seam of the plugin capabilities: ``(plugin id) -> list of what it declared`` or ``None`` for a plugin the server did not load.  Absent: every plugin may
+    #: register a pack (the capabilities are checked by a later step).
+    capabilities_of: Optional[Callable[[str], Optional[list]]] = None
 
 
 def actor_name(caller: SiteCaller) -> Optional[str]:
@@ -199,7 +209,12 @@ class SiteServiceBase:
             now=lambda: self._now().timestamp() * 1000, warn=self._warn))
         self.themes = SiteThemes(SiteThemesOptions(
             store=options.store, require=self.require, audit=self.audit, locked=self.locked, now=self.iso, scripts=self.theme_scripts_mode,
-            prefix="/api/v1/qd/site", reserved_segments=self._server_segments, emit=self._emit_theme_event))
+            prefix="/api/v1/qd/site", reserved_segments=self._server_segments, emit=self._emit_theme_event, has_pack=lambda i: self.blocks.registered(i)))
+        #: Blocks that other plugins add (``site.blocks``): ``register(pack, plugin)`` and ``unregister(id)``.
+        self.blocks = SiteBlockPacks(
+            now=self.iso, warn=self._warn, has_theme=lambda i: i in self.themes.known_ids, capabilities_of=options.capabilities_of,
+            disabled=options.block_packs_disabled, save_disabled=options.block_packs_save)
+        self.blocks.origin_allowed = self._origin_allowed
         self._routing: Optional[tuple[float, list[Record]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
         self._background_events: set = set()
@@ -213,6 +228,14 @@ class SiteServiceBase:
         self.actions = SiteActions(self)
 
     # -- plumbing
+
+    async def _origin_allowed(self, origin: str) -> bool:
+        """Whether a page of this origin is served by a site on its own host name: a plugin's public route sends CORS headers to exactly those (``site.blocks.origin_allowed``)."""
+        try:
+            host = (urlsplit(origin).hostname or "").lower()
+            return bool(host) and any(host in (e.get("hosts") or []) for e in await self.routing_table())
+        except Exception:  # noqa: BLE001
+            return False
 
     def theme_scripts_mode(self) -> str:
         """The server's ``themeScripts`` policy now: ``allow``, ``official`` or ``deny`` (anything else is ``allow``, the default)."""
@@ -441,9 +464,42 @@ class SiteServiceBase:
         return await self._catalog_of(site_id)
 
     async def _catalog_of(self, site_id: str) -> Json:
+        """The catalogue of a site: the engine's blocks with its theme's block styles, then the theme's own blocks and the blocks of the packs of other plugins (each
+        with ``pack: {id, name}``, so the palette groups them by plugin)."""
         site = await self.store.get_site(site_id)
         found = await self.themes.bundle_theme(site["themeId"]) if site and site.get("themeId") else None
-        return catalog_for(found["theme"] if found else None)
+        packs = self.blocks.bundle_packs()
+        if not found and not packs:
+            return load_catalog()
+        made = catalog_for(found["theme"] if found else None, packs)
+        names = {p["id"]: p["name"] for p in packs}
+        out = []
+        for b in made["blocks"]:
+            pack_id = b["type"].split(":", 1)[0]
+            out.append({**b, "pack": {"id": pack_id, "name": names[pack_id]}} if ":" in b["type"] and pack_id in names else b)
+        return {**made, "blocks": out}
+
+    def list_block_packs(self, query: Any) -> Json:
+        """``GET /block-packs``: the packs the plugins registered (``site.blocks``), by id, paged."""
+        p = v.page_params(query)
+        return self.blocks.list(p["page"], p["size"])
+
+    def get_block_pack(self, pack_id: str) -> Json:
+        return self.blocks.get(pack_id)
+
+    def block_pack_file(self, pack_id: str, path: str) -> Json:
+        return self.blocks.file(pack_id, path)
+
+    async def set_block_pack_disabled(self, pack_id: str, disabled: Any, caller: SiteCaller) -> Json:
+        """``POST /block-packs/{id}/disable|enable`` and ``PUT /block-packs/{id}/disabled``: switches a pack off or on (``site:admin``); the setting ``disabledBlockPacks``.  A
+        switched-off pack's blocks are placeholders and its scripts do not run."""
+        self.require(caller, SitePermissions.ADMIN)
+        if not _PACK_ID.fullmatch(pack_id) or not self.blocks.registered(pack_id):
+            raise SiteError("block pack not found", 404, None, "not_found")
+        await self.blocks.set_disabled(pack_id, bool(disabled))
+        await self.audit("site.blockpack.disable" if disabled else "site.blockpack.enable", caller, f"blockpack:{pack_id}",
+                         f'Block pack "{pack_id}" {"switched off" if disabled else "switched on"}', {"packId": pack_id})
+        return self.blocks.get(pack_id)
 
     async def stats(self) -> Json:
         sites, pages, new_submissions = await asyncio.gather(
@@ -478,7 +534,8 @@ class SiteServiceBase:
         site = await self.require_site(site_id)
         # ``mediaFolderResolved`` (read-only, only here): the folder uploads go to right now; ``None`` without the Files service or a writable root
         return {**await self._site_json(site), "mediaFolderResolved": await self._media_folder_resolved(site),
-                "themeScripts": await self.theme_script_state(site)}  # type: ignore[attr-defined]
+                "themeScripts": await self.theme_script_state(site),  # type: ignore[attr-defined]
+                "packWarnings": await self.pack_origin_warnings(site)}  # type: ignore[attr-defined]
 
     async def _media_folder_resolved(self, site: Record) -> Optional[str]:
         if site.get("mediaFolder"):

@@ -13,7 +13,9 @@ from fastapi import APIRouter
 from qodalis_server_abstractions import register_plugin_health
 from qodalis_server_abstractions.console_modules import CONSOLE_MODULES_PREFIX, module_page_of
 
-from .weather_api import WEATHER_API_PREFIX, create_weather_router
+from .weather_api import WEATHER_API_PREFIX, create_weather_router, make_answer_lookup
+from .weather_block_pack import WEATHER_PACK_ID, weather_block_pack
+from .weather_public import WEATHER_PUBLIC_PREFIX, WeatherPublicAsset, create_weather_public_router
 from .weather_data import WeatherCache, WeatherFetch, fetch_json
 from . import weather_module
 from .weather_module import DEFAULT_WEATHER_LOCATION, WeatherLocation, WeatherModule, _resolve
@@ -44,8 +46,12 @@ class QdWeatherPlugin:
     cache: WeatherCache
     #: The Console's Weather page, when the package carries its build (mounted with the plugin).
     console_pages: list[Any] = field(default_factory=list)
+    #: The anonymous forecast (``GET /api/qd/weather/public/forecast?city=&units=``), served outside the authenticated API for the block ``weather:forecast``.
+    asset_routes: list[Any] = field(default_factory=list)
     #: Open-Meteo in the server's health list (``weather``, contract 37): set by :meth:`on_mount`.
     _health: Any = field(default=None, repr=False)
+    #: The site plugin's ``site.blocks`` where this plugin registered its block pack (None without the site plugin, or when the pack was refused).
+    _blocks: Any = field(default=None, repr=False)
 
     def on_mount(self, server: Any) -> None:
         """Hook of ``QdServerResult.mount_plugin``: Open-Meteo is listed in the health list as ``weather``, ``unknown`` until a call was made."""
@@ -54,12 +60,25 @@ class QdWeatherPlugin:
             if self._health is not None:
                 self._health.unregister()
             self._health = register_plugin_health(services, "weather", "Weather", "Open-Meteo")
+            # The site plugin is optional: with it (mounted before this plugin) the builder offers the block ``weather:forecast``
+            if self._blocks is not None:
+                self._blocks.unregister(WEATHER_PACK_ID)
+            blocks = services.get("site.blocks") if services.has("site.blocks") else None
+            result = blocks.register(weather_block_pack(), WEATHER_PACK_ID) if blocks is not None else None
+            self._blocks = blocks if result is not None and result.get("ok") else None
+        # The public route is open on a server that protects its API (it carries no credentials and answers only while the pack is registered)
+        routes = getattr(server, "public_qd_routes", None)
+        if isinstance(routes, list) and f"{WEATHER_PUBLIC_PREFIX}/*" not in routes:
+            routes.append(f"{WEATHER_PUBLIC_PREFIX}/*")
 
     def dispose(self) -> None:
         """The plugin stops: ``weather`` leaves the health list."""
         if self._health is not None:
             self._health.unregister()
             self._health = None
+        if self._blocks is not None:
+            self._blocks.unregister(WEATHER_PACK_ID)
+            self._blocks = None
 
     def set_cache(self, shared: Any) -> None:
         """The server hands over its cache (the namespace ``weather``) when the plugin is mounted: the answers are kept there."""
@@ -122,7 +141,9 @@ class QdWeatherBuilder:
 
             return watched
 
-        router = create_weather_router(lambda: _resolve(default), watch(lambda: self._fetch or fetch_json), cache)
+        watched_fetch = watch(lambda: self._fetch or fetch_json)
+        answer_of = make_answer_lookup(watched_fetch, cache)
+        router = create_weather_router(lambda: _resolve(default), watched_fetch, cache, answer_of)
         page = module_page_of(
             os.path.dirname(os.path.abspath(__file__)), self._console_dir,
             f"{CONSOLE_MODULES_PREFIX}/weather", WEATHER_CONSOLE_PAGE,
@@ -131,5 +152,14 @@ class QdWeatherBuilder:
             prefix=WEATHER_API_PREFIX, router=router, module=WeatherModule(default, watch(lambda: self._fetch or weather_module._fetch_json)), cache=cache,
             console_pages=[page] if page else [],
         )
+        # the route answers only while the pack is registered (the site plugin is there); a page of a site on its own host name may read it, and only that origin
+        plugin.asset_routes = [WeatherPublicAsset(create_weather_public_router(
+            answer_of, enabled=lambda: plugin._blocks is not None, origin_allowed=lambda origin: _origin_allowed(plugin, origin),
+        ))]
         plugin_ref.append(plugin)
         return plugin
+
+
+async def _origin_allowed(plugin: QdWeatherPlugin, origin: str) -> bool:
+    check = getattr(plugin._blocks, "origin_allowed", None) if plugin._blocks is not None else None
+    return bool(await check(origin)) if check is not None else False

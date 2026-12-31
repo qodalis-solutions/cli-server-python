@@ -116,7 +116,7 @@ def test_3_json_shapes(started):
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
         "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
-        "homePageId", "id", "indexable", "language", "logoMediaId", "maintenance", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "scripts", "consent", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
+        "homePageId", "id", "indexable", "language", "logoMediaId", "maintenance", "mediaFolder", "mediaFolderResolved", "name", "packWarnings", "pageCount", "pathPrefix", "revision", "scripts", "consent", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([

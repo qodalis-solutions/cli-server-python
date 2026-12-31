@@ -211,7 +211,7 @@ def _media_from(r: Record) -> Record:
     }
 
 
-_VERSION_META_KEYS = ("themeSource", "themeTrusted", "themeScripts", "scriptIds", "scriptLabels")
+_VERSION_META_KEYS = ("themeSource", "themeTrusted", "themeScripts", "scriptIds", "scriptLabels", "packs", "packBlocks")
 
 
 def _meta_of(v: Record) -> Optional[str]:
@@ -225,6 +225,9 @@ def _meta_of(v: Record) -> Optional[str]:
     if v.get("scriptIds"):
         meta["scriptIds"] = v["scriptIds"]
         meta["scriptLabels"] = v.get("scriptLabels") or {}
+    if v.get("packs"):
+        meta["packs"] = v["packs"]
+        meta["packBlocks"] = v.get("packBlocks") or {}
     return _dump(meta) if meta else None
 
 

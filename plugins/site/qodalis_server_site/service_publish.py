@@ -367,9 +367,9 @@ class SitePublishMixin:
         return {"bundle": bundle, "pageIds": set(chosen), "pages": pages}
 
     def _bundle_packs(self) -> list[Json]:
-        """The block packs of other plugins the bundle carries.  Packs are not ported yet: the seam where they are read (and where ``known_site_scripts`` finds
-        their scripts)."""
-        return []
+        """The block packs of other plugins the bundle carries (the ones that are on, by id; the engine links a pack's stylesheet and script only on the pages that use
+        one of its blocks).  ``known_site_scripts`` finds their scripts in the bundle."""
+        return self.blocks.bundle_packs()  # type: ignore[attr-defined]
 
     # -- bundle and publishing
 
@@ -484,13 +484,16 @@ class SitePublishMixin:
         return site_script_bodies((bundle.get("site") or {}).get("scripts"))
 
     def _pack_script_bodies(self, bundle: Json) -> dict[str, str]:
-        """``/assets/pack.<id>.<hash20>.js`` -> body, for the scripts of the block packs the bundle carries (packs are not ported yet: the seam)."""
+        """``/assets/pack.<id>.<hash20>.js`` -> body, for the scripts of the block packs the bundle carries."""
         out: dict[str, str] = {}
         for pack in bundle.get("packs") or []:
             for path in pack.get("js") or []:
                 found = next((f for f in pack.get("files", []) if f.get("path") == path), None)
-                if found and isinstance(found.get("content"), str):
-                    out[f"/assets/pack.{pack['id']}.{script_hash(found['content'])}.js"] = found["content"]
+                if found:
+                    content = found.get("content")
+                    body = content if isinstance(content, str) else bytes(content).decode("utf-8", "replace") if isinstance(content, (bytes, bytearray)) else None
+                    if body is not None:
+                        out[f"/assets/pack.{pack['id']}.{script_hash(body)}.js"] = body
         return out
 
     def known_site_scripts(self, bundle: Json) -> dict[str, str]:
@@ -672,7 +675,7 @@ class SitePublishMixin:
             version = {"id": new_id(), "siteId": site_id, "number": number, "createdAt": now,
                        "createdBy": actor_name(caller), "engineVersion": engine_version(),
                        "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
-                       "warnings": clean_warnings(warnings), "siteRevision": site["revision"],
+                       "warnings": clean_warnings([*warnings, *await self._pack_origin_texts(bundle)]), "siteRevision": site["revision"],
                        # the theme and version the version was built with (kept when the theme is removed later)
                        **({"themeId": bundle["theme"]["id"], "themeVersion": bundle["theme"]["version"]} if bundle.get("theme") else {}),
                        **({"scriptHosts": script_hosts} if script_hosts else {}),
