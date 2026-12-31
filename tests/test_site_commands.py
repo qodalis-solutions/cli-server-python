@@ -4,6 +4,8 @@ test_site_commands_publish_data.py)."""
 
 from __future__ import annotations
 
+import re
+
 import json
 
 from .site_commands_helpers import Env, env, penv  # noqa: F401
@@ -29,7 +31,7 @@ def test_sites_show_by_id_name_and_address_json_is_what_set_accepts_not_found(en
     shown = env.json("site sites show Demo --json")
     assert shown["id"] == env.site["id"] and shown["name"] == "Demo" and shown["pathPrefix"] == "/demo"
     missing = env.run("site sites show nothing")
-    assert missing.exit_code == 1 and "site not found: nothing" in missing.plain
+    assert missing.exit_code == 1 and re.search(r"site not found: nothing; sites: Demo \([0-9A-Z]{26}\)", missing.plain)
     assert "usage: site sites show <site>" in env.plain("site sites show")
 
 

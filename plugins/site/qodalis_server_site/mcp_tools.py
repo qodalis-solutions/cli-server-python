@@ -38,11 +38,15 @@ def caller_of(context: McpCallContext) -> SiteCaller:
                       explorer=explorer_caller(str(user_id) if user_id else None, name or None, allow))
 
 
-def _guarded(fn: Handler) -> Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
+def _guarded(service: SiteService, fn: Handler) -> Callable[[dict[str, Any], McpCallContext], Awaitable[McpToolResult]]:
     async def call(args: dict[str, Any], context: McpCallContext) -> McpToolResult:
+        caller = caller_of(context)
         try:
-            return await fn(args, caller_of(context))
+            return await fn(args, caller)
         except SiteError as exc:
+            # an unknown site names the sites the caller may read, so a model that guessed an id can pick one
+            if exc.status == 404 and exc.message == "site not found" and isinstance(args.get("siteId"), str):
+                return McpToolResult.error(await service.site_not_found_message(args["siteId"], caller))
             return McpToolResult.error(exc.message)
         except Exception as exc:  # noqa: BLE001 - the tool's error
             return McpToolResult.error(str(exc))
@@ -215,7 +219,7 @@ class SiteMcpToolProvider:
                 "site_sites_list",
                 "Lists the sites: id, name, address, hosts, page count and whether a version is live",
                 object_schema({**PAGING}),
-                _guarded(sites_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, sites_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_pages_list",
@@ -223,13 +227,13 @@ class SiteMcpToolProvider:
                 object_schema({"siteId": {"type": "string", "description": "The site id"},
                                "state": {"type": "string", "description": "draft, published or changed"},
                                "q": {"type": "string", "description": "Text to search"}, **PAGING}, ["siteId"]),
-                _guarded(pages_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, pages_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_page_get",
                 "One page with its block document, SEO fields, state and revision (send the revision back to update it)",
                 object_schema({"id": {"type": "string", "description": "The page id"}}, ["id"]),
-                _guarded(page_get), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, page_get), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_parts_list",
@@ -237,25 +241,25 @@ class SiteMcpToolProvider:
                 object_schema({"siteId": {"type": "string", "description": "The site id"},
                                "kind": {"type": "string", "description": "header, footer, shared, snippet or template"},
                                "q": {"type": "string", "description": "Part of the name"}, **PAGING}, ["siteId"]),
-                _guarded(parts_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, parts_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_part_get",
                 "One part with its block document and revision, and where it is used (the site header or footer, pages, other parts)",
                 object_schema({"id": {"type": "string", "description": "The part id"}}, ["id"]),
-                _guarded(part_get), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, part_get), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_themes_list",
                 "Lists the installed themes (the looks a site can have): id, name, version, source, whether it brings scripts, and how many sites use it. `base` is the built-in look",
                 object_schema({"q": {"type": "string", "description": "Text to search in the id, name, author and description"}, **PAGING}),
-                _guarded(themes_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, themes_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_themes_store_list",
                 "Lists the themes of the Plugin store: package name, title, latest version, publisher (and whether it is verified), whether it brings scripts, the installed version and whether an update is there. Needs the store to be configured (otherwise `store_unavailable`)",
                 object_schema({"q": {"type": "string", "description": "Text to search"}, **PAGING}),
-                _guarded(themes_store_list), [SitePermissions.THEMES], dict(READ_ONLY),
+                _guarded(s, themes_store_list), [SitePermissions.THEMES], dict(READ_ONLY),
             ),
             McpTool(
                 "site_theme_apply",
@@ -268,19 +272,19 @@ class SiteMcpToolProvider:
                     "chrome": {"type": "string", "description": "theme (default) or keep", "enum": ["theme", "keep"]},
                     "restore": {"type": "object", "description": "The `undo` of an earlier answer: puts that look back instead of applying a theme"},
                 }, ["siteId"]),
-                _guarded(theme_apply), [SitePermissions.DESIGN],
+                _guarded(s, theme_apply), [SitePermissions.DESIGN],
             ),
             McpTool(
                 "site_scripts_list",
                 "The owner's own scripts of a site (analytics presets, external scripts, own code), the consent banner texts and whether the theme's script runs. Nothing runs until the site is published",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}}, ["siteId"]),
-                _guarded(scripts_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, scripts_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_script_presets_list",
                 "The script presets the engine knows (analytics, tag managers and the like) with the values each one takes: what GET /script-presets answers. Use a preset's id and values in site_script_set",
                 object_schema({}),
-                _guarded(script_presets_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, script_presets_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_script_set",
@@ -289,7 +293,7 @@ class SiteMcpToolProvider:
                     "siteId": {"type": "string", "description": "The site id"},
                     "script": {"type": "object", "description": "The script: { id, name, enabled, kind, preset?, values?, src?, attributes?, code?, placement: head|bodyEnd, pages: all|{only:[ids]}|{except:[ids]}, consent: none|analytics|marketing|preferences }"},
                 }, ["siteId", "script"]),
-                _guarded(script_set), [SitePermissions.SCRIPTS], dict(DESTRUCTIVE),
+                _guarded(s, script_set), [SitePermissions.SCRIPTS], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "site_maintenance_set",
@@ -300,20 +304,20 @@ class SiteMcpToolProvider:
                     "message": {"type": "string", "description": "The text of the maintenance page (up to 300 characters)"},
                     "retryAfter": {"type": "integer", "description": "Seconds the 503 asks clients to wait, 1 to 86400 (default 300)"},
                 }, ["siteId", "on"]),
-                _guarded(maintenance_set), [SitePermissions.ADMIN],
+                _guarded(s, maintenance_set), [SitePermissions.ADMIN],
             ),
             McpTool(
                 "site_blocks_catalog",
                 "The block catalogue: every block type with its category, whether it holds other blocks, and its settings (name, type, required, limits, options). A page document is `{ version: 1, blocks: [{ id, type, settings, children? }] }`",
                 object_schema({"site": {"type": "string", "description": "A site id: its catalogue also has the block styles of its theme and the blocks of the plugins (block packs); without it the engine's own catalogue"}}),
-                _guarded(blocks_catalog), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, blocks_catalog), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_block_packs_list",
                 "The block packs other plugins added to the builder (for example `weather`): each pack with its blocks (`<plugin>:<name>`), whether it has a script and the public routes the script may call. "
                 "Use a pack block in a page like any block",
                 object_schema({**PAGING}),
-                _guarded(block_packs_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, block_packs_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_page_create",
@@ -327,7 +331,7 @@ class SiteMcpToolProvider:
                     "template": {"type": "string", "description": "blank, landing, about, pricing, contact or faq"},
                     "document": {"type": "object", "description": "A page document (see site_blocks_catalog); overrides the template"},
                 }, ["siteId", "title"]),
-                _guarded(page_create), [SitePermissions.EDIT],
+                _guarded(s, page_create), [SitePermissions.EDIT],
             ),
             McpTool(
                 "site_page_update",
@@ -342,7 +346,7 @@ class SiteMcpToolProvider:
                     "seo": {"type": "object", "description": "{ title, description, ogImageMediaId, canonicalUrl, noindex }"},
                     "inSitemap": {"type": "boolean"},
                 }, ["id", "revision"]),
-                _guarded(page_update), [SitePermissions.EDIT],
+                _guarded(s, page_update), [SitePermissions.EDIT],
             ),
             McpTool(
                 "site_publish",
@@ -353,25 +357,25 @@ class SiteMcpToolProvider:
                     "unpublish": {"type": "array", "items": {"type": "string"}, "description": "Page ids to take off the site"},
                     "note": {"type": "string", "description": "A note kept with the version"},
                 }, ["siteId"]),
-                _guarded(publish), [SitePermissions.PUBLISH], dict(DESTRUCTIVE),
+                _guarded(s, publish), [SitePermissions.PUBLISH], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "site_data_collections",
                 "The collections of data the server offers a site (articles of the content plugin, data sets, forms with public fields, other plugins): id <source>/<collection>, key field, fields with types, and whether the site may use it (allowed). Only allowed collections work in data-list blocks and item pages",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}, **PAGING}, ["siteId"]),
-                _guarded(data_collections), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, data_collections), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_datasets_list",
                 "The data sets: collections made of a query of the data explorer (id, name, source, key field, fields). A site uses one as datasets/<id> once its data collections allow it",
                 object_schema({**PAGING}),
-                _guarded(datasets_list), [SitePermissions.ADMIN], dict(READ_ONLY),
+                _guarded(s, datasets_list), [SitePermissions.ADMIN], dict(READ_ONLY),
             ),
             McpTool(
                 "site_actions_list",
                 "The actions of a site (what its buttons start): the flow each runs, whether it is on, how often it was pressed and the last refusal",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}, **PAGING}, ["siteId"]),
-                _guarded(actions_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, actions_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_automations_list",
@@ -379,13 +383,13 @@ class SiteMcpToolProvider:
                 "What a flow was given (addresses, project keys) is shown only to someone who may read flows. Filter by kind (action, form, event, schedule)",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}, "kind": {"type": "string", "description": "action, form, event or schedule"},
                                "formId": {"type": "string", "description": "Only what a form starts"}, "actionId": {"type": "string", "description": "Only what an action starts"}, **PAGING}, ["siteId"]),
-                _guarded(automations_list), [SitePermissions.READ], dict(READ_ONLY),
+                _guarded(s, automations_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_form_submissions_list",
                 "The submissions of a form, newest first: time, status (new, read, approved, rejected, spam, done), page and the data. Filter by status",
                 object_schema({"formId": {"type": "string", "description": "The form id"},
                                "status": {"type": "string", "description": "new, read, approved, rejected, spam or done"}, **PAGING}, ["formId"]),
-                _guarded(submissions_list), [SitePermissions.FORMS], dict(READ_ONLY),
+                _guarded(s, submissions_list), [SitePermissions.FORMS], dict(READ_ONLY),
             ),
         ]

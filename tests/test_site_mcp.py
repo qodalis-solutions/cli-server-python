@@ -199,3 +199,23 @@ async def test_site_script_presets_list_answers_the_presets_with_their_values(ri
     assert not r.is_error
     items = r.structured["items"]
     assert len(items) >= 5 and all("id" in x and "values" in x for x in items)
+
+
+async def test_an_unknown_site_names_the_sites_the_caller_may_read_a_caller_without_site_read_learns_no_name(rig: Rig) -> None:
+    import re
+    other = await rig.service.create_site({"name": "Alpha", "pathPrefix": "/alpha"}, SYSTEM_CALLER)
+    missing = await rig.call("site_pages_list", {"siteId": "my-site"})
+    assert missing.is_error
+    assert re.fullmatch(r"site not found: my-site; sites: Alpha \([0-9A-Z]{26}\), Demo \([0-9A-Z]{26}\)", missing.text)
+    assert f"Demo ({rig.site['id']})" in missing.text and f"Alpha ({other['id']})" in missing.text
+    assert (await rig.call("site_page_create", {"siteId": "nope", "title": "x"}, ["site:edit"])).text == "site not found: nope; there are no sites"
+    assert re.match(r"site not found: nope; sites: Alpha .*Demo ", (await rig.call("site_pages_list", {"siteId": "nope"}, ["site:read"])).text)
+
+
+async def test_the_list_of_sites_is_capped_at_ten(rig: Rig) -> None:
+    import re
+    for i in range(11):
+        await rig.service.create_site({"name": f"S{i:02d}", "pathPrefix": f"/s{i}"}, SYSTEM_CALLER)
+    text = (await rig.call("site_pages_list", {"siteId": "x"})).text
+    assert text.endswith(", …")
+    assert len(re.findall(r"\([0-9A-Z]{26}\)", text)) == 10
