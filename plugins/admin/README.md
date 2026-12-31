@@ -450,6 +450,8 @@ the list form `[{ "ecosystem": "pypi", "name": ... }]`), else whether the server
 
 `hasConfig`: the plugin has settings (the section `console-plugins.<id>`).
 
+**Download limits.** Every download from the plugin store (the store's JSON, tarballs and the files of a plugin) has two time limits. One socket wait (name lookup, connect, TLS step, send, read) lasts at most **5 seconds** (`_STEP`). On top of that, **one overall deadline** covers the whole download (name resolution, connecting, TLS, the headers and every read of the body): **60 seconds** for a tarball, **15 seconds** for the store's JSON. A server that sends one byte every 4 seconds never exceeds one wait of 5 seconds, and is still cut off at the overall deadline with a `502` (`download failed: timeout`). Redirects are followed by the caller, each hop with its own deadline. A body over the size limit is refused as soon as the limit is passed.
+
 ## Server plugins from the plugin store
 
 Server plugins (`kind: "server"` in the [plugin store](https://plugins.qodalis.com)) have a package per server

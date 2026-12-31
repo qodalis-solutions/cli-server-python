@@ -179,10 +179,12 @@ def _default_resolver(host: str, port: int) -> list[str]:
 #: the longest one socket operation may wait; the deadline of the whole download is checked after every one of them
 _STEP = 5.0
 _TIMEOUT = "download failed: timeout"
+#: the clock of the deadline (tests replace it with a fake one); every deadline of this module is a reading of it
+_now: Callable[[], float] = time.monotonic
 
 
 def _left(deadline: float) -> float:
-    left = deadline - time.monotonic()
+    left = deadline - _now()
     if left <= 0:
         raise ConsoleMarketplaceError(502, _TIMEOUT)
     return left
@@ -425,7 +427,7 @@ class PluginStoreApi:
                 target = parse_download_address(url)
                 if target is None:
                     raise unreachable
-                deadline = time.monotonic() + self._timeout
+                deadline = _now() + self._timeout
                 res = await asyncio.to_thread(
                     _get_blocking, target, {"Accept": "application/json"}, deadline, MAX_STORE_JSON_BYTES, "plugin store unreachable", True, self._resolver,
                 )
@@ -475,7 +477,7 @@ class PluginStoreApi:
                 return await self._download(target.url, {}, timeout)
             if not exempt and env_proxy_configured(target.scheme, target.hostname):
                 raise ConsoleMarketplaceError(502, "download refused: an environment proxy is configured, so the address cannot be checked")
-            deadline = time.monotonic() + timeout
+            deadline = _now() + timeout
             return await asyncio.to_thread(_get_blocking, target, {}, deadline, max_bytes, "tarball too large", exempt, self._resolver)
         except ConsoleMarketplaceError:
             raise
