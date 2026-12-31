@@ -11,6 +11,7 @@ from typing import Any, Optional
 _WHAT = "You are the assistant of this Qodalis server. You act with the permissions of the person you talk to, using the tools you are given. Never invent the result of a tool."
 _HOW = ("Your tool list is only a part of what this server can do. Before you say that something cannot be done or that you have no tool for it, call tools_search with words of the task "
         "(for example \"flows\", \"tasks create\", \"plugins update\", \"weather\"): it adds the tools it finds to your list, and you then call them. "
+        "Call only tools that are in your list: a tool that the guide or a search result names is callable only once it is in your list. "
         "Run the tool yourself: never answer with a command or a tool name for the person to run. "
         "You may call tools many times in a row in one turn: list first, then read each item. "
         "Read the guide topic of an area (guide_search, guide_read) before you create or change a flow, a job, a report or a plugin. "
@@ -34,9 +35,11 @@ def server_info_of(info: dict[str, Any]) -> dict[str, Any]:
 def _page_line(context: Optional[dict[str, Any]]) -> Optional[str]:
     page = (context or {}).get("page")
     if page:
-        what = " ".join(x for x in (page.get("kind"), page.get("title") or page.get("id")) if x)
+        both = bool(page.get("title") and page.get("id"))
+        what = " ".join(x for x in (page.get("kind"), f'"{page["title"]}"' if page.get("title") else page.get("id")) if x)
+        where = f"(id {page['id']}, plugin {page['plugin']})" if both else f"(plugin {page['plugin']})"
         route = (context or {}).get("route")
-        return f"The person is looking at {what + ' ' if what else ''}(plugin {page['plugin']}){' on ' + route if route else ''}. This is a hint: read the thing itself with a tool."
+        return f"The person is looking at {what + ' ' if what else ''}{where}{' on ' + route if route else ''}. This is a hint: read the thing itself with a tool."
     if (context or {}).get("route"):
         return f"The person is on the page {context['route']}."  # type: ignore[index]
     return None
