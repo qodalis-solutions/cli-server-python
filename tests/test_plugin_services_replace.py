@@ -138,3 +138,31 @@ def test_a_loaded_plugin_registers_packs_only_as_itself_the_facade_is_frozen_and
     # the host's view is the registry itself, with the owner as an argument
     host = result.builder.plugin_services.get("site.blocks")
     assert host.register(pack("hostmade", False), "hostmade")["ok"] is True and host.list(1, 50)["total"] == 2
+
+
+def test_the_bound_services_and_the_block_facade_expose_no_registry_through_an_attribute_or_a_self():
+    from qodalis_server.server_plugins.qd_server_plugins import QdBoundServices, QdPluginServices
+    from qodalis_server_site.block_packs import BoundBlockPacks, SiteBlockPacks
+
+    services = QdPluginServices()
+    shared = SiteBlockPacks(now=lambda: 0, warn=lambda *a: None)
+    services.set("site.blocks", shared)
+    bound = QdBoundServices(services, "alpha", None)
+    for member in ("get", "set", "has", "names", "bound"):
+        fn = getattr(bound, member)
+        assert getattr(fn, "__self__", None) is None, member
+    for private in ("_services", "_owner", "_claim"):
+        assert not hasattr(bound, private)
+    facade = bound.get("site.blocks")
+    assert isinstance(facade, BoundBlockPacks)
+    for member in ("register", "unregister", "has", "registered", "pack", "get"):
+        assert getattr(getattr(facade, member), "__self__", None) is None, member
+    # the behaviour is the same
+    assert bound.has("site.blocks") and bound.names("site.") == ["site.blocks"]
+    with pytest.raises(RuntimeError):
+        bound.set("site.blocks", object())
+    with pytest.raises(AttributeError):
+        bound.get = None  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        facade.has = None  # type: ignore[misc]
+    assert facade.has("nothing") is False and facade.registered("nothing") is False

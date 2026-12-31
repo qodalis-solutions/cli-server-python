@@ -815,36 +815,36 @@ class QdPluginServices:
 
 class QdBoundServices:
     """:class:`QdPluginServices` as one plugin sees it: ``get`` hands a service that offers ``bound_to(owner)`` as its view bound to the plugin; ``set`` never replaces a
-    service of the host or of another plugin.  Only ``get``, ``set``, ``has``, ``names`` and ``bound`` exist (no way to the registry's storage)."""
+    service of the host or of another plugin.  Only ``get``, ``set``, ``has``, ``names`` and ``bound`` exist, each a closure over the registry (it is no attribute and no
+    ``__self__``).  This is not a security boundary: plugins are trusted code running in the server's process; the binding stops mistakes, it does not sandbox."""
 
-    __slots__ = ("_services", "_owner", "_claim")
+    __slots__ = ("get", "set", "has", "names", "bound")
 
     def __init__(self, services: "QdPluginServices", owner: str, claim: Optional[Callable[[str, Any], None]] = None) -> None:
-        object.__setattr__(self, "_services", services)
-        object.__setattr__(self, "_owner", owner)
-        object.__setattr__(self, "_claim", claim)
+        def get(name: str) -> Any:
+            value = services.get(name)
+            bind = getattr(value, "bound_to", None) if value is not None else None
+            return bind(owner) if callable(bind) else value
 
-    def get(self, name: str) -> Any:
-        value = self._services.get(name)
-        bind = getattr(value, "bound_to", None) if value is not None else None
-        return bind(self._owner) if callable(bind) else value
+        def set(name: str, value: Any) -> None:  # noqa: A001
+            if claim is not None:
+                claim(name, value)
+                return
+            if services.has(name):
+                raise RuntimeError(f'the service "{name}" is already shared: a plugin cannot replace it')
+            services.set(name, value)
 
-    def set(self, name: str, value: Any) -> None:
-        if self._claim is not None:
-            self._claim(name, value)
-            return
-        if self._services.has(name):
-            raise RuntimeError(f'the service "{name}" is already shared: a plugin cannot replace it')
-        self._services.set(name, value)
+        def has(name: str) -> bool:
+            return services.has(name)
 
-    def has(self, name: str) -> bool:
-        return self._services.has(name)
+        def names(prefix: str = "") -> list[str]:
+            return services.names(prefix)
 
-    def names(self, prefix: str = "") -> list[str]:
-        return self._services.names(prefix)
+        def bound(other: str) -> "QdBoundServices":
+            return services.bound(other)
 
-    def bound(self, owner: str) -> "QdBoundServices":
-        return self._services.bound(owner)
+        for member, fn in (("get", get), ("set", set), ("has", has), ("names", names), ("bound", bound)):
+            object.__setattr__(self, member, fn)
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise AttributeError("the services a plugin gets cannot be changed")

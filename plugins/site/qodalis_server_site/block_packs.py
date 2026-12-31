@@ -284,7 +284,8 @@ class SiteBlockPacks:
 class BoundBlockPacks:
     """``site.blocks`` as a loaded plugin sees it (Node: ``bindBlocks``): a closed, frozen facade.  ``register(pack)`` and ``unregister(id)`` act as the plugin the loader
     bound (an owner argument is ignored); ``has``, ``registered``, ``pack`` and ``get`` read.  There is nothing else on it (no ``originAllowed``, ``set_enabled``,
-    files, listing, no way to the registry behind it) and it cannot be changed."""
+    files, listing) and it cannot be changed.  Every member is a closure, so none of them has the registry as its ``__self__``.  This is not a security boundary: plugins
+    are trusted code running in the server's process; the binding stops mistakes (a plugin registering as another), it does not sandbox."""
 
     __slots__ = ("register", "unregister", "has", "registered", "pack", "get")
 
@@ -295,8 +296,19 @@ class BoundBlockPacks:
         def unregister(pack_id: str, plugin: Optional[str] = None) -> bool:  # noqa: ARG001
             return packs.unregister(pack_id, owner)
 
-        for name, fn in (("register", register), ("unregister", unregister), ("has", packs.has), ("registered", packs.registered),
-                         ("pack", packs.pack), ("get", packs.get)):
+        def has(pack_id: str) -> bool:
+            return packs.has(pack_id)
+
+        def registered(pack_id: str) -> bool:
+            return packs.registered(pack_id)
+
+        def pack(pack_id: str) -> Any:
+            return packs.pack(pack_id)
+
+        def get(pack_id: str) -> Any:
+            return packs.get(pack_id)
+
+        for name, fn in (("register", register), ("unregister", unregister), ("has", has), ("registered", registered), ("pack", pack), ("get", get)):
             object.__setattr__(self, name, fn)
 
     def __setattr__(self, name: str, value: Any) -> None:
