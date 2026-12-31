@@ -26,6 +26,11 @@ def _json(value: Any) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False, default=str)
 
 
+def _overwrite_class(args: dict[str, Any], _: McpCallContext) -> str:
+    """``fs_move`` / ``fs_copy``: replacing what is at the destination loses it, so ``overwrite: true`` is destructive (as ``fs_write``)."""
+    return "destructive" if args.get("overwrite") is True else "change"
+
+
 def _guard(fn: Callable[[dict[str, Any], McpCallContext], Any]) -> Callable[..., Any]:
     """Service exceptions become ``isError`` results with the message."""
 
@@ -289,7 +294,7 @@ class FilesystemMcpToolProvider:
                     "to": {"type": "string", "description": "Destination folder"},
                     "overwrite": {"type": "boolean", "default": False},
                 }, ["from", "to"]),
-                _guard(fs_move), ["files:write"],
+                _guard(fs_move), ["files:write"], classify=_overwrite_class,
             ),
             McpTool(
                 "fs_copy", "Copy files or directories into a folder (a name clash gets (2), (3), ...)",
@@ -298,7 +303,7 @@ class FilesystemMcpToolProvider:
                     "to": {"type": "string", "description": "Destination folder"},
                     "overwrite": {"type": "boolean", "default": False},
                 }, ["from", "to"]),
-                _guard(fs_copy), ["files:write"],
+                _guard(fs_copy), ["files:write"], classify=_overwrite_class,
             ),
             McpTool(
                 "fs_search", "Find files and folders by part of their name below a folder",
