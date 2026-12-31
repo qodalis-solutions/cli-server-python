@@ -69,6 +69,8 @@ _NUMBER_FIELDS = (
 )
 _LOWER = {c: c + 32 for c in range(0x41, 0x5B)}
 _CHUNK = 1024 * 1024
+#: the input handed to zlib at a time
+_FEED = 64 * 1024
 
 
 def _octal(header: bytes, start: int, end: int, what: str, empty: bool) -> int:
@@ -149,20 +151,21 @@ def _path_of(raw: str, directory: bool, limits: Mapping[str, int]) -> str:
     return "/".join(segments[1:])
 
 
-def _member_header_end(data: bytes) -> int:
-    """The offset after the header of the gzip member at the start of ``data`` (magic, method 8, flags, extra, name, comment, header CRC)."""
+def _member_header_end(data: bytes, start: int = 0) -> int:
+    """The offset after the header of the gzip member at ``start`` in ``data`` (magic, method 8, flags, extra, name, comment, header CRC)."""
     bad = _fail("bad_gzip", "the package is not valid gzip")
-    if len(data) < 10 or data[0] != 0x1F or data[1] != 0x8B or data[2] != 8:
+    size = len(data)
+    if start + 10 > size or data[start] != 0x1F or data[start + 1] != 0x8B or data[start + 2] != 8:
         raise bad
-    flags = data[3]
+    flags = data[start + 3]
     if flags & 0xE0:
         raise bad
-    at = 10
+    at = start + 10
     if flags & 4:
-        if at + 2 > len(data):
+        if at + 2 > size:
             raise bad
         at += 2 + data[at] + (data[at + 1] << 8)
-        if at > len(data):
+        if at > size:
             raise bad
     for bit in (8, 16):
         if flags & bit:
@@ -171,34 +174,43 @@ def _member_header_end(data: bytes) -> int:
                 raise bad
             at = stop + 1
     if flags & 2:
-        if at + 2 > len(data) or struct.unpack("<H", data[at:at + 2])[0] != (zlib.crc32(data[:at]) & 0xFFFF):
+        if at + 2 > size or struct.unpack("<H", data[at:at + 2])[0] != (zlib.crc32(data[start:at]) & 0xFFFF):
             raise bad
         at += 2
     return at
 
 
 def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
-    """The gunzipped bytes (every member is one stream), at most ``maxInflatedBytes``: ``too_large`` is raised while inflating."""
+    """The gunzipped bytes (every member is one stream), at most ``maxInflatedBytes``: ``too_large`` is raised while inflating.
+    Works on an offset into one buffer and feeds zlib in bounded chunks, so the time is linear in the number of members."""
     limit = limits["maxInflatedBytes"]
     bad = _fail("bad_gzip", "the package is not valid gzip")
     out: list[bytes] = []
     total = 0
-    rest = bytes(data)
+    data = bytes(data)
+    size_of_data = len(data)
+    at = 0
     members = 0
     while True:
-        if members and not rest:
+        if members and at >= size_of_data:
             break
-        if members and rest[0] == 0:
-            if len(rest) > limits["maxTrailingZeros"] or not _is_zero(rest, 0, len(rest)):
+        if members and data[at] == 0:
+            if size_of_data - at > limits["maxTrailingZeros"] or not _is_zero(data, at, size_of_data):
                 raise _fail("trailing_data", "bytes after the gzip stream are not a few zero bytes")
             break
-        pending = rest[_member_header_end(rest):]
+        pos = _member_header_end(data, at)
         decompressor = zlib.decompressobj(-15)
         crc = 0
         size = 0
+        pending = b""
         try:
             while not decompressor.eof:
-                chunk = decompressor.decompress(pending, min(_CHUNK, limit - total + 1))
+                if not pending:
+                    pending = data[pos:pos + _FEED]
+                    if not pending:
+                        raise bad
+                    pos += len(pending)
+                chunk = decompressor.decompress(pending, int(min(_CHUNK, limit - total + 1)))
                 total += len(chunk)
                 if total > limit:
                     raise _fail("too_large", "the package is too large unpacked")
@@ -206,18 +218,16 @@ def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
                 size += len(chunk)
                 out.append(chunk)
                 pending = decompressor.unconsumed_tail
-                if not chunk and not pending and not decompressor.eof:
-                    raise bad
         except zlib.error:
             raise bad from None
-        trailer = decompressor.unused_data
-        if len(trailer) < 8:
+        end = pos - len(decompressor.unused_data)
+        if end + 8 > size_of_data:
             raise bad
-        want_crc, want_size = struct.unpack("<II", trailer[:8])
+        want_crc, want_size = struct.unpack_from("<II", data, end)
         if want_crc != (crc & 0xFFFFFFFF) or want_size != (size & 0xFFFFFFFF):
             raise bad
         members += 1
-        rest = trailer[8:]
+        at = end + 8
     return b"".join(out)
 
 
