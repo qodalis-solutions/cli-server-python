@@ -9,7 +9,7 @@ from datetime import datetime
 import json
 from typing import Any, Callable, Optional
 
-from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists
+from qodalis_server_databases import QdMigration, CodeSource, code_source, quote_ident, quote_table, table_exists, column_exists
 from qodalis_server_databases.connection import QdSqlConnection, QdSqlSession
 from qodalis_server_databases.dialects import TRANSACTION
 from qodalis_server_databases.runner import QdMigrationDatabaseOptions, QdMigrationRunner, QdMigrationRunOptions
@@ -57,6 +57,18 @@ _FLOW_LIST_COLUMNS = (
 _RUN_LIST_COLUMNS = ("Id", "FlowId", "FlowName", "FlowVersion", "Status", "ErrorJson", "CorrelationId", "Hops", "CancelRequested", "StartedBy", "CreatedAt", "StartedAt", "CompletedAt",
                      "Debug", "WaitKind", "WaitNodeId", "WaitSince", "WakeAt", "WaitRef", "WaitDetail", "WaitDataJson")
 _VERSION_LIST_COLUMNS = ("FlowId", "Version", "Note", "PublishedAt", "PublishedBy")
+
+
+async def index_exists(db: QdSqlSession, table: str, index: str, schema: Optional[str] = None) -> bool:
+    """Whether the index exists (the site migrations have the same helper): a step that stopped half way on an engine whose DDL commits at once (MySQL) is run again."""
+    d = db.dialect
+    if d == "postgres":
+        return bool(await db.query("SELECT 1 FROM pg_indexes WHERE tablename = ? AND indexname = ? AND schemaname = COALESCE(?, current_schema())", [table, index, schema]))
+    if d == "mysql":
+        return bool(await db.query("SELECT 1 FROM information_schema.statistics WHERE table_name = ? AND index_name = ? AND table_schema = DATABASE()", [table, index]))
+    if d == "mssql":
+        return bool(await db.query("SELECT 1 AS x FROM sys.indexes WHERE name = ? AND object_id = OBJECT_ID(?)", [index, f"{schema}.{table}" if schema else table]))
+    return bool(await db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ? AND tbl_name = ?", [index, table]))
 
 
 def table_names(table_prefix: Optional[str] = None, schema: Optional[str] = None, tables: Optional[dict[str, str]] = None) -> dict[str, str]:
@@ -227,11 +239,15 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
     async def add_columns(db: QdSqlSession, columns: list[tuple[str, str, str]]) -> None:
         d = db.dialect
         for table, name, type_ in columns:
+            if await column_exists(db, names[table], name, schema):
+                continue
             await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} ADD {'' if d == 'mssql' else 'COLUMN '}{quote_ident(d, name)} {type_} NULL")
 
     async def drop_columns(db: QdSqlSession, columns: list[tuple[str, str]]) -> None:
         d = db.dialect
         for table, name in columns:
+            if not await column_exists(db, names[table], name, schema):
+                continue
             await db.exec(f"ALTER TABLE {quote_table(d, names[table], schema)} DROP COLUMN {quote_ident(d, name)}")
 
     # Migrations 7, 8, 10 and 9 are the ones the Node server has under these ids, so a database two servers share is migrated once
@@ -283,13 +299,16 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         d = db.dialect
         await add_columns(db, [("Flows", "ScopePlugin", _TYPES[d]["short"]), ("Flows", "ScopeId", _TYPES[d]["short"])])
         index = quote_ident(d, f"IX_{names['Flows']}_Scope")
+        if await index_exists(db, names["Flows"], f"IX_{names['Flows']}_Scope", schema):
+            return
         await db.exec(f"CREATE INDEX {index} ON {quote_table(d, names['Flows'], schema)} ({quote_ident(d, 'ScopePlugin')}, {quote_ident(d, 'ScopeId')})")
 
     async def down_scope(db: QdSqlSession) -> None:
         d = db.dialect
         on = f" ON {quote_table(d, names['Flows'], schema)}" if d in ("mysql", "mssql") else ""
         scope_index = quote_ident(d, f"IX_{names['Flows']}_Scope")
-        await db.exec(f"DROP INDEX {scope_index}{on}")
+        if await index_exists(db, names["Flows"], f"IX_{names['Flows']}_Scope", schema):
+            await db.exec(f"DROP INDEX {scope_index}{on}")
         await drop_columns(db, [("Flows", "ScopeId"), ("Flows", "ScopePlugin")])
 
     # Migration 13 is the one the Node server has under this id
