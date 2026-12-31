@@ -302,7 +302,7 @@ class PluginsMcpToolProvider:
             ),
             McpTool(
                 name="plugins_installed",
-                description="The server plugins installed from the Plugin store: package, version, status (loaded, pending restart, needs configuration, failed), whether an update is available",
+                description="The server plugins installed from the Plugin store: package, version, status (loaded, pending restart, needs configuration, failed), whether an update is available. The plugins built into this server's code are not listed here: server_info names every loaded plugin.",
                 input_schema=_schema({}, []), call=installed, required_permissions=read, annotations={"readOnlyHint": True},
             ),
             McpTool(

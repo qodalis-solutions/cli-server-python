@@ -96,8 +96,8 @@ def _tz(args: Dict[str, Any]) -> str:
 
 class ReportsMcpToolProvider:
     """Reads: ``reports_list``, ``reports_get``, ``reports_run``, ``reports_export``, ``reports_run_status``, ``reports_providers``, ``reports_sources``,
-    ``reports_schema``, ``reports_origins``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview``, ``reports_compile``,
-    ``reports_schedule_create|update|delete``."""
+    ``reports_schema``, ``reports_origins``. Changes: ``reports_create``, ``reports_update``, ``reports_delete``, ``reports_preview`` (``reports_compile`` only turns a builder
+    model into a query and stays on a read-only server), ``reports_schedule_create|update|delete``."""
 
     name = "reports"
 
@@ -236,7 +236,8 @@ class ReportsMcpToolProvider:
                     object_schema({"provider": {"type": "string"}, "source": {"type": "string"}}, ["provider", "source"]), _guarded(schema), [P.WRITE], dict(READ_ONLY)),
             McpTool("reports_origins", "The report definition sources (configuration, files, directories, packages, URLs, host-made): id, title, kind, mode, number of reports, last load and the last error",
                     object_schema({}), _guarded(origins), [P.ADMIN], dict(READ_ONLY)),
-            McpTool("reports_create", "Creates a report from a full definition (validated like the API: an error names the path to fix)",
+            McpTool("reports_create", "Creates a report from a full definition (validated like the API: an error names the path to fix). "
+                    "Read the guide topic reports and the columns of the data source (data tools) before you write the definition.",
                     object_schema({"definition": definition}, ["definition"]), _guarded(create), [P.WRITE], preview=_previewed(create_preview)),
             McpTool("reports_update", "Replaces a report with a full definition; it must carry the current version (409 stale_version otherwise)",
                     object_schema({"id": rid, "definition": definition}, ["definition"]), _guarded(update), [P.WRITE], preview=_previewed(update_preview)),
@@ -247,7 +248,8 @@ class ReportsMcpToolProvider:
                     _guarded(preview), [P.WRITE], classify=_reads),
             McpTool("reports_compile", "Compiles a visual query model to the provider's query language (shows the SQL)",
                     object_schema({"provider": {"type": "string"}, "source": {"type": "string"}, "model": {"type": "object", "description": "The query model: from, joins, columns, where, orderBy, limit"}}, ["provider", "source", "model"]),
-                    _guarded(compile_), [P.WRITE], classify=_reads),
+                    # Only turns the model into the query text: nothing runs, nothing is written, no address is contacted
+                    _guarded(compile_), [P.WRITE], dict(READ_ONLY), classify=_reads),
             McpTool("reports_schedule_create", "Schedules a report: cron, time zone, parameters, formats and delivery",
                     object_schema({"reportId": rid, **schedule_props}, ["reportId", "name", "cron"]), _guarded(schedule_create), [P.SCHEDULE]),
             McpTool("reports_schedule_update", "Changes a schedule (only the fields given)",

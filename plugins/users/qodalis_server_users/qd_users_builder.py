@@ -279,6 +279,15 @@ class QdUsersPlugin:
         return {"plugin": "users", "steps": create_users_flow_steps(lambda: self.user_store, lambda: self.group_store, lambda: getattr(self, "_notifications", None))}
 
     @property
+    def mcp_providers(self) -> list[Any]:
+        """The ``users_*`` MCP tools (read-only), served when the server's MCP endpoint is on."""
+        try:
+            from .mcp_tools import UsersMcpToolProvider
+        except ImportError:  # without the server package
+            return []
+        return [UsersMcpToolProvider(self.auth_service)]
+
+    @property
     def auth(self) -> AuthService:
         return self.auth_service
 
