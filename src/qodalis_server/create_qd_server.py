@@ -344,6 +344,29 @@ JOB_FILTERS_SERVICE = "jobs.filters"
 #: The plugin service holding the ``capabilities`` callables of the mounted plugins.
 PLUGIN_CAPABILITIES_SERVICE = "server.capabilities"
 
+#: The plugin service ``server.mounts``: the first path segments the server answers itself (for plugins that give the root of the host to
+#: content, as the site plugin does).
+SERVER_MOUNTS_SERVICE = "server.mounts"
+
+
+class ServerMounts:
+    """``segments()``: the lower-cased first path segments of the CLI's route prefixes (the API and socket prefixes, every mounted plugin, the
+    Console's prefix), the public paths and the plugins' extra claims, without the duplicates; a first segment that is a parameter
+    or a wildcard is left out.  Read on every use: plugins mounted later (installed at run time) are included."""
+
+    def __init__(self, result: "QdServerResult") -> None:
+        self._result = result
+
+    def segments(self) -> list[str]:
+        r = self._result
+        out: list[str] = []
+        for path in [*r.qd_route_prefixes, *r.public_paths, *r.public_qd_routes, *getattr(r, "_extra_claims", [])]:
+            parts = [x for x in str(path).split("/") if x]
+            first = parts[0].lower() if parts else ""
+            if first and not any(c in first for c in "{}*:") and first not in out:
+                out.append(first)
+        return out
+
 
 def _plugin_capabilities(builder: Any) -> dict[str, Any]:
     """Fields plugins add to ``/capabilities``: ``jobs: {filters: [...]}`` when the jobs plugin is mounted, and
@@ -1790,6 +1813,7 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     )
     result.download_tickets = download_tickets
     result.add_qd_route_prefix(opts.base_path)
+    builder.plugin_services.set(SERVER_MOUNTS_SERVICE, ServerMounts(result))
     if opts.qd_routes:
         result.route_permissions.append(
             QdRoutePermission(path="/api/v1/qd/server/restart", read="admin:access", write="server:restart"),
