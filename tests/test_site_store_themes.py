@@ -115,6 +115,7 @@ async def test_versions_keep_theme_script_hosts_encoding_and_source(store):
     await store.commit_publish({**commit("S1", version("V3", "S1", 3), keep=1), "source": "s3"})
     assert await store.get_version("V1") is None and await store.get_version_source("V1") is None  # pruned with its source
     await store.delete_version("V2") if await store.get_version("V2") else None
+    await store.set_active_version("S1", None, "2026-12-14T10:00:30.000Z")  # V3 is the live one: the store does not delete it
     await store.delete_version("V3")
     assert await store.get_version_source("V3") is None
 
