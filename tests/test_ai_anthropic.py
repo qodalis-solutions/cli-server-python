@@ -391,8 +391,7 @@ def test_the_entry_declares_requires_ai_order_67_after_the_ai_plugin_and_a_manif
     info = anthropic_entry.plugin
     assert (info.id, info.package, info.requires) == ("ai-anthropic", "qodalis-server-plugin-ai-anthropic", {"ai": "*"})
     assert anthropic_entry.order == 67 and anthropic_entry.order > ai_entry.order
-    manifest = json.loads((ROOT / "plugins" / "ai-anthropic" / "qodalis_server_ai_anthropic" / "qodalis.json").read_text(encoding="utf-8"))
-    assert manifest["order"] == 67
+    assert not (ROOT / "plugins" / "ai-anthropic" / "qodalis_server_ai_anthropic" / "qodalis.json").exists()  # no settings, no manifest: the order lives in plugin.py
     import tomllib
     project = tomllib.loads((ROOT / "plugins" / "ai-anthropic" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     ai_project = tomllib.loads((ROOT / "plugins" / "ai" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
