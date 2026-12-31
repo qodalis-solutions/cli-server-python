@@ -225,7 +225,11 @@ async def create_plugin(context: Any) -> Any:
     else:
         context.services.set(AI_SERVICE, service)
 
-    async def model_choices(_request: Any) -> list[QdConfigChoice]:
+    async def model_choices(request: Any) -> list[QdConfigChoice]:
+        # The model ids of the provider are for ai:admin (a server without authentication has no caller to refuse)
+        asker = getattr(request, "caller", None)
+        if asker is not None and not asker.has_permission("ai:admin"):
+            return []
         connection = configured()
         if connection is None:
             return [QdConfigChoice(value=m["id"], label=m.get("title") or m["id"]) for m in manual_models()]
@@ -241,10 +245,16 @@ async def create_plugin(context: Any) -> Any:
     if missing:
         return context.needs_configuration(missing)
 
-    named = str(getattr(connections.for_setting("database"), "name", "") or "")
+    # The connection the setting names; unset: the default SQL one when the databases plugin is loaded, else memory (as in the tasks plugin)
+    explicit = str(provider.value("settings", "database") or "").strip()
+    named = str(getattr(connections.for_setting("database"), "name", "") or explicit)
     databases = context.services.get("databases") if named and context.services.has("databases") else None
     if named and databases is None:
-        raise RuntimeError("the databases plugin is not loaded: add it (builder.add_plugin) before ai, or empty the database setting")
+        if explicit:
+            raise RuntimeError("the databases plugin is not loaded: add it (builder.add_plugin) before ai, or empty the database setting")
+        logger = getattr(context, "logger", None)
+        if logger is not None:
+            logger.warning("ai: the databases plugin is not loaded: the conversations stay in memory")
     given = context.options.get("store")
     store: AiStore
     if given is not None:

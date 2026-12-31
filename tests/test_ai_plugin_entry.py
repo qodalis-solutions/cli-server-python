@@ -186,3 +186,53 @@ def test_the_console_page_is_titled_assistant_activity_with_the_vector_titles() 
         page = json.load(f)["consolePage"]
     assert AI_CONSOLE_MODULE["title"] == page["title"] == "Assistant activity"
     assert AI_CONSOLE_MODULE["titles"] == page["titles"]
+
+
+async def test_the_model_choices_need_ai_admin(tmp_path: Any) -> None:
+    from qodalis_server_abstractions.config import QdConfigCaller, QdConfigChoiceRequest
+
+    result = _with_database(tmp_path, {}, sql=False)
+    with TestClient(result.app):
+        assert states(result)["ai"]["status"] == "loaded"
+        await result.builder.config.update("ai", "settings", {"changes": {"models": [{"id": "fine", "capabilities": caps(), "listed": "manual"}]}}, API)
+
+        async def ask(permissions: Any) -> list[str]:
+            caller = qd_config_context(None, "api") if permissions is None else qd_config_context(QdConfigCaller(user_name="t", permissions=tuple(permissions)), "api")
+            items, _total = await result.builder.choices.list("ai.models", QdConfigChoiceRequest(params={}, caller=caller))
+            return [i.value for i in items]
+
+        assert await ask(["ai:admin"]) == ["fine"]
+        assert await ask(["ai:use"]) == []
+        assert await ask(["ai:audit", "config:read"]) == []
+        assert await ask(None) == ["fine"]
+
+
+def _with_database(tmp_path: Any, options: dict[str, Any], sql: bool = True) -> Any:
+    def configure(b: Any) -> None:
+        b.add_connection_type({"id": "ai-test", "title": "Test model", "kind": "ai", "fields": []})
+        b.add_connection("main", type="ai-test")
+        if sql:
+            b.add_connection_type({"id": "sql-test", "title": "SQL", "kind": "sql", "fields": []})
+            b.add_connection("db", type="sql-test", default=True)
+        b.add_plugin(ai_entry, {"connection": "main", "model": "m", **options})
+
+    return create_qd_server(QdServerOptions(data_dir=str(tmp_path / "data"), allow_anonymous_admin=True, configure=configure))
+
+
+def test_an_unset_database_with_a_default_sql_connection_but_no_databases_plugin_loads_with_memory(tmp_path: Any) -> None:
+    result = _with_database(tmp_path, {})
+    with TestClient(result.app):
+        assert states(result)["ai"]["status"] == "loaded"
+
+
+def test_a_named_database_without_the_databases_plugin_fails_the_plugin_naming_it(tmp_path: Any) -> None:
+    result = _with_database(tmp_path, {"database": "db"})
+    with TestClient(result.app):
+        state = states(result)["ai"]
+        assert state["status"] == "failed" and "databases plugin is not loaded" in json.dumps(state)
+
+
+def test_no_sql_connection_at_all_and_nothing_named_is_memory(tmp_path: Any) -> None:
+    result = _with_database(tmp_path, {}, sql=False)
+    with TestClient(result.app):
+        assert states(result)["ai"]["status"] == "loaded"
