@@ -213,8 +213,11 @@ class FilesystemMcpToolProvider:
             data = {"items": items, "total": len(items), "truncated": truncated}
             return McpToolResult(text="\n".join(i["path"] for i in items) or "No match", structured=data)
 
-        async def fs_usage(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
+        async def fs_usage(args: dict[str, Any], context: McpCallContext) -> McpToolResult:
             try:
+                from qodalis_server_filesystem import usage_caller
+
+                usage_caller.set(context.auth)
                 data = await service.usages(args.get("paths"))
             except Exception as err:  # noqa: BLE001
                 return failure(err)

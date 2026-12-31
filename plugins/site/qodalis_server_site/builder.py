@@ -417,6 +417,22 @@ def register_purge_job(scheduler: Any, service: SiteService) -> None:
     ))
 
 
+try:  # an older filesystem plugin does not tell who asks: its callers see the names as before
+    from qodalis_server_filesystem import usage_caller as _usage_caller
+except ImportError:  # pragma: no cover
+    _usage_caller = None
+
+
+def _for_caller(found: dict) -> dict:
+    """The usages as the caller of the files request may see them: a site's name and its Console link only with ``site:read`` (``a site`` for anyone else; no caller
+    known, or a server without sign-in, means everything is allowed)."""
+    auth = _usage_caller.get() if _usage_caller is not None else None
+    can = getattr(auth, "can", None) if auth is not None else None
+    if auth is None or (callable(can) and can(SitePermissions.READ)):
+        return found
+    return {path: [{**u, "label": "a site", "link": None} for u in rows] for path, rows in found.items()}
+
+
 class _SiteUsageProvider:
     """What the site plugin tells the filesystem plugin about the files it links: where they are used (``Site <name>: <n> pages``, linking to
     the site's Media tab), and the follow-up of a move or rename (``path`` and ``name`` of the link), an overwrite (the link is refreshed)
@@ -428,10 +444,10 @@ class _SiteUsageProvider:
         self._service = service
 
     async def usages(self, paths: list[str]) -> dict:
-        return await self._service.file_usages(paths)
+        return _for_caller(await self._service.file_usages(paths))
 
     async def usages_under(self, folder: str) -> dict:
-        return await self._service.file_usages_under(folder)
+        return _for_caller(await self._service.file_usages_under(folder))
 
     async def on_moved(self, source: str, dest: str) -> None:
         await self._service.file_moved(source, dest)

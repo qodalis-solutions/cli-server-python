@@ -20,6 +20,7 @@ from .file_usage import (
     FileUsageRegistry,
     get_file_usage_registry,
     register_file_usage_provider,
+    usage_caller,
 )
 from .mime import DEFAULT_MIME, MIME_TABLE, kind_of_mime, mime_of
 from .models import (
@@ -66,6 +67,7 @@ __all__ = [
     "kind_of_mime",
     "mime_of",
     "register_file_usage_provider",
+    "usage_caller",
     "storage_ops",
     "with_path_lock",
     "FileStorageConflictError",

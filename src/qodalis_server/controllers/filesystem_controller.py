@@ -7,11 +7,11 @@ import json
 import logging
 from typing import Any, AsyncIterator, Awaitable, Callable, Union
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.requests import ClientDisconnect, Request
 
-from qodalis_server_filesystem import FileStorageNotFoundError, IFileStorageProvider, entry_dict, mime_of, open_stream
+from qodalis_server_filesystem import FileStorageNotFoundError, IFileStorageProvider, entry_dict, mime_of, open_stream, usage_caller
 
 from ..filesystem.download_tickets import DownloadTickets
 from ..filesystem.file_service import FileService, UploadFile, WritePrecondition, read_list_query
@@ -143,7 +143,14 @@ def create_filesystem_router(
     if not isinstance(options.max_upload_bytes, (int, float)) or options.max_upload_bytes <= 0:
         raise ValueError(f"max_upload_bytes must be a positive number of bytes (got {options.max_upload_bytes})")
     files = service or FileService(provider, options)
-    router = APIRouter()
+
+    async def bind_usage_caller(request: Request) -> None:
+        """The caller of the request, for the usage providers (what a file is used by is shown by what the caller may read)."""
+        from ..security import get_auth_context
+
+        usage_caller.set(get_auth_context(request))
+
+    router = APIRouter(dependencies=[Depends(bind_usage_caller)])
 
     async def record(request: Request, event: str, details: str) -> None:
         """One audit entry per route call that changed something; never carries file content or a ticket."""

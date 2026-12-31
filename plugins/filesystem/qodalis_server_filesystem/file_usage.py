@@ -3,6 +3,7 @@ can warn them (CONTRACT.md section 6)."""
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Protocol, runtime_checkable
 
@@ -32,6 +33,10 @@ class FileUsageProvider(Protocol):
 
 
 FileUsageHook = Callable[..., Any]
+
+#: The auth context (``can(permission)``; ``None``: no sign-in, the caller may do everything) of the request whose usages are being asked.  A usage provider that
+#: shows what a caller may not see (a site's name, to someone without ``site:read``) reads it; the filesystem routes and the MCP tool ``fs_usage`` set it.
+usage_caller: ContextVar[Any] = ContextVar("qd_file_usage_caller", default=None)
 
 
 class FileUsageRegistry:
