@@ -517,6 +517,17 @@ class TestTheThread:
             await provider.execute_async(ctx("SELECT 2", signal=signal))
         assert (await first).success is True
 
+    async def test_a_signal_set_before_the_start_never_runs_the_work_however_fast_it_would_have_finished(self) -> None:
+        # The work would finish at once in its thread; the cancel must still win (it was set first), so the work is not even started
+        from qodalis_server_data_explorer_sql.sql_runner import run_in_thread
+
+        ran: list[int] = []
+        signal = asyncio.Event()
+        signal.set()
+        with pytest.raises(Cancelled):
+            await run_in_thread(lambda handle: ran.append(1), signal)
+        assert ran == []
+
     async def test_answers_concurrent_requests_each_with_its_own_answer(self, file: str) -> None:
         provider = SqlDataExplorerProvider(file)
         answers = await asyncio.gather(*[provider.execute_async(ctx(f"SELECT {n} AS n")) for n in (1, 2, 3, 4, 5)])
