@@ -1,0 +1,172 @@
+[
+  {
+    "name": "a list of lists",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul class=\"o\"><li>a</li><li>b<ul><li>c</li></ul></li></ul></div>",
+    "ok": true
+  },
+  {
+    "name": "a definition list",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><dl><dt>a</dt><dd>b</dd></dl></div>",
+    "ok": true
+  },
+  {
+    "name": "a table with head and body, a block in a cell",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td><div>x</div></td></tr></tbody></table></div>",
+    "ok": true
+  },
+  {
+    "name": "paragraphs, formatting and a link",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><p>a <b>b</b> <a href=\"/x\">c</a></p><div><p>d</p></div></div>",
+    "ok": true
+  },
+  {
+    "name": "a select with a group",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><select><option>a</option><optgroup><option>b</option></optgroup></select></div>",
+    "ok": true
+  },
+  {
+    "name": "a button and a link next to each other",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><button>a</button><a href=\"/x\"><span>x</span></a></div>",
+    "ok": true
+  },
+  {
+    "name": "headings one after the other",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><h2>a</h2><h3>b</h3></div>",
+    "ok": true
+  },
+  {
+    "name": "a block of the engine inside a list item",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li><div class=\"qs-b\"><b>x</b></div></li></ul></div>",
+    "ok": true
+  },
+  {
+    "name": "N2: inline svg with self-closing shapes",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/><g><circle r=\"1\"/></g></svg></div>",
+    "ok": true
+  },
+  {
+    "name": "N2: svg in a link in a list item",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li><a href=\"/x\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M1 1h2\"/></svg>Home</a></li></ul></div>",
+    "ok": true
+  },
+  {
+    "name": "an engine marker",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><!--qs:region-->x<!--/qs:region--></div>",
+    "ok": true
+  },
+  {
+    "name": "end tags of optional elements left out",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li>a</ul></div>",
+    "ok": true
+  },
+  {
+    "name": "N1: an li inside a li through the wrapper div",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li><div class=\"qs-b\"><li>x</li></div></li></ul></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a dd inside a dd through a div",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><dl><dd><div><dd>x</dd></div></dd></dl></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a button in a button",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><button><div><button>x</button></div></button></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a div in a p",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><p>a<div>b</div></p></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a list in a p",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><p>a<ul><li>b</li></ul></p></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a link in a link",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><a href=\"/x\"><div><a href=\"/y\">x</a></div></a></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a div in a select",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><select><div></div></select></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a div in a table",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><table><div>x</div></table></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a row straight in the table (a tbody is implied)",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><table><tr><td>x</td></tr></table></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: text in a table",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><table>text<tbody><tr><td>x</td></tr></tbody></table></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: li closes the open li",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li>a<li>b</ul></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: dd closes the open dt",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><dl><dt>a<dd>b</dl></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: option closes the open option",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><select><option>a<option>b</select></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a heading in a heading",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><h1>a<h2>b</h2></h1></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a form in a form",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><form><form></form></form></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a row outside a table",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><tr><td>x</td></tr></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a cell outside a row",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><td>x</td></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: image is renamed img",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><image src=\"/a.png\"></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: misnested formatting (adoption agency)",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><b><p>x</b></p></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: an element that leaves the svg",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><svg><g><div>x</div></g></svg></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: self-closing outside svg",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><span/></div>",
+    "ok": false
+  },
+  {
+    "name": "N1: a style element",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><style>a{}</style></div>",
+    "ok": false
+  }
+]

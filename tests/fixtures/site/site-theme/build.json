@@ -1,0 +1,350 @@
+{
+  "bundle": {
+    "engine": 1,
+    "site": {
+      "id": "S1",
+      "name": "Acme",
+      "language": "en",
+      "baseUrl": "https://example.com",
+      "basePath": "/site",
+      "title": "Acme Inc.",
+      "description": "We make everything.",
+      "logoMediaId": null,
+      "faviconMediaId": null,
+      "headerMenuId": null,
+      "footerMenuId": null,
+      "footerText": "",
+      "indexable": true,
+      "theme": {
+        "colors": {
+          "background": "#ffffff",
+          "surface": "#f6f7f9",
+          "text": "#14171f",
+          "muted": "#5b6472",
+          "primary": "#2f5bea",
+          "primaryText": "#ffffff",
+          "border": "#e3e6ec"
+        },
+        "darkMode": "auto",
+        "darkColors": {
+          "background": "#0f1218",
+          "surface": "#171b24",
+          "text": "#eceff5",
+          "muted": "#9aa4b5",
+          "primary": "#7b9bff",
+          "primaryText": "#0b1020",
+          "border": "#272d3a"
+        },
+        "fontBody": "system-sans",
+        "fontHeading": "system-sans",
+        "scale": "regular",
+        "radius": 10,
+        "containerWidth": 1120,
+        "buttonStyle": "solid"
+      },
+      "homePageId": "P1"
+    },
+    "pages": [
+      {
+        "id": "P1",
+        "path": "/",
+        "title": "Home",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "a",
+              "type": "shop:grid",
+              "settings": {
+                "title": "Shelf"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      },
+      {
+        "id": "P2",
+        "path": "/about",
+        "title": "About",
+        "layout": "default",
+        "document": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "b",
+              "type": "hero",
+              "settings": {
+                "title": "About"
+              }
+            }
+          ]
+        },
+        "seo": {
+          "title": "",
+          "description": "",
+          "ogImageMediaId": null,
+          "canonicalUrl": "",
+          "noindex": false
+        },
+        "inSitemap": true,
+        "updatedAt": "2026-12-30T10:00:00Z"
+      }
+    ],
+    "menus": [],
+    "forms": [],
+    "media": {},
+    "theme": {
+      "id": "example",
+      "version": "1.0.0",
+      "css": [
+        "/* the look of the example theme */\n.ex-hero-split{background:var(--qs-surface)}\n.ex-hero-quiet{opacity:.95}\n.ex-tone{letter-spacing:.01em}\n.ex-callout-wide{max-width:none}\n.qs-x-example-callout{border:1px solid var(--qs-border);border-radius:var(--qs-radius);padding:1.25rem;background:url(../assets/dots.svg) right top no-repeat}\n.qs-x-example-callout[data-tone=\"warn\"]{border-color:#b3400a}\n.ex-callout-body > img{max-width:100%;height:auto}\n"
+      ],
+      "js": [
+        {
+          "path": "js/theme.js",
+          "content": "(function () {\n    document.documentElement.setAttribute('data-example-theme', '1');\n})();\n"
+        }
+      ],
+      "files": [
+        {
+          "path": "assets/dots.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\" viewBox=\"0 0 64 64\"><circle cx=\"8\" cy=\"8\" r=\"3\" fill=\"#1f6f4a\" opacity=\".25\"/><circle cx=\"32\" cy=\"8\" r=\"3\" fill=\"#1f6f4a\" opacity=\".25\"/><circle cx=\"56\" cy=\"8\" r=\"3\" fill=\"#1f6f4a\" opacity=\".25\"/></svg>\n"
+        },
+        {
+          "path": "assets/logo.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"32\" viewBox=\"0 0 120 32\"><rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#1f6f4a\"/><text x=\"42\" y=\"22\" font-size=\"16\" font-family=\"sans-serif\" fill=\"#16201a\">Example</text></svg>\n"
+        },
+        {
+          "path": "blocks/callout.html",
+          "content": "<div class=\"ex-callout-body\" data-tone=\"{{tone}}\">\n    <h3>{{title}}</h3>\n    {{#if body}}<div class=\"ex-callout-text\">{{md body}}</div>{{/if}}\n    {{#if image}}<img src=\"{{media image}}\" alt=\"{{media image \"alt\"}}\">{{/if}}\n    {{#if points}}\n    <ul>\n        {{#each points}}<li data-index=\"{{@index}}\">{{text}}{{#if more}} <a href=\"{{link more}}\">more</a>{{/if}}</li>{{/each}}\n    </ul>\n    {{/if}}\n    {{#if cta}}<p><a class=\"qs-btn qs-btn-primary\" href=\"{{link cta}}\">Read on</a></p>{{/if}}\n    <img class=\"ex-mark\" src=\"{{asset \"assets/logo.svg\"}}\" alt=\"\" width=\"60\" height=\"16\">\n    {{children}}\n</div>\n"
+        }
+      ],
+      "blocks": [
+        {
+          "type": "example:callout",
+          "name": "Callout",
+          "category": "Example",
+          "template": "blocks/callout.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "body",
+              "label": "Text",
+              "type": "markdown"
+            },
+            {
+              "name": "tone",
+              "label": "Tone",
+              "type": "select",
+              "options": [
+                {
+                  "value": "info",
+                  "label": "Info"
+                },
+                {
+                  "value": "warn",
+                  "label": "Warning"
+                }
+              ],
+              "default": "info"
+            },
+            {
+              "name": "image",
+              "label": "Image",
+              "type": "media"
+            },
+            {
+              "name": "cta",
+              "label": "Button link",
+              "type": "link"
+            },
+            {
+              "name": "points",
+              "label": "Points",
+              "type": "list",
+              "maxItems": 8,
+              "itemLabel": "text",
+              "itemFields": [
+                {
+                  "name": "text",
+                  "label": "Text",
+                  "type": "string"
+                },
+                {
+                  "name": "more",
+                  "label": "More",
+                  "type": "link"
+                }
+              ]
+            }
+          ],
+          "container": true,
+          "icon": "megaphone",
+          "description": "A highlighted note with an optional picture, link and list."
+        }
+      ],
+      "blockStyles": {
+        "example:callout": [
+          {
+            "id": "wide",
+            "name": "Wide",
+            "className": "ex-callout-wide"
+          }
+        ],
+        "hero": [
+          {
+            "id": "split",
+            "name": "Split",
+            "className": "ex-hero-split"
+          },
+          {
+            "id": "quiet",
+            "name": "Quiet",
+            "className": "ex-hero-quiet ex-tone"
+          }
+        ]
+      }
+    },
+    "packs": [
+      {
+        "id": "shop",
+        "name": "Shop",
+        "blocks": [
+          {
+            "type": "shop:grid",
+            "name": "Grid",
+            "category": "Shop",
+            "template": "blocks/grid.html",
+            "fields": [
+              {
+                "name": "title",
+                "label": "Title",
+                "type": "string"
+              }
+            ]
+          }
+        ],
+        "css": [
+          "css/shop.css"
+        ],
+        "js": [
+          "js/shop.js"
+        ],
+        "files": [
+          {
+            "path": "blocks/grid.html",
+            "content": "<h2>{{title}}</h2>"
+          },
+          {
+            "path": "css/shop.css",
+            "content": ".shop-x{color:red}"
+          },
+          {
+            "path": "js/shop.js",
+            "content": "void 0;"
+          }
+        ]
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "/",
+      "contentType": "text/html",
+      "sha256": "70a8a6f787a5d4a73b7e2c7c25ac357110afc223b5ed8b33b516498d144ee167"
+    },
+    {
+      "path": "/about",
+      "contentType": "text/html",
+      "sha256": "c595e23f0aedcd361ab3ecd396cef956635897c6a45c681ccf5153f1ce5c45b8"
+    },
+    {
+      "path": "/404",
+      "contentType": "text/html",
+      "sha256": "4c684791b9683477909fecaca8e1998e923f132113daf9e9b8922d63b7f677a6"
+    },
+    {
+      "path": "/sitemap.xml",
+      "contentType": "application/xml",
+      "sha256": "5dd5509fa8da752d79dfa65167216ce3c694ec2c072352dad65301e2d4b807ef"
+    },
+    {
+      "path": "/robots.txt",
+      "contentType": "text/plain",
+      "sha256": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2"
+    },
+    {
+      "path": "/assets/site.54927728c857.css",
+      "contentType": "text/css",
+      "sha256": "54927728c8577dc3a2bb31ad0e9b3d6e18acd2fb074fa97221106f1c6e8af5eb"
+    },
+    {
+      "path": "/assets/pack.shop.fa11034cc9c4cb016a68.css",
+      "contentType": "text/css",
+      "sha256": "fa11034cc9c4cb016a68686efbc6b1f10ba257c93d144cc3b6783ae43e444132"
+    },
+    {
+      "path": "/assets/pack.shop.4f56045c295617d09484.js",
+      "contentType": "text/javascript",
+      "sha256": "4f56045c295617d094843daf46a0b666472d5613d232b9fe302224248ed4d362"
+    },
+    {
+      "path": "/assets/theme.689693276c13b84039b1.js",
+      "contentType": "text/javascript",
+      "sha256": "689693276c13b84039b10b2195f09dde8a7bceeaafd0152926cf32a430947a40"
+    },
+    {
+      "path": "/assets/theme.b36fe4b72acc57023ff1.svg",
+      "contentType": "image/svg+xml",
+      "sha256": "b36fe4b72acc57023ff13a97e5a6b9640295615a6c65d0ac341f27ce723482c4"
+    }
+  ],
+  "heads": {
+    "/": [
+      "<link rel=\"stylesheet\" href=\"/site/assets/site.54927728c857.css\">",
+      "<link rel=\"stylesheet\" href=\"/site/assets/pack.shop.fa11034cc9c4cb016a68.css\">",
+      "<script src=\"/site/assets/theme.689693276c13b84039b1.js\" defer></script>",
+      "<script src=\"/site/assets/pack.shop.4f56045c295617d09484.js\" defer></script>"
+    ],
+    "/about": [
+      "<link rel=\"stylesheet\" href=\"/site/assets/site.54927728c857.css\">",
+      "<script src=\"/site/assets/theme.689693276c13b84039b1.js\" defer></script>"
+    ],
+    "/404": [
+      "<link rel=\"stylesheet\" href=\"/site/assets/site.54927728c857.css\">",
+      "<script src=\"/site/assets/theme.689693276c13b84039b1.js\" defer></script>"
+    ]
+  },
+  "scripts": {
+    "/": [
+      "/site/assets/theme.689693276c13b84039b1.js",
+      "/site/assets/pack.shop.4f56045c295617d09484.js"
+    ],
+    "/about": [
+      "/site/assets/theme.689693276c13b84039b1.js"
+    ],
+    "/404": [
+      "/site/assets/theme.689693276c13b84039b1.js"
+    ]
+  },
+  "allowed": [
+    "/site/assets/pack.shop.4f56045c295617d09484.js",
+    "/site/assets/theme.689693276c13b84039b1.js"
+  ]
+}

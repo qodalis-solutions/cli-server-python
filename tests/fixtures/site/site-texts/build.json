@@ -1,0 +1,1278 @@
+[
+  {
+    "name": "bound fields in a block, a list row, a part and a page",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1",
+        "texts": {
+          "phone": "0123 <456>",
+          "hours": "Mon-Fri 9-17",
+          "about": "We are **Acme**."
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>0123 &lt;456&gt;</p>\n</div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">0123 &lt;456&gt;</h1><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\">Mon-Fri 9-17</h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>We are <strong>Acme</strong>.</p>\n</div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": []
+  },
+  {
+    "name": "a text the site does not have",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1",
+        "texts": {
+          "about": "x"
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": {
+                    "bind": {
+                      "text": "nope"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">Home</h1><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\"></h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>x</p>\n</div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "nope",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": [
+      "Page /, block hd: site_text_missing: the site has no text \"phone\"",
+      "Page /, block h: site_text_missing: the site has no text \"nope\"",
+      "Page /, block c: site_text_missing: the site has no text \"hours\"",
+      "Page /404, block hd: site_text_missing: the site has no text \"phone\""
+    ]
+  },
+  {
+    "name": "no texts at all",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1"
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": "Plain"
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Plain</h1><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\"></h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"></div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": [
+      "Page /, block hd: site_text_missing: the site has no text \"phone\"",
+      "Page /, block c: site_text_missing: the site has no text \"hours\"",
+      "Page /about, block t: site_text_missing: the site has no text \"about\"",
+      "Page /404, block hd: site_text_missing: the site has no text \"phone\""
+    ]
+  },
+  {
+    "name": "L7: a bound one-line field gets one line and the hero is still the h1",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1",
+        "texts": {
+          "phone": "<b>1</b>\n**x**\n\n[l](javascript:alert(1))",
+          "hours": "Mon-Fri 9-17",
+          "about": "We are **Acme**."
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>&lt;b&gt;1&lt;/b&gt;\n<strong>x</strong></p>\n<p>[l](javascript:alert(1))</p>\n</div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">&lt;b&gt;1&lt;/b&gt; **x** [l](javascript:alert(1))</h1><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\">Mon-Fri 9-17</h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>We are <strong>Acme</strong>.</p>\n</div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": [
+      "Page /, block h: site_text_fitted: the text \"phone\" does not fit the field title: line breaks became spaces (the field is one line)"
+    ]
+  },
+  {
+    "name": "L7: a bound text longer than the field is cut at its limit",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1",
+        "texts": {
+          "phone": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hours": "Mon-Fri 9-17",
+          "about": "We are **Acme**."
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p>\n</div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</h1><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\">Mon-Fri 9-17</h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>We are <strong>Acme</strong>.</p>\n</div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": [
+      "Page /, block h: site_text_fitted: the text \"phone\" does not fit the field title: cut at 200 characters"
+    ]
+  },
+  {
+    "name": "L7: an empty bound title is no h1",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "header": "HD1",
+        "texts": {
+          "phone": "",
+          "hours": "Mon-Fri 9-17",
+          "about": "We are **Acme**."
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "primaryLabel": "Call",
+                  "primaryLink": {
+                    "type": "url",
+                    "url": "/c"
+                  },
+                  "title": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "type": "cards",
+                "settings": {
+                  "items": [
+                    {
+                      "title": {
+                        "bind": {
+                          "text": "hours"
+                        }
+                      },
+                      "text": "x"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "about"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        },
+        {
+          "id": "P3",
+          "path": "/plain",
+          "title": "Plain",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "Nothing bound."
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z",
+          "header": "none"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {},
+      "parts": [
+        {
+          "id": "HD1",
+          "kind": "header",
+          "name": "Header",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "hd",
+                "type": "richText",
+                "settings": {
+                  "body": {
+                    "bind": {
+                      "text": "phone"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "html": {
+      "/": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">Home</h1><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><div class=\"qs-actions\"><a class=\"qs-btn qs-btn-primary\" href=\"/c\">Call</a></div></div></div></section><section class=\"qs-b qs-cards qs-cards-outlined qs-v-grid qs-top\"><ul class=\"qs-grid qs-g1\"><li class=\"qs-card\"><div class=\"qs-card-body\"><h2 class=\"qs-card-title\">Mon-Fri 9-17</h2><div class=\"qs-card-text\"><p>x</p></div></div></li></ul></section></main>\n</body>\n</html>\n",
+      "/about": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/assets/site.7df6a78fc499.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>We are <strong>Acme</strong>.</p>\n</div></div></main>\n</body>\n</html>\n"
+    },
+    "textsUsed": {
+      "P1": [
+        "hours",
+        "phone"
+      ],
+      "P2": [
+        "about"
+      ],
+      "": [
+        "phone"
+      ]
+    },
+    "warnings": []
+  }
+]

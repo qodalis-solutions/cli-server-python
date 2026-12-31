@@ -1,0 +1,198 @@
+[
+  {
+    "name": "an action",
+    "link": {
+      "type": "action",
+      "actionId": "a1"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": []
+  },
+  {
+    "name": "an action with values",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "values": {
+        "product_id": "42"
+      }
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": []
+  },
+  {
+    "name": "a value from the row",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "values": {
+        "product_id": {
+          "from": "row",
+          "field": "id"
+        }
+      }
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": []
+  },
+  {
+    "name": "a value from the row with an extra key",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "values": {
+        "product_id": {
+          "from": "row",
+          "field": "id",
+          "x": 1
+        }
+      }
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.values",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "a value from something else",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "values": {
+        "product_id": {
+          "from": "cookie",
+          "field": "id"
+        }
+      }
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.values",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "an action that is not in the site",
+    "link": {
+      "type": "action",
+      "actionId": "zz"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.actionId",
+        "code": "unknown_action"
+      }
+    ]
+  },
+  {
+    "name": "an action link without id",
+    "link": {
+      "type": "action"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "an action link with an extra key",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "flow": "x"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "a reserved value name",
+    "link": {
+      "type": "action",
+      "actionId": "a1",
+      "values": {
+        "website": "x"
+      }
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.values",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "a placeholder",
+    "link": {
+      "type": "action",
+      "placeholder": "Notify me"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": []
+  },
+  {
+    "name": "an empty placeholder",
+    "link": {
+      "type": "action",
+      "placeholder": ""
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.placeholder",
+        "code": "invalid_link"
+      }
+    ]
+  },
+  {
+    "name": "another type",
+    "link": {
+      "type": "nope"
+    },
+    "actionIds": [
+      "a1"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.primaryLink.type",
+        "code": "invalid_type"
+      }
+    ]
+  }
+]

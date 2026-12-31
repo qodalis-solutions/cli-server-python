@@ -1022,7 +1022,8 @@
           "settings": {
             "menu": "MENU2",
             "layout": "inline",
-            "align": "center"
+            "align": "center",
+            "label": "Sitemap"
           }
         },
         {
@@ -1675,7 +1676,8 @@
           "settings": {
             "menu": "MENU2",
             "layout": "inline",
-            "align": "center"
+            "align": "center",
+            "label": "Sitemap"
           }
         },
         {
@@ -30278,6 +30280,163 @@
       {
         "path": "blocks[0].settings.menu",
         "code": "unknown_menu"
+      }
+    ]
+  },
+  {
+    "name": "menu: an accessible name",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "menu",
+          "settings": {
+            "menu": "MENU1",
+            "label": "Sidebar"
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "formIds": [
+        "F1"
+      ],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "menuIds": [
+        "MENU1",
+        "MENU2"
+      ],
+      "parts": {
+        "SH1": {
+          "kind": "shared"
+        },
+        "HD1": {
+          "kind": "header"
+        },
+        "FT1": {
+          "kind": "footer"
+        }
+      }
+    },
+    "errors": []
+  },
+  {
+    "name": "menu: the accessible name is at most 60 characters",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "menu",
+          "settings": {
+            "menu": "MENU1",
+            "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "formIds": [
+        "F1"
+      ],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "menuIds": [
+        "MENU1",
+        "MENU2"
+      ],
+      "parts": {
+        "SH1": {
+          "kind": "shared"
+        },
+        "HD1": {
+          "kind": "header"
+        },
+        "FT1": {
+          "kind": "footer"
+        }
+      }
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.label",
+        "code": "too_long"
+      }
+    ]
+  },
+  {
+    "name": "menu: the accessible name is text",
+    "document": {
+      "version": 1,
+      "blocks": [
+        {
+          "id": "a",
+          "type": "menu",
+          "settings": {
+            "menu": "MENU1",
+            "label": 5
+          }
+        }
+      ]
+    },
+    "refs": {
+      "mediaIds": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "formIds": [
+        "F1"
+      ],
+      "pageIds": [
+        "P1",
+        "P2"
+      ],
+      "menuIds": [
+        "MENU1",
+        "MENU2"
+      ],
+      "parts": {
+        "SH1": {
+          "kind": "shared"
+        },
+        "HD1": {
+          "kind": "header"
+        },
+        "FT1": {
+          "kind": "footer"
+        }
+      }
+    },
+    "errors": [
+      {
+        "path": "blocks[0].settings.label",
+        "code": "invalid_type"
       }
     ]
   },

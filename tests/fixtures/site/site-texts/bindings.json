@@ -1,0 +1,83 @@
+[
+  {
+    "name": "a bound title",
+    "value": {
+      "bind": {
+        "text": "phone"
+      }
+    },
+    "textNames": [
+      "phone"
+    ],
+    "errors": []
+  },
+  {
+    "name": "a text the site does not have",
+    "value": {
+      "bind": {
+        "text": "fax"
+      }
+    },
+    "textNames": [
+      "phone"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.title",
+        "code": "unknown_text"
+      }
+    ]
+  },
+  {
+    "name": "a binding with an extra key",
+    "value": {
+      "bind": {
+        "text": "phone"
+      },
+      "x": 1
+    },
+    "textNames": [
+      "phone"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.title",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "a binding of another kind",
+    "value": {
+      "bind": {
+        "image": "phone"
+      }
+    },
+    "textNames": [
+      "phone"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.title",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "a bad name",
+    "value": {
+      "bind": {
+        "text": "Phone"
+      }
+    },
+    "textNames": [
+      "phone"
+    ],
+    "errors": [
+      {
+        "path": "blocks[0].settings.title",
+        "code": "invalid_type"
+      }
+    ]
+  }
+]

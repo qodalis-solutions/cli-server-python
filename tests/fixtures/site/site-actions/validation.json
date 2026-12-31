@@ -1,0 +1,1204 @@
+[
+  {
+    "name": "no list",
+    "errors": []
+  },
+  {
+    "name": "a full action",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "input": {
+          "a": 1
+        },
+        "fields": [
+          {
+            "name": "product_id",
+            "type": "text",
+            "maxLength": 40
+          }
+        ],
+        "confirm": "Sure?",
+        "limit": {
+          "perVisitor": 5,
+          "perSite": 500
+        }
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "an unbound action",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": null,
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "not a list",
+    "actions": "x",
+    "errors": [
+      {
+        "path": "actions",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "51 actions",
+    "actions": [
+      {
+        "id": "a0",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a2",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a3",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a4",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a5",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a6",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a7",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a8",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a9",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a10",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a11",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a12",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a13",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a14",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a15",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a16",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a17",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a18",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a19",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a20",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a21",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a22",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a23",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a24",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a25",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a26",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a27",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a28",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a29",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a30",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a31",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a32",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a33",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a34",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a35",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a36",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a37",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a38",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a39",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a40",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a41",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a42",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a43",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a44",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a45",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a46",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a47",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a48",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a49",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a50",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions",
+        "code": "too_many_actions"
+      }
+    ]
+  },
+  {
+    "name": "a duplicate id",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      },
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[1].id",
+        "code": "duplicate_action_id"
+      }
+    ]
+  },
+  {
+    "name": "a bad id",
+    "actions": [
+      {
+        "id": "a b",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].id",
+        "code": "invalid_action_id"
+      }
+    ]
+  },
+  {
+    "name": "an empty name",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].name",
+        "code": "invalid_action_name"
+      }
+    ]
+  },
+  {
+    "name": "enabled is not a boolean",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": 1,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].enabled",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "a bad flow id",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "a b",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].flowId",
+        "code": "invalid_flow_id"
+      }
+    ]
+  },
+  {
+    "name": "input that is not an object",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "input": []
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].input",
+        "code": "invalid_input"
+      }
+    ]
+  },
+  {
+    "name": "input over 4 KB",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "input": {
+          "a": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].input",
+        "code": "input_too_large"
+      }
+    ]
+  },
+  {
+    "name": "L8: a lone surrogate in the name",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "a\ud800b",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].name",
+        "code": "invalid_action_name"
+      }
+    ]
+  },
+  {
+    "name": "a reserved field name",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "website",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].name",
+        "code": "invalid_field_name"
+      }
+    ]
+  },
+  {
+    "name": "a field named like a property of the form (action)",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "action",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].name",
+        "code": "invalid_field_name"
+      }
+    ]
+  },
+  {
+    "name": "a field named submit",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "submit",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].name",
+        "code": "invalid_field_name"
+      }
+    ]
+  },
+  {
+    "name": "a field that starts with an underscore",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "_x",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].name",
+        "code": "invalid_field_name"
+      }
+    ]
+  },
+  {
+    "name": "an upper case field name",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "A",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].name",
+        "code": "invalid_field_name"
+      }
+    ]
+  },
+  {
+    "name": "a field twice",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "a",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "a",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[1].name",
+        "code": "duplicate_field_name"
+      }
+    ]
+  },
+  {
+    "name": "a field type that does not exist",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "a",
+            "type": "date",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].type",
+        "code": "invalid_field_type"
+      }
+    ]
+  },
+  {
+    "name": "a field length over 500",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "a",
+            "type": "text",
+            "maxLength": 501
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields[0].maxLength",
+        "code": "invalid_field_length"
+      }
+    ]
+  },
+  {
+    "name": "11 fields",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "fields": [
+          {
+            "name": "f0",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f1",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f2",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f3",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f4",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f5",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f6",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f7",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f8",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f9",
+            "type": "text",
+            "maxLength": 5
+          },
+          {
+            "name": "f10",
+            "type": "text",
+            "maxLength": 5
+          }
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].fields",
+        "code": "too_many_fields"
+      }
+    ]
+  },
+  {
+    "name": "an empty confirm",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "confirm": ""
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].confirm",
+        "code": "invalid_confirm"
+      }
+    ]
+  },
+  {
+    "name": "an empty success message",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": ""
+        },
+        "failure": "Try later"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].success",
+        "code": "invalid_success"
+      }
+    ]
+  },
+  {
+    "name": "a success page that is not a page",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "pageId": "P9"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "pageIds": [
+      "P1"
+    ],
+    "errors": [
+      {
+        "path": "actions[0].success",
+        "code": "unknown_page"
+      }
+    ]
+  },
+  {
+    "name": "a success page",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "pageId": "P1"
+        },
+        "failure": "Try later"
+      }
+    ],
+    "pageIds": [
+      "P1"
+    ],
+    "errors": []
+  },
+  {
+    "name": "a failure over 300",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].failure",
+        "code": "invalid_failure"
+      }
+    ]
+  },
+  {
+    "name": "a limit of 0",
+    "actions": [
+      {
+        "id": "a1",
+        "name": "Request a callback",
+        "enabled": true,
+        "flowId": "F1",
+        "success": {
+          "message": "Thanks"
+        },
+        "failure": "Try later",
+        "limit": {
+          "perVisitor": 0
+        }
+      }
+    ],
+    "errors": [
+      {
+        "path": "actions[0].limit",
+        "code": "invalid_limit"
+      }
+    ]
+  }
+]

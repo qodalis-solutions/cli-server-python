@@ -1,0 +1,132 @@
+[
+  {
+    "name": "a plain archive",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": null,
+    "files": [
+      "a.txt"
+    ]
+  },
+  {
+    "name": "two files",
+    "zip": "UEsDBBQAAAgAAAAAIQANvtUaAQAAAAEAAAAFAAAAYS50eHQyUEsDBBQAAAgAAAAAIQC379yDAQAAAAEAAAAHAAAAYi9jLnR4dDFQSwECHgMUAAAIAAAAACEADb7VGgEAAAABAAAABQAAAAAAAAAAAAAApIEAAAAAYS50eHRQSwECHgMUAAAIAAAAACEAt+/cgwEAAAABAAAABwAAAAAAAAAAAAAApIEkAAAAYi9jLnR4dFBLBQYAAAAAAgACAGgAAABKAAAAAAA=",
+    "code": null,
+    "files": [
+      "a.txt",
+      "b/c.txt"
+    ]
+  },
+  {
+    "name": "a symbolic link (unix mode 0120777)",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAAD/oQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_path"
+  },
+  {
+    "name": "an entry that says it is smaller than it is",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAMAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "an entry that says it is larger than it is",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAABQAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a wrong checksum",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQABAAAACwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "an encrypted entry",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAQgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a compression method that is not supported (bzip2)",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgMAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "an entry that claims to be bigger than 5 MB",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAAAYAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "file_too_large"
+  },
+  {
+    "name": "a local header that is not where the directory says",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQUAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a local header with a wrong signature",
+    "zip": "AAAAABQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a central directory that is damaged",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZHhWNBIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a zip64 marker in the end record (entries)",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQD//zMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "a zip64 marker in the end record (offset)",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAD/////AAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "an archive that is not a zip",
+    "zip": "bm90IGEgemlwIGF0IGFsbCwganVzdCB0ZXh0IG9mIHNvbWUgbGVuZ3RoIHNvIHRoZSBlbmQgcmVjb3JkIGlzIHNlYXJjaGVk",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "too many entries in the end record",
+    "zip": "UEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAAFAAAAYS50eHR4UEsBAh4DFAAACAAAAAAhAIMW3IwBAAAAAQAAAAUAAAAAAAAAAAAAAKSBAAAAAGEudHh0UEsFBgAAAAABAIgTMwAAACQAAAAAAA==",
+    "code": "too_many_files"
+  },
+  {
+    "name": "a name that is not utf-8",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAAD//3R4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_path"
+  },
+  {
+    "name": "R9: a local header with another name than the directory",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAQkJ0eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: a local header with another method than the directory",
+    "zip": "UEsDBBQAAAgIAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: bytes after the end record",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAABAgM=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: an end record that says it has a comment that is not there",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAABQA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: two entries that share one local header",
+    "zip": "UEsDBBQAAAgAAAAAIQCGphA2BQAAAAUAAAAFAAAAYS50eHRoZWxsb1BLAwQUAAAIAAAAACEAQxF3OgUAAAAFAAAABQAAAGEudHh0d29ybGRQSwECHgMUAAAIAAAAACEAhqYQNgUAAAAFAAAABQAAAAAAAAAAAAAApIEAAAAAYS50eHRQSwECHgMUAAAIAAAAACEAQxF3OgUAAAAFAAAABQAAAAAAAAAAAAAApIEAAAAAYS50eHRQSwUGAAAAAAIAAgBmAAAAUAAAAAAA",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: an end record that does not point at the directory it says",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABAAcAAAAuAAAAAAA=",
+    "code": "invalid_archive"
+  },
+  {
+    "name": "R9: a comment in the end record that is long enough is fine",
+    "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAYS50eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAwABAgM=",
+    "code": null,
+    "files": [
+      "a.txt"
+    ]
+  }
+]

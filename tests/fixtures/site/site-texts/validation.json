@@ -1,0 +1,358 @@
+[
+  {
+    "name": "no texts",
+    "errors": []
+  },
+  {
+    "name": "some texts",
+    "texts": {
+      "phone": "0123 456",
+      "hours": "Mon-Fri\n9-17",
+      "t_1": "x"
+    },
+    "errors": []
+  },
+  {
+    "name": "not an object",
+    "texts": "x",
+    "errors": [
+      {
+        "path": "texts",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "L8: a lone surrogate",
+    "texts": {
+      "phone": "a\ud800b"
+    },
+    "errors": [
+      {
+        "path": "texts.phone",
+        "code": "invalid_text_value"
+      }
+    ]
+  },
+  {
+    "name": "L8: a pair of surrogates is one character",
+    "texts": {
+      "phone": "a 😀 b"
+    },
+    "errors": []
+  },
+  {
+    "name": "a list",
+    "texts": [],
+    "errors": [
+      {
+        "path": "texts",
+        "code": "invalid_type"
+      }
+    ]
+  },
+  {
+    "name": "100 texts",
+    "texts": {
+      "t0": "x",
+      "t1": "x",
+      "t2": "x",
+      "t3": "x",
+      "t4": "x",
+      "t5": "x",
+      "t6": "x",
+      "t7": "x",
+      "t8": "x",
+      "t9": "x",
+      "t10": "x",
+      "t11": "x",
+      "t12": "x",
+      "t13": "x",
+      "t14": "x",
+      "t15": "x",
+      "t16": "x",
+      "t17": "x",
+      "t18": "x",
+      "t19": "x",
+      "t20": "x",
+      "t21": "x",
+      "t22": "x",
+      "t23": "x",
+      "t24": "x",
+      "t25": "x",
+      "t26": "x",
+      "t27": "x",
+      "t28": "x",
+      "t29": "x",
+      "t30": "x",
+      "t31": "x",
+      "t32": "x",
+      "t33": "x",
+      "t34": "x",
+      "t35": "x",
+      "t36": "x",
+      "t37": "x",
+      "t38": "x",
+      "t39": "x",
+      "t40": "x",
+      "t41": "x",
+      "t42": "x",
+      "t43": "x",
+      "t44": "x",
+      "t45": "x",
+      "t46": "x",
+      "t47": "x",
+      "t48": "x",
+      "t49": "x",
+      "t50": "x",
+      "t51": "x",
+      "t52": "x",
+      "t53": "x",
+      "t54": "x",
+      "t55": "x",
+      "t56": "x",
+      "t57": "x",
+      "t58": "x",
+      "t59": "x",
+      "t60": "x",
+      "t61": "x",
+      "t62": "x",
+      "t63": "x",
+      "t64": "x",
+      "t65": "x",
+      "t66": "x",
+      "t67": "x",
+      "t68": "x",
+      "t69": "x",
+      "t70": "x",
+      "t71": "x",
+      "t72": "x",
+      "t73": "x",
+      "t74": "x",
+      "t75": "x",
+      "t76": "x",
+      "t77": "x",
+      "t78": "x",
+      "t79": "x",
+      "t80": "x",
+      "t81": "x",
+      "t82": "x",
+      "t83": "x",
+      "t84": "x",
+      "t85": "x",
+      "t86": "x",
+      "t87": "x",
+      "t88": "x",
+      "t89": "x",
+      "t90": "x",
+      "t91": "x",
+      "t92": "x",
+      "t93": "x",
+      "t94": "x",
+      "t95": "x",
+      "t96": "x",
+      "t97": "x",
+      "t98": "x",
+      "t99": "x"
+    },
+    "errors": []
+  },
+  {
+    "name": "101 texts",
+    "texts": {
+      "t0": "x",
+      "t1": "x",
+      "t2": "x",
+      "t3": "x",
+      "t4": "x",
+      "t5": "x",
+      "t6": "x",
+      "t7": "x",
+      "t8": "x",
+      "t9": "x",
+      "t10": "x",
+      "t11": "x",
+      "t12": "x",
+      "t13": "x",
+      "t14": "x",
+      "t15": "x",
+      "t16": "x",
+      "t17": "x",
+      "t18": "x",
+      "t19": "x",
+      "t20": "x",
+      "t21": "x",
+      "t22": "x",
+      "t23": "x",
+      "t24": "x",
+      "t25": "x",
+      "t26": "x",
+      "t27": "x",
+      "t28": "x",
+      "t29": "x",
+      "t30": "x",
+      "t31": "x",
+      "t32": "x",
+      "t33": "x",
+      "t34": "x",
+      "t35": "x",
+      "t36": "x",
+      "t37": "x",
+      "t38": "x",
+      "t39": "x",
+      "t40": "x",
+      "t41": "x",
+      "t42": "x",
+      "t43": "x",
+      "t44": "x",
+      "t45": "x",
+      "t46": "x",
+      "t47": "x",
+      "t48": "x",
+      "t49": "x",
+      "t50": "x",
+      "t51": "x",
+      "t52": "x",
+      "t53": "x",
+      "t54": "x",
+      "t55": "x",
+      "t56": "x",
+      "t57": "x",
+      "t58": "x",
+      "t59": "x",
+      "t60": "x",
+      "t61": "x",
+      "t62": "x",
+      "t63": "x",
+      "t64": "x",
+      "t65": "x",
+      "t66": "x",
+      "t67": "x",
+      "t68": "x",
+      "t69": "x",
+      "t70": "x",
+      "t71": "x",
+      "t72": "x",
+      "t73": "x",
+      "t74": "x",
+      "t75": "x",
+      "t76": "x",
+      "t77": "x",
+      "t78": "x",
+      "t79": "x",
+      "t80": "x",
+      "t81": "x",
+      "t82": "x",
+      "t83": "x",
+      "t84": "x",
+      "t85": "x",
+      "t86": "x",
+      "t87": "x",
+      "t88": "x",
+      "t89": "x",
+      "t90": "x",
+      "t91": "x",
+      "t92": "x",
+      "t93": "x",
+      "t94": "x",
+      "t95": "x",
+      "t96": "x",
+      "t97": "x",
+      "t98": "x",
+      "t99": "x",
+      "t100": "x"
+    },
+    "errors": [
+      {
+        "path": "texts",
+        "code": "too_many_texts"
+      }
+    ]
+  },
+  {
+    "name": "an upper case name",
+    "texts": {
+      "Phone": "x"
+    },
+    "errors": [
+      {
+        "path": "texts.Phone",
+        "code": "invalid_text_name"
+      }
+    ]
+  },
+  {
+    "name": "a name that starts with a digit",
+    "texts": {
+      "1a": "x"
+    },
+    "errors": [
+      {
+        "path": "texts.1a",
+        "code": "invalid_text_name"
+      }
+    ]
+  },
+  {
+    "name": "a name of 41 characters",
+    "texts": {
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "x"
+    },
+    "errors": [
+      {
+        "path": "texts.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "code": "invalid_text_name"
+      }
+    ]
+  },
+  {
+    "name": "a name of 40 characters",
+    "texts": {
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "x"
+    },
+    "errors": []
+  },
+  {
+    "name": "a text that is not text",
+    "texts": {
+      "a": 5
+    },
+    "errors": [
+      {
+        "path": "texts.a",
+        "code": "invalid_text_value"
+      }
+    ]
+  },
+  {
+    "name": "a text of 2000 characters",
+    "texts": {
+      "a": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "errors": []
+  },
+  {
+    "name": "a text of 2001 characters",
+    "texts": {
+      "a": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "errors": [
+      {
+        "path": "texts.a",
+        "code": "invalid_text_value"
+      }
+    ]
+  },
+  {
+    "name": "a control character",
+    "texts": {
+      "a": "a\u0000b"
+    },
+    "errors": [
+      {
+        "path": "texts.a",
+        "code": "invalid_text_value"
+      }
+    ]
+  }
+]

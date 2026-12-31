@@ -1,0 +1,1716 @@
+[
+  {
+    "name": "A1: a form that posts to a path of the server",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form class=\"qs-action\" method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button type=\"submit\">x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [],
+      "bodyEnd": [],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1"
+      ]
+    },
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "A1: a form without a method",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form action=\"/x\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: a form that gets",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"get\" action=\"/x\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: a form without an action",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"post\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: a form to another site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"post\" action=\"https://evil.example/\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: a form to a protocol relative address",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"post\" action=\"//evil.example/\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: a formaction to another site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"post\" action=\"/x\"><button formaction=\"https://evil.example/\">x</button></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "A1: the forms script of the engine, a site script address",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/site.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"/site/assets/site.0123456789abcdef0123.js\" defer></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": true,
+    "scripts": [
+      "/site/assets/site.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "S1: an absolute address is refused for a theme or pack script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://widget.example.com/w.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "https://widget.example.com/w.js"
+    ],
+    "ok": false,
+    "code": "invalid_script_address"
+  },
+  {
+    "name": "S1: a site script that the list does not name",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://widget.example.com/w.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://other.example.com/o.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: a site script with attributes, after the theme script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script>\n<script src=\"https://widget.example.com/w.js\" async crossorigin=\"anonymous\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" data-k=\"a&amp;b\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\" async crossorigin=\"anonymous\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" data-k=\"a&amp;b\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "https://widget.example.com/w.js"
+    ]
+  },
+  {
+    "name": "S1: a site file script",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p><script src=\"/site/assets/site.0123456789abcdef0123.js\"></script></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [],
+      "bodyEnd": [
+        "<script src=\"/site/assets/site.0123456789abcdef0123.js\"></script>"
+      ],
+      "forms": []
+    },
+    "ok": true,
+    "scripts": [
+      "/site/assets/site.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "S1: a site script with inline code",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://widget.example.com/w.js\">alert(1)</script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: a site script with an event handler",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://widget.example.com/w.js\" onload=\"x()\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: a site script with an attribute that is not on the list",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://widget.example.com/w.js\" nonce=\"a\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: a consent script",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\" async></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": true,
+    "scripts": [
+      "https://widget.example.com/w.js"
+    ]
+  },
+  {
+    "name": "S1: a consent script with a category that does not exist",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"ads\" data-src=\"https://widget.example.com/w.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: a consent script that also has a src",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"analytics\" src=\"https://widget.example.com/w.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script src=\"https://widget.example.com/w.js\"></script>"
+      ],
+      "bodyEnd": [],
+      "forms": []
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "S1: attributionsrc, ping and a wide referrerpolicy are never in a built page",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" attributionsrc>x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: attributionsrc on an img",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=\"/a.png\" alt=\"\" attributionsrc=\"https://evil.example/x\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: attributionsrc without a value",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" attributionsrc>x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: ping",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" ping=\"https://evil.example/p\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: imagesrcset on a preload link",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"preload\" as=\"image\" imagesrcset=\"https://evil.example/a.png 1x\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: referrerpolicy unsafe-url",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" referrerpolicy=\"unsafe-url\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: referrerpolicy in capitals is read like the browser does",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" referrerpolicy=\"UNSAFE-URL\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: crossorigin use-credentials",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=\"/a.png\" crossorigin=\"use-credentials\" alt=\"\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "N3: referrerpolicy that narrows and crossorigin anonymous",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"/x\" referrerpolicy=\"no-referrer\">x</a><img src=\"/a.png\" crossorigin=\"anonymous\" alt=\"\"><img src=\"/b.png\" crossorigin alt=\"\"></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "no script at all",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "the theme script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "the theme script and a pack script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script>\n<script src=\"/site/assets/pack.shop.abcdefabcdefabcdefab.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js"
+    ]
+  },
+  {
+    "name": "the order of the allowed addresses does not matter",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script>\n<script src=\"/site/assets/pack.shop.abcdefabcdefabcdefab.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js",
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js"
+    ]
+  },
+  {
+    "name": "the same script twice is listed twice",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "an allowed script that the page does not link",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "capitals in the tag and its attributes are folded",
+    "html": "<!doctype html><html><head><title>x</title><SCRIPT SRC=\"/site/assets/theme.0123456789abcdef0123.js\" DEFER></SCRIPT></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "single quotes and defer first",
+    "html": "<!doctype html><html><head><title>x</title><script defer src='/site/assets/theme.0123456789abcdef0123.js'></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "defer with an empty value",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer=\"\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": true,
+    "scripts": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ]
+  },
+  {
+    "name": "the word script in text is not a tag",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>write &lt;script&gt; to ...</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "a handler-like word in text and in a quoted value",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p title=\"onclick=x\" class=\"onload\">onerror=1 javascript:x</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "a link, an image and a form with plain addresses",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"stylesheet\" href=\"/site/assets/site.0123456789ab.css\"></head><body><a href=\"/a?b=1&amp;c=2\">x</a><img src=\"data:image/png;base64,AAAA\" alt=\"\"><form method=\"post\" action=\"/x\"></form><link rel=\"preload\" as=\"style\" href=\"/x.css\"></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": [],
+    "plan": {
+      "head": [],
+      "bodyEnd": [],
+      "forms": [
+        "/x"
+      ]
+    }
+  },
+  {
+    "name": "meta charset, description and viewport",
+    "html": "<!doctype html><html><head><title>x</title><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"description\" content=\"a b\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "a < in text that starts no tag",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>1 < 2 and 3 <4 and <3 and <= </ x </3</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "an unquoted attribute value",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p class=a data-x=1>x</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "R11: a data:image address in a use",
+    "html": "<!doctype html><html><head><title>x</title></head><body><svg><use href=\"data:image/svg+xml;base64,AAAA\"></use></svg></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "R11: a data:image address in a link",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"data:image/svg+xml;base64,AAAA\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "R11: a data:image address in the poster of a video",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=\"/a.png\"><video poster=\"data:image/png;base64,AAAA\"></video></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "R11: a data:image address in an img and in a source srcset",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=\"data:image/png;base64,AAAA\" alt=\"\"><picture><source srcset=\"data:image/png;base64,AAAA\"></picture></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "M5: a script cut by another allowed tag, address order A B",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" de<script src=\"/site/assets/pack.shop.abcdefabcdefabcdefab.js\" defer></script>fer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js",
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js"
+    ],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: the same page, address order B A",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" de<script src=\"/site/assets/pack.shop.abcdefabcdefabcdefab.js\" defer></script>fer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/pack.shop.abcdefabcdefabcdefab.js",
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: an event handler",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=\"/a.png\" onerror=\"alert(1)\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: an event handler in capitals after a slash",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img/src=\"x\"/OnError=\"alert(1)\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: an unquoted event handler",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img src=x onerror=alert(1)></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: an event handler on the body",
+    "html": "<body onload=x>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a javascript: address",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"javascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a javascript: address with a tab reference",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"java&#9;script:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a javascript: address with new line and a hex reference",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#x6A;ava&NewLine;script:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a javascript: address after spaces and control characters",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\" \u0001javascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a vbscript: address",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"VBScript:x\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a data page",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"data:text/html;base64,PGI+eDwvYj4=\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a data page in an iframe is refused as an iframe",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe src=\"data:text/html,x\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: an iframe to another site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe src=\"https://evil.example/embed/aaaaaaaaaaa\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: an iframe that only starts like the embed",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe src=\"https://www.youtube-nocookie.com/embed/aaaaaaaaaaa/../../x\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: an iframe without a src",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: an iframe to the embed with a handler",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe src=\"https://www.youtube-nocookie.com/embed/aaaaaaaaaaa\" onload=\"x()\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: an iframe to the embed with srcdoc",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe src=\"https://www.youtube-nocookie.com/embed/aaaaaaaaaaa\" srcdoc=\"x\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "the embed the video block writes",
+    "html": "<!doctype html><html><head><title>x</title></head><body><figure><div class=\"qs-video-frame\"><iframe src=\"https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ\" title=\"a &amp; b\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen></iframe></div></figure><iframe src=\"https://player.vimeo.com/video/12345\"></iframe></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "M5: a javascript: srcset candidate",
+    "html": "<!doctype html><html><head><title>x</title></head><body><img srcset=\"/a.png 1x, javascript:alert(1) 2x\" alt=\"\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a javascript: action",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form action=\"javascript:alert(1)\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: an xlink:href in svg",
+    "html": "<!doctype html><html><head><title>x</title></head><body><svg><a xlink:href=\"javascript:alert(1)\"><text>x</text></a></svg></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: base",
+    "html": "<!doctype html><html><head><title>x</title><base href=\"https://evil.example/\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: meta http-equiv refresh",
+    "html": "<!doctype html><html><head><title>x</title><meta http-equiv=\"refresh\" content=\"0;url=javascript:x\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: iframe with srcdoc",
+    "html": "<!doctype html><html><head><title>x</title></head><body><iframe srcdoc=\"&lt;script&gt;alert(1)&lt;/script&gt;\"></iframe></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: object",
+    "html": "<!doctype html><html><head><title>x</title></head><body><object data=\"/x\"></object></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: embed",
+    "html": "<!doctype html><html><head><title>x</title></head><body><embed src=\"/x\"></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: link rel modulepreload",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"modulepreload\" href=\"/x.js\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: link rel import",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"import\" href=\"/x.html\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: link rel preload as script",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"Preload\" as=\"SCRIPT\" href=\"/x.js\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: link rel with several tokens",
+    "html": "<!doctype html><html><head><title>x</title><link rel=\"stylesheet  modulepreload\" href=\"/x.js\"></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: svg animation sets a href",
+    "html": "<!doctype html><html><head><title>x</title></head><body><svg><a><set attributeName=\"href\" to=\"javascript:alert(1)\"/></a></svg></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: srcdoc on any element",
+    "html": "<!doctype html><html><head><title>x</title></head><body><div srcdoc=\"x\"></div></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: noscript",
+    "html": "<!doctype html><html><head><title>x</title></head><body><noscript><p title=\"</noscript><script>alert(1)</script>\"></noscript></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: a script hidden in a comment-like text is still seen",
+    "html": "<!doctype html><html><head><title>x</title><!-- <script>alert(1)</script> --></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a script after a comment that ends with --!>",
+    "html": "<!doctype html><html><head><title>x</title><!-- x --!><script>alert(1)</script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a script after <![CDATA[",
+    "html": "<!doctype html><html><head><title>x</title><svg><![CDATA[ <!-- ]]><script>alert(1)</script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a script after a raw text close",
+    "html": "<!doctype html><html><head><title>x</title><style><a title=\"</style><script>alert(1)</script>\"></style></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M5: a script inside svg",
+    "html": "<!doctype html><html><head><title>x</title></head><body><svg><script>alert(1)</script></svg></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M5: a script inside title in svg",
+    "html": "<!doctype html><html><head><title>x</title></head><body><svg><title><script>alert(1)</script></title></svg></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script nobody allowed",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script of another hash",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.ffffffffffffffffffff.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script with the old 12 character hash",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789ab.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "an inline script",
+    "html": "<!doctype html><html><head><title>x</title><script>alert(1)</script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "an inline script next to the right one",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script><script>alert(1)</script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "async instead of defer",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "no defer: the form has it",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "another attribute",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer onload=\"x()\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "type module",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"module\" src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "defer with a value",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer=\"defer\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "src twice",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a slash in the tag",
+    "html": "<!doctype html><html><head><title>x</title><script/src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "self-closing",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer/></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a space before the end tag is more than the form",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer> </script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script from another site",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://evil.example/x.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script at another path",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/api/x.js\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script address written with a reference",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js&#x3f;x\" defer></script></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script inside the body",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><script>alert(1)</script></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a script that is not closed",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/site/assets/theme.0123456789abcdef0123.js\" defer></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js"
+    ],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a closing tag alone",
+    "html": "<!doctype html><html><head><title>x</title></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a closing tag alone in capitals",
+    "html": "<!doctype html><html><head><title>x</title></SCRIPT ></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "a tag that never ends",
+    "html": "<p>x</p><a href=\"x",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "a tag with a name that is not plain",
+    "html": "<img src=\"a.png\" \"onerror\"=x>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "a quote in an unquoted value",
+    "html": "<img src=a\"b>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "a < in a value",
+    "html": "<a title=\"<b>\">x</a>",
+    "allowed": [],
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "an allowed address that is not a script address",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/x.js"
+    ],
+    "ok": false,
+    "code": "invalid_script_address"
+  },
+  {
+    "name": "an allowed address with a quote in it",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789abcdef0123.js\" onload=\"x"
+    ],
+    "ok": false,
+    "code": "invalid_script_address"
+  },
+  {
+    "name": "an allowed address with the old 12 character hash",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/theme.0123456789ab.js"
+    ],
+    "ok": false,
+    "code": "invalid_script_address"
+  },
+  {
+    "name": "an allowed address of a pack in the old form",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [
+      "/site/assets/pack-shop.abcdefabcdefabcdefab.js"
+    ],
+    "ok": false,
+    "code": "invalid_script_address"
+  },
+  {
+    "name": "M1: every planned tag, each in its placement",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>\n<script src=\"https://free.example.com/f.js\" async></script></head><body><p>x</p><script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script><script src=\"/assets/site.0123456789abcdef0123.js\"></script><script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": [
+      "https://cdn.example.com/widget.js",
+      "https://free.example.com/f.js",
+      "/assets/site.aaaaaaaaaaaaaaaaaaaa.js",
+      "/assets/site.0123456789abcdef0123.js",
+      "/assets/site.fedcba9876543210fedc.js"
+    ]
+  },
+  {
+    "name": "M1: a planned tag is optional",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": [
+      "https://free.example.com/f.js"
+    ]
+  },
+  {
+    "name": "M1: the order of the tags does not matter",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></script><script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": [
+      "https://free.example.com/f.js",
+      "https://cdn.example.com/widget.js"
+    ]
+  },
+  {
+    "name": "M1: the gated script as a plain script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://cdn.example.com/widget.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: the gated script with another category",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: the gated script without its integrity",
+    "html": "<!doctype html><html><head><title>x</title><script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" crossorigin=\"anonymous\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: the banner with another text",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"We use no cookies, press OK\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a head tag in the body",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><script src=\"https://free.example.com/f.js\" async></script></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a body tag in the head",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/assets/site.0123456789abcdef0123.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a planned tag twice",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></script><script src=\"https://free.example.com/f.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a planned tag in the head and in the body",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></script></head><body><script src=\"https://free.example.com/f.js\" async></script></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a tag that differs by case",
+    "html": "<!doctype html><html><head><title>x</title><SCRIPT SRC=\"HTTPS://FREE.EXAMPLE.COM/F.JS\" ASYNC></SCRIPT></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a tag with single quotes",
+    "html": "<!doctype html><html><head><title>x</title><script src='https://free.example.com/f.js' async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a tag with attributes in another order",
+    "html": "<!doctype html><html><head><title>x</title><script async src=\"https://free.example.com/f.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a tag with a space more",
+    "html": "<!doctype html><html><head><title>x</title><script  src=\"https://free.example.com/f.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a tag with the end tag in capitals",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></SCRIPT></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a planned tag with something between the tags",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async>x</script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: a site tag that the plan of this page does not name",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"/assets/site.9999456789abcdef0123.js\"></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: no plan: no site script",
+    "html": "<!doctype html><html><head><title>x</title><script src=\"https://free.example.com/f.js\" async></script></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "M1: no plan: a page without a site script",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>hi</p></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "M2: an action of the site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\" class=\"qs-action\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "M2: a form of the site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form class=\"qs-form-el\" method=\"post\" action=\"/api/qd/site/public/sites/S1/forms/f\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "M2: a path of the server that is not the site's",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/v1/qd/tokens\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: an action of another site",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/OTHER/actions/a1\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: a method that is not exactly post",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"POST\" action=\"/api/qd/site/public/sites/S1/actions/a1\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: enctype",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\" enctype=\"text/plain\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: enctype with the default",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\" enctype=\"application/x-www-form-urlencoded\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: target on a form",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\" target=\"_blank\"></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: formaction on a button",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button formaction=\"/api/qd/site/public/sites/S1/actions/a1\">x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: formenctype on a button",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button formenctype=\"text/plain\">x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: formmethod on a button",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button formmethod=\"get\">x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: formtarget on a button",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button formtarget=\"_blank\">x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: formnovalidate on a button",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><form method=\"post\" action=\"/api/qd/site/public/sites/S1/actions/a1\"><button formnovalidate>x</button></form></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": false,
+    "code": "markup_not_allowed"
+  },
+  {
+    "name": "M2: a link with target _blank is not a form",
+    "html": "<!doctype html><html><head><title>x</title></head><body><p>x</p><a href=\"/x\" target=\"_blank\" rel=\"noopener\">x</a></body></html>",
+    "allowed": [],
+    "plan": {
+      "head": [
+        "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"https://cdn.example.com/widget.js\" integrity=\"sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" crossorigin=\"anonymous\"></script>",
+        "<script src=\"https://free.example.com/f.js\" async></script>"
+      ],
+      "bodyEnd": [
+        "<script src=\"/assets/site.aaaaaaaaaaaaaaaaaaaa.js\" defer></script>",
+        "<script src=\"/assets/site.0123456789abcdef0123.js\"></script>",
+        "<script src=\"/assets/site.fedcba9876543210fedc.js\" defer data-qs-text=\"This site uses scripts. Do you accept them?\" data-qs-accept=\"Accept\" data-qs-reject=\"Reject\"></script>"
+      ],
+      "forms": [
+        "/api/qd/site/public/sites/S1/actions/a1",
+        "/api/qd/site/public/sites/S1/forms/f"
+      ]
+    },
+    "ok": true,
+    "scripts": []
+  }
+]

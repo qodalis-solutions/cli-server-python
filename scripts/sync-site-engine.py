@@ -3,13 +3,14 @@
 
     python scripts/sync-site-engine.py [path-to-site-engine]     (default: ../site-engine next to this repo)
 
-dist/index.js (node)         -> plugins/site/qodalis_server_site/engine_data.json   (the page templates and the default theme)
+dist/index.js (node)         -> plugins/site/qodalis_server_site/engine_data.json   (the page templates, the default theme and the theme presets)
 dist/catalog.json            -> plugins/site/qodalis_server_site/catalog.json   (shipped in the wheel)
 package.json "version"       -> plugins/site/qodalis_server_site/engine_version.txt
 vectors/validation.json,
 vectors/normalize.json,
 vectors/markdown-lite.json, theme.json, parts.json, warnings.json,
-vectors/data/*, vectors/template/*, vectors/render/*   -> tests/fixtures/site/ (the same folders)
+vectors/data/*, vectors/template/*, vectors/render/*, vectors/site-theme/*, vectors/site-scripts/*, vectors/site-actions/*,
+vectors/site-texts/*   -> tests/fixtures/site/ (the same folders)
 """
 import json
 import os
@@ -37,7 +38,7 @@ with open(os.path.join(engine, 'package.json'), encoding='utf-8') as f:
     version = json.load(f)['version']
 
 engine_data = subprocess.run(
-    ['node', '-e', "const e=require(process.argv[1]);process.stdout.write(JSON.stringify({templates:e.templates,defaultTheme:e.defaultTheme},null,2)+'\\n')",
+    ['node', '-e', "const e=require(process.argv[1]);process.stdout.write(JSON.stringify({templates:e.templates,defaultTheme:e.defaultTheme,presets:e.themePresets},null,2)+'\\n')",
      os.path.join(engine, 'dist', 'index.js')],
     check=True, capture_output=True, text=True).stdout
 with open(os.path.join(package_dir, 'engine_data.json'), 'w', encoding='utf-8', newline='\n') as f:
@@ -47,7 +48,7 @@ print('templates and default theme -> ' + os.path.relpath(os.path.join(package_d
 os.makedirs(fixtures_dir, exist_ok=True)
 for name in ('markdown-lite.json', 'theme.json', 'parts.json', 'warnings.json'):
     copies.append((os.path.join(engine, 'vectors', name), os.path.join(fixtures_dir, name)))
-for folder in ('data', 'template', 'render'):
+for folder in ('data', 'template', 'render', 'site-theme', 'site-scripts', 'site-actions', 'site-texts'):
     os.makedirs(os.path.join(fixtures_dir, folder), exist_ok=True)
     for name in sorted(os.listdir(os.path.join(engine, 'vectors', folder))):
         copies.append((os.path.join(engine, 'vectors', folder, name), os.path.join(fixtures_dir, folder, name)))

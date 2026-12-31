@@ -1,0 +1,860 @@
+[
+  {
+    "name": "external at the head, code at the end of the body",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "/site",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "scripts": [
+          {
+            "id": "e1",
+            "name": "Widget",
+            "kind": "external",
+            "src": "https://widget.example.com/w.js",
+            "enabled": true,
+            "placement": "head",
+            "pages": "all",
+            "consent": "none"
+          },
+          {
+            "id": "c1",
+            "name": "Mine",
+            "kind": "code",
+            "code": "x=1",
+            "enabled": true,
+            "placement": "bodyEnd",
+            "pages": "all",
+            "consent": "none"
+          }
+        ]
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "title": "Hi"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "About"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {}
+    },
+    "scriptHosts": [
+      "widget.example.com"
+    ],
+    "scriptFiles": [
+      {
+        "path": "/assets/site.1f206b11c23e28cc250d.js",
+        "sha256": "1f206b11c23e28cc250ded7fc0098d3823a8467a54340f1ac4e535cb8544493f"
+      }
+    ],
+    "pages": [
+      {
+        "path": "/",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Hi</h1></div></div></section></main>\n<script src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/about",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>About</p>\n</div></div></main>\n<script src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/404",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Page not found · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<meta name=\"robots\" content=\"noindex\">\n<meta property=\"og:title\" content=\"Page not found · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-notfound qs-top\"><h1>Page not found</h1><p>The page you are looking for does not exist or has moved.</p><p><a class=\"qs-btn qs-btn-primary\" href=\"/site\">Back to the home page</a></p></section></main>\n<script src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n</body>\n</html>\n"
+      }
+    ],
+    "plans": {
+      "P1": {
+        "head": [
+          "<script src=\"https://widget.example.com/w.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>",
+          "<script src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>"
+        ],
+        "forms": []
+      },
+      "P2": {
+        "head": [
+          "<script src=\"https://widget.example.com/w.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>",
+          "<script src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>"
+        ],
+        "forms": []
+      }
+    }
+  },
+  {
+    "name": "a preset: external and inline part",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "/site",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "scripts": [
+          {
+            "id": "p1",
+            "name": "ga4",
+            "kind": "preset",
+            "preset": "ga4",
+            "values": {
+              "measurementId": "G-ABC123DEF4"
+            },
+            "enabled": true,
+            "placement": "head",
+            "pages": "all",
+            "consent": "none"
+          }
+        ]
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "title": "Hi"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "About"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {}
+    },
+    "scriptHosts": [
+      "analytics.google.com",
+      "region1.google-analytics.com",
+      "www.google-analytics.com",
+      "www.googletagmanager.com"
+    ],
+    "scriptFiles": [
+      {
+        "path": "/assets/site.63c2d7000b75acca728b.js",
+        "sha256": "63c2d7000b75acca728b725bf9d557899eecbe8f47fab6d9a0cdcf64cf814255"
+      }
+    ],
+    "pages": [
+      {
+        "path": "/",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123DEF4\" async></script>\n<script src=\"/site/assets/site.63c2d7000b75acca728b.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Hi</h1></div></div></section></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/about",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123DEF4\" async></script>\n<script src=\"/site/assets/site.63c2d7000b75acca728b.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>About</p>\n</div></div></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/404",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Page not found · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<meta name=\"robots\" content=\"noindex\">\n<meta property=\"og:title\" content=\"Page not found · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123DEF4\" async></script>\n<script src=\"/site/assets/site.63c2d7000b75acca728b.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-notfound qs-top\"><h1>Page not found</h1><p>The page you are looking for does not exist or has moved.</p><p><a class=\"qs-btn qs-btn-primary\" href=\"/site\">Back to the home page</a></p></section></main>\n</body>\n</html>\n"
+      }
+    ],
+    "plans": {
+      "P1": {
+        "head": [
+          "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123DEF4\" async></script>",
+          "<script src=\"/site/assets/site.63c2d7000b75acca728b.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      },
+      "P2": {
+        "head": [
+          "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-ABC123DEF4\" async></script>",
+          "<script src=\"/site/assets/site.63c2d7000b75acca728b.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      }
+    }
+  },
+  {
+    "name": "the page filter and a disabled script",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "/site",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "scripts": [
+          {
+            "id": "a",
+            "name": "Widget",
+            "kind": "external",
+            "src": "https://a.example.com/a.js",
+            "enabled": true,
+            "placement": "head",
+            "pages": {
+              "only": [
+                "P2"
+              ]
+            },
+            "consent": "none"
+          },
+          {
+            "id": "b",
+            "name": "Widget",
+            "kind": "external",
+            "src": "https://b.example.com/b.js",
+            "enabled": true,
+            "placement": "head",
+            "pages": {
+              "except": [
+                "P2"
+              ]
+            },
+            "consent": "none"
+          },
+          {
+            "id": "c",
+            "name": "Widget",
+            "kind": "external",
+            "src": "https://c.example.com/c.js",
+            "enabled": false,
+            "placement": "head",
+            "pages": "all",
+            "consent": "none"
+          }
+        ]
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "title": "Hi"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "About"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {}
+    },
+    "scriptHosts": [
+      "a.example.com",
+      "b.example.com"
+    ],
+    "scriptFiles": [],
+    "pages": [
+      {
+        "path": "/",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://b.example.com/b.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Hi</h1></div></div></section></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/about",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://a.example.com/a.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>About</p>\n</div></div></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/404",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Page not found · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<meta name=\"robots\" content=\"noindex\">\n<meta property=\"og:title\" content=\"Page not found · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script src=\"https://b.example.com/b.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-notfound qs-top\"><h1>Page not found</h1><p>The page you are looking for does not exist or has moved.</p><p><a class=\"qs-btn qs-btn-primary\" href=\"/site\">Back to the home page</a></p></section></main>\n</body>\n</html>\n"
+      }
+    ],
+    "plans": {
+      "P1": {
+        "head": [
+          "<script src=\"https://b.example.com/b.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      },
+      "P2": {
+        "head": [
+          "<script src=\"https://a.example.com/a.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      }
+    }
+  },
+  {
+    "name": "consent: text/plain scripts and the consent file",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "de",
+        "baseUrl": "https://example.com",
+        "basePath": "/site",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "scripts": [
+          {
+            "id": "e1",
+            "name": "Widget",
+            "kind": "external",
+            "src": "https://widget.example.com/w.js",
+            "enabled": true,
+            "placement": "head",
+            "pages": "all",
+            "consent": "analytics"
+          },
+          {
+            "id": "c1",
+            "name": "Mine",
+            "kind": "code",
+            "code": "x=1",
+            "enabled": true,
+            "placement": "bodyEnd",
+            "pages": "all",
+            "consent": "marketing"
+          }
+        ],
+        "consent": {
+          "accept": "Ja"
+        }
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "title": "Hi"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "About"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {}
+    },
+    "scriptHosts": [
+      "widget.example.com"
+    ],
+    "scriptFiles": [
+      {
+        "path": "/assets/site.1662771859dd6caa56c3.js",
+        "sha256": "1662771859dd6caa56c3453715588bf07646cc71ec287dc1fc57e9ef2dc79635"
+      },
+      {
+        "path": "/assets/site.1f206b11c23e28cc250d.js",
+        "sha256": "1f206b11c23e28cc250ded7fc0098d3823a8467a54340f1ac4e535cb8544493f"
+      }
+    ],
+    "pages": [
+      {
+        "path": "/",
+        "html": "<!doctype html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Hi</h1></div></div></section></main>\n<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n<script src=\"/site/assets/site.1662771859dd6caa56c3.js\" defer data-qs-site=\"S1\" data-qs-text=\"Diese Website verwendet Skripte, die Cookies setzen oder Besuche messen. Akzeptieren Sie diese?\" data-qs-accept=\"Ja\" data-qs-reject=\"Ablehnen\"></script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/about",
+        "html": "<!doctype html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>About</p>\n</div></div></main>\n<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n<script src=\"/site/assets/site.1662771859dd6caa56c3.js\" defer data-qs-site=\"S1\" data-qs-text=\"Diese Website verwendet Skripte, die Cookies setzen oder Besuche messen. Akzeptieren Sie diese?\" data-qs-accept=\"Ja\" data-qs-reject=\"Ablehnen\"></script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/404",
+        "html": "<!doctype html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Page not found · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<meta name=\"robots\" content=\"noindex\">\n<meta property=\"og:title\" content=\"Page not found · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\"></script>\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-notfound qs-top\"><h1>Page not found</h1><p>The page you are looking for does not exist or has moved.</p><p><a class=\"qs-btn qs-btn-primary\" href=\"/site\">Back to the home page</a></p></section></main>\n<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>\n<script src=\"/site/assets/site.1662771859dd6caa56c3.js\" defer data-qs-site=\"S1\" data-qs-text=\"Diese Website verwendet Skripte, die Cookies setzen oder Besuche messen. Akzeptieren Sie diese?\" data-qs-accept=\"Ja\" data-qs-reject=\"Ablehnen\"></script>\n</body>\n</html>\n"
+      }
+    ],
+    "plans": {
+      "P1": {
+        "head": [
+          "<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>",
+          "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>",
+          "<script src=\"/site/assets/site.1662771859dd6caa56c3.js\" defer data-qs-site=\"S1\" data-qs-text=\"Diese Website verwendet Skripte, die Cookies setzen oder Besuche messen. Akzeptieren Sie diese?\" data-qs-accept=\"Ja\" data-qs-reject=\"Ablehnen\"></script>"
+        ],
+        "forms": []
+      },
+      "P2": {
+        "head": [
+          "<script type=\"text/plain\" data-qs-consent=\"analytics\" data-src=\"https://widget.example.com/w.js\"></script>"
+        ],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>",
+          "<script type=\"text/plain\" data-qs-consent=\"marketing\" data-src=\"/site/assets/site.1f206b11c23e28cc250d.js\"></script>",
+          "<script src=\"/site/assets/site.1662771859dd6caa56c3.js\" defer data-qs-site=\"S1\" data-qs-text=\"Diese Website verwendet Skripte, die Cookies setzen oder Besuche messen. Akzeptieren Sie diese?\" data-qs-accept=\"Ja\" data-qs-reject=\"Ablehnen\"></script>"
+        ],
+        "forms": []
+      }
+    }
+  },
+  {
+    "name": "no script, no file",
+    "bundle": {
+      "engine": 1,
+      "site": {
+        "id": "S1",
+        "name": "Acme",
+        "language": "en",
+        "baseUrl": "https://example.com",
+        "basePath": "/site",
+        "title": "Acme Inc.",
+        "description": "We make everything.",
+        "logoMediaId": null,
+        "faviconMediaId": null,
+        "headerMenuId": null,
+        "footerMenuId": null,
+        "footerText": "",
+        "indexable": true,
+        "theme": {
+          "colors": {
+            "background": "#ffffff",
+            "surface": "#f6f7f9",
+            "text": "#14171f",
+            "muted": "#5b6472",
+            "primary": "#2f5bea",
+            "primaryText": "#ffffff",
+            "border": "#e3e6ec"
+          },
+          "darkMode": "auto",
+          "darkColors": {
+            "background": "#0f1218",
+            "surface": "#171b24",
+            "text": "#eceff5",
+            "muted": "#9aa4b5",
+            "primary": "#7b9bff",
+            "primaryText": "#0b1020",
+            "border": "#272d3a"
+          },
+          "fontBody": "system-sans",
+          "fontHeading": "system-sans",
+          "scale": "regular",
+          "radius": 10,
+          "containerWidth": 1120,
+          "buttonStyle": "solid"
+        },
+        "homePageId": "P1",
+        "scripts": []
+      },
+      "pages": [
+        {
+          "id": "P1",
+          "path": "/",
+          "title": "Home",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "h",
+                "type": "hero",
+                "settings": {
+                  "title": "Hi"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        },
+        {
+          "id": "P2",
+          "path": "/about",
+          "title": "About",
+          "layout": "default",
+          "document": {
+            "version": 1,
+            "blocks": [
+              {
+                "id": "t",
+                "type": "richText",
+                "settings": {
+                  "body": "About"
+                }
+              }
+            ]
+          },
+          "seo": {
+            "title": "",
+            "description": "",
+            "ogImageMediaId": null,
+            "canonicalUrl": "",
+            "noindex": false
+          },
+          "inSitemap": true,
+          "updatedAt": "2026-12-30T10:00:00Z"
+        }
+      ],
+      "menus": [],
+      "forms": [],
+      "media": {}
+    },
+    "scriptHosts": [],
+    "scriptFiles": [],
+    "pages": [
+      {
+        "path": "/",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com\">\n<meta property=\"og:title\" content=\"Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-hero qs-hero-centered qs-v-centered qs-top\"><div class=\"qs-hero-inner\"><div class=\"qs-hero-copy\"><h1 class=\"qs-hero-title\">Hi</h1></div></div></section></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/about",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>About · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<link rel=\"canonical\" href=\"https://example.com/about\">\n<meta property=\"og:title\" content=\"About · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:url\" content=\"https://example.com/about\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><h1 class=\"qs-sr\">About</h1><div class=\"qs-b qs-rich-text qs-ta-left qs-top\"><div class=\"qs-prose qs-prose-normal\"><p>About</p>\n</div></div></main>\n</body>\n</html>\n"
+      },
+      {
+        "path": "/404",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Page not found · Acme Inc.</title>\n<meta name=\"description\" content=\"We make everything.\">\n<meta name=\"robots\" content=\"noindex\">\n<meta property=\"og:title\" content=\"Page not found · Acme Inc.\">\n<meta property=\"og:description\" content=\"We make everything.\">\n<meta property=\"og:type\" content=\"website\">\n<link rel=\"stylesheet\" href=\"/site/assets/site.b2eab57e6160.css\">\n</head>\n<body class=\"qs-page-default\">\n<a class=\"qs-skip\" href=\"#main\">Skip to content</a>\n<header class=\"qs-header\"><div class=\"qs-b qs-container-block qs-dir-row qs-ai-center qs-jc-between qs-top\"><div class=\"qs-b qs-logo qs-logo-medium qs-nested\"><a class=\"qs-brand\" href=\"/site\">Acme Inc.</a></div></div></header>\n<main id=\"main\" class=\"qs-main\"><section class=\"qs-b qs-notfound qs-top\"><h1>Page not found</h1><p>The page you are looking for does not exist or has moved.</p><p><a class=\"qs-btn qs-btn-primary\" href=\"/site\">Back to the home page</a></p></section></main>\n</body>\n</html>\n"
+      }
+    ],
+    "plans": {
+      "P1": {
+        "head": [],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      },
+      "P2": {
+        "head": [],
+        "bodyEnd": [
+          "<script src=\"/site/assets/site.9c7fcdbdae2fc75604ad.js\" defer></script>"
+        ],
+        "forms": []
+      }
+    }
+  }
+]

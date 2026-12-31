@@ -1,0 +1,708 @@
+[
+  {
+    "name": "a valid pack",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "name": "a pack with a script svg",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/b.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "unsafe_svg"
+    ]
+  },
+  {
+    "name": "a pack with an svg that has a handler",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/b.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"x()\"/>"
+        }
+      ]
+    },
+    "errors": [
+      "unsafe_svg"
+    ]
+  },
+  {
+    "name": "a pack with an svg that loads another file",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/b.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"https://evil.example/x.png\"/></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "unsafe_svg"
+    ]
+  },
+  {
+    "name": "a pack with a png that is not a png",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/b.png",
+          "content": "not a png"
+        }
+      ]
+    },
+    "errors": [
+      "invalid_file"
+    ]
+  },
+  {
+    "name": "a pack with a path that goes up",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "../x.svg",
+          "content": "<svg/>"
+        }
+      ]
+    },
+    "errors": [
+      "invalid_path"
+    ]
+  },
+  {
+    "name": "a pack with a block template that nests svg",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<svg></svg>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".a{}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        }
+      ]
+    },
+    "errors": [
+      "forbidden_element"
+    ]
+  },
+  {
+    "name": "a pack with a template that has a control block in an attribute",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<div {{#if title}}hidden{{/if}}>x</div>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".a{}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        }
+      ]
+    },
+    "errors": [
+      "control_tag_outside_content"
+    ]
+  },
+  {
+    "name": "a pack with a stylesheet that imports",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<p>x</p>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": "@import url(\"https://evil.example/x.css\");"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        }
+      ]
+    },
+    "errors": [
+      "css_import",
+      "css_url_external"
+    ]
+  },
+  {
+    "name": "a pack with an unbalanced stylesheet",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<p>x</p>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".a{color:red"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        }
+      ]
+    },
+    "errors": [
+      "css_unbalanced"
+    ]
+  },
+  {
+    "name": "a pack with public routes that are not paths",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ],
+      "publicRoutes": [
+        "/api/ok",
+        "no-slash",
+        "/a b"
+      ]
+    },
+    "errors": [
+      "invalid_route"
+    ]
+  },
+  {
+    "name": "a pack with more than 8 public routes",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ],
+      "publicRoutes": [
+        "/a",
+        "/b",
+        "/c",
+        "/d",
+        "/e",
+        "/f",
+        "/g",
+        "/h",
+        "/i"
+      ]
+    },
+    "errors": [
+      "invalid_route"
+    ]
+  },
+  {
+    "name": "a pack with a block whose container is not a boolean",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "container": "yes",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "invalid_block"
+    ]
+  },
+  {
+    "name": "a pack with an id that is not valid",
+    "pack": {
+      "id": "Bad Id",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "invalid_id"
+    ]
+  }
+]

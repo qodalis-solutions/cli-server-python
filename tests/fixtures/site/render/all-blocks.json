@@ -638,7 +638,8 @@
               "settings": {
                 "menu": "MENU2",
                 "layout": "inline",
-                "align": "center"
+                "align": "center",
+                "label": "Sitemap"
               }
             },
             {
@@ -950,12 +951,12 @@
     ]
   },
   "files": {
-    "/": "70968e9464bd5fc7c1c7a21ab864923d7a65ab280905f4395b30084d2fc0030e",
-    "/about": "bcbe1c9e58a1e0626f48c24ea4e58a96941bcde573f7fd9c09e58595ff8ae741",
-    "/about/team": "ede2c0591293a062dbd101ca74c868920bbf114218fedf2bcafef489212fffed",
-    "/404": "ee752beda438f0116df15ebc9fd9696e83dd06c3b1555ff55ca6fddb59ccb45a",
+    "/": "49481bea4fce2ea2920a86aed608b8443c5fe06a97b2fe163e8cb1036ddcd1d8",
+    "/about": "7c4a99ca9cca4325dde6fc84365c10fd0bb98e10cec809d68f132b02d28df7be",
+    "/about/team": "3add02af960d2c1df0638092d70c35a6f93a09c39211437c2739c4dcbfaa21eb",
+    "/404": "c48d3f8c8957e6eaa549166d842b7904bcf4d9d38faac99c841cde82e7088679",
     "/sitemap.xml": "36d2744401a0d47b830a65eb92957abfbde79b22801c9c40c79bf09d82f5efb8",
     "/robots.txt": "316d29a60270c66b7555f0e80fcb9a039458be20c576cfe3c6cd73b5d68a67a2",
-    "/assets/site.808d350c9052.css": "808d350c90527979be1b5656c8c508e229cbfbe57668c7b56a08c34179f4e02b"
+    "/assets/site.207d7ab23b77.css": "207d7ab23b779e8f85ed0f69846d36e38303603ca0597d30d4e92af3da85ee06"
   }
 }
