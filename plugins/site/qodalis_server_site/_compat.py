@@ -54,6 +54,57 @@ except ImportError:  # pragma: no cover
     def ip_wide_key(ip: Optional[str]) -> Optional[str]:
         return _v6_prefix(ip, 48) if ip and ":" in ip and not _MAPPED.fullmatch(ip) else None
 
+try:  # the filesystem API helpers of this release (``qodalis_server.filesystem.http_helpers``)
+    from qodalis_server.filesystem.http_helpers import RangeResult, etag_matches, parse_range
+except ImportError:  # pragma: no cover
+    @dataclass
+    class RangeResult:  # type: ignore[no-redef]
+        kind: str
+        start: int = 0
+        end: int = 0
+
+    _BOUNDED = re.compile(r"^([0-9]{1,15})-([0-9]{0,15})$")
+    _SUFFIX = re.compile(r"^-([0-9]{1,15})$")
+
+    def parse_range(header: Optional[str], size: int) -> "RangeResult":  # type: ignore[misc]
+        """Strict single-range parsing (``bytes=a-b``, ``a-``, ``-n``); anything else is ``unsatisfiable``, another unit is ``none``."""
+        if header is None:
+            return RangeResult("none")
+        eq = header.find("=")
+        if eq < 0:
+            return RangeResult("unsatisfiable")
+        if header[:eq].lower() != "bytes":
+            return RangeResult("none")
+        spec = header[eq + 1:]
+        bounded = _BOUNDED.match(spec)
+        suffix = _SUFFIX.match(spec)
+        if size == 0 or (not bounded and not suffix):
+            return RangeResult("unsatisfiable")
+        if suffix:
+            n = int(suffix.group(1))
+            return RangeResult("unsatisfiable") if n == 0 else RangeResult("range", max(size - n, 0), size - 1)
+        start = int(bounded.group(1))  # type: ignore[union-attr]
+        end = size - 1 if bounded.group(2) == "" else int(bounded.group(2))  # type: ignore[union-attr]
+        if start >= size or end < start:
+            return RangeResult("unsatisfiable")
+        return RangeResult("range", start, min(end, size - 1))
+
+    def etag_matches(header: Optional[str], etag: str) -> bool:  # type: ignore[misc]
+        """True when an ``If-None-Match`` value names ``etag`` or is ``*``."""
+        if header is None:
+            return False
+        for part in header.split(","):
+            tag = part.strip()
+            if tag.startswith("W/"):
+                tag = tag[2:]
+            if tag.startswith('"'):
+                tag = tag[1:]
+            if tag.endswith('"'):
+                tag = tag[:-1]
+            if tag and (tag == "*" or tag == etag):
+                return True
+        return False
+
 try:  # the file service of this release (``qodalis_server.filesystem.file_service``)
     from qodalis_server.filesystem.file_service import UploadFile
 except ImportError:  # pragma: no cover

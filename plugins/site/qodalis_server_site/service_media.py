@@ -20,8 +20,7 @@ from .media_files import base_name, error_kind, file_error_info, normalize_file_
 from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, SVG, UNLINKED_MEDIA_FOLDER, WOFF2, media_url, safe_file_name, sniff_media_type
 from .svg_check import svg_problem
 from .slug import slugify
-from qodalis_server_abstractions.client_address import ip_key, ip_wide_key
-from qodalis_server.filesystem.file_service import UploadFile
+from ._compat import UploadFile, ip_key, ip_wide_key
 
 from .model import LIMITS, SiteError, SitePermissions, SITE_PUBLIC_PREFIX, StoreConflictError, new_id, to_iso
 from .service_base import BLOCK_ID, BUILD_PATH, ID_PATTERN, SITE_IP_HASH_PREFIX, SiteCaller, actor_name

@@ -153,6 +153,8 @@ class SiteServiceOptions:
     max_upload_mb: float = 10
     cache_seconds: int = 60
     submissions_per_hour: int = 10
+    #: Most posts one form takes per hour in total (None: the built-in default of ``service_media.py``).
+    submissions_per_form_per_hour: Optional[int] = None
     keep_versions: int = 20
     #: Setting ``dataMaxRows`` (default 1000, at most 5000): rows fetched of a collection.
     data_max_rows: int = 1000

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.parse import unquote, urlsplit
 
-from qodalis_server_abstractions.client_address import ip_key, ip_wide_key  # noqa: F401 - the address a limit counts (shared with the other plugins that limit public requests)
+from ._compat import ip_key, ip_wide_key  # noqa: F401 - the address a limit counts (shared with the other plugins that limit public requests)
 from qodalis_server_abstractions.js_compat import js_number_to_string
 
 from .action_recipes import (

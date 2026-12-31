@@ -8,12 +8,6 @@ import sys
 import textwrap
 from pathlib import Path
 
-import pytest
-
-# actions.py and service_media.py (owned by the rate-limit work) still import ip_key, ip_wide_key and UploadFile straight from the other packages: until they import them from
-# ``_compat`` (one line each) the plugin does not load with the names hidden.
-pytestmark = pytest.mark.xfail(strict=False, reason="actions.py and service_media.py import ip_key, ip_wide_key and UploadFile from the other packages, not from _compat")
-
 ROOT = Path(__file__).resolve().parents[1]
 
 HIDE = textwrap.dedent('''
@@ -22,6 +16,8 @@ HIDE = textwrap.dedent('''
     for name in ("SITE_COLLECTION_ID_PATTERN", "SITE_DATA_CHANGED_EVENT", "SITE_FIELD_NAME_PATTERN", "SITE_KEY_PATTERN", "SITE_SOURCE_ID_PATTERN", "SITE_SOURCES_PREFIX"):
         delattr(ab, name)
     sys.modules["qodalis_server_abstractions.client_address"] = None
+    import qodalis_server.filesystem  # the server itself imports its helpers first: only the import of the site plugin is hidden from them
+    sys.modules["qodalis_server.filesystem.http_helpers"] = None
 ''')
 
 
@@ -37,7 +33,8 @@ def test_the_plugin_loads_when_this_releases_names_are_missing_from_the_other_pa
     out = run('''
         from qodalis_server_site import _compat
         from qodalis_server_site.builder import QdSiteBuilder
-        import qodalis_server_site.data, qodalis_server_site.service_media, qodalis_server_site.actions
+        import qodalis_server_site.data, qodalis_server_site.service_media, qodalis_server_site.actions, qodalis_server_site.public
+        assert _compat.parse_range('bytes=0-3', 10).kind == 'range' and _compat.etag_matches('W/"a"', 'a')
         plugin = QdSiteBuilder().build()
         assert _compat.SITE_DATA_CHANGED_EVENT == "site:data-changed" and _compat.SITE_KEY_PATTERN.fullmatch("a.b")
         assert _compat.ip_key("2001:db8:1:2:3:4:5:6") == "2001:db8:1:200::/56" or _compat.ip_key("2001:db8:1:2:3:4:5:6").endswith("/56")

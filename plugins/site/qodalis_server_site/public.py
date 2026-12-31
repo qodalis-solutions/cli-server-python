@@ -10,7 +10,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 
-from qodalis_server.filesystem.http_helpers import etag_matches, parse_range
+from ._compat import etag_matches, parse_range
 
 from .media_files import etag_prefix
 
