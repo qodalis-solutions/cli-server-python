@@ -419,3 +419,13 @@ def test_usage_all_names_each_person_and_every_sum_has_a_cost_null_when_no_row_h
         assert ghost["cost"] == pytest.approx(0.75) and "userName" not in ghost
         assert next(r for r in after["items"] if r["userId"] != "ghost")["cost"] is None
         assert after["byDay"][0]["cost"] == pytest.approx(0.75) and after["byModel"][0]["cost"] == pytest.approx(0.75)
+
+
+def test_an_approval_with_edited_arguments_of_an_empty_object_runs_with_that_object_not_the_original() -> None:
+    with api_world(script=[[call("c1", "t_change", {"v": "1"}), END_CALLS]]) as s:
+        id_ = s.conversation("ann")
+        s.say("ann", id_, "x")
+        approval = s.get("ann", f"/conversations/{id_}").json()["approvals"][0]
+        # ``{}`` is an edit (t_change requires ``v``): it is validated, not ignored as if no arguments had been sent
+        refused = expect(s.send("post", "ann", f"/conversations/{id_}/approvals/{approval['id']}", {"decision": "approve", "args": {}}), 400)
+        assert "Invalid arguments" in refused.text
