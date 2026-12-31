@@ -23,19 +23,20 @@ def test_limits_are_the_readers():
 
 
 def test_corpus_size():
-    assert len(DATA["cases"]) == 189
+    assert len(DATA["cases"]) == 199
 
 
 @pytest.mark.parametrize("case", DATA["cases"], ids=[c["name"] for c in DATA["cases"]])
 def test_case(case):
     raw = base64.b64decode(case["gzipBase64"])
     expect = case["expect"]
+    options = case.get("options")
     if "refuse" in expect:
         with pytest.raises(TarballError) as err:
-            read_npm_tarball(raw)
+            read_npm_tarball(raw, options)
         assert err.value.code == expect["refuse"]
     else:
-        files = read_npm_tarball(raw)
+        files = read_npm_tarball(raw, options)
         assert {path: hashlib.sha256(content).hexdigest() for path, content in files.items()} == expect["files"]
 
 
