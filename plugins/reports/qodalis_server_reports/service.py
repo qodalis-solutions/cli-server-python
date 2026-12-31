@@ -153,6 +153,14 @@ def _job_base() -> Any:
     return IQdJob
 
 
+def valid_list(what: str, values: List[str]) -> str:
+    """The valid values after an error, ``; providers: a, b, c`` (at most 20, then ``…``); nothing when there are none."""
+    if not values:
+        return ""
+    shown = ", ".join(sorted(values)[:20])
+    return f"; {what}: {shown}{', …' if len(values) > 20 else ''}"
+
+
 class ReportsService:
     """``add``, ``add_data_provider``, ``add_data_source``, ``add_exporter`` and ``run`` are what other plugins use (``IQdReports``)."""
 
@@ -340,7 +348,7 @@ class ReportsService:
     def provider(self, id_: str) -> IReportDataProvider:
         p = self.providers.get(id_)
         if p is None:
-            raise ReportError.of("unknown_source", f'unknown data provider "{id_}"')
+            raise ReportError.of("unknown_source", f'unknown data provider "{id_}"{valid_list("providers", list(self.providers))}')
         return p
 
     def provider_list(self, caller: ReportsCaller) -> List[Json]:
@@ -355,6 +363,12 @@ class ReportsService:
                 out.append({"provider": p.id, **s})
         return out
 
+    async def _unknown_source(self, provider: IReportDataProvider, source: str, caller: ReportsCaller, details: Optional[Json] = None) -> ReportError:
+        """The error of a source that does not exist, with the sources the caller may use."""
+        usable = [x["id"] for x in await maybe(provider.sources(None)) if provider.can_use(caller, x["id"])]
+        message = f'unknown source "{source}" of the provider "{provider.id}"{valid_list("sources", usable)}'
+        return ReportError.of("unknown_source", message, details) if details else ReportError.of("unknown_source", message)
+
     async def _source_info(self, provider: IReportDataProvider, source: str) -> Optional[Json]:
         return next((s for s in await maybe(provider.sources(None)) if s["id"] == source), None)
 
@@ -366,9 +380,9 @@ class ReportsService:
         self.require(caller, P.WRITE)
         p = self.provider(provider_id)
         self._require_use(p, source, caller)
-        if await self._source_info(p, source) is None:
-            raise ReportError.of("unknown_source", f'unknown source "{source}"')
         info = await self._source_info(p, source)
+        if info is None:
+            raise await self._unknown_source(p, source, caller)
         if not overrides(p, "schema") or not (info.get("capabilities") or {}).get("schema", True):
             raise ReportError.of("schema_unsupported", f'the source "{source}" has no schema')
         return await maybe(p.schema(source, caller))
@@ -380,7 +394,7 @@ class ReportsService:
         source = str(body.get("source") or "")
         self._require_use(p, source, caller)
         if await self._source_info(p, source) is None:
-            raise ReportError.of("unknown_source", f'unknown source "{source}"')
+            raise await self._unknown_source(p, source, caller)
         if not overrides(p, "compile"):
             raise ReportError.of("builder_unsupported", f'the provider "{p.id}" has no visual builder')
         if not isinstance(body.get("model"), dict):
@@ -398,7 +412,7 @@ class ReportsService:
             self._require_use(p, src["source"], caller)
             info = await self._source_info(p, src["source"])
             if info is None:
-                raise ReportError.of("unknown_source", f'unknown source "{src["source"]}" of the provider "{p.id}"', {"path": path})
+                raise await self._unknown_source(p, src["source"], caller, {"path": path})
             caps = info.get("capabilities") or {}
             if src.get("model") is not None and (not caps.get("builder") or not overrides(p, "compile")):
                 raise ReportError.of("builder_unsupported", f'the source "{src["source"]}" has no visual builder', {"path": f"{path}.model"})

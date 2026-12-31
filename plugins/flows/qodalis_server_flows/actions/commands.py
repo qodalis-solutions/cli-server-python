@@ -86,7 +86,7 @@ class _Show(_Processor):
 
 class _Create(_Processor):
     command = "create"
-    description = "Creates a custom action from YAML or JSON text"
+    description = "A custom action is a reusable step, not a flow (to create a flow use flows_import). Creates a custom action from YAML or JSON text"
     required_permissions = [P.edit]
     parameters = [DEFINITION, JSON_FLAG]
 

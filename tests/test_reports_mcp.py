@@ -13,8 +13,8 @@ from qodalis_server.mcp.core import is_read_only_tool
 from qodalis_server_reports import QdReportsBuilder
 from qodalis_server_reports.mcp_tools import ReportsMcpToolProvider
 
-READS = {"reports_list", "reports_get", "reports_run", "reports_export", "reports_run_status", "reports_providers", "reports_sources", "reports_schema", "reports_origins"}
-WRITES = {"reports_create", "reports_update", "reports_delete", "reports_preview", "reports_compile",
+READS = {"reports_list", "reports_get", "reports_run", "reports_export", "reports_run_status", "reports_providers", "reports_sources", "reports_schema", "reports_origins", "reports_compile"}
+WRITES = {"reports_create", "reports_update", "reports_delete", "reports_preview",
           "reports_schedule_create", "reports_schedule_update", "reports_schedule_delete"}
 
 
@@ -168,3 +168,23 @@ async def test_authoring_reads_need_reports_write_and_a_definition_error_is_path
     # an error without a path reads ``code: message``
     nf = await call(p, "reports_get", {"id": "nope"})
     assert nf.is_error and nf.text.startswith("not_found: ") and nf.structured["code"] == "not_found"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_provider_or_source_names_the_valid_ones(tmp_path: Any) -> None:
+    _, p = setup(tmp_path)
+    bad_provider = await call(p, "reports_schema", {"provider": "nope", "source": "x"})
+    assert bad_provider.is_error and 'unknown data provider "nope"; providers: ' in bad_provider.text and "code" in bad_provider.text
+    bad_source = await call(p, "reports_schema", {"provider": "code", "source": "nope"})
+    assert bad_source.is_error and 'unknown source "nope" of the provider "code"; sources: ' in bad_source.text and "app.rows" in bad_source.text
+    preview = await call(p, "reports_preview", {"definition": definition(datasets=[{"id": "d", "source": {"provider": "nope", "source": "s", "query": "q"}}], blocks=[])})
+    assert preview.is_error and preview.structured["code"] == "unknown_source" and 'unknown data provider "nope"; providers: ' in preview.text
+
+
+def test_valid_list_sorts_shows_at_most_20_and_marks_the_rest() -> None:
+    from qodalis_server_reports.service import valid_list
+
+    many = [f"p{i:02d}" for i in range(25)]
+    assert valid_list("providers", ["b", "a"]) == "; providers: a, b"
+    assert valid_list("providers", many) == f"; providers: {', '.join(many[:20])}, …"
+    assert valid_list("sources", []) == ""

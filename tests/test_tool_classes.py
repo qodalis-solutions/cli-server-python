@@ -100,3 +100,14 @@ def test_no_command_reads_where_the_vectors_say_it_changes_even_when_a_dedicated
     for root in server.registry.processors:
         walk(root, [], "change")
     assert bad == []
+
+
+async def test_the_descriptions_that_steer_a_model(server: Any) -> None:
+    tools = server.builder.plugin_services.get(QD_TOOLS_SERVICE)
+    described = {t.name: t.description for t in await tools.list(ADMINISTRATOR)}
+    assert described["flows_import"].startswith("Creates flows from YAML text (the usual way to create a flow): imports them as drafts, all or none")
+    assert described["flows_action_save"].startswith("A custom action is a reusable step, not a flow (to create a flow use flows_import). ")
+    assert described["plugins_installed"].endswith("The plugins built into this server's code are not listed here: server_info names every loaded plugin.")
+    assert described["reports_create"].endswith("Read the guide topic reports and the columns of the data source (data tools) before you write the definition.")
+    assert described["flows_save_draft"].startswith("Creates a flow")
+    assert described["server_info"] == "Server version, capabilities, enabled features, loaded plugins and registered command names"
