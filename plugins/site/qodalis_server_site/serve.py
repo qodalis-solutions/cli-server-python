@@ -92,7 +92,7 @@ def request_hostname(scope: dict) -> str:
     if getattr(getattr(scope.get("app"), "state", None), "qd_trust_proxy", False):
         forwarded = headers.get("x-forwarded-host", "").split(",")[0].strip()
         raw_host = forwarded or raw_host
-    return hostname_of(raw_host)
+    return hostname_of(raw_host).rstrip(".")  # a trailing dot (the absolute form of the name) is the same host
 
 
 def pick_site(table: list[dict], host: str, path: str) -> Optional[dict]:

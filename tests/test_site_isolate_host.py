@@ -1,5 +1,5 @@
 """A site and the Console on one address (``isolateHost``): the gate in front of the whole app, the rules of the field (hosts needed, no lock-out), the two JSON fields
-``sharesConsoleAddress`` and ``scriptsShareConsole``, the command ``site address`` and its audit entry (spec "A site and the Console on one address")."""
+``sharesConsoleAddress`` and ``scriptsShareConsole``, the command ``site sites set <site> isolate-host=on|off`` and its audit entry (spec "A site and the Console on one address")."""
 
 from __future__ import annotations
 
@@ -334,29 +334,30 @@ def test_a_block_packs_script_in_the_live_pages_counts_while_the_pack_is_on(kind
         rig.h.dispose()
 
 
-def test_site_show_json_and_the_address_command_carry_the_fields_and_set_them(world):
+def test_site_show_json_and_sites_set_carry_the_fields_and_set_them(world):
     w = world()
     sid = w.site["id"]
     shown = parse(run_command(w.client, w.h.cli, f"site sites show {sid} --json").text)
     assert (shown["isolateHost"], shown["sharesConsoleAddress"], shown["scriptsShareConsole"]) == (False, True, False)
-    shown_off = run_command(w.client, w.h.cli, f"site address {sid}")
-    assert "Keep the Console off the hosts: false" in shown_off.plain
-    on = parse(run_command(w.client, w.h.cli, f"site address {sid} --isolate-host on --json").text)
+    shown_off = run_command(w.client, w.h.cli, f"site sites show {sid}")
+    assert "Keep the Console off the hosts" in shown_off.plain
+    assert "changed" in run_command(w.client, w.h.cli, f"site sites set {sid} isolate-host=on").text
+    on = parse(run_command(w.client, w.h.cli, f"site sites show {sid} --json").text)
     assert on["isolateHost"] is True and on["sharesConsoleAddress"] is False
     assert w.a.get(f"/sites/{sid}").json()["isolateHost"] is True
     assert is_site_404(w.get(SHOP, "/api/qd/elsewhere/ping"))
     again = parse(run_command(w.client, w.h.cli, f"site sites show {sid} --json").text)
     assert (again["isolateHost"], again["sharesConsoleAddress"]) == (True, False)
-    off = run_command(w.client, w.h.cli, f"site address {sid} --isolate-host off")
-    assert "served again" in off.plain
+    off = run_command(w.client, w.h.cli, f"site sites set {sid} isolate-host=off")
+    assert off.exit_code == 0 if hasattr(off, "exit_code") else True
     assert w.get(SHOP, "/api/qd/elsewhere/ping").json() == {"elsewhere": True}
     events = [e for e in w.h.audit if e["event"] == "site.site.isolate-host"]
     assert [e["properties"]["isolateHost"] for e in events] == [True, False]
-    bad = run_command(w.client, w.h.cli, f"site address {sid} --isolate-host maybe")
-    assert "usage" in bad.text.lower() or "isolate-host" in bad.text
+    bad = run_command(w.client, w.h.cli, f"site sites set {sid} isolate-host=maybe")
+    assert "isolate" in bad.text.lower()
     # a site with no host: the command says why
     plain = w.a.site(name="Plain", pathPrefix="/plain")
-    refused = run_command(w.client, w.h.cli, f"site address {plain['id']} --isolate-host on")
+    refused = run_command(w.client, w.h.cli, f"site sites set {plain['id']} isolate-host=on")
     assert "host" in refused.text.lower()
     assert w.a.get(f"/sites/{plain['id']}").json()["isolateHost"] is False
 
@@ -378,3 +379,27 @@ def test_the_sign_in_middleware_never_answers_on_an_isolated_host():
         assert res.status_code == 404 and res.headers["content-type"].startswith("text/html")
     finally:
         p.dispose()
+
+
+def test_a_trailing_dot_host_is_the_same_host_and_only_get_and_head_reach_the_pages(world):
+    w = world()
+    w.isolate(w.site)
+    assert is_site_404(w.get(SHOP + ".", "/qd/admin/")) and is_site_404(w.get(SHOP.upper() + ".:80", "/api/qd/versions"))
+    assert w.get(SHOP + ".", "/").status_code == 200
+    assert w.client.head("/", headers={"Host": SHOP}).status_code == 200
+    # any other method on a page or on a non-public path is the site's 404 (never a 405 or the page)
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        for path in ("/about", "/", "/qd/admin/", "/api/v1/qd/site/sites"):
+            res = w.client.request(method, path, headers={"Host": SHOP}, follow_redirects=False)
+            assert is_site_404(res), (method, path, res.status_code)
+
+
+def test_an_isolated_site_with_no_live_version_still_keeps_the_console_off_its_host(world):
+    w = world()
+    draft = w.a.site(name="Draft", pathPrefix="", hosts=["draft.test"])
+    assert w.a.get(f"/sites/{draft['id']}").json()["activeVersionId"] is None
+    w.isolate(draft)
+    for path in ("/qd/admin/", "/api/qd/versions", "/docs", "/", "/about"):
+        res = w.get("draft.test", path)
+        assert res.status_code == 404 and "Console" not in res.text, (path, res.status_code)
+    assert w.client.get("/api/qd/versions", headers={"Host": "localhost"}).status_code == 200

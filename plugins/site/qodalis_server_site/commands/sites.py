@@ -191,29 +191,7 @@ def info_commands(service: SiteService) -> list[ICliCommandProcessor]:
         c.out.success(f"Site \"{site['name']}\" is in maintenance (503, Retry-After {done['retryAfter']})." if mode == "on" else f"Site \"{site['name']}\" is out of maintenance.")
         return None
 
-    async def address_run(c: Ctx) -> int | None:
-        site = await resolve_site(c, need(c, 0, "site address <site> [--isolate-host on|off]"))
-        mode = arg(c, "isolate-host")
-        if mode is not None:
-            if mode not in ("on", "off"):
-                raise SiteError("usage: site address <site> --isolate-host on|off", 400, "isolateHost", "usage")
-            # no request host here: a command can always turn it on or off (the person is not on the site's address)
-            site = await c.service.update_site(site["id"], {"isolateHost": mode == "on"}, c.caller)
-        state = {"siteId": site["id"], "pathPrefix": site["pathPrefix"], "hosts": site["hosts"], "baseUrl": site["baseUrl"], "isolateHost": site["isolateHost"],
-                 "sharesConsoleAddress": site["sharesConsoleAddress"], "scriptsShareConsole": site["scriptsShareConsole"]}
-        if c.wants_json:
-            print_json(c, state)
-            return None
-        if mode is not None:
-            c.out.success(f'The Console is {"kept off" if site["isolateHost"] else "served again on"} the hosts of site "{site["name"]}".')
-        c.out.key_value({"Address": address(site), "Base URL": site["baseUrl"] or "-", "Keep the Console off the hosts": _js(site["isolateHost"]),
-                         "Shares the Console's address": _js(site["sharesConsoleAddress"]), "Scripts share the Console's address": _js(site["scriptsShareConsole"])})
-        return None
-
     return [
-        command(service, command="address", description="Shows the address of one site, or keeps the Qodalis Console off its hosts (--isolate-host on: the hosts answer only the site and its public routes; needs site:admin and a host)",
-                usage="site address <site> [--isolate-host on|off] [--json]", example="site address shop --isolate-host on", permission=SitePermissions.READ,
-                parameters=[_param("isolate-host", "on: the hosts of the site answer only the site and its public routes; off: they serve the Console again"), json_out_param], run=address_run),
         command(service, command="maintenance", description="Shows or changes the maintenance of one site: while on, every address of it answers 503 (needs site:admin to turn it on or off)",
                 usage="site maintenance <site> [on|off] [--message <text>] [--retry-after <seconds>] [--json]",
                 example='site maintenance shop on --message "Back at noon" --retry-after 3600', permission=SitePermissions.READ,
