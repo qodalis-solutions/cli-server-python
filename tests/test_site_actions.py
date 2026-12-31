@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from qodalis_server_databases import quote_table
 
 from .site_actions_helpers import FLOWS, HOST, World, caller
 from .site_helpers import STORES, publish
@@ -418,7 +419,7 @@ def test_refused_presses_are_not_stored_a_storm_of_them_moves_one_counter_row_an
     if hasattr(store, "connection"):
         async def count(table):
             async def read(db):
-                return (await db.query(f"SELECT COUNT(*) AS n FROM {store.names[table]}"))[0]["n"]
+                return (await db.query(f"SELECT COUNT(*) AS n FROM {quote_table(db.dialect, store.names[table], None)}"))[0]["n"]
 
             async with store.connection.session() as db:
                 return await read(db)
