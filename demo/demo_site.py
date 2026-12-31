@@ -297,6 +297,24 @@ def _route_key(page: dict) -> str:
 
 
 async def seed_demo_site(service: SiteService, flows_plugin: Any = None, tasks_plugin: Any = None, flows_caller: Any = None) -> None:
+    """Seeds the demo site; a failed seed is logged and the server still starts.  The site it had made is deleted again, so that the next start
+    (which skips the seed when a site exists) tries once more instead of serving a half-made site."""
+    before: set[str] = set()
+    try:
+        await service.store.ready()
+        before = {s["id"] for s in await service.store.list_sites()}
+        await _seed_demo_site(service, flows_plugin, tasks_plugin, flows_caller)
+    except Exception as err:  # noqa: BLE001
+        _warn("seeding the demo site failed; the server starts without it", err)
+        try:
+            for site in await service.store.list_sites():
+                if site["id"] not in before:
+                    await service.delete_site(site["id"], SYSTEM_CALLER)
+        except Exception as err2:  # noqa: BLE001
+            _warn("removing the half-made demo site failed", err2)
+
+
+async def _seed_demo_site(service: SiteService, flows_plugin: Any = None, tasks_plugin: Any = None, flows_caller: Any = None) -> None:
     """Creates and publishes the demo site when the store has no site yet (version 1 is the committed engine build), then its flows (when the flows plugin
     is there).  Everything is made once, as ordinary records: the Console edits them."""
     await service.store.ready()
