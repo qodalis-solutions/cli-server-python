@@ -293,8 +293,26 @@ class QdSitePlugin:
             # middleware can say anything else
             app.user_middleware.insert(0, Middleware(SiteHostGate, service=self.service))
             app.middleware_stack = None
+            self._keep_gate_outermost(app)
         self.find_scheduler()
         self._spawn_ready()
+
+    @staticmethod
+    def _keep_gate_outermost(app: Any) -> None:
+        """A plugin mounted after this one may insert its own middleware at index 0 (the Console's root redirect, the public API's): the host gate is moved back to
+        the front each time the middleware stack is built, so no other middleware ever sees a request of an isolated host first."""
+        if getattr(app, "_site_gate_first", False) or not hasattr(app, "build_middleware_stack"):
+            return
+        build = app.build_middleware_stack
+
+        def build_with_gate_first() -> Any:
+            stack = app.user_middleware
+            gates = [m for m in stack if getattr(m, "cls", None) is SiteHostGate]
+            stack[:] = [*gates, *(m for m in stack if getattr(m, "cls", None) is not SiteHostGate)]
+            return build()
+
+        app.build_middleware_stack = build_with_gate_first
+        app._site_gate_first = True
 
     def _spawn_ready(self) -> None:
         try:
