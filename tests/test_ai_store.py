@@ -167,16 +167,16 @@ async def test_sums_billable_tokens_as_input_output_cache_write_and_a_tenth_of_c
     assert await store.usage.sum_billable("u1", at(1), at(100)) == 3
     assert await store.usage.sum_billable("u1", at(0), at(10)) == 163
     assert await store.usage.sum_billable("nobody", at(0), at(100)) == 0
-    assert await store.usage.by_day("u1", at(0), at(100)) == [{"day": "2026-12-30", "input": 101, "output": 51, "cacheRead": 26, "cacheWrite": 10, "billable": 166}]
+    assert await store.usage.by_day("u1", at(0), at(100)) == [{"day": "2026-12-30", "input": 101, "output": 51, "cacheRead": 26, "cacheWrite": 10, "billable": 166, "cost": None}]
     await store.usage.add({"userId": "u1", "purpose": "title", "providerType": "test", "model": "other", "input": 2, "output": 2, "cacheRead": 0, "cacheWrite": 0, "at": at(30)})
     assert await store.usage.by_day_model("u1", at(0), at(100)) == [
-        {"day": "2026-12-30", "model": "m", "input": 101, "output": 51, "cacheRead": 26, "cacheWrite": 10, "billable": 166},
-        {"day": "2026-12-30", "model": "other", "input": 2, "output": 2, "cacheRead": 0, "cacheWrite": 0, "billable": 4},
+        {"day": "2026-12-30", "model": "m", "input": 101, "output": 51, "cacheRead": 26, "cacheWrite": 10, "billable": 166, "cost": None},
+        {"day": "2026-12-30", "model": "other", "input": 2, "output": 2, "cacheRead": 0, "cacheWrite": 0, "billable": 4, "cost": None},
     ]
     assert pick(await store.usage.by_day_model(None, at(0), at(100)), "model", "billable") == [["m", 176], ["other", 4]]
     users = await store.usage.by_user(at(0), at(100), paging(1, 1))
     assert users["total"] == 2
-    assert users["items"] == [{"userId": "u1", "input": 103, "output": 53, "cacheRead": 26, "cacheWrite": 10, "billable": 170}]
+    assert users["items"] == [{"userId": "u1", "input": 103, "output": 53, "cacheRead": 26, "cacheWrite": 10, "billable": 170, "cost": None}]
     assert [u["userId"] for u in (await store.usage.by_user(at(0), at(100), paging(2, 1)))["items"]] == ["u2"]
 
 

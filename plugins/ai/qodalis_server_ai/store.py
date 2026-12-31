@@ -65,6 +65,10 @@ class AiConversationStore(abc.ABC):
     async def delete_for_user(self, user_id: str) -> int:
         """Removes every conversation of the person (usage rows stay); the count."""
 
+    @abc.abstractmethod
+    async def latest_user_names(self, user_ids: list[str]) -> dict[str, str]:
+        """The name stored on each person's latest conversation (people without a conversation, or without a name, are left out)."""
+
 
 class AiMessageStore(abc.ABC):
     @abc.abstractmethod

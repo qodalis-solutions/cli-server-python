@@ -7,9 +7,11 @@ import base64
 import json
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+import pytest
 
 from .ai_api_helpers import AI, V1, api_world
 from .ai_helpers import SECRET_VALUE, END_CALLS, END_STOP, call, text
@@ -396,3 +398,24 @@ def test_the_console_page_is_registered_with_its_id_group_order_permission_widge
     with api_world(config={}) as s:
         assert s.plugin.console_pages == []  # no build of the module ships in this repository yet
         assert "ai:conversation-updated" in [e.type for e in s.plugin.events]
+
+
+def test_usage_all_names_each_person_and_every_sum_has_a_cost_null_when_no_row_has_one() -> None:
+    script = [[text("a"), {"type": "usage", "input": 100, "output": 20}, END_STOP], [text("b"), {"type": "usage", "input": 7, "output": 3}, END_STOP]]
+    with api_world(script=script) as s:
+        s.say("ann", s.conversation("ann", "Ann"), "one")
+        s.say("dan", s.conversation("dan", "Dan"), "two")
+        before = expect(s.get("bob", "/usage/all"), 200).json()
+        assert all(isinstance(r.get("userName"), str) for r in before["items"])
+        assert all(r["cost"] is None for r in before["items"])
+        assert before["byDay"][0]["cost"] is None and before["byModel"][0]["cost"] is None
+        assert s.get("ann", "/usage").json()["items"][0]["cost"] is None
+        at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        row = {"userId": "ghost", "purpose": "assistant", "providerType": "test", "model": "test-model", "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0, "at": at}
+        s.run(s.store.usage.add({**row, "cost": 0.25}))
+        s.run(s.store.usage.add({**row, "cost": 0.5}))
+        after = expect(s.get("bob", "/usage/all"), 200).json()
+        ghost = next(r for r in after["items"] if r["userId"] == "ghost")
+        assert ghost["cost"] == pytest.approx(0.75) and "userName" not in ghost
+        assert next(r for r in after["items"] if r["userId"] != "ghost")["cost"] is None
+        assert after["byDay"][0]["cost"] == pytest.approx(0.75) and after["byModel"][0]["cost"] == pytest.approx(0.75)

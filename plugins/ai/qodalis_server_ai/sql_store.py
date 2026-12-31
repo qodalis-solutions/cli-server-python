@@ -231,11 +231,12 @@ def _approval(r: Record) -> Record:
 
 
 def _totals(r: Record) -> Record:
-    return {"input": _n(r["Input"]), "output": _n(r["Output"]), "cacheRead": _n(r["CacheRead"]), "cacheWrite": _n(r["CacheWrite"]), "billable": _n(r["Billable"])}
+    return {"input": _n(r["Input"]), "output": _n(r["Output"]), "cacheRead": _n(r["CacheRead"]), "cacheWrite": _n(r["CacheWrite"]), "billable": _n(r["Billable"]),
+            "cost": None if r["Cost"] is None else float(r["Cost"])}
 
 
 def _sums(q: Callable[[str], str]) -> str:
-    return ", ".join(f"SUM({q(c)}) AS {q(c)}" for c in ("Input", "Output", "CacheRead", "CacheWrite", "Billable"))
+    return ", ".join(f"SUM({q(c)}) AS {q(c)}" for c in ("Input", "Output", "CacheRead", "CacheWrite", "Billable", "Cost"))
 
 
 class SqlAiStore(AiStore):
@@ -411,6 +412,22 @@ class _Conversations(AiConversationStore):
             return len(ids)
 
         return await self.s.tx(go)
+
+    async def latest_user_names(self, user_ids: list[str]) -> dict[str, str]:
+        async def go(c: _Ctx) -> dict[str, str]:
+            names: dict[str, str] = {}
+            if not user_ids:
+                return names
+            rows = await c.db.query(
+                f"SELECT {c.q('UserId')}, {c.q('UserName')} FROM {c.t('Conversations')} WHERE {c.q('UserId')} IN ({_marks(len(user_ids))}) "
+                f"ORDER BY {c.q('UpdatedAt')} DESC, {c.q('Id')} DESC", list(user_ids))
+            for r in rows:
+                uid = str(r["UserId"])
+                if uid not in names and r["UserName"]:
+                    names[uid] = str(r["UserName"])
+            return names
+
+        return await self.s.session(go)
 
 
 class _Messages(AiMessageStore):

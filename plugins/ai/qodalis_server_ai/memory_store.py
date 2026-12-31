@@ -26,8 +26,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _add(totals: dict[str, dict[str, int]], key: str, row: Record) -> None:
-    t = totals.setdefault(key, {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "billable": 0})
+def _add(totals: dict[str, dict[str, Any]], key: str, row: Record) -> None:
+    t = totals.setdefault(key, {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "billable": 0, "cost": None})
+    if row.get("cost") is not None:
+        t["cost"] = (t["cost"] or 0) + row["cost"]
     t["input"] += row["input"]
     t["output"] += row["output"]
     t["cacheRead"] += row["cacheRead"]
@@ -112,6 +114,16 @@ class _Conversations(AiConversationStore):
         for id in mine:  # noqa: A001
             self.s.remove_all(id)
         return len(mine)
+
+    async def latest_user_names(self, user_ids: list[str]) -> dict[str, str]:
+        out: dict[str, tuple[str, str]] = {}
+        for c in self.s._convs.values():
+            if c["userId"] not in user_ids or not c.get("userName"):
+                continue
+            had = out.get(c["userId"])
+            if had is None or c["updatedAt"] > had[0]:
+                out[c["userId"]] = (c["updatedAt"], c["userName"])
+        return {k: v[1] for k, v in out.items()}
 
 
 class _Messages(AiMessageStore):
