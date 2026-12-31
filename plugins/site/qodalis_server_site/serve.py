@@ -524,6 +524,11 @@ class SiteHostGate:
             await self.app(scope, receive, send)
             return
         response = await self._site_answer(scope, site_id)
+        if _isolated_for(request_hostname(scope), isolated) is None:
+            # isolated only by a header (a forwarded host that is not the one the request was made for): a cache in front must neither keep this answer for the
+            # address the request was made for nor serve it to a request without the header
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Vary"] = "Host, X-Forwarded-Host"
         await response(scope, receive, send)
 
     async def _allowed(self, scope: dict, site_id: str) -> bool:
