@@ -18,6 +18,7 @@ from qodalis_server import (
     create_qd_server,
 )
 from qodalis_server.abstractions import CliCommandProcessor
+from qodalis_server.models.qd_installed_plugin import QdInstalledPlugin
 from qodalis_server.mcp import SUPPORTED_PROTOCOL_VERSIONS, command_tool_name, object_schema
 from qodalis_server.models import CliServerResponse
 from qodalis_server.models.cli_server_output import (
@@ -565,6 +566,18 @@ class TestServerInfo:
         assert set(info["capabilities"]) >= {"os", "shell", "streaming"}
         assert isinstance(info["plugins"], list) and info["plugins"] == sorted(set(info["plugins"]))
         assert "loaded plugins" in tools["server_info"]["description"]
+
+    def test_server_info_plugins_holds_the_ids_of_the_plugins_this_server_has(self):
+        def configure(builder):
+            builder.add_installed_plugin(QdInstalledPlugin(id="acme-zeta-plugin", name="Zeta"))
+            builder.add_installed_plugin(QdInstalledPlugin(id="acme-alpha-plugin", name="Alpha"))
+
+        result = create_qd_server(QdServerOptions(configure=configure, mcp=True))
+        with TestClient(result.app) as client:
+            plugins = Client(client).call("server_info")["result"]["structuredContent"]["plugins"]
+        assert {"acme-alpha-plugin", "acme-zeta-plugin"} <= set(plugins)
+        assert plugins.index("acme-alpha-plugin") < plugins.index("acme-zeta-plugin")
+        assert plugins == sorted(set(plugins))
 
 
 class TestFilesystemTools:
