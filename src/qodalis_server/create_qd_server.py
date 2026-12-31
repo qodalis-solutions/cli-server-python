@@ -871,9 +871,10 @@ class _PluginBuilderView:
 
     @property
     def plugin_services(self) -> Any:
+        from .server_plugins.qd_server_plugins import QdPluginServices, bind_plugin_services
+
         services = self._builder.plugin_services
-        bind = getattr(services, "bound", None)
-        return bind(self._owner) if callable(bind) else services
+        return bind_plugin_services(services, self._owner) if isinstance(services, QdPluginServices) else services
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._builder, name)

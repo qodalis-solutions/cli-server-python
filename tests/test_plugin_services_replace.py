@@ -148,11 +148,16 @@ def test_the_bound_services_and_the_block_facade_expose_no_registry_through_an_a
     shared = SiteBlockPacks(now=lambda: 0, warn=lambda *a: None)
     services.set("site.blocks", shared)
     bound = QdBoundServices(services, "alpha", None)
-    for member in ("get", "set", "has", "names", "bound"):
+    for member in ("get", "set", "has", "names"):
         fn = getattr(bound, member)
         assert getattr(fn, "__self__", None) is None, member
-    for private in ("_services", "_owner", "_claim"):
+    for private in ("_services", "_owner", "_claim", "bound", "bound_to"):
         assert not hasattr(bound, private)
+    # nothing reachable through a public attribute can bind as another plugin (tidiness, not a boundary: introspecting closures is out of scope)
+    assert not hasattr(QdPluginServices, "bound")
+    for member in ("get", "set", "has", "names"):
+        assert not [a for a in dir(getattr(bound, member)) if "bound" in a.lower() and not a.startswith("_")]
+    assert sorted(a for a in dir(bound) if not a.startswith("_")) == ["get", "has", "names", "set"]
     facade = bound.get("site.blocks")
     assert isinstance(facade, BoundBlockPacks)
     for member in ("register", "unregister", "has", "registered", "pack", "get"):

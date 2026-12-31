@@ -726,7 +726,7 @@ class QdServerPlugins:
             event_bus=qd_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
             event_subscribers=host.event_subscribers.for_source(candidate.package) if host.event_subscribers is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
-            services=self._services.bound(candidate.name, claim), settings_file=self.settings_file(),
+            services=bind_plugin_services(self._services, candidate.name, claim), settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
             connections=(
@@ -806,19 +806,24 @@ class QdPluginServices:
         """The names of the shared services that start with ``prefix`` (the flows plugin lists ``flows.steps:<pluginId>``)."""
         return [name for name in self._values if name.startswith(prefix)]
 
-    def bound(self, owner: str, claim: Optional[Callable[[str, Any], None]] = None) -> "QdBoundServices":
-        """These services as the plugin ``owner`` sees them (Node: ``boundPluginServices``): a service that has a ``bound_to(owner)`` (``site.blocks``) is handed as the
-        closed view bound to that plugin, so what the plugin does through it is done as that plugin and no other (the owner is the loader's word, not an argument the
-        plugin passes), and ``set`` shares a service by the loader's rule (``claim``): one that exists is not replaced.  Everything else is the shared registry."""
-        return QdBoundServices(self, owner, claim)
+
+def bind_plugin_services(
+    services: "QdPluginServices", owner: str, claim: Optional[Callable[[str, Any], None]] = None,
+) -> "QdBoundServices":
+    """These services as the plugin ``owner`` sees them (Node: ``boundPluginServices``): a service that has a ``bound_to(owner)`` (``site.blocks``) is handed as the
+    closed view bound to that plugin, so what the plugin does through it is done as that plugin and no other (the owner is the loader's word, not an argument the
+    plugin passes), and ``set`` shares a service by the loader's rule (``claim``): one that exists is not replaced.  Everything else is the shared registry.
+    A module-level function of the loader: neither the registry nor the object a plugin receives has a way to bind as another plugin."""
+    return QdBoundServices(services, owner, claim)
 
 
 class QdBoundServices:
     """:class:`QdPluginServices` as one plugin sees it: ``get`` hands a service that offers ``bound_to(owner)`` as its view bound to the plugin; ``set`` never replaces a
-    service of the host or of another plugin.  Only ``get``, ``set``, ``has``, ``names`` and ``bound`` exist, each a closure over the registry (it is no attribute and no
-    ``__self__``).  This is not a security boundary: plugins are trusted code running in the server's process; the binding stops mistakes, it does not sandbox."""
+    service of the host or of another plugin.  Only ``get``, ``set``, ``has`` and ``names`` exist, each a closure over the registry (it is no attribute and no
+    ``__self__``); there is no ``bound``: binding belongs to the loader (:func:`bind_plugin_services`).  This is not a security boundary: plugins are trusted code
+    running in the server's process (introspecting closures is out of scope); the binding stops mistakes and keeps the surface tidy, it does not sandbox."""
 
-    __slots__ = ("get", "set", "has", "names", "bound")
+    __slots__ = ("get", "set", "has", "names")
 
     def __init__(self, services: "QdPluginServices", owner: str, claim: Optional[Callable[[str, Any], None]] = None) -> None:
         def get(name: str) -> Any:
@@ -840,10 +845,7 @@ class QdBoundServices:
         def names(prefix: str = "") -> list[str]:
             return services.names(prefix)
 
-        def bound(other: str) -> "QdBoundServices":
-            return services.bound(other)
-
-        for member, fn in (("get", get), ("set", set), ("has", has), ("names", names), ("bound", bound)):
+        for member, fn in (("get", get), ("set", set), ("has", has), ("names", names)):
             object.__setattr__(self, member, fn)
 
     def __setattr__(self, name: str, value: Any) -> None:
