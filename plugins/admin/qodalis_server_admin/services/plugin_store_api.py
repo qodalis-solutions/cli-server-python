@@ -62,7 +62,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 def _private_v4(a: int, b: int, c: int) -> bool:
     return (
         a in (0, 10, 127) or (a == 100 and 64 <= b <= 127) or (a == 169 and b == 254) or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168)
-        or (a == 192 and b == 0 and c <= 2) or (a == 198 and b in (18, 19)) or (a == 198 and b == 51 and c == 100) or (a == 203 and b == 0 and c == 113)
+        or (a == 192 and b == 0 and c <= 2) or (a == 192 and b == 88 and c == 99) or (a == 198 and b in (18, 19)) or (a == 198 and b == 51 and c == 100) or (a == 203 and b == 0 and c == 113)
         or a >= 224
     )
 
@@ -91,6 +91,10 @@ def is_private_address(address: str) -> bool:
         return True  # ::, ::1 and the IPv4-compatible ::a.b.c.d
     if all(x == 0 for x in p[:10]) and p[10] == 0xFF and p[11] == 0xFF:
         return v4(12)  # IPv4-mapped, dotted or hex
+    if all(x == 0 for x in p[:8]) and p[8] == 0xFF and p[9] == 0xFF and p[10] == 0 and p[11] == 0:
+        return v4(12)  # IPv4-translated ::ffff:0:a.b.c.d (SIIT, RFC 2765): the IPv4 address it carries is checked
+    if p[0] == 0x01 and all(x == 0 for x in p[1:8]):
+        return True  # the discard-only prefix 100::/64
     if p[0] == 0 and p[1] == 0x64 and p[2] == 0xFF and p[3] == 0x9B:
         return v4(12) if all(x == 0 for x in p[4:12]) else True  # NAT64 (the local-use 64:ff9b:1::/48 is refused)
     if p[0] == 0x20 and p[1] == 0x02:

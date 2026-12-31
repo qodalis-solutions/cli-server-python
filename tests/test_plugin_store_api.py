@@ -241,6 +241,25 @@ def test_private_addresses(address):
     assert is_private_address(address) is True
 
 
+#: One address inside every special-purpose range of the shared list (the same on all three servers), the embedded IPv4 of the IPv6 forms checked again
+SPECIAL_RANGES = [
+    "0.1.2.3", "10.255.255.255", "100.127.255.255", "127.255.255.254", "169.254.0.1", "172.20.1.1", "192.0.0.9", "192.0.2.200", "192.88.99.1", "192.168.255.1",
+    "198.18.5.5", "198.51.100.7", "203.0.113.250", "239.255.255.255", "240.0.0.1", "255.255.255.255",
+    "::", "::1", "::ffff:7f00:1", "::ffff:0:7f00:1", "::ffff:0:10.1.2.3", "::ffff:0:a9fe:a9fe", "64:ff9b::a00:1", "64:ff9b:1:0:0:0:c0a8:1", "100::1", "100:0:0:0:ffff::1",
+    "2001::1", "2001:0:0:1::1", "2001:db8::5", "2002:c0a8:101::", "fc00::1", "fdff::1", "fe80::5", "febf::1", "ff02::1", "ffff::1",
+]
+
+
+@pytest.mark.parametrize("address", SPECIAL_RANGES)
+def test_every_special_purpose_range_is_refused(address):
+    assert is_private_address(address) is True, address
+
+
+@pytest.mark.parametrize("address", ["::ffff:0:808:808", "::ffff:0:8.8.8.8", "100:1::1", "192.88.100.1", "192.88.98.255", "2606:4700::1"])
+def test_neighbours_of_the_ranges_and_translated_public_addresses_stay_allowed(address):
+    assert is_private_address(address) is False, address
+
+
 @pytest.mark.parametrize("address", [
     "64:ff9b::808:808", "2002:808:808::1", "::ffff:808:808", "198.20.0.1", "2606:4700::1", "8.8.8.8", "172.32.0.1", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8",
 ])
