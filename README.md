@@ -323,7 +323,7 @@ CORS never combines `*` with credentials. With `allowed_origins` set, a WebSocke
 | `PORT` | `8048` | Listening port of the demo |
 | `QD_ALLOWED_ORIGINS` | none | Comma-separated origins allowed for CORS and WebSockets |
 | `QD_ALLOWED_HOSTS` | none | Comma-separated host names (`app.example.com`, `*.example.com`, `*`; option `allowed_hosts`) a server **without sign-in** answers besides `localhost`, `*.localhost` and IP addresses; any other domain `Host` gets 403 `host_not_allowed` on HTTP and socket upgrades (a defence against DNS rebinding). Servers with sign-in are not affected |
-| `QD_SHELL_TOKEN` | none | Enables the remote shell in token mode |
+| `QD_SHELL_TOKEN` | none | Read by the demo only: the shared token of the remote shell (`QdShellOptions(token=...)`; the library never reads it). The demo mounts the users plugin, so the token is then required besides the session ticket; a host without the users plugin gets token mode |
 | `QD_INSTANCE_ID` | a UUID made at start | This copy's id (option `instance_id`); in `GET /status` (`instanceId`) and the v2 events `hello`; never in an event |
 | `QD_EVENTS_TRANSPORT` | the mounted transport plugin, else `memory` | `memory`, `database` or `rabbitmq` (option `events={"transport": ...}`): `memory` ignores transport plugins, the others fail the start when their plugin is not mounted |
 | `QD_EVENT_STATS` | on | `0` turns off the event numbers (option `event_stats=False`): the counters per type and per subscriber and the sampler stop, and the stats routes answer `{ enabled: false }` |
