@@ -36,6 +36,8 @@ plugins/admin/README.md :: @qodalis/cli-server-logs
 plugins/jobs/README.md :: @qodalis/cli-server-jobs
 plugins/admin/package-lock.json
 plugins/portal/package-lock.json
+# Base64 of gzip test data (the tarball reader's corpus): random bytes that happen to spell an old name
+tests/fixtures/site/npm-tarballs.json :: "gzipBase64"
 # The check itself
 scripts/check-names.py
 scripts/check-names.allow
