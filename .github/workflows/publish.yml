@@ -9,7 +9,7 @@ env:
   # (and into the demo image, as a build argument). Replace it before the release; the job fails while it is not a version.
   # Alternative without npm: actions/checkout of qodalis-solutions/site-engine (with its dist/ built) into ./site-engine and
   # `python plugins/site/scripts/pack_themes.py --engine site-engine`.
-  SITE_ENGINE_VERSION: "3.4.0"
+  SITE_ENGINE_VERSION: "3.6.1"
 
 jobs:
   publish:
