@@ -27,7 +27,23 @@ from .test_events_database import BACKENDS, FAST, Rig, event, group, until
 
 
 def iso(seconds: float = 0) -> str:
-    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.") + "000Z"
+    # Millisecond precision: cutting the fraction off moved a time "one second ahead" to anywhere between 0 and 1 s ahead, so on a slow
+    # runner the event was already due when it was stored ("published at once") and the "nothing before it is due" checks failed
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+DELAY = 2.0  # how far ahead the delayed events of these tests are due: more than the slowest store write plus the "not yet" checks, so none is due early
+
+
+async def sweep_until(bus: QdEventBus, count: int, timeout: float = 15.0) -> int:
+    """Sweeps until ``count`` events were released (they become due on the database's clock, whenever that is)."""
+    released = 0
+    deadline = asyncio.get_running_loop().time() + timeout
+    while released < count and asyncio.get_running_loop().time() < deadline:
+        released += await bus.sweep_scheduled()
+        if released < count:
+            await asyncio.sleep(0.05)
+    return released
 
 
 async def rows(rig: Rig, sql: str) -> list:
@@ -232,7 +248,8 @@ async def test_a_failed_release_of_claims_is_logged_and_the_pass_goes_on_with_th
         a.transport._claim = claim_then_pause  # type: ignore[method-assign]
         a.transport._release_claims = broken  # type: ignore[method-assign]
         await a.transport.publish([event("t:job", 1)])
-        await until(lambda: other == [1])
+        # q.a and q.b get their rows one after the other: a poll between the two serves q.b first, and q.a's failed release is logged a pass later
+        await until(lambda: other == [1] and any("giving back the claimed deliveries of q.a failed" in line for line in a.logs))
         assert any("giving back the claimed deliveries of q.a failed" in line for line in a.logs)
 
 
@@ -255,11 +272,10 @@ class TestScheduled:
             a.subscribe("t:*", lambda e: handled.append("a"), QdEventSubscribeOptions(group="q.work"))
             b.subscribe("t:*", lambda e: handled.append("b"), QdEventSubscribeOptions(group="q.work"))
             await asyncio.sleep(0.2)
-            await a.schedule_event("t:later", {"n": 1}, None, QdEventPublishOptions(id="late-1", not_before=iso(1)))
+            await a.schedule_event("t:later", {"n": 1}, None, QdEventPublishOptions(id="late-1", not_before=iso(DELAY)))
             await asyncio.sleep(0.2)
             assert got_a == [] and got_b == [] and handled == []
-            await asyncio.sleep(1.2)
-            released = await (a if releaser == "publisher" else b).sweep_scheduled()
+            released = await sweep_until(a if releaser == "publisher" else b, 1)
             assert released == 1
             await until(lambda: len(got_a) == 1 and len(got_b) == 1)
             await a.idle()
@@ -275,11 +291,10 @@ class TestScheduled:
     async def test_a_copy_started_after_the_request_still_gets_the_event_it_is_a_row_fanned_out_at_release_retention_never_deletes_it(self, backend):
         async with Rig(backend, {}) as rig:
             a, _ = await self.bus_of(rig, 0, "copy-a")
-            await a.schedule_event("t:later", {}, None, QdEventPublishOptions(not_before=iso(1)))
+            await a.schedule_event("t:later", {}, None, QdEventPublishOptions(not_before=iso(DELAY)))
             await a._transport.run_retention()
             b, got_b = await self.bus_of(rig, 1, "copy-b")
-            await asyncio.sleep(1.2)
-            assert await a.sweep_scheduled() == 1
+            assert await sweep_until(a, 1) == 1
             await until(lambda: len(got_b) == 1)
             await a.stop()
             await b.stop()
@@ -288,14 +303,18 @@ class TestScheduled:
         async with Rig(backend, {}) as rig:
             a, _ = await self.bus_of(rig, 0, "copy-a")
             for i in range(3):
-                await a.schedule_event("t:x" if i < 2 else "u:y", {"i": i}, None, QdEventPublishOptions(id=f"id-{i}", not_before=iso(1)))
+                await a.schedule_event("t:x" if i < 2 else "u:y", {"i": i}, None, QdEventPublishOptions(id=f"id-{i}", not_before=iso(DELAY)))
             items, total = await a.list_scheduled("t:*", 1, 10)
             assert total == 2 and {e.id for e in items} == {"id-0", "id-1"}
             assert (await a.list_scheduled("u:y", 1, 10))[1] == 1 and (await a.list_scheduled("*", 1, 2))[0].__len__() == 2
             assert await a.cancel_scheduled("id-2") is True and await a.cancel_scheduled("id-2") is False
             store = a.scheduled_store
-            await asyncio.sleep(1.2)
-            claims = await store.claim_due(datetime.now(timezone.utc), 10, 60_000)
+            claims: list = []
+            deadline = asyncio.get_running_loop().time() + 15
+            while len(claims) < 2 and asyncio.get_running_loop().time() < deadline:
+                claims += await store.claim_due(datetime.now(timezone.utc), 10, 60_000)
+                if len(claims) < 2:
+                    await asyncio.sleep(0.05)
             assert len(claims) == 2
             assert await a.cancel_scheduled("id-0") is False  # a copy holds the claim: it goes out
             for claim in claims:
