@@ -1,5 +1,5 @@
 """The one reader of an npm tarball (gzip of a tar, every path under ``package/``) of Qodalis: a port of the Plugin store's and the Node
-server's ``npm-tarball.ts`` (``plugins-store/server/src/marketplace/npm-tarball.ts``, commit 60b5a80), checked by the shared corpus
+server's ``npm-tarball.ts`` (``plugins-store/server/src/marketplace/npm-tarball.ts``, commit 04c477b), checked by the shared corpus
 ``site-engine/vectors/npm-tarballs.json``.  A package that two readers could read differently is the attack (tar smuggling), so this
 reader refuses everything that is open to interpretation instead of choosing one reading.  The standard library's ``tarfile`` is not
 used on purpose.
@@ -21,7 +21,12 @@ The rules of the canonical reader, which a port must copy (everything works on B
 8. Pax headers (at most 64 KiB): well formed records, only mtime, atime, ctime, uid, gid, uname and gname, no repeated key.
 9. Padding after a body is zero; the end is two zero blocks and then only zeros.  An archive with no entries is valid.
 10. A root other than ``package/``, ``.``, ``..``, empty segments, a leading ``/``, a file named ``package``: refused.
-11. Limits (a number equal to the limit is fine); ``options`` can only lower them.
+11. Limits (a number equal to the limit is fine); ``options`` can only lower them.  ``maxGzipMembers`` (4): checked when a member would
+    start, before its header is read (``too_many_members``).  ``maxEntries`` (1600): every tar entry counts (files, folders, pax
+    headers, entries refused later), checked the moment a header block that is not all zero is read, before any other check of it
+    (``too_many_entries``).  ``maxDepth`` (32): path segments below ``package/``, checked in the name check after the length,
+    backslash, segment and root checks, before conflicts and file limits (``too_deep``).  Parent bookkeeping is linear: a path
+    claims its ancestors by slicing the one path string at each ``/``.
 
 ``read_npm_tarball`` returns the files by their path inside the package and raises ``TarballError`` with a stable ``code``."""
 
@@ -43,6 +48,12 @@ TARBALL_LIMITS: dict[str, int] = {
     "maxNameBytes": 200,
     #: Zero bytes allowed after the last gzip member.
     "maxTrailingZeros": 1024,
+    #: Every tar entry: files, folder entries and pax headers (the two end blocks do not count).
+    "maxEntries": 1600,
+    #: Path segments below ``package/``.
+    "maxDepth": 32,
+    #: Gzip members; real ``npm pack`` output has exactly one.
+    "maxGzipMembers": 4,
 }
 
 
@@ -148,6 +159,8 @@ def _path_of(raw: str, directory: bool, limits: Mapping[str, int]) -> str:
         raise _fail("bad_path", "a name has an empty, `.` or `..` segment")
     if segments[0] != "package":
         raise _fail("bad_root", "every entry must be under package/")
+    if len(segments) - 1 > limits["maxDepth"]:
+        raise _fail("too_deep", f"a path is deeper than {limits['maxDepth']} folders")
     return "/".join(segments[1:])
 
 
@@ -180,12 +193,12 @@ def _member_header_end(data: bytes, start: int = 0) -> int:
     return at
 
 
-def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
+def _inflate(data: bytes, limits: Mapping[str, int]) -> bytearray:
     """The gunzipped bytes (every member is one stream), at most ``maxInflatedBytes``: ``too_large`` is raised while inflating.
     Works on an offset into one buffer and feeds zlib in bounded chunks, so the time is linear in the number of members."""
     limit = limits["maxInflatedBytes"]
     bad = _fail("bad_gzip", "the package is not valid gzip")
-    out: list[bytes] = []
+    out = bytearray()
     total = 0
     data = bytes(data)
     size_of_data = len(data)
@@ -198,6 +211,8 @@ def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
             if size_of_data - at > limits["maxTrailingZeros"] or not _is_zero(data, at, size_of_data):
                 raise _fail("trailing_data", "bytes after the gzip stream are not a few zero bytes")
             break
+        if members + 1 > limits["maxGzipMembers"]:
+            raise _fail("too_many_members", f"the package has more than {limits['maxGzipMembers']} gzip members")
         pos = _member_header_end(data, at)
         decompressor = zlib.decompressobj(-15)
         crc = 0
@@ -216,7 +231,7 @@ def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
                     raise _fail("too_large", "the package is too large unpacked")
                 crc = zlib.crc32(chunk, crc)
                 size += len(chunk)
-                out.append(chunk)
+                out += chunk
                 pending = decompressor.unconsumed_tail
         except zlib.error:
             raise bad from None
@@ -228,7 +243,7 @@ def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
             raise bad
         members += 1
         at = end + 8
-    return b"".join(out)
+    return out
 
 
 def read_npm_tarball(data: bytes, options: Optional[Mapping[str, float]] = None) -> dict[str, bytes]:
@@ -249,21 +264,26 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, float]] = None)
     at = 0
     after_pax = False
     ended = False
+    entries = 0
     size_of_tar = len(tar)
 
     def claim(key: str, kind: str) -> None:
         same = seen.get(key)
         if same is not None:
             raise _fail("duplicate" if same == kind else "conflict", f"{key} appears twice")
-        parts = key.split("/")
-        for i in range(1, len(parts)):
-            if seen.get("/".join(parts[:i])) == "file":
-                raise _fail("conflict", f"{key} is inside a file")
         if kind == "file" and key in parents:
             raise _fail("conflict", f"{key} is also a folder")
+        # the proper ancestors are slices of this one string, at most maxDepth of them (checked before the claim)
+        slash = key.find("/")
+        while slash >= 0:
+            if seen.get(key[:slash]) == "file":
+                raise _fail("conflict", f"{key} is inside a file")
+            slash = key.find("/", slash + 1)
+        slash = key.find("/")
+        while slash >= 0:
+            parents.add(key[:slash])
+            slash = key.find("/", slash + 1)
         seen[key] = kind
-        for i in range(1, len(parts)):
-            parents.add("/".join(parts[:i]))
 
     while at < size_of_tar:
         if at + _BLOCK > size_of_tar:
@@ -277,6 +297,9 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, float]] = None)
                 raise _fail("truncated" if at + 2 * _BLOCK > size_of_tar else "trailing_data", "the end of the archive is not two zero blocks and zeros")
             ended = True
             break
+        entries += 1
+        if entries > limits["maxEntries"]:
+            raise _fail("too_many_entries", f"the package has more than {limits['maxEntries']} tar entries")
         if _octal(header, 148, 156, "checksum", False) != _checksum_of(header):
             raise _fail("bad_checksum", "a header checksum is wrong")
         type_ = chr(header[156])

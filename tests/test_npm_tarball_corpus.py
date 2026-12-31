@@ -23,7 +23,7 @@ def test_limits_are_the_readers():
 
 
 def test_corpus_size():
-    assert len(DATA["cases"]) == 199
+    assert len(DATA["cases"]) == 234
 
 
 @pytest.mark.parametrize("case", DATA["cases"], ids=[c["name"] for c in DATA["cases"]])

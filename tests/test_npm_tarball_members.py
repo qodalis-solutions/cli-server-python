@@ -27,15 +27,76 @@ def _member(raw: bytes) -> bytes:
     return gzip.compress(raw, mtime=0)
 
 
-def test_many_members_take_linear_time():
+def test_many_members_are_refused_early():
     empty = _member(b"")
     tar = _tar({"index.html": b"<p>hi</p>", "a/b.txt": b"x" * 1000})
-    # the tar is split over the last members: empty members first, then the real data
     data = empty * 30000 + _member(tar)
     started = time.monotonic()
-    files = read_npm_tarball(data)
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(data)
+    assert err.value.code == "too_many_members"
     assert time.monotonic() - started < 2.0
-    assert files == {"index.html": b"<p>hi</p>", "a/b.txt": b"x" * 1000}
+
+
+def test_members_up_to_the_limit_are_read():
+    empty = _member(b"")
+    tar = _tar({"index.html": b"<p>hi</p>"})
+    assert read_npm_tarball(empty * 3 + _member(tar)) == {"index.html": b"<p>hi</p>"}
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(empty * 4 + _member(tar))
+    assert err.value.code == "too_many_members"
+
+
+def _dir_header(name: str) -> bytes:
+    h = bytearray(512)
+    h[0:len(name)] = name.encode()
+    h[100:108] = b"0000755\0"
+    h[108:116] = b"0000000\0"
+    h[116:124] = b"0000000\0"
+    h[124:136] = b"00000000000\0"
+    h[136:148] = b"00000000000\0"
+    h[156] = ord("5")
+    h[257:265] = b"ustar\x0000"
+    h[148:156] = b"        "
+    h[148:156] = b"%06o\0 " % sum(h)
+    return bytes(h)
+
+
+def test_many_folders_are_refused_fast_and_small():
+    import tracemalloc
+
+    tar = b"".join(_dir_header(f"package/d{i}/") for i in range(80000)) + b"\0" * 1024
+    data = gzip.compress(tar, mtime=0)
+    del tar
+    tracemalloc.start()
+    started = time.monotonic()
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(data)
+    elapsed = time.monotonic() - started
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert err.value.code == "too_many_entries"
+    assert elapsed < 2.0
+    assert peak < 50 * 1024 * 1024
+
+
+def test_entry_limit_boundary():
+    def archive(n: int) -> bytes:
+        return gzip.compress(b"".join(_dir_header(f"package/d{i}/") for i in range(n)) + b"\0" * 1024, mtime=0)
+
+    assert read_npm_tarball(archive(1600)) == {}
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(archive(1601))
+    assert err.value.code == "too_many_entries"
+
+
+def test_depth_limit():
+    ok = "/".join(f"d{i}" for i in range(31)) + "/f.txt"  # 32 segments below package/
+    deep = "/".join(f"d{i}" for i in range(32)) + "/f.txt"  # 33
+    assert read_npm_tarball(_member(_tar({ok: b"x"})))[ok] == b"x"
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_member(_tar({deep: b"x"})))
+    assert err.value.code == "too_deep"
 
 
 def test_tar_split_over_members_and_trailing_zeros():
