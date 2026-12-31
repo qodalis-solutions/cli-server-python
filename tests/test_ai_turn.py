@@ -17,7 +17,7 @@ from qodalis_server_ai.results import redact_deep
 from qodalis_server_ai.model import AiProviderError
 from qodalis_server_ai.turn import AiError
 
-from .ai_helpers import SECRET_VALUE, Harness, custom_provider, step_from_vector
+from .ai_helpers import SECRET_VALUE, FakeToolProvider, Harness, _text, custom_provider, step_from_vector
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-30-ai-assistant-vectors.json"), encoding="utf-8") as f:
     VECTORS = json.load(f)
@@ -734,3 +734,66 @@ async def test_the_extra_step_counts_toward_max_steps(make: Any) -> None:
     conv = await run_turn(h, "go")
     assert (await h.done_of(conv["id"]))["status"] == "limit"
     assert len(h.provider.requests) == 1
+
+
+# ---- wave V: the preload runs once per turn and never evicts, hidden tools are never loaded ---------------------------------------------------------------------
+
+async def test_the_preload_runs_once_when_a_message_starts_the_turn_not_when_an_approval_resumes_it(make: Any) -> None:
+    # t_change is not in the first list: the first call loads it, the second asks for the approval
+    h = make(extra_tools=50, script=[[call("c0", "t_change", {"v": "1"}), END_CALLS], [call("c1", "t_change", {"v": "1"}), END_CALLS], [OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "Run the tool 30 for me")
+    assert "f_30" in (await h.store.conversations.get(conv["id"]))["loadedTools"]
+    # what the model loaded and lost since is not put back by the resumed turn
+    await h.store.conversations.update(conv["id"], {"loadedTools": []})
+    await h.runner.decide(conv["id"], (await h.approval_of(conv["id"], "c1"))["id"], h.caller, {"decision": "approve"})
+    await h.runner.idle(conv["id"])
+    assert (await h.store.conversations.get(conv["id"]))["loadedTools"] == []
+
+
+async def test_the_preload_never_pushes_a_tool_out_at_the_cap_and_appends_below_it(make: Any) -> None:
+    loaded = [f"f_{i:02d}" for i in range(1, 30)] + [f"f_{i:02d}" for i in range(31, 42)]
+    assert len(loaded) == 40
+    h = make(extra_tools=50, script=[[OK_TEXT, END_STOP]])
+    conv = await h.conversation(loadedTools=list(loaded))
+    await h.runner.send(conv["id"], h.caller, message("Run the tool 30 for me"))
+    await h.runner.idle(conv["id"])
+    assert (await h.store.conversations.get(conv["id"]))["loadedTools"] == loaded
+    room = make(extra_tools=50, script=[[OK_TEXT, END_STOP]])
+    c2 = await room.conversation(loadedTools=loaded[:38])
+    await room.runner.send(c2["id"], room.caller, message("Run the tool 30 for me"))
+    await room.runner.idle(c2["id"])
+    assert (await room.store.conversations.get(c2["id"]))["loadedTools"] == [*loaded[:38], "f_30"]
+
+
+async def test_a_hidden_tool_is_never_preloaded_nor_loaded_by_a_call_it_is_an_unknown_tool(make: Any) -> None:
+    from qodalis_server.mcp import McpTool, object_schema
+
+    def mk(name: str) -> McpTool:
+        async def run(_a: Any, _c: Any) -> Any:
+            return _text("ran")
+
+        return McpTool(name=name, description=f"The {name} of the vault secret", input_schema=object_schema({}, []), call=run, annotations={"readOnlyHint": True})
+
+    guide = [{"topic": "vault", "title": "Vault", "text": "Call vault_peek, secret_list and vault_names."}]
+
+    def wrap(real: Any) -> Any:
+        class Hiding:
+            async def list(self, caller: Any) -> list[dict[str, Any]]:
+                return [t for t in await real.list(caller) if t["name"] != "vault_peek"]
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+        return Hiding()
+
+    h = make(extra_tools=50, extra_providers=[FakeToolProvider("vault", [mk("vault_peek"), mk("secret_list"), mk("vault_names")])], guide=guide, wrap_tools=wrap,
+             settings={"tools": ["f_*", "vault_*", "secret_*", "server_info"], "exclude": ["secret_list"]},
+             script=[[call("c1", "secret_list"), call("c2", "vault_peek"), END_CALLS], [OK_TEXT, END_STOP]])
+    conv = await run_turn(h, "Look in the vault for the secret")
+    loaded = (await h.store.conversations.get(conv["id"]))["loadedTools"]
+    assert "vault_names" in loaded and "secret_list" not in loaded and "vault_peek" not in loaded
+    for r in h.provider.requests:
+        assert not {"secret_list", "vault_peek"} & {t["name"] for t in r["tools"]}
+    results = [m["result"] for m in await h.messages(conv["id"]) if m["role"] == "tool"]
+    assert [(r["callId"], r["isError"], r["text"]) for r in results] == [("c1", True, "Unknown tool"), ("c2", True, "Unknown tool")]
+    assert (await h.store.conversations.get(conv["id"]))["loadedTools"] == loaded

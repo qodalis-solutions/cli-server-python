@@ -205,6 +205,8 @@ class Harness:
         self.cli.mcp.add_provider(FakeToolProvider("fake", fake_tools(self.log)))
         if o.get("extra_tools"):
             self.cli.mcp.add_provider(FakeToolProvider("filler", filler_tools(o["extra_tools"])))
+        for extra in o.get("extra_providers") or []:
+            self.cli.mcp.add_provider(extra)
         real = self.cli.builder.plugin_services.get(QD_TOOLS_SERVICE)
         self.tools = o["wrap_tools"](AiToolsAdapter(real)) if o.get("wrap_tools") else AiToolsAdapter(real)
         self.provider = o.get("provider") or scripted_provider(o.get("script") or [])
