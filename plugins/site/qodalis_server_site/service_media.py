@@ -20,6 +20,7 @@ from .media_files import base_name, error_kind, file_error_info, normalize_file_
 from .media_type import MAX_FONT_BYTES, MEDIA_TYPES, SVG, UNLINKED_MEDIA_FOLDER, WOFF2, media_url, safe_file_name, sniff_media_type
 from .svg_check import svg_problem
 from .slug import slugify
+from qodalis_server_abstractions.client_address import ip_key, ip_wide_key
 from qodalis_server.filesystem.file_service import UploadFile
 
 from .model import LIMITS, SiteError, SitePermissions, SITE_PUBLIC_PREFIX, StoreConflictError, new_id, to_iso
@@ -63,6 +64,10 @@ def _checked(raw: Any) -> bool:
 FILES_READ_PERMISSION = "files:read"
 #: The addresses of the Console's Site page, for the usage a file shows.
 SITE_CONSOLE_PREFIX = "/qd/modules/site"
+
+
+#: The most posts one form takes per hour in total (like the press limiter's site limit); an option ``submissions_per_form_per_hour`` overrides it.
+DEFAULT_FORM_PER_HOUR = 1000
 
 
 class SiteMediaMixin:
@@ -598,7 +603,10 @@ class SiteMediaMixin:
         if page.startswith("/") and not page.startswith("//") and len(page) <= LIMITS.MAX_PATH_LENGTH \
                 and BUILD_PATH.fullmatch(page):
             page_path = page
-        ip_hash = self._hash_ip(ip)
+        # an IPv6 address counts by its /56 and, in a wider bucket, by its /48 (the same key as the press of a button)
+        ip_hash = self._hash_ip(ip_key(ip))
+        wide = ip_wide_key(ip)
+        wide_hash = self._hash_ip(wide) if wide else None
         website = body.get("website")
         spam = isinstance(website, str) and website.strip() != ""
         now = self._now()
@@ -630,6 +638,18 @@ class SiteMediaMixin:
                     if not _checked(body.get("_consent")):
                         raise SiteError("consent is required", 400, "_consent", "required")
                     data["_consent"] = True
+            # the in-memory limits (the /48 bucket and the form's total per hour): a refusal stores nothing, emits nothing; a filled trap counts too
+            limiter = self.__dict__.get("_form_limiter")
+            if limiter is None:
+                from .actions import PressLimiter
+
+                limiter = self.__dict__["_form_limiter"] = PressLimiter()
+            per_visitor = self.options.submissions_per_hour
+            per_form = getattr(self.options, "submissions_per_form_per_hour", None)
+            limits = {"perVisitor": 10 if per_visitor is None else per_visitor, "perForm": DEFAULT_FORM_PER_HOUR if per_form is None else per_form}
+            if limiter.hit(form["siteId"], form["id"], ip_hash or None, wide_hash, {"perVisitor": limits["perVisitor"], "perSite": limits["perForm"]},
+                           int(now.timestamp() * 1000)) != "ok":
+                raise SiteError("too many submissions from this address; try again later", 429, None, "too_many_requests")
             submission: Json = {"id": new_id(), "formId": form["id"], "siteId": site["id"], "createdAt": to_iso(now),
                                 "data": data, "pagePath": page_path, "ipHash": ip_hash,
                                 "status": "spam" if spam else "new"}
