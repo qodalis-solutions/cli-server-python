@@ -322,6 +322,8 @@ reviewed, other scripts) withdraws the trust at once and audits `site.theme.trus
 it and notes `unconfirmedSince`, and withdraws it only after 7 days of nothing else; a network failure or a 5xx changes nothing; trust the store withdrew returns on a later yes for
 the installed scripts; an administrator's decision is never touched; a change is written only if the record still has the version and integrity that were checked.
 
+**By design:** a store "yes" for a theme that was installed untrusted grants trust (a first grant, meant, as in the spec's "a later yes gives trust back"): its scripts then run unsandboxed on visitors' pages up to 10 minutes after the store's review flips, with no administrator action.
+
 ## Site scripts
 
 A site holds the owner's own scripts (an analytics preset such as Google Analytics 4, an external `https` script, or code up to 64 KB, at most 20) and the texts of the
