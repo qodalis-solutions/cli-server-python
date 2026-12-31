@@ -317,3 +317,52 @@ def test_deleting_the_active_version_is_a_409_even_when_the_check_in_the_service
     assert a.get(f"/sites/{site['id']}").json()["activeVersionId"] == second["id"]
     assert a.get(f"/sites/{site['id']}/versions").json()["total"] == 2
     assert a.delete(f"/versions/{first['id']}").status_code == 204
+
+
+# ---- F S-L4: moving a recipe flow takes it out of the old project with the person's rights ----
+
+from .site_actions_helpers import World, caller as person  # noqa: E402
+
+
+@pytest.fixture(params=STORES)
+def world(request):
+    w = World(request.param)
+    yield w
+    w.dispose()
+
+
+def test_a_recipe_moved_to_another_project_is_taken_out_of_the_old_one_with_the_persons_rights_and_a_refusal_leaves_it_there_with_a_warning(world):
+    from qodalis_server_tasks import SYSTEM_CALLER as TASKS
+
+    w = world
+    w.call(lambda: w.tasks.service.create_project(TASKS, {"key": "OTHER", "name": "Other"}))
+    w.make_admin("OTHER")
+    made = w.a.post(f"/sites/{w.sid()}/actions/from-recipe", {"recipe": "create-task", "params": {"project": "DEMO", "title": "T"},
+                                                               "target": {"kind": "button", "pageId": w.page["id"], "blockId": "b", "field": "primaryLink"}, "name": "Move me"}).json()
+    flow_id, action_id = made["flow"]["id"], made["action"]["id"]
+    real = w.service.options.tasks()
+    seen: list = []
+
+    class Rules:
+        """The tasks plugin's rule for the old project: only an admin of DEMO may change its members (the person is none)."""
+
+        async def get_members(self, who, project):
+            return await real.get_members(who, project)
+
+        async def set_members(self, who, project, body):
+            seen.append((project, who.can("project:admin:DEMO")))
+            if project == "DEMO" and not who.can("project:admin:DEMO"):
+                raise type("Forbidden", (Exception,), {"status": 403})("forbidden")
+            return await real.set_members(who, project, body)
+
+    w.service.options.tasks = lambda: Rules()
+    ann = person(lambda p: p != "project:admin:DEMO")
+    moved = w.call(lambda: w.service.actions.edit_automation_recipe(w.sid(), f"action:{action_id}", {"params": {"project": "OTHER", "title": "T"}}, ann))
+    assert moved["warnings"] == ["The flow is still a member of the project DEMO: only an admin of that project can take it out."]
+    assert any(m["subjectId"] == flow_id for m in w.members("OTHER")) and any(m["subjectId"] == flow_id for m in w.members("DEMO"))
+    assert ("DEMO", False) in seen and all(who is False for project, who in seen if project == "DEMO")
+    # an admin of the old project does take it out, with no warning
+    boss = person(lambda p: True)
+    back = w.call(lambda: w.service.actions.edit_automation_recipe(w.sid(), f"action:{action_id}", {"params": {"project": "DEMO", "title": "T"}}, boss))
+    assert "warnings" not in back
+    assert not any(m["subjectId"] == flow_id for m in w.members("OTHER")) and any(m["subjectId"] == flow_id for m in w.members("DEMO"))

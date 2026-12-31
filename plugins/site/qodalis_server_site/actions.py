@@ -451,20 +451,24 @@ class SiteActions:
             need = {"plugin": "tasks", "installed": True, "permission": f"admin of the project {project}", "allowed": False, "hint": hint}
             raise SiteError(hint, 409, None, "recipe_needs", {"needs": [need]}) from None
 
-    async def _move_project(self, flow_id: str, before: Optional[str], after: Optional[str], caller: Any) -> None:
-        """The recipe moved to another project (or to none): the flow is a member of the new one and no longer of the old one."""
+    async def _move_project(self, flow_id: str, before: Optional[str], after: Optional[str], caller: Any) -> list[str]:
+        """The recipe moved to another project (or to none): the flow is a member of the new one and no longer of the old one.  The flow is taken out of the old project with
+        the person's own rights (only an admin of that project may); when it is refused the membership stays as it is and the answer is a warning (the returned list)."""
         await self._grant_project(flow_id, after, caller)
         tasks = self._tasks()
         if tasks is None or not before or before == after:
-            return
-        everything = _Caller(can=lambda _p: True, user_id=caller.user_id, user_name=caller.name)
+            return []
+        tc = _flows_caller(caller)
         try:
-            current = (await tasks.get_members(everything, before))["items"]
+            current = (await tasks.get_members(tc, before))["items"]
             if any(m["kind"] == "flow" and m["subjectId"] == flow_id for m in current):
-                await tasks.set_members(everything, before, {"members": [{"kind": m["kind"], "subjectId": m["subjectId"], "role": m["role"]} for m in current
-                                                                         if not (m["kind"] == "flow" and m["subjectId"] == flow_id)]})
-        except Exception:  # noqa: BLE001
-            pass  # the old project is gone or has no admin left: nothing to take the flow out of
+                await tasks.set_members(tc, before, {"members": [{"kind": m["kind"], "subjectId": m["subjectId"], "role": m["role"]} for m in current
+                                                                 if not (m["kind"] == "flow" and m["subjectId"] == flow_id)]})
+        except Exception as err:  # noqa: BLE001
+            if getattr(err, "status", None) == 404:
+                return []  # the old project is gone: nothing to take the flow out of
+            return [f"The flow is still a member of the project {before}: only an admin of that project can take it out."]
+        return []
 
     async def _make_flow(self, flows: Any, fc: _Caller, made: Json, recipe_id: str, values: dict, target: Json) -> Json:
         """A flow made by a recipe: created with its marker, published and switched on; taken back when a step fails."""
@@ -823,9 +827,10 @@ class SiteActions:
             await flows.publish(fc, flow["id"], {})
         except Exception as err:  # noqa: BLE001
             raise self._flow_error(err) from None
-        await self._move_project(flow["id"], self._project_of(recipe_id, flow["recipe"].get("params") or {}), self._project_of(recipe_id, checked["values"]), caller)
+        warnings = await self._move_project(flow["id"], self._project_of(recipe_id, flow["recipe"].get("params") or {}), self._project_of(recipe_id, checked["values"]), caller)
         await self.service.audit("site.action.recipe", caller, f"site:{site_id}", f'Recipe of action "{action["name"]}" changed', {"siteId": site_id, "actionId": action_id, "flowId": flow["id"]})
-        return await self._view(site, action, flows, caller.can("flows:read"))
+        view = await self._view(site, action, flows, caller.can("flows:read"))
+        return {**view, "warnings": warnings} if warnings else view
 
     async def edit_automation_recipe(self, site_id: str, automation_id: str, body: Any, caller: Any) -> Json:
         """``PUT /sites/{id}/automations/{flow:<id>|action:<id>}/recipe { params }``: the recipe form of anything a recipe made: a button's flow, a form's, an event's.
@@ -876,9 +881,9 @@ class SiteActions:
             await flows.publish(fc, flow["id"], {})
         except Exception as err:  # noqa: BLE001
             raise self._flow_error(err) from None
-        await self._move_project(flow["id"], self._project_of(recipe_id, flow["recipe"].get("params") or {}), self._project_of(recipe_id, checked["values"]), caller)
+        warnings = await self._move_project(flow["id"], self._project_of(recipe_id, flow["recipe"].get("params") or {}), self._project_of(recipe_id, checked["values"]), caller)
         await self.service.audit("site.automation.recipe", caller, f"site:{site_id}", f'Recipe of flow "{flow["name"]}" changed', {"siteId": site_id, "flowId": flow["id"]})
-        return {"flow": {"id": flow["id"], "name": flow["name"]}, "recipe": {"id": recipe_id, "params": checked["values"]}}
+        return {"flow": {"id": flow["id"], "name": flow["name"]}, "recipe": {"id": recipe_id, "params": checked["values"]}, **({"warnings": warnings} if warnings else {})}
 
     # ------------------------------------------------------------------ test runs
 
