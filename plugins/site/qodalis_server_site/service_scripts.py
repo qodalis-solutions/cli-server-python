@@ -39,10 +39,12 @@ class SiteScriptsMixin:
             engine = engine_script_addresses()
             if any(_SITE_SCRIPT_FILE.fullmatch(p) and p not in engine for p in await self.store.list_version_paths(version["id"])):  # type: ignore[attr-defined]
                 return True
-        if version.get("themeTrusted") is True and version.get("themeScripts") and version.get("themeId"):
+        if version.get("themeScripts") and version.get("themeId"):
             record = await self.store.get_theme(version["themeId"])  # type: ignore[attr-defined]
-            if record and is_trusted_theme(record) and self.themes.scripts_active(record):  # type: ignore[attr-defined]
-                return True
+            if record and self.themes.scripts_active(record):  # type: ignore[attr-defined]
+                # a trusted theme's script runs on the server's origin; an uploaded theme's runs sandboxed and takes the whole page into its sandbox (no owner script here),
+                # so a block pack's script on that page is sandboxed too: nothing runs on the server's own origin
+                return version.get("themeTrusted") is True and is_trusted_theme(record)
         for used in version.get("packs") or []:
             pack = self.blocks.pack(used.get("id"))  # type: ignore[attr-defined]
             if pack and pack.get("js"):

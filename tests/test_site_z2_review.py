@@ -80,3 +80,36 @@ def test_a_version_from_before_identities_is_judged_by_the_paths_of_its_files_on
     paths.clear()
     assert h.client.portal.call(lambda: service.live_runs_unsandboxed_script(active)) is True
     assert paths == [active["activeVersionId"]] and spy == []
+
+
+# ---- C: the only scripts on the live pages are those of a sandboxed theme (and a pack): nothing runs on the server's own origin ----
+
+from types import SimpleNamespace  # noqa: E402
+
+from qodalis_server_site.service_scripts import SiteScriptsMixin  # noqa: E402
+
+
+def _live_runs(version, theme):
+    async def get_version(_id):
+        return version
+
+    async def get_theme(_id):
+        return theme
+
+    me = SimpleNamespace(store=SimpleNamespace(get_version=get_version, get_theme=get_theme), themes=SimpleNamespace(scripts_active=lambda t: bool(t.get("hasScripts"))),
+                         blocks=SimpleNamespace(pack=lambda _id: {"id": _id, "js": "x()"}))
+    return asyncio_run(SiteScriptsMixin.live_runs_unsandboxed_script(me, {"activeVersionId": "V"}))
+
+
+def asyncio_run(coro):
+    import asyncio
+    return asyncio.run(coro)
+
+
+def test_a_sandboxed_theme_script_takes_the_page_and_its_packs_into_the_sandbox():
+    version = {"id": "V", "scriptIds": [], "themeId": "t", "themeScripts": ["h"], "themeTrusted": False, "packs": [{"id": "shop", "hash": "h"}]}
+    assert _live_runs(version, {"id": "t", "hasScripts": True, "source": "uploaded"}) is False
+    # a trusted theme's script runs on the server's origin; no theme script: the pack's does
+    trusted = {**version, "themeTrusted": True}
+    assert _live_runs(trusted, {"id": "t", "hasScripts": True, "source": "bundled"}) is True
+    assert _live_runs({**version, "themeScripts": None}, {"id": "t", "hasScripts": True, "source": "uploaded"}) is True
