@@ -26,7 +26,7 @@ create_qd_server(QdServerOptions(configure=lambda b: (b.add_plugin(ai_entry, {"d
 
 1. Add the core plugin and one provider plugin.
 2. In the Console, create a connection of the provider's type (kind `ai`) and, on the plugin's settings, choose it and a `model` that supports tools.
-   Without a connection and a model the plugin is `needs-configuration` and `GET /status` answers `configured: false`.
+   Without a connection and a model the plugin is `needs-configuration`: as for every plugin it is not loaded (its routes answer 404, the Plugins page says "needs configuration"); it loads after the settings are saved and the server is restarted. `GET /status` answers `configured: false` only from a loaded plugin whose connection later stops resolving.
 3. Give the people who may use it the permission `ai:use`. The plugin has no preselected group.
 
 Add the databases plugin first to keep conversations in a database (tables `QdAiConversations`, `QdAiMessages`, `QdAiApprovals`, `QdAiEvents`, `QdAiUsage`,
@@ -55,7 +55,7 @@ request is checked again before every model call and tool call; when the session
 | `smallModel` | the model | The model for titles, summaries and short completions. |
 | `effort` | `medium` | `low`, `medium` or `high`, for a model that reasons. |
 | `models` | `[]` | Models added or corrected by hand (id and capabilities). They win over the provider's table. |
-| `database` | the default SQL connection | The SQL connection that keeps conversations and usage. `None (in memory)` keeps them in memory. Needs a restart. |
+| `database` | the default SQL connection, when the databases plugin is loaded; else memory | The SQL connection that keeps conversations and usage. `None (in memory)` keeps them in memory. A connection that is unknown, or named without the databases plugin, fails the plugin. Needs a restart. |
 | `instructions` | empty | Text added to the end of the assistant's instructions (at most 8000 characters). |
 | `tools` | `[]` (all) | Allow-list of the tools the assistant may use (names, a trailing `*` allowed). |
 | `exclude` | `[]` | Deny-list, applied after `tools`. A tool that is excluded never reaches the model. |
@@ -90,7 +90,7 @@ classified per statement: a read when the statement only reads, a change or a de
 
 An approval is bound to the exact arguments (`argsHash`, a SHA-256 of the canonical JSON). The person may edit the arguments; the call then runs with the
 edited ones and the model is told. "Run, don't ask again for this in this conversation" adds the tool to the conversation's grants; it is never offered
-for `destructive` calls or the shell. A tool in `alwaysAsk` asks every time: "don't ask again" does not apply to it. A tool tells how a call would act with a **preview** (output
+for `destructive` calls or the shell. A tool in `alwaysAsk` asks every time: "don't ask again" is not offered for it (its approvals answer `canGrant: false`). Edited arguments never carry the mask back: a value sent as the approval showed it (redacted) is the original again. A tool tells how a call would act with a **preview** (output
 blocks: text, table, key-value, code, diff, callout) that the person sees in the approval card. A preview is for the person only: it is never sent to the
 model. Approving and denying are audited (`ai.approval.approved`, `ai.approval.denied`); the action itself is audited by its feature, marked with
 `metadata.via: 'ai'` and the conversation id in `metadata.viaId`.
@@ -129,7 +129,7 @@ Prefix `/api/v1/qd/ai`. Lists take `page` and `size` and answer `{ items, total 
 | `GET /conversations/{id}/events?after=<seq>` | owner or `ai:audit` | Server-sent events from `seq + 1` (a comment line every 20 seconds) |
 | `POST /conversations/{id}/approvals/{approvalId}` | owner | `{ decision: 'approve' \| 'deny', scope?, args?, reason? }` |
 | `POST /conversations/{id}/stop`, `/continue` | owner | Stop the turn; run an `interrupted` conversation again |
-| `GET /usage`, `GET /usage/all` | `ai:use`, `ai:audit` | Usage by day and model; by person |
+| `GET /usage`, `GET /usage/all` | `ai:use`, `ai:audit` | Usage by day and model; by person (each with `userName`, the name of the latest conversation). Every sum has `cost`, `null` when no price is known |
 
 Events: `turn`, `text`, `reasoning`, `tool-call`, `tool-result`, `approval`, `approval-decided`, `usage`, `title`, `done`. Error codes (HTTP and `done.code`):
 `not_configured`, `turn_running`, `too_many_turns` (two running turns per person), `budget_user`, `budget_server`, `capability_missing`, `provider_auth`,
