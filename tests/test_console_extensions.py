@@ -78,6 +78,22 @@ class TestRegistration:
         await builder.audit_sink({"event": "x.y"})
         assert logged == [{"event": "x.y"}]
 
+    async def test_audit_sink_passes_a_non_dataclass_entry_through_untouched_while_a_tool_origin_is_set(self) -> None:
+        from qodalis_server_abstractions import QdToolOrigin, qd_tool_origin
+
+        builder = _builder()
+        logged: list = []
+
+        class _Store:
+            async def log(self, entry) -> None:  # noqa: ANN001
+                logged.append(entry)
+
+        builder.set_config_audit_store(_Store())
+        entry = {"event": "x.y"}
+        with qd_tool_origin(QdToolOrigin("ai", "c1")):
+            await builder.audit_sink(entry)
+        assert logged == [{"event": "x.y"}] and logged[0] is entry
+
     def test_insights_is_a_known_group(self) -> None:
         builder = _builder().add_console_extension({**MARKETPLACE, "id": "reports", "group": "insights"})
         assert builder.console_extensions[0].group == "insights"

@@ -586,9 +586,10 @@ class QdBuilder:
 
         async def log(entry: Any) -> None:
             # Every entry written while a tool call with an origin runs (the assistant's) says so: metadata ``via`` and ``viaId``
-            metadata = with_tool_origin(entry.metadata)
-            if metadata is not entry.metadata:
-                entry = dataclasses.replace(entry, metadata=metadata)
+            if dataclasses.is_dataclass(entry) and not isinstance(entry, type) and hasattr(entry, "metadata"):
+                metadata = with_tool_origin(entry.metadata)
+                if metadata is not entry.metadata:
+                    entry = dataclasses.replace(entry, metadata=metadata)
             await sink(entry)
 
         return log
