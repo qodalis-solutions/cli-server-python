@@ -131,7 +131,33 @@ class PluginsMcpToolProvider:
     async def _plan_of(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
         return await self.marketplace.plan(action, _str(args.get("name")), None if action == "remove" else _str(args.get("version")))
 
-    def _preview(self, action: str, notes: Optional[Callable[[dict[str, Any]], list[str]]] = None) -> Callable[[dict[str, Any], Any], Awaitable[dict[str, Any]]]:
+    @staticmethod
+    def _as_carried_out(action: str, args: dict[str, Any], plan: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """The plan as the call will really carry it out: ``force`` turns the plugins an update or a removal breaks from a refusal into what will happen
+        (named in a note, they wait for their dependencies); ``withDependencies: false`` leaves the required plugins out, and the note says which."""
+        name = plan["plugin"]["name"]
+        if action == "install" and args.get("withDependencies") is False:
+            left = [*(f"{i['name']} {i['version']}" for i in [*plan.get("install", []), *plan.get("update", [])]),
+                    *(c["id"] for c in plan.get("conflicts", []) if c.get("kind") != "dependent")]
+            left = list(dict.fromkeys(left))
+            note = (f"withDependencies is false: only {name} is installed{'; left out: ' + ', '.join(left) if left else ''}. "
+                    "It shows needs-dependencies until the plugins it requires are there.")
+            alone = {**plan, "ok": True, "install": [], "update": [], "satisfied": [], "capabilities": [], "optional": [], "conflicts": [], "dependents": []}
+            return alone, [note]
+        if action == "update" and args.get("force") is True:
+            breaking = [c for c in plan.get("conflicts", []) if c.get("reason") == "breaks-dependent"]
+            if not breaking:
+                return plan, []
+            rest = [c for c in plan["conflicts"] if c.get("reason") != "breaks-dependent"]
+            return ({**plan, "conflicts": rest, "ok": not rest},
+                    [f"force is true: {c.get('message')}; it is updated anyway and {c['id']} waits for its dependencies (needs-dependencies)." for c in breaking])
+        if action == "remove" and args.get("force") is True and plan.get("dependents"):
+            return ({**plan, "ok": True},
+                    [f"force is true: {d['name']} requires {name} ({d.get('range')}); it is removed anyway and {d['name']} waits for its dependencies (needs-dependencies)."
+                     for d in plan["dependents"]])
+        return plan, []
+
+    def _preview(self, action: str) -> Callable[[dict[str, Any], Any], Awaitable[dict[str, Any]]]:
         """A preview: the plan as blocks; a refusal of the store becomes a callout, nothing is installed."""
         async def preview(args: dict[str, Any], ctx: Any) -> dict[str, Any]:
             refused = self.refuse([PLUGINS_INSTALL_PERMISSION])
@@ -141,8 +167,9 @@ class PluginsMcpToolProvider:
                 plan = await self._plan_of(action, args)
             except ConsoleMarketplaceError as exc:
                 return {"blocks": [_callout("danger", exc.message, "The plugin store refuses it")]}
+            plan, notes = self._as_carried_out(action, args, plan)
             from_version = self._installed_version(plan["plugin"]["name"]) if action == "update" else None
-            return {"blocks": _plan_blocks(plan, from_version, notes(args) if notes else [])}
+            return {"blocks": _plan_blocks(plan, from_version, notes)}
         return preview
 
     async def _settings_provider(self, plugin: str, ctx: Any) -> Optional[str]:
@@ -289,9 +316,7 @@ class PluginsMcpToolProvider:
                 description="Install a server plugin from the Plugin store with the plugins it requires (withDependencies false: alone); refused when the plan has conflicts; it runs after a restart. Show the plan to the person first (the preview)",
                 input_schema=_schema({**name_arg, **version_arg, "withDependencies": {"type": "boolean", "default": True, "description": "Install the plugins it requires too (default true)"}}, ["name"]),
                 call=install, required_permissions=change, annotations={"readOnlyHint": False, "destructiveHint": False},
-                preview=self._preview("install", lambda args: (
-                    ["withDependencies is false: only this plugin is installed, it waits for the plugins it requires."] if args.get("withDependencies") is False else []
-                )),
+                preview=self._preview("install"),
             ),
             McpTool(
                 name="plugins_update",
