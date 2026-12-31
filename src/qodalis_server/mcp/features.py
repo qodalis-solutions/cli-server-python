@@ -11,7 +11,7 @@ import codecs
 import json
 import platform
 from dataclasses import asdict
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from .core import TIER_BUILTIN, McpCallContext, McpTool, McpToolResult, object_schema
 
@@ -44,18 +44,21 @@ def _guard(fn: Callable[[dict[str, Any], McpCallContext], Any]) -> Callable[...,
 
 
 class ServerInfoMcpToolProvider:
-    """``server_info``: version, capabilities, enabled features and the
-    registered command names.  Visible to any caller who reached the
+    """``server_info``: version, capabilities, enabled features, loaded plugins
+    and the registered command names.  Visible to any caller who reached the
     endpoint."""
 
     mcp_tier = TIER_BUILTIN
     name = "server"
 
-    def __init__(self, version: str, registry: Any, features: Callable[[], list[str]], shell_enabled: bool) -> None:
+    def __init__(self, version: str, registry: Any, features: Callable[[], list[str]], shell_enabled: bool,
+                 plugins: Optional[Callable[[], list[str]]] = None) -> None:
         self.version = version
         self.registry = registry
         self.features = features
         self.shell_enabled = shell_enabled
+        #: Live ids of the loaded server plugins (none when absent).
+        self.plugins = plugins
 
     def get_tools(self, context: McpCallContext) -> list[McpTool]:
         async def call(arguments: dict[str, Any], ctx: McpCallContext) -> McpToolResult:
@@ -69,13 +72,14 @@ class ServerInfoMcpToolProvider:
                     "streaming": True,
                 },
                 "features": self.features(),
+                "plugins": sorted(set(self.plugins() if self.plugins else [])),
                 "commands": sorted(p.command for p in self.registry.processors),
             }
             return McpToolResult(text=_json(info), structured=info)
 
         return [McpTool(
             name="server_info",
-            description="Server version, capabilities, enabled features and registered command names",
+            description="Server version, capabilities, enabled features, loaded plugins and registered command names",
             input_schema=object_schema(),
             call=call,
             annotations=dict(READ_ONLY),

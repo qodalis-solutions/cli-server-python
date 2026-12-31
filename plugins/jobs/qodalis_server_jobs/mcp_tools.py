@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from qodalis_server_abstractions.jobs import JobExecutionQuery
 from qodalis_server.mcp import McpCallContext, McpTool, McpToolResult, object_schema
 from qodalis_server.mcp.core import TIER_BUILTIN
 
@@ -28,6 +29,8 @@ JOBS_MANAGE = "jobs:manage"
 READ_ONLY = {"readOnlyHint": True}
 DESTRUCTIVE = {"destructiveHint": True}
 JOB_NOT_FOUND = "Job not found"
+#: The statuses of a job run.
+JOB_RUN_STATUSES = ("running", "completed", "failed", "cancelled", "timed_out")
 
 _ID = {"type": "string", "description": "Job id (or name)"}
 
@@ -78,18 +81,28 @@ class JobsMcpToolProvider:
             return McpToolResult(text=_json(dto), structured=dto)
 
         async def jobs_history(args: dict[str, Any], _: McpCallContext) -> McpToolResult:
-            job_id = self._resolve(args["id"])
-            if job_id is None:
-                return McpToolResult.error(JOB_NOT_FOUND)
+            raw_status = args.get("status")
+            status = raw_status.lower() if isinstance(raw_status, str) and raw_status else None
+            if status and status not in JOB_RUN_STATUSES:
+                return McpToolResult.error(f'Invalid status "{raw_status}"; statuses: {", ".join(JOB_RUN_STATUSES)}')
             limit = args.get("limit")
             limit = 20 if limit is None else int(limit)
             if limit < 1:
                 return McpToolResult.error("limit must be at least 1")
             limit = min(limit, 100)
-            items, total = await scheduler.storage.get_executions(job_id, limit=limit, offset=0)
+            named = isinstance(args.get("id"), str) and args["id"] != ""
+            job_id = self._resolve(args["id"]) if named else None
+            if named and job_id is None:
+                return McpToolResult.error(JOB_NOT_FOUND)
+            if job_id is not None:
+                items, total = await scheduler.storage.get_executions(job_id, limit=limit, offset=0, status=status)
+            else:
+                items, total = await scheduler.query_executions(JobExecutionQuery(job_ids=list(scheduler.registrations), status=status, limit=limit, offset=0))
+            names = {r.id: r.options.name for r in scheduler.registrations.values()}
             executions = [
                 {
                     "id": e.id,
+                    **({} if job_id is not None else {"jobId": e.job_id, "jobName": names.get(e.job_id)}),
                     "status": e.status,
                     "startedAt": _serialize_dt(e.started_at),
                     "completedAt": _serialize_dt(e.completed_at),
@@ -100,15 +113,15 @@ class JobsMcpToolProvider:
                 }
                 for e in items
             ]
-            lines = ["STARTED | STATUS | DURATION (ms) | ERROR"]
+            lines = ["STARTED | STATUS | DURATION (ms) | ERROR" if job_id is not None else "STARTED | JOB | STATUS | DURATION (ms) | ERROR"]
             lines += [
-                f"{e['startedAt']} | {e['status']} | {e['duration'] if e['duration'] is not None else '-'}"
-                f" | {e['error'] or ''}"
+                f"{e['startedAt']} | " + ("" if job_id is not None else f"{e['jobName'] or e['jobId']} | ")
+                + f"{e['status']} | {e['duration'] if e['duration'] is not None else '-'} | {e['error'] or ''}"
                 for e in executions
             ]
             return McpToolResult(
                 text="\n".join(lines),
-                structured={"jobId": job_id, "items": executions, "total": total},
+                structured={**({"jobId": job_id} if job_id is not None else {}), "items": executions, "total": total},
             )
 
         def action(method: str, done: str):
@@ -175,11 +188,12 @@ class JobsMcpToolProvider:
             McpTool("jobs_get", "Details of a background job", id_only, jobs_get, [JOBS_READ], dict(READ_ONLY)),
             McpTool(
                 "jobs_history",
-                "Recent executions of a background job",
+                "Recent runs, newest first: of one job, or of every job when none is given; status filters them (for example failed)",
                 object_schema({
-                    "id": _ID,
+                    "id": {"type": "string", "description": "Job id or unique job name; leave it out for the runs of every job"},
+                    "status": {"type": "string", "enum": list(JOB_RUN_STATUSES), "description": "Only runs with this status (for example failed)"},
                     "limit": {"type": "integer", "default": 20, "description": "Maximum executions (1-100)"},
-                }, ["id"]),
+                }),
                 jobs_history, [JOBS_READ], dict(READ_ONLY),
             ),
             McpTool("jobs_trigger", "Run a job now; params gives the values of its parameters (defaults fill the rest)",

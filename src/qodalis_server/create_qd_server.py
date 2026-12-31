@@ -138,6 +138,7 @@ from .restart import (
     QdServerRestartServices,
     create_restart_router,
 )
+from qodalis_server_abstractions.plugin_entry import QD_SERVER_PLUGIN_LOADED
 from .server_plugins import QdServerPlugins, QdServerPluginsHost, QdServerPluginsOptions, resolve_data_dir
 from .notifications import (
     ANONYMOUS_NOTIFICATION_VIEWER,
@@ -1583,6 +1584,11 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
         registry,
         features=lambda: _mcp_features(mcp_tools, opts),
         shell_enabled=opts.enable_shell,
+        # The loaded server plugins plus the installed packages without a status (the list the admin Plugins page shows)
+        plugins=lambda: [
+            *(s.name for s in builder.server_plugins.states() if s.status == QD_SERVER_PLUGIN_LOADED),
+            *(p.id for p in builder.installed_plugins if not p.status),
+        ],
     ), builtin=True)
 
     # The filesystem API and the data explorer: wired at creation, and again once the server plugins installed at
