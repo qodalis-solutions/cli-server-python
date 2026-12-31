@@ -29,6 +29,10 @@ async def run_in_thread(work: Callable[[Handle], Any], signal: Optional[asyncio.
     """Runs ``work(handle)`` in a thread.  When ``signal`` is set, or the awaiting task is cancelled, the work's connection is
     interrupted (SQLite stops the running statement at once) and the call ends with :class:`Cancelled` (or the
     cancellation).  The thread is never left running."""
+    if signal is not None and signal.is_set():
+        # Cancelled before it started: it never runs.  Left to the wait below, a fast statement that finished in its thread before the watcher was
+        # evaluated would land in ``done`` together with the signal, and the cancel would be lost.
+        raise Cancelled()
     handle = Handle()
     loop = asyncio.get_running_loop()
     future = loop.run_in_executor(_executor(), work, handle)
