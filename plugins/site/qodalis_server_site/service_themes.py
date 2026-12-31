@@ -10,12 +10,12 @@ from typing import Any, AsyncIterator, Optional
 
 from .model import SiteError, SitePermissions, is_trusted_theme
 from .site_scripts import engine_script_addresses, https_host
+from .script_forms import Refusal, read_start_tag
 from .themes import BASE_THEME_ID, InstallFlags
 
 Json = dict[str, Any]
 
-_SCRIPT_TAG = re.compile(r"<script\b([^>]*)>", re.A)
-_SRC_ATTRIBUTE = re.compile(r'\b(?:data-)?src="([^"]+)"', re.A)
+_RAW_TEXT_ELEMENTS = frozenset(["script", "style", "textarea", "title"])
 _THEME_SCRIPT = re.compile(r"theme\.([0-9a-f]{20})\.js", re.A)
 _SITE_SCRIPT = re.compile(r"site\.[0-9a-f]{20}\.js", re.A)
 _PACK_SCRIPT = re.compile(r"pack\.([a-z][a-z0-9-]*)\.([0-9a-f]{20})\.js", re.A)
@@ -23,6 +23,46 @@ _PACK_SCRIPT = re.compile(r"pack\.([a-z][a-z0-9-]*)\.([0-9a-f]{20})\.js", re.A)
 
 def _unescape(text: str) -> str:
     return text.replace("&amp;", "&").replace("&quot;", '"').replace("&#39;", "'")
+
+
+def _first_attribute(tag: Any, name: str) -> Optional[str]:
+    return next((a.value for a in tag.attributes if a.name == name and a.value), None)
+
+
+def linked_scripts(html: str) -> list[str]:
+    """The addresses of the scripts a page links, read with the tokenizer of the build verifier (``script_forms.read_start_tag``): a ``src`` attribute of a
+    ``<script>`` tag, or, on the engine's consent form of a tag (``type="text/plain"`` and ``data-qs-consent``, which the consent banner loads once the visitor
+    agrees), its ``data-src``.  Comments, the text of ``<script>``/``<style>``/``<textarea>``/``<title>`` and attribute values are not tags.  A tag the tokenizer
+    refuses ends the scan: a page that is not well formed names no more scripts."""
+    found: list[str] = []
+    i = html.find("<")
+    while i != -1:
+        c = html[i + 1] if i + 1 < len(html) else ""
+        if html.startswith("<!--", i):
+            close = html.find("-->", i + 4)
+            if close == -1:
+                break
+            i = html.find("<", close + 3)
+            continue
+        if not (c and c.isascii() and c.isalpha()):
+            i = html.find("<", i + 1)
+            continue
+        try:
+            tag = read_start_tag(html, i)
+        except Refusal:
+            break
+        if tag.name == "script":
+            src = _first_attribute(tag, "src")
+            if src is None and _first_attribute(tag, "type") == "text/plain" and any(a.name == "data-qs-consent" for a in tag.attributes):
+                src = _first_attribute(tag, "data-src")
+            if src is not None:
+                found.append(_unescape(src))
+        end = tag.end
+        if tag.name in _RAW_TEXT_ELEMENTS and not tag.slash:
+            close = re.compile(r"</" + tag.name + r"[\s/>]", re.I).search(html, end)
+            end = close.start() if close else len(html)
+        i = html.find("<", end)
+    return found
 
 
 class SiteThemesMixin:
@@ -150,11 +190,7 @@ class SiteThemesMixin:
 
         if "<script" not in html:
             return None
-        linked = []
-        for tag in _SCRIPT_TAG.finditer(html):
-            m = _SRC_ATTRIBUTE.search(tag.group(1))
-            if m:
-                linked.append(_unescape(m.group(1)))
+        linked = linked_scripts(html)
         if not linked:
             return None
         engine_addresses = engine_script_addresses()

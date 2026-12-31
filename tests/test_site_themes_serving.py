@@ -68,6 +68,26 @@ def test_request_origin_takes_the_host_only_when_it_is_one_of_the_sites_hosts_el
     assert request_origin(http, {"host": "a b"}, base_only) == "https://shop.example.org"
 
 
+def test_the_page_policy_reads_linked_scripts_with_the_verifiers_tokenizer_text_that_looks_like_a_script_tag_names_no_host():
+    from qodalis_server_site.service_themes import linked_scripts
+
+    x = '<script src="https://x.example/a.js">'
+    assert linked_scripts('<script src="/assets/theme.0123456789abcdef0123.js" defer></script><SCRIPT SRC="https://real.example/a.js"></SCRIPT>') == [
+        "/assets/theme.0123456789abcdef0123.js", "https://real.example/a.js"]
+    assert linked_scripts('<script src="https://a.example/?a=1&amp;b=2"></script>') == ["https://a.example/?a=1&b=2"]
+    # an attribute value, a comment, the text of a script or a style hold no tag
+    assert linked_scripts("<img alt='" + x + "'><p>x</p>") == []
+    assert linked_scripts("<!-- " + x + " --><p>x</p>") == []
+    assert linked_scripts("<script>var a = '" + x + "';</script><style>/* " + x + " */</style><textarea>" + x + "</textarea>") == []
+    # a tag the tokenizer refuses ends the scan
+    assert linked_scripts('<img alt=\'<script src="https://y.example/a.js">\'>' + '<script src="https://z.example/a.js"></script>') == []
+    # `data-src` is not `src`; only the engine's consent form of a tag (type text/plain and data-qs-consent) is read by it
+    assert linked_scripts('<script data-src="https://x.example/a.js"></script>') == []
+    assert linked_scripts('<script type="text/plain" data-src="https://x.example/a.js"></script>') == []
+    assert linked_scripts('<script type="text/plain" data-qs-consent="analytics" data-src="https://c.example/a.js"></script>') == ["https://c.example/a.js"]
+    assert linked_scripts('<script data-src="https://x.example/a.js" src="https://s.example/a.js"></script>') == ["https://s.example/a.js"]
+
+
 pytestmark = pytest.mark.skipif(not HAS_ENGINE_THEMES, reason=SKIP_WITHOUT_ENGINE)
 
 
