@@ -217,9 +217,11 @@ def _instant_of(raw: Any, name: str, fallback: datetime) -> datetime:
 
 
 def _sum_into(table: dict[str, dict[str, Any]], key: str, label: dict[str, Any], row: dict[str, Any]) -> None:
-    total = table.setdefault(key, {**label, **{k: 0 for k in _SUMS}})
+    total = table.setdefault(key, {**label, **{k: 0 for k in _SUMS}, "cost": None})
     for k in _SUMS:
         total[k] += row[k]
+    if row.get("cost") is not None:
+        total["cost"] = (total["cost"] or 0) + row["cost"]
 
 
 def _query(request: Request) -> dict[str, Any]:
@@ -489,6 +491,8 @@ def create_ai_router(deps: AiApiDeps) -> APIRouter:
             _sum_into(by_model, row["model"], {"model": row["model"]}, row)
             _sum_into(by_day, row["day"], {"day": row["day"]}, row)
         # The totals by model (and so the model ids) only with ai:admin as well
-        return {"items": people["items"], "total": people["total"], **({"byModel": list(by_model.values())} if _can(context, "ai:admin") else {}), "byDay": list(by_day.values())}
+        names = await store.conversations.latest_user_names([p["userId"] for p in people["items"]])
+        items = [{"userId": p["userId"], **({"userName": names[p["userId"]]} if p["userId"] in names else {}), **p} for p in people["items"]]
+        return {"items": items, "total": people["total"], **({"byModel": list(by_model.values())} if _can(context, "ai:admin") else {}), "byDay": list(by_day.values())}
 
     return router
