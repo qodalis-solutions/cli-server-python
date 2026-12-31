@@ -26,6 +26,18 @@ RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
     && python3 scripts/copy_console.py \
     && rm -rf node_modules package.json package-lock.json
 
+# The Console's pages of the plugins (the Site page and the others, as the wheels of publish.yml embed them) from the npm packages of the Console
+# modules (@qodalis/console-module-*): copied into each plugin before it is installed
+RUN set -e; \
+    for plugin in jobs audit weather docker filesystem data-explorer flows tasks site databases content messaging; do \
+        npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$plugin; \
+        python3 plugins/$plugin/scripts/copy_console.py; \
+        rm -rf plugins/$plugin/node_modules; \
+    done; \
+    npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/users @qodalis/console-module-tokens @qodalis/console-module-users; \
+    python3 plugins/users/scripts/copy_console.py; \
+    rm -rf plugins/users/node_modules
+
 # The Console's Reports page into the reports package (until @qodalis/console-module-reports is published the install
 # fails and the image simply has no Reports page)
 RUN cd plugins/reports && (npm install --no-save --no-package-lock --ignore-scripts @qodalis/console-module-reports || true) \
