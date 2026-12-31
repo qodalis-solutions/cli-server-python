@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import sys
+import weakref
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
@@ -719,14 +720,15 @@ class QdServerPlugins:
                 raise RuntimeError("the databases plugin is not installed")
             return databases.outbox(database).for_source(candidate.package)
 
+        bound_services = bind_plugin_services(self._services, candidate.name, claim)
         context = QdPluginContext(
-            plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=host.builder,
+            plugin_id=candidate.name, package_name=candidate.package, version=candidate.version, builder=plugin_builder_view(host.builder, candidate.name, bound_services),
             config=host.config, logger=plugin_logger, data_dir=data_dir,
             server_data_dir=self.data_dir, restart=host.restart, settings=settings,
             event_bus=qd_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
             event_subscribers=host.event_subscribers.for_source(candidate.package) if host.event_subscribers is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
-            services=bind_plugin_services(self._services, candidate.name, claim), settings_file=self.settings_file(),
+            services=bound_services, settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
             connections=(
@@ -850,6 +852,70 @@ class QdBoundServices:
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise AttributeError("the services a plugin gets cannot be changed")
+
+
+#: What each view holds, kept here and not on the view: no attribute of a view leads to the builder or the raw loader behind it.
+_VIEWED: "weakref.WeakKeyDictionary[Any, tuple[Any, Any]]" = weakref.WeakKeyDictionary()
+
+
+class _LoaderView:
+    """``builder.server_plugins`` as a plugin sees it: the loader, with ``services`` the plugin's own bound view (the raw map is not reachable through it)."""
+
+    __slots__ = ("__weakref__",)
+
+    def __init__(self, loader: Any, services: Any) -> None:
+        _VIEWED[self] = (loader, services)
+
+    @property
+    def services(self) -> Any:
+        return _VIEWED[self][1]
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(_VIEWED[self][0], name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(_VIEWED[self][0], name, value)
+
+
+class QdPluginBuilderView:
+    """The builder as a plugin the loader initialised sees it (``context.builder``): the same builder, but every way to the shared services (``plugin_services`` and
+    ``server_plugins.services``) answers the plugin's own bound view, the one of ``context.services``, never the raw map, and a private name of the builder is not
+    reachable.  Like :class:`QdBoundServices` this is not a security boundary (closures, module state and introspection are out of scope): the obvious attribute paths
+    are closed."""
+
+    __slots__ = ("__weakref__",)
+
+    def __init__(self, builder: Any, services: Any) -> None:
+        _VIEWED[self] = (builder, services)
+
+    @property
+    def plugin_services(self) -> Any:
+        return _VIEWED[self][1]
+
+    @property
+    def server_plugins(self) -> Any:
+        builder, services = _VIEWED[self]
+        loader = builder.server_plugins
+        return _LoaderView(loader, services) if loader is not None else None
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(_VIEWED[self][0], name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(_VIEWED[self][0], name, value)
+
+
+def plugin_builder_view(builder: Any, owner: str, services: Any = None) -> Any:
+    """``builder`` as the plugin ``owner`` sees it: ``services`` (default: the builder's registry bound to ``owner``) is the only way to the shared services.  A
+    builder with no :class:`QdPluginServices` is handed over as it is."""
+    registry = builder.plugin_services
+    if not isinstance(registry, QdPluginServices):
+        return builder
+    return QdPluginBuilderView(builder, services if services is not None else bind_plugin_services(registry, owner))
 
 
 @dataclass

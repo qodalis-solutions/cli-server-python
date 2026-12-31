@@ -853,34 +853,22 @@ class _PluginServerView:
     def builder(self) -> Any:
         """The server's builder; for a plugin the loader initialised (``owner``) its ``plugin_services`` are bound to that plugin (``site.blocks`` registers as it)."""
         builder = self._server.builder
-        return _PluginBuilderView(builder, self._owner) if self._owner else builder
+        if not self._owner:
+            return builder
+        from .server_plugins.qd_server_plugins import plugin_builder_view
+
+        return plugin_builder_view(builder, self._owner)
+
+    @property
+    def server_plugins(self) -> Any:
+        """The loader, as the plugin sees it through ``builder`` (its ``services`` are the plugin's own bound view)."""
+        return self.builder.server_plugins
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._server, name)
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._server, name, value)
-
-
-class _PluginBuilderView:
-    """The builder as one plugin sees it: the same, with ``plugin_services`` bound to the plugin (the loader's word on who it is)."""
-
-    def __init__(self, builder: Any, owner: str) -> None:
-        object.__setattr__(self, "_builder", builder)
-        object.__setattr__(self, "_owner", owner)
-
-    @property
-    def plugin_services(self) -> Any:
-        from .server_plugins.qd_server_plugins import QdPluginServices, bind_plugin_services
-
-        services = self._builder.plugin_services
-        return bind_plugin_services(services, self._owner) if isinstance(services, QdPluginServices) else services
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._builder, name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        setattr(self._builder, name, value)
 
 
 _BACKGROUND: set = set()

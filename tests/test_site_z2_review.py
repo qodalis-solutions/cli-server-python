@@ -154,3 +154,58 @@ def test_mcp_script_set_is_a_conflict_when_the_site_changed_after_it_was_read():
         assert not saved.is_error and len(saved.structured["scripts"]) == 1
 
     asyncio.run(go())
+
+
+# ---- F S-M1: a loader-mounted plugin has no path to the raw plugin services (not a security boundary: closures and introspection are out of scope) ----
+
+from .test_plugin_capabilities import boot, pack  # noqa: E402
+from .test_plugin_services_replace import _Bare, _clean_modules, provider, state  # noqa: E402,F401
+
+
+def test_a_loaded_plugin_reaches_the_services_only_through_its_own_bound_view_also_by_the_builder(tmp_path):
+    from qodalis_server_site import plugin as site_entry
+
+    seen: dict = {}
+
+    def attempts(context):
+        builder = context.builder
+        seen["same"] = builder.plugin_services is context.services
+        seen["loader_same"] = builder.server_plugins.services is context.services
+        blocks = builder.plugin_services.get("site.blocks")
+        seen["as_other"] = blocks.register(pack("other", False), "other")
+        seen["own"] = blocks.register(pack("delta", False), "other")  # the argument is ignored: the owner is delta
+        for name in ("_server_plugins", "_services", "_builder"):
+            seen["private:" + name] = hasattr(builder, name)
+        for key, fn in (("replace_host", lambda: builder.plugin_services.set("server.hosts", {})), ("replace_loader", lambda: builder.server_plugins.services.set("server.hosts", {}))):
+            try:
+                fn()
+                seen[key] = "allowed"
+            except Exception as err:  # noqa: BLE001
+                seen[key] = "refused"
+        seen["still_there"] = builder.plugin_services.has("server.hosts")
+
+    def on_mount_view(context):
+        class Mounted(_Bare):
+            def on_mount(self, server):
+                seen["mount_same_kind"] = type(server.builder.plugin_services).__name__ == "QdBoundServices" and type(server.server_plugins.services).__name__ == "QdBoundServices"
+                seen["mount_as_other"] = server.builder.plugin_services.get("site.blocks").register(pack("zeta", False), "other")
+
+        return Mounted("epsilon")
+
+    def create_plugin(context):
+        attempts(context)
+        return on_mount_view(context)
+
+    from qodalis_server_abstractions import QdPluginEntryInfo
+
+    create_plugin.plugin = QdPluginEntryInfo(id="delta", package="acme-server-plugin-delta", version="1.0.0", title="delta", capabilities=["site-blocks"])
+    create_plugin.order = 80
+    result = boot(tmp_path, lambda b: (b.add_plugin(site_entry), b.add_plugin(create_plugin)))
+    assert seen["same"] and seen["loader_same"]
+    assert seen["as_other"]["ok"] is False and seen["as_other"]["errors"][0]["code"] == "invalid_pack_id"
+    assert seen["own"]["ok"] is True
+    assert result.builder.plugin_services.get("site.blocks").get("delta")["plugin"] == "delta"
+    assert [k for k, v in seen.items() if k.startswith("private:") and v] == []
+    assert (seen["replace_host"], seen["replace_loader"], seen["still_there"]) == ("refused", "refused", True)
+    assert state(result, "delta").status == "loaded"
+    assert seen["mount_same_kind"] is True and seen["mount_as_other"]["errors"][0]["code"] == "invalid_pack_id"
