@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import os
 import secrets
@@ -113,8 +114,9 @@ class OsFileStorageProvider(IFileStorageProvider):
         if os.path.isdir(resolved):
             raise FileStorageIsADirectoryError(path)
 
-        with open(resolved, "r", encoding="utf-8", errors="replace") as fh:
-            return fh.read()
+        fd = await asyncio.to_thread(self._open_checked, resolved, path, os.O_RDONLY)
+        with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+            return await asyncio.to_thread(fh.read)
 
     async def write_file(self, path: str, content: str | bytes) -> None:
         resolved = self._validate(path)
@@ -126,12 +128,15 @@ class OsFileStorageProvider(IFileStorageProvider):
         if not os.path.isdir(parent):
             raise FileStorageNotFoundError(os.path.dirname(path))
 
-        if isinstance(content, str):
-            with open(resolved, "w", encoding="utf-8") as fh:
-                fh.write(content)
-        else:
-            with open(resolved, "wb") as fh:
-                fh.write(content)
+        data = content.encode("utf-8") if isinstance(content, str) else content
+
+        def _write() -> None:
+            fd = self._open_checked(resolved, path, os.O_WRONLY | os.O_CREAT)
+            with os.fdopen(fd, "wb") as fh:
+                fh.truncate(0)  # only now that the opened file is known to be inside the roots
+                fh.write(data)
+
+        await asyncio.to_thread(_write)
 
     async def stat(self, path: str) -> FileStat:
         resolved = self._validate(path)
@@ -175,12 +180,13 @@ class OsFileStorageProvider(IFileStorageProvider):
             raise FileStorageNotFoundError(path)
         if os.path.isdir(resolved):
             raise FileStorageIsADirectoryError(path)
-        return self._range_stream(resolved, start, end)
+        return self._range_stream(resolved, path, start, end)
 
-    @staticmethod
-    async def _range_stream(resolved: str, start: int, end: int) -> AsyncIterator[bytes]:
-        with open(resolved, "rb") as fh:
-            fh.seek(start)
+    async def _range_stream(self, resolved: str, path: str, start: int, end: int) -> AsyncIterator[bytes]:
+        # opened once, checked on the open file, in a thread; every read is a thread too
+        fd = await asyncio.to_thread(self._open_checked, resolved, path, os.O_RDONLY)
+        with os.fdopen(fd, "rb") as fh:
+            await asyncio.to_thread(fh.seek, start)
             left = end - start + 1
             while left > 0:
                 chunk = await asyncio.to_thread(fh.read, min(64 * 1024, left))
@@ -197,7 +203,7 @@ class OsFileStorageProvider(IFileStorageProvider):
             raise FileStorageIsADirectoryError(path)
 
         def _read() -> bytes:
-            with open(resolved, "rb") as fh:
+            with os.fdopen(self._open_checked(resolved, path, os.O_RDONLY), "rb") as fh:
                 return fh.read(max(max_bytes, 0))
 
         return await asyncio.to_thread(_read)
@@ -230,7 +236,8 @@ class OsFileStorageProvider(IFileStorageProvider):
             raise FileStorageIsADirectoryError(path)
         temp = f"{resolved}.{secrets.token_hex(6)}.qdtmp"
         try:
-            with open(temp, "wb") as fh:
+            fd = await asyncio.to_thread(self._open_checked, temp, path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            with os.fdopen(fd, "wb") as fh:
                 async for chunk in content:
                     await asyncio.to_thread(fh.write, chunk)
             os.replace(temp, resolved)
@@ -306,9 +313,10 @@ class OsFileStorageProvider(IFileStorageProvider):
             raise FileStorageIsADirectoryError(path)
 
         async def _stream() -> AsyncIterator[bytes]:
-            with open(resolved, "rb") as fh:
+            fd = await asyncio.to_thread(self._open_checked, resolved, path, os.O_RDONLY)
+            with os.fdopen(fd, "rb") as fh:
                 while True:
-                    chunk = fh.read(64 * 1024)
+                    chunk = await asyncio.to_thread(fh.read, 64 * 1024)
                     if not chunk:
                         break
                     yield chunk
@@ -349,6 +357,72 @@ class OsFileStorageProvider(IFileStorageProvider):
                 modified = ""
             entries.append(FileEntry(name=name, type="directory", size=0, modified=modified))
         return entries
+
+    def _path_of_fd(self, fd: int) -> str | None:
+        """The path the operating system says an open file is at (``/proc/self/fd`` on Linux, ``F_GETPATH`` on macOS); ``None`` where it cannot say."""
+        try:
+            return os.readlink(f"/proc/self/fd/{fd}")
+        except OSError:
+            pass
+        try:
+            import fcntl
+
+            raw = fcntl.fcntl(fd, getattr(fcntl, "F_GETPATH"), b"\0" * 1024)
+            return os.fsdecode(raw.split(b"\0", 1)[0]) or None
+        except (ImportError, AttributeError, OSError):
+            return None
+
+    def _is_inside_roots(self, real: str) -> bool:
+        if any(real == allowed or real.startswith(allowed + os.sep) for allowed in self._allowed_paths):
+            return True
+        # a case-insensitive volume may spell the path of an open file in another case than the root: the same folder by device and inode
+        roots = set()
+        for allowed in self._allowed_paths:
+            try:
+                st = os.stat(allowed)
+                roots.add((st.st_dev, st.st_ino))
+            except OSError:
+                continue
+        probe = real
+        while True:
+            try:
+                st = os.stat(probe)
+                if (st.st_dev, st.st_ino) in roots:
+                    return True
+            except OSError:
+                return False
+            parent = os.path.dirname(probe)
+            if parent == probe:
+                return False
+            probe = parent
+
+    def _open_checked(self, resolved: str, path: str, flags: int, mode: int = 0o666) -> int:
+        """Opens a validated path ONCE and checks the file that was really opened, so a folder swapped for a symbolic link after ``_validate`` cannot lead out of
+        the roots: ``O_NOFOLLOW`` makes a link in the last segment fail; where the system tells the path of an open file (``/proc/self/fd``, macOS ``F_GETPATH``) that
+        path must be inside a root, otherwise the path is resolved again and must be the one validated, naming the same device and inode as the open file.  Never
+        truncates: a caller that overwrites does it with ``os.ftruncate`` after this check.  Blocking: call it in a thread from async code."""
+        try:
+            fd = os.open(resolved, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), mode)
+        except FileNotFoundError:
+            raise FileStorageNotFoundError(path) from None
+        except OSError as err:
+            if err.errno in (errno.ELOOP, errno.EACCES, errno.EPERM):
+                raise FileStoragePermissionError(path) from None
+            raise
+        try:
+            real = self._path_of_fd(fd)
+            if real is not None:
+                inside = self._is_inside_roots(real)
+            else:
+                st = os.fstat(fd)
+                again = os.stat(resolved)
+                inside = os.path.realpath(resolved) == resolved and (st.st_dev, st.st_ino) == (again.st_dev, again.st_ino)
+            if not inside:
+                raise FileStoragePermissionError(path)
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
 
     def _validate(self, path: str) -> str:
         """Resolve *path* and check it against the allowed whitelist.
