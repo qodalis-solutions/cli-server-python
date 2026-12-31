@@ -654,6 +654,18 @@ class FlowsService:
         await self._emit("flow:published", flow, version=version)
         return {"version": version, "issues": _dedupe_issues([*issues, *await self._guard_issues(flow, flow["draft"])])}
 
+    async def scope_of(self, id_or_name: str, version: Optional[int] = None) -> Optional[dict[str, str]]:
+        """What a flow belongs to (``{"plugin", "id"}``), or None: the site plugin's steps use it to keep a flow scoped to a site inside that site.
+        A run of a published ``version`` is bound by the scope that version declares, not by the draft's (``version`` 0 or None: the flow's own)."""
+        flow = await self.store.get_flow(id_or_name)
+        if flow is None:
+            return None
+        if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+            found = await self.store.get_version(flow["id"], version)
+            if found is not None:
+                return scope_of(found["definition"])
+        return flow.get("scope") or None
+
     async def disable_scope(self, scope: dict[str, str], by: str) -> int:
         """Disables every enabled flow of a scope (what a plugin does when the thing the flows belong to is deleted); the flows stay, so they can be moved
         or read.  A flow a definition source switches by its file (``enabledBySource``) is left alone.  Done by the plugin on its own account (``by`` names

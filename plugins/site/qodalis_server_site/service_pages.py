@@ -581,7 +581,7 @@ class SitePagesMixin:
         await self.audit("site.page.create", caller, f"page:{dup['id']}",  # type: ignore[attr-defined]
                          f'Page "{dup["title"]}" created by duplicating "{page["title"]}"',
                          {"siteId": site["id"], "pageId": dup["id"], "from": page_id})
-        self.emit_later("site:page-saved", site, {"pageId": dup["id"], "title": dup["title"], "slug": dup["slug"], "revision": dup["revision"], "action": "create"})  # type: ignore[attr-defined]
+        self.emit_later("site:page-saved", site, {"pageId": dup["id"], "title": dup["title"], "slug": dup["slug"], "revision": dup["revision"], "action": "duplicate"})  # type: ignore[attr-defined]
         return await self._page_view(dup)
 
     # -- revisions

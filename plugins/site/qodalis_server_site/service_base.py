@@ -161,8 +161,9 @@ class SiteServiceOptions:
     audit: Optional[Callable[[dict], Awaitable[None]]] = None
     #: ``async (event, properties) -> None``, called after every change (an audited action).
     changed: Optional[Callable[[str, dict], Union[None, Awaitable[None]]]] = None
-    #: ``async (type, data) -> None``: publishes the site's events (``site:published``, ``site:form-submitted``, ...).
-    publish_event: Optional[Callable[[str, dict], Union[None, Awaitable[None]]]] = None
+    #: ``async (type, data[, chain]) -> None``: publishes the site's events (``site:published``, ``site:form-submitted``, ...); ``chain`` (``{hops,
+    #: correlationId?}``) is passed only for what a step of a flow caused, so the flows plugin's loop guard works.
+    publish_event: Optional[Callable[..., Union[None, Awaitable[None]]]] = None
     #: The flows plugin's service when it is mounted (``disable_scope``): flows scoped to a site are disabled when the site is deleted.
     flows: Optional[Callable[[], Any]] = None
     #: ``() -> notifications service or None`` (holders of site:forms are told about new submissions).
@@ -196,6 +197,10 @@ class SiteServiceBase:
         self._routing: Optional[tuple[float, list[Record]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
         self._background_events: set = set()
+        #: What is behind the work being done: ``{hops, correlationId?, cause: 'flow'}`` for a step of a flow (``with_flow``), or ``None``.
+        self._cause: "contextvars.ContextVar[Optional[Json]]" = contextvars.ContextVar("site_cause", default=None)
+        #: ``site:page-not-found`` sampling: ``"<siteId>\n<path>"`` -> when it was last reported (monotonic seconds).
+        self._not_found_seen: dict[str, float] = {}
 
     # -- plumbing
 
@@ -265,7 +270,10 @@ class SiteServiceBase:
         failing bus is logged.  Callers inside a lock do not await it (``self.emit_later``): a subscriber must not be able to hold the site's lock."""
         try:
             if self.options.publish_event:
-                result = self.options.publish_event(event_type, {"siteId": site["id"], "siteName": site["name"], **(data or {})})
+                payload = {"siteId": site["id"], "siteName": site["name"], **(data or {})}
+                # what a step of a flow raises goes one hop deeper than its run, with the run's correlation id (the flows plugin's loop guard)
+                chain = self.event_chain()  # type: ignore[attr-defined]
+                result = self.options.publish_event(event_type, payload, chain) if chain else self.options.publish_event(event_type, payload)
                 if asyncio.iscoroutine(result):
                     await result
         except Exception as err:  # noqa: BLE001

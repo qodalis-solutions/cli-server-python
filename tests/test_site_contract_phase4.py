@@ -122,8 +122,11 @@ def test_p4_3_documents_of_parts_are_validated_by_kind(env):
     a, _, site, part, _ = env
     shared = part(kind="shared", name="S")
 
+    counter = iter(range(1, 1000))
+
     def bad(kind_name, *blocks):
-        return a.post(f"/sites/{site['id']}/parts", {"kind": kind_name, "name": f"n{id(blocks)}{kind_name}", "document": doc_of(*blocks)})
+        # a counter, not id(blocks): a freed tuple's id is reused and the name would repeat (409)
+        return a.post(f"/sites/{site['id']}/parts", {"kind": kind_name, "name": f"n{next(counter)}{kind_name}", "document": doc_of(*blocks)})
 
     for k in ("header", "footer", "shared"):
         r = bad(k, block("b1", "shared", {"part": shared["id"]}))

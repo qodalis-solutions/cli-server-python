@@ -293,7 +293,7 @@ class SiteRootMiddleware:
         # ``site_not_found_owner`` (the server's not-found handler, after every route), which answers with this site's 404 page
         if site["pathPrefix"] == "" and not site["hosts"] and service.error_pages() is not None:
             return None
-        return await _site_not_found(service, site, head, max_age, request_origin(scope, headers))
+        return await _site_not_found(service, site, head, max_age, request_origin(scope, headers), path, headers.get("referer", ""))
 
 
     async def _send_filled(self, scope: dict, entry: dict, file: dict, collections: list[str], key: Optional[str], head: bool,
@@ -370,7 +370,10 @@ class SiteRootMiddleware:
         return _send_file(out, {**file, "status": file.get("status") or 200}, data, head)
 
 
-async def _site_not_found(service: SiteService, site: dict, head: bool, max_age: str, origin: Optional[str]) -> Response:
+async def _site_not_found(service: SiteService, site: dict, head: bool, max_age: str, origin: Optional[str], path: str = "", referrer: str = "") -> Response:
+    # sampled, never awaited by the visitor: the event is for "tell me about broken links" (a GET only; ``path`` is the full request path)
+    if not head and path:
+        service.report_not_found(site["siteId"], path, referrer)
     not_found = await service.store.get_version_file(site["activeVersionId"], "/404")
     out = _base_headers(max_age)
     if not_found:
@@ -397,7 +400,8 @@ def site_not_found_owner(service: SiteService) -> Any:
         if site is None or site["pathPrefix"] != "" or site["hosts"]:
             return None
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers))
+        return await _site_not_found(service, site, request.method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers), path,
+                                     headers.get("referer", ""))
 
     return owner
 

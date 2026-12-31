@@ -178,7 +178,7 @@ def test_a_site_is_found_by_id_or_exact_name_and_a_page_by_id_or_path(rig):
     assert set(to_publish) == {site["homePageId"], page["id"]}
 
 
-def test_site_submission_mark_marks_a_submission_read_or_spam_and_refuses_other_statuses(rig):
+def test_site_submission_mark_marks_a_submission_read_spam_or_approved_and_refuses_other_statuses(rig):
     site = rig.a.site(pathPrefix="/p")
     form = rig.a.post(f"/sites/{site['id']}/forms", {"name": "Contact", "fields": [{"name": "email", "label": "Email", "type": "text"}]}).json()
     rig.h.client.post(f"{PUBLIC}/forms/{form['id']}", data={"email": "ana@example.com"}, follow_redirects=False)
@@ -188,7 +188,7 @@ def test_site_submission_mark_marks_a_submission_read_or_spam_and_refuses_other_
     assert rig.a.get(f"/forms/{form['id']}/submissions").json()["items"][0]["status"] == "spam"
 
     async def bad():
-        return await rig.flows.service.create(SYSTEM_CALLER, {"name": "mark-bad", "definition": flow_of([("m", "site.submission.mark", {"submission": sub["id"], "status": "approved"})], ["site:forms"])})
+        return await rig.flows.service.create(SYSTEM_CALLER, {"name": "mark-bad", "definition": flow_of([("m", "site.submission.mark", {"submission": sub["id"], "status": "rejected"})], ["site:forms"])})
 
     view = run_in(rig.h, bad)
     assert ("invalid_field", "status") in [(i["code"], i.get("field")) for i in view["issues"]]

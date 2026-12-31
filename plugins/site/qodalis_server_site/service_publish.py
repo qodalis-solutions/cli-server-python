@@ -600,6 +600,29 @@ class SitePublishMixin:
         publish = self._read_id_list(body, "publish")
         unpublish = self._read_id_list(body, "unpublish")
         note = v.text(body, "note", 500) or ""
+        try:
+            site, version, published, unpublished = await self._publish_locked(site_id, caller, publish, unpublish, note, produce)
+        except Exception as err:
+            # a refused request (403, a bad body) is not a failed publish; a build or a commit that did not work is
+            if not (isinstance(err, SiteError) and (err.status == 403 or err.code == "invalid_body")):
+                try:
+                    site = await self.store.get_site(site_id)
+                except Exception:  # noqa: BLE001
+                    site = None
+                if site:
+                    await self.emit("site:publish-failed", site, {"error": str(err), "code": (err.code or "error") if isinstance(err, SiteError) else "error"})
+            raise
+        await self.audit("site.publish", caller, f"site:{site_id}",
+                         f'Site "{site["name"]}" published as version {version["number"]}',
+                         {"siteId": site_id, "versionId": version["id"], "number": version["number"]})
+        await self.emit("site:published", site, {"versionId": version["id"], "number": version["number"], "note": version["note"], "cause": self.cause_now()})
+        for page in published:
+            await self.emit("site:page-published", site, {**page, "versionId": version["id"]})
+        for page in unpublished:
+            await self.emit("site:page-unpublished", site, {**page, "versionId": version["id"]})
+        return self._version_json(version, version["id"])
+
+    async def _publish_locked(self, site_id: str, caller: SiteCaller, publish: list[str], unpublish: list[str], note: str, produce) -> tuple:
         async with self.locked(f"publish:{site_id}"):
             site = await self.require_site(site_id)
             made = await self._make_bundle(site, publish=publish, unpublish=unpublish, draft=False)
@@ -651,6 +674,7 @@ class SitePublishMixin:
             to_publish = [i for i in publish if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]]
             path_of = {r["pageId"]: r["path"] for r in routes}
             published = [{"pageId": i, "title": by_page[i]["title"], "path": path_of.get(i), "revision": by_page[i]["revision"]} for i in to_publish]
+            unpublished = [{"pageId": i, "title": by_page[i]["title"], "path": old_path.get(i)} for i in unpublish if by_page.get(i, {}).get("status") == "published"]
             saved_ids = {r["id"] for r in to_save.values()}
             try:
                 await self.store.commit_publish({
@@ -669,13 +693,7 @@ class SitePublishMixin:
                 if err.what == "version number":
                     raise SiteError("another publish was made at the same moment; try again", 409, None, "conflict") from None
                 raise SiteError(f"the version could not be saved: a {err.what} exists already", 409, None, "conflict") from None
-        await self.audit("site.publish", caller, f"site:{site_id}",
-                         f'Site "{site["name"]}" published as version {version["number"]}',
-                         {"siteId": site_id, "versionId": version["id"], "number": version["number"]})
-        await self.emit("site:published", site, {"versionId": version["id"], "number": version["number"], "note": version["note"]})
-        for page in published:
-            await self.emit("site:page-published", site, {**page, "versionId": version["id"]})
-        return self._version_json(version, version["id"])
+        return site, version, published, unpublished
 
     def _version_json(self, version: Record, active_id: Optional[str]) -> Json:
         return {"id": version["id"], "siteId": version["siteId"], "number": version["number"],

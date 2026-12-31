@@ -92,6 +92,8 @@ def create_public_router(service: SiteService) -> APIRouter:
         try:
             outcome = await service.submit_form(form_id, body, client_ip(request))
         except SiteError as err:
+            if err.status == 503:
+                return JSONResponse({"error": err.message, "code": err.code}, status_code=503, headers={**no_store, "Retry-After": "300"})
             if err.status == 404 or wants_json:
                 raise
             # A browser form goes back to the page with the error message shown

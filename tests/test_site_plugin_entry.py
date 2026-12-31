@@ -296,6 +296,10 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
         ("site:theme-removed", {"permission": "site:themes"}),
         ("site:address-changed", {"permission": "site:read"}),
         ("site:submission-status-changed", {"permission": "site:forms"}),
+        ("site:page-unpublished", {"permission": "site:read"}),
+        ("site:publish-failed", {"permission": "site:read"}),
+        ("site:media-added", {"permission": "site:read"}),
+        ("site:page-not-found", {"permission": "site:read"}),
     ]
     assert plugin.shared == [("site", plugin.service)]
     assert [(r.path, r.read, r.write) for r in plugin.route_permissions] == [("/api/v1/qd/site", "site:read", "site:read")]

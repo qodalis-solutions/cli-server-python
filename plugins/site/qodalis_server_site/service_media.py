@@ -264,7 +264,7 @@ class SiteMediaMixin:
         self.require(caller, FILES_READ_PERMISSION)  # type: ignore[attr-defined]
         if not v.is_object(body):
             raise SiteError("the body must be a JSON object")
-        await self.require_site(site_id)  # type: ignore[attr-defined]
+        site = await self.require_site(site_id)  # type: ignore[attr-defined]
         raw = v.text(body, "path", LIMITS.MAX_PATH_LENGTH, required=True)
         assert raw is not None
         if not raw.startswith(("/", "\\")):
@@ -299,6 +299,7 @@ class SiteMediaMixin:
                      "height": self._read_dimension(body, "height", checked["type"]), "alt": alt, "decorative": decorative is True, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
             await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
             await self.audit("site.media.link", caller, f"media:{media['id']}", f'File "{path}" linked', {"siteId": site_id})  # type: ignore[attr-defined]
+            self.emit_later("site:media-added", site, {"mediaId": media["id"], "path": media["path"], "name": media["fileName"], "contentType": media["contentType"], "how": "link"})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
 
     async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller, subfolder: Optional[str] = None,
@@ -335,7 +336,8 @@ class SiteMediaMixin:
         name = safe_file_name(file.get("originalname") or "file", media_type)
         async with self._lock_site(site_id):  # type: ignore[attr-defined]
             files = self._file_api()
-            base = await self._media_folder_of(await self.require_site(site_id))  # type: ignore[attr-defined]
+            site = await self.require_site(site_id)  # type: ignore[attr-defined]
+            base = await self._media_folder_of(site)  # type: ignore[attr-defined]
             folder = f"{base}/{subfolder}" if subfolder else base
             if len(folder) + len(name) + 8 > LIMITS.MAX_PATH_LENGTH:
                 raise SiteError("the media folder path is too long", 400, "mediaFolder", "path_too_long")
@@ -374,6 +376,7 @@ class SiteMediaMixin:
 
             self.on_undo(take_back)  # type: ignore[attr-defined]
             await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded', {"siteId": site_id})  # type: ignore[attr-defined]
+            self.emit_later("site:media-added", site, {"mediaId": media["id"], "path": media["path"], "name": media["fileName"], "contentType": media["contentType"], "how": "upload"})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
 
     async def update_media(self, media_id: str, body: Any, caller: SiteCaller) -> Json:
@@ -574,6 +577,9 @@ class SiteMediaMixin:
         if not form:
             raise SiteError("form not found", 404)
         site = await self.require_site(form["siteId"])
+        # a site in maintenance stores nothing and starts no flow: 503 (the route adds Retry-After)
+        if site.get("maintenance") is not None:
+            raise SiteError("this site is in maintenance", 503, None, "maintenance")
 
         def one(name: str) -> Optional[str]:
             value = body.get(name)

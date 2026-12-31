@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICliCommandProcessor, QdEventDeclaration, QdRoutePermission, event_fields
+from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
 
 from .console_page import site_page
 from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
@@ -37,6 +37,10 @@ SITE_THEME_INSTALLED_EVENT = "site:theme-installed"
 SITE_THEME_REMOVED_EVENT = "site:theme-removed"
 SITE_ADDRESS_CHANGED_EVENT = "site:address-changed"
 SITE_SUBMISSION_STATUS_EVENT = "site:submission-status-changed"
+SITE_PAGE_UNPUBLISHED_EVENT = "site:page-unpublished"
+SITE_PUBLISH_FAILED_EVENT = "site:publish-failed"
+SITE_MEDIA_ADDED_EVENT = "site:media-added"
+SITE_PAGE_NOT_FOUND_EVENT = "site:page-not-found"
 
 
 def _package_version() -> str:
@@ -88,7 +92,9 @@ SITE_EVENTS = [
     QdEventDeclaration(
         SITE_PUBLISHED_EVENT, "A site was published: a new version is live", "Site", audience={"permission": SitePermissions.READ},
         sample={"siteId": "01H...", "siteName": "Company", "versionId": "01H...", "number": 3, "note": ""},
-        schema=event_fields({"siteId": "string", "siteName": "string", "versionId": "string", "number": "integer", "note": "string"}),
+        schema=event_fields({"siteId": "string", "siteName": "string",
+                             "cause": {"type": "string", "description": "person, flow (a step of a flow caused it) or auto (the server built the site again, after a text change)"},
+                             "versionId": "string", "number": "integer", "note": "string"}),
     ),
     QdEventDeclaration(
         SITE_FORM_SUBMITTED_EVENT, "A visitor submitted a form of a site (spam is not reported)", "Site", audience={"permission": SitePermissions.FORMS},
@@ -98,7 +104,8 @@ SITE_EVENTS = [
     QdEventDeclaration(
         SITE_PAGE_SAVED_EVENT, "A page of a site was created, saved or restored (a draft: it is not live until published)", "Site", audience={"permission": SitePermissions.READ},
         sample={"siteId": "01H...", "siteName": "Company", "pageId": "01H...", "title": "About", "slug": "about", "revision": 4, "action": "update"},
-        schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "slug": "string", "revision": "integer", "action": "string"}),
+        schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "slug": "string", "revision": "integer",
+                             "action": {"type": "string", "description": "create, update, duplicate or restore"}}),
     ),
     QdEventDeclaration(
         SITE_PAGE_PUBLISHED_EVENT, "A page went live with a publish of its site", "Site", audience={"permission": SitePermissions.READ},
@@ -137,6 +144,28 @@ SITE_EVENTS = [
         schema=event_fields({"siteId": "string", "siteName": "string", "formId": "string", "formName": "string", "submissionId": "string",
                              "status": {"type": "string", "description": "new, read, approved, rejected, spam or done"}, "previousStatus": "string"}),
     ),
+    QdEventDeclaration(
+        SITE_PAGE_UNPUBLISHED_EVENT, "A page was taken offline with a publish of its site", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "pageId": "01H...", "title": "Old offer", "path": "/offer", "versionId": "01H..."},
+        schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "path": "string", "versionId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_PUBLISH_FAILED_EVENT, "A publish of a site did not work (the build or the commit failed); nothing went live", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "error": "the home page must be published", "code": "home_not_published"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "error": "string", "code": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_MEDIA_ADDED_EVENT, "A file was added to the media of a site (an upload or a link to a file of Files)", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "mediaId": "01H...", "path": "/data/site-media/logo.png", "name": "logo.png", "contentType": "image/png", "how": "upload"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "mediaId": "string", "path": "string", "name": "string", "contentType": "string",
+                             "how": {"type": "string", "description": "upload or link"}}),
+    ),
+    QdEventDeclaration(
+        SITE_PAGE_NOT_FOUND_EVENT, "A visitor asked a live site for an address it does not have (sampled: the same address at most once a minute, ten a minute per site; "
+        "files with an extension are not reported)", "Site", audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "path": "/old-page", "referrer": "https://example.com/"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "path": "string", "referrer": "string"}),
+    ),
 ]
 
 
@@ -161,7 +190,7 @@ class QdSitePlugin:
     public_qd_routes: list[str] = field(default_factory=list)
     #: Shared with other plugins as the plugin service ``site``.
     shared: list[tuple[str, Any]] = field(default_factory=list)
-    #: The steps ``site.publish``, ``site.page.unpublish``, ``site.rebuild`` and ``site.submission.mark`` for the flows plugin (the server shares them as ``flows.steps:site``).
+    #: The steps ``site.*`` (publish, pages, blocks, menus, media, texts, submissions, maintenance, theme) for the flows plugin (the server shares them as ``flows.steps:site``).
     flow_steps: Optional[dict[str, Any]] = None
     events: list[Any] = field(default_factory=lambda: list(SITE_EVENTS), repr=False)
     event_bus: Any = field(default=None, repr=False)
@@ -514,10 +543,12 @@ class QdSiteBuilder:
         files = self._files or (lambda: services.get("filesystem.files") if services is not None and services.has("filesystem.files") else None)
         holder: dict[str, Any] = {}
 
-        async def publish_event(event_type: str, data: dict) -> None:
+        async def publish_event(event_type: str, data: dict, chain: Optional[dict] = None) -> None:
             bus = holder.get("plugin") and holder["plugin"].event_bus
             if bus is not None:
-                await bus.publish(event_type, data)
+                # what a step of a flow caused goes one hop deeper than its run, with the run's correlation id (the flows plugin's loop guard)
+                options = QdEventPublishOptions(hops=chain["hops"], correlation_id=chain.get("correlationId")) if chain else None
+                await bus.publish(event_type, data, options=options)
 
         async def changed(event: str, properties: dict) -> None:
             change = change_of(event)
@@ -527,6 +558,12 @@ class QdSiteBuilder:
                     await bus.publish(SITE_CHANGED_EVENT, {"kind": change["kind"], "action": change["action"], "siteId": str(properties.get("siteId") or "")})
                 except Exception:  # noqa: BLE001
                     pass
+
+        async def scope_of(flow_id: str, version: Optional[int] = None) -> Optional[dict]:
+            """What the flow belongs to as the running version declares it (the flows plugin's ``scope_of``), or None."""
+            flows = services.get("flows") if services is not None and callable(getattr(services, "has", None)) and services.has("flows") else None
+            finder = getattr(flows, "scope_of", None)
+            return await finder(flow_id, version) if finder is not None else None
 
         version = _package_version()
         service = SiteService(SiteServiceOptions(
@@ -557,7 +594,7 @@ class QdSiteBuilder:
             extra_routers=[(SITE_PUBLIC_PREFIX, create_public_router(service))],
             public_qd_routes=[f"{SITE_PUBLIC_PREFIX}/*"],
             shared=[("site", service)],
-            flow_steps={"plugin": "site", "steps": create_site_flow_steps(service)},
+            flow_steps={"plugin": "site", "steps": create_site_flow_steps(service, scope_of=scope_of)},
             _scheduler=self._scheduler,
             _background=self._background,
         )

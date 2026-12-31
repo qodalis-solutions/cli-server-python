@@ -105,3 +105,20 @@ def test_only_site_admin_may_change_it():
         assert p.call("get", f"/sites/{sid}", p.tokens["admin"]).json()["maintenance"] is None
     finally:
         p.dispose()
+
+
+def test_a_public_form_post_to_a_site_in_maintenance_is_503_and_stores_nothing(start):
+    """Maintenance refuses public form posts too (decision of 2026-12-31): nothing stored, no flow started."""
+    h, a = start()
+    site = a.site(pathPrefix="/p")
+    form = a.post(f"/sites/{site['id']}/forms", {"name": "Contact", "fields": [{"name": "email", "label": "Email", "type": "email", "required": True}]}).json()
+    url = f"/api/qd/site/public/forms/{form['id']}"
+    ok = h.client.post(url, data={"email": "a@b.c"}, headers={"Accept": "application/json"}, follow_redirects=False)
+    assert ok.status_code == 201
+    assert a.post(f"/sites/{site['id']}/maintenance", {"on": True}).status_code == 200
+    for accept in ("application/json", "text/html"):
+        r = h.client.post(url, data={"email": "x@y.z"}, headers={"Accept": accept}, follow_redirects=False)
+        assert (r.status_code, r.headers["retry-after"], r.json()["code"]) == (503, "300", "maintenance")
+    assert a.get(f"/forms/{form['id']}/submissions").json()["total"] == 1
+    assert a.post(f"/sites/{site['id']}/maintenance", {"on": False}).status_code == 200
+    assert h.client.post(url, data={"email": "x@y.z"}, headers={"Accept": "application/json"}, follow_redirects=False).status_code == 201
