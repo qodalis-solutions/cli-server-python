@@ -15,6 +15,9 @@ from functools import lru_cache
 from importlib import resources
 from typing import Any, Optional
 
+from .site_actions import action_link, action_value_ok
+from .site_texts import text_binding
+
 MAX_BLOCKS = 500
 MAX_DEPTH = 6
 MAX_SHARED_BLOCKS = 20
@@ -38,6 +41,11 @@ _HERO_LAYOUT_TO_VARIANT = {"centered": "centered", "split": "image-right", "imag
 _ANCHOR = re.compile(r"[a-z0-9-]{1,64}", re.ASCII)
 _HIDE_ON = ("mobile", "tablet", "desktop")
 _URL_SCHEMES = ("http://", "https://", "mailto:", "tel:")
+# a block of a theme or a plugin: `<owner>:<name>` (the engine's OWN_TYPE)
+_OWN_TYPE = re.compile(r"([a-z][a-z0-9-]{1,39}):([a-z][a-z0-9-]{0,39})", re.ASCII)
+_VARIANT = re.compile(r"[a-z][a-z0-9-]{0,31}", re.ASCII)
+_ACTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 _DEFAULT_MAX_LENGTH = {"string": 300, "text": 2000, "markdown": 20000}
 _DEFAULT_MAX_ITEMS = 24
@@ -116,7 +124,7 @@ def _filter_fields(value: Any, fields: list) -> Any:
             continue
         item = value[name]
         if field.get("type") == "list" and isinstance(item, list):
-            if field.get("itemFields"):
+            if field.get("itemFields") is not None:
                 item = [_filter_fields(row, field["itemFields"]) if isinstance(row, dict) else row for row in item]
         kept[name] = item
     return kept
@@ -252,8 +260,15 @@ def _utf8_len(text: str) -> int:
     return len(text.encode("utf-8", "surrogatepass"))
 
 
+def _json_utf8_len(text: str) -> int:
+    """UTF-8 size of JSON text; the engine measures ``JSON.stringify``, which writes a lone surrogate as a 6 character
+    escape (``\\ud800``): it counts 6 bytes, not the 3 of U+FFFD."""
+    return _utf8_len(text) + 3 * len(_LONE_SURROGATE.findall(text))
+
+
 def _json_size(value: Any, limit: int) -> int:
-    """The UTF-8 size of the compact JSON of ``value``, counted without recursion; stops once it passes ``limit``."""
+    """The UTF-8 size of the compact JSON of ``value`` as ``JSON.stringify`` writes it (a lone surrogate counts 6
+    bytes), counted without recursion; stops once it passes ``limit``."""
     size = 0
     stack = [value]
     while stack:
@@ -261,14 +276,14 @@ def _json_size(value: Any, limit: int) -> int:
         if isinstance(item, dict):
             size += 2 + max(len(item) - 1, 0)
             for key, child in item.items():
-                size += _utf8_len(json.dumps(key if isinstance(key, str) else str(key), ensure_ascii=False)) + 1
+                size += _json_utf8_len(json.dumps(key if isinstance(key, str) else str(key), ensure_ascii=False)) + 1
                 stack.append(child)
         elif isinstance(item, list):
             size += 2 + max(len(item) - 1, 0)
             stack.extend(item)
         else:
             try:
-                size += _utf8_len(json.dumps(item, ensure_ascii=False))
+                size += _json_utf8_len(json.dumps(item, ensure_ascii=False))
             except (TypeError, ValueError):
                 size += _utf8_len(str(item)) + 2
         if size > limit:
@@ -336,6 +351,15 @@ _COLLECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}", re.
 _FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}", re.ASCII)
 
 
+_ANCHOR_MESSAGE = ("{label} has 1 to 64 characters of a-z, 0-9 and -, and is not \"main\" or a name ending in -sent or "
+                   "-error.")
+
+
+def _valid_anchor(value: str) -> bool:
+    return _ANCHOR.fullmatch(value) is not None and value != "main" and not value.endswith("-sent") \
+        and not value.endswith("-error")
+
+
 def _ref_set(refs: dict, key: str) -> set:
     value = refs.get(key)
     return set() if value is None else set(value)
@@ -352,6 +376,8 @@ class _Validator:
         self.ids: set = set()
         self.anchors: set = set()
         self.media_ids = self.form_ids = self.page_ids = None
+        self.text_names: Optional[set] = None
+        self.action_ids: Optional[set] = None
         self.menu_ids: Optional[set] = None
         self.palette_ids: Optional[set] = None
         self.parts: Optional[dict] = None
@@ -368,6 +394,8 @@ class _Validator:
             self.page_ids = _ref_set(refs, "pageIds")
             self.menu_ids = None if refs.get("menuIds") is None else _ref_set(refs, "menuIds")
             self.palette_ids = None if refs.get("paletteIds") is None else _ref_set(refs, "paletteIds")
+            self.text_names = None if refs.get("textNames") is None else _ref_set(refs, "textNames")
+            self.action_ids = None if refs.get("actionIds") is None else _ref_set(refs, "actionIds")
             parts = refs.get("parts")
             self.parts = parts if isinstance(parts, dict) else None
         self.page: dict = page if isinstance(page, dict) else {}
@@ -410,14 +438,14 @@ class _Validator:
     def block(self, block: Any, path: str, depth: int, parent: Optional[dict]) -> None:
         self.block_id = None
         if not isinstance(block, dict):
-            self.error(path, "invalid_document", "A block must be an object")
+            self.error(path, "invalid_document", "A block must be an object.")
             return
 
         block_id = block.get("id")
         if isinstance(block_id, str) and _ID.fullmatch(block_id) and not block_id.startswith("builtin-"):
             self.block_id = block_id
             if block_id in self.ids:
-                self.error(f"{path}.id", "duplicate_id", "The id is used by another block")
+                self.error(f"{path}.id", "duplicate_id", f"The block id \"{block_id}\" is used twice.")
             self.ids.add(block_id)
         else:
             self.error(f"{path}.id", "invalid_id", "A block id has 1 to 32 characters of A-Z, a-z, 0-9, _ and -, and does not start with \"builtin-\".")
@@ -425,11 +453,17 @@ class _Validator:
         block_type = block.get("type")
         definition = self.definitions.get(block_type) if isinstance(block_type, str) else None
         if definition is None:
-            self.error(f"{path}.type", "unknown_block", "Unknown block type")
+            if isinstance(block_type, str) and _OWN_TYPE.fullmatch(block_type):
+                # a block of a theme or a plugin the site does not have (any more): the document stays valid, the page
+                # leaves the block out; only the structure is checked
+                self.foreign(block, path, depth, self.block_id)
+                return
+            self.error(f"{path}.type", "unknown_block", "Unknown block type.")
             return
+        self.variant(block, path)
 
         if definition.get("itemPageOnly") and self.page.get("kind") != "item":
-            self.error(f"{path}.type", "item_block_outside_item_page", f"A {block_type} block belongs on an item page")
+            self.error(f"{path}.type", "item_block_outside_item_page", f"A {block_type} block belongs on an item page.")
 
         if block_type == "shared" and self.page.get("part"):
             self.error(f"{path}.type", "shared_in_part",
@@ -438,16 +472,16 @@ class _Validator:
         if parent is not None:
             allowed = parent.get("allowedChildren")
             if (block_type not in allowed) if allowed is not None else (block_type == "section"):
-                self.error(f"{path}.type", "child_not_allowed", f"A {parent['type']} cannot hold a {block_type}")
+                self.error(f"{path}.type", "child_not_allowed", f"A {parent['type']} cannot contain a {block_type}.")
 
         if "hideOn" in block:
             hide_on = block["hideOn"]
             if not isinstance(hide_on, list):
-                self.error(f"{path}.hideOn", "invalid_type", "hideOn must be a list")
+                self.error(f"{path}.hideOn", "invalid_type", "hideOn must be a list.")
             else:
                 for k, entry in enumerate(hide_on):
                     if not isinstance(entry, str) or entry not in _HIDE_ON:
-                        self.error(f"{path}.hideOn[{k}]", "invalid_option", "Use mobile, tablet or desktop")
+                        self.error(f"{path}.hideOn[{k}]", "invalid_option", "Use mobile, tablet or desktop.")
 
         style = block.get("style")
         if style is not None:
@@ -455,7 +489,7 @@ class _Validator:
 
         settings = block.get("settings")
         if not isinstance(settings, dict):
-            self.error(f"{path}.settings", "invalid_document", "settings must be an object")
+            self.error(f"{path}.settings", "invalid_document", "A block must have settings (an object).")
         else:
             self.definition, self.settings = definition, settings
             for field in definition.get("fields", []):
@@ -468,16 +502,46 @@ class _Validator:
             return
         children = block["children"]
         if not isinstance(children, list):
-            self.error(f"{path}.children", "invalid_type", "children must be a list")
+            self.error(f"{path}.children", "invalid_type", "children must be a list.")
         elif not children:
             return
         elif not definition.get("container"):
-            self.error(f"{path}.children", "not_container", f"A {block_type} cannot have children")
+            self.error(f"{path}.children", "not_container", f"A {block_type} cannot have children.")
         elif depth + 1 > MAX_DEPTH:
             self.error(f"{path}.children", "too_deep", "Blocks can be nested six levels deep.")
         else:
             for k, child in enumerate(children):
                 self.block(child, f"{path}.children[{k}]", depth + 1, definition)
+                self.block_id = None
+
+    def variant(self, block: dict, path: str) -> None:
+        """``variant`` is a block style id of the theme: its form is checked, an id the theme does not have is not an
+        error (a theme can change under a document)."""
+        variant = block.get("variant")
+        if variant is not None and (not isinstance(variant, str) or not _VARIANT.fullmatch(variant)):
+            self.error(f"{path}.variant", "invalid_variant",
+                       "A block style id has 1 to 32 characters of a-z, 0-9 and -, and starts with a letter.")
+
+    def foreign(self, block: dict, path: str, depth: int, block_id: Optional[str]) -> None:
+        """A block whose type has the form of a theme's or plugin's (``owner:name``) but is not in the catalogue: only
+        the structure is checked (variant, settings an object, children and their depth); its children are checked as
+        blocks without a parent."""
+        self.block_id = block_id
+        self.variant(block, path)
+        if not isinstance(block.get("settings"), dict):
+            self.error(f"{path}.settings", "invalid_document", "A block must have settings (an object).")
+        if "children" not in block:
+            return
+        children = block["children"]
+        if not isinstance(children, list):
+            self.error(f"{path}.children", "invalid_type", "children must be a list.")
+        elif not children:
+            return
+        elif depth + 1 > MAX_DEPTH:
+            self.error(f"{path}.children", "too_deep", "Blocks can be nested six levels deep.")
+        else:
+            for k, child in enumerate(children):
+                self.block(child, f"{path}.children[{k}]", depth + 1, None)
                 self.block_id = None
 
     def style_value_ok(self, key: str, value: Any) -> bool:
@@ -578,86 +642,112 @@ class _Validator:
 
     def field(self, value: Any, field: dict, path: str) -> None:
         kind = field.get("type")
+        label = field.get("label", field["name"])
         if _is_empty(value) or (kind == "list" and isinstance(value, list) and len(value) == 0):
             if self.is_required(field):
-                self.error(path, "required", f"{field.get('label', field['name'])} is required.")
+                self.error(path, "required", f"{label} is required.")
             return
 
         if kind in ("string", "text", "markdown"):
+            bound = text_binding(value)
+            if bound is not None:
+                # a text of the site: the build puts it in, within the limits of the field
+                if self.text_names is not None and bound not in self.text_names:
+                    self.error(path, "unknown_text", "The site has no text with this name.")
+                return
             if not isinstance(value, str):
-                self.error(path, "invalid_type", "Expected text")
-            elif kind == "string" and ("\n" in value or "\r" in value):
-                self.error(path, "invalid_type", "Expected a single line of text")
-            elif len(value) > field.get("maxLength", _DEFAULT_MAX_LENGTH[kind]):
-                self.error(path, "too_long", "The text is too long")
-            elif field.get("table") and table_too_big(value):
+                self.error(path, "invalid_type", f"{label} must be text.")
+                return
+            if kind == "string" and ("\n" in value or "\r" in value):
+                self.error(path, "invalid_type", f"{label} must be one line.")
+                return
+            maximum = field.get("maxLength")
+            if maximum is None:
+                maximum = _DEFAULT_MAX_LENGTH[kind]
+            if len(value) > maximum:
+                self.error(path, "too_long", f"{label} has at most {maximum} characters.")
+                return
+            if field.get("table") and table_too_big(value):
                 self.error(path, "too_many_items",
-                           f"At most {MAX_TABLE_ROWS} rows and {MAX_TABLE_COLUMNS} columns.")
+                           f"{label} has at most {MAX_TABLE_ROWS} rows and {MAX_TABLE_COLUMNS} columns.")
         elif kind == "anchor":
-            self.anchor(value, path)
+            if not isinstance(value, str):
+                self.error(path, "invalid_type", f"{label} must be text.")
+            elif not _valid_anchor(value):
+                self.error(path, "invalid_anchor", _ANCHOR_MESSAGE.format(label=label))
+            elif value in self.anchors:
+                self.error(path, "duplicate_anchor", f"The anchor \"{value}\" is used twice.")
+            else:
+                self.anchors.add(value)
+        elif kind == "anchorRef":
+            # a reference: the same name rules as an anchor, but it is not declared, so it never repeats
+            if not isinstance(value, str):
+                self.error(path, "invalid_type", f"{label} must be text.")
+            elif not _valid_anchor(value):
+                self.error(path, "invalid_anchor", _ANCHOR_MESSAGE.format(label=label))
         elif kind == "number":
             if not _is_number(value) or not _finite(value):
-                self.error(path, "invalid_type", "Expected a number")
+                self.error(path, "invalid_type", f"{label} must be a number.")
             elif (field.get("min") is not None and value < field["min"]) or (
                 field.get("max") is not None and value > field["max"]
             ):
-                self.error(path, "out_of_range", "The number is out of range")
+                self.error(path, "out_of_range", f"{label} is out of range.")
         elif kind == "boolean":
             if not isinstance(value, bool):
-                self.error(path, "invalid_type", "Expected true or false")
+                self.error(path, "invalid_type", f"{label} must be true or false.")
         elif kind == "select":
             if not isinstance(value, str):
-                self.error(path, "invalid_type", "Expected one of the options")
-            elif value not in [o["value"] for o in field.get("options", [])]:
-                self.error(path, "invalid_option", "Not one of the options")
+                self.error(path, "invalid_type", f"{label} must be text.")
+            elif not any(o.get("value") == value for o in (field.get("options") or [])):
+                self.error(path, "invalid_option", f"{label} is not one of the options.")
         elif kind in ("media", "form"):
-            self.reference(value, path, kind)
+            self.reference(value, path, kind, label)
         elif kind == "menu":
-            self.menu(value, path)
+            self.menu(value, path, label)
         elif kind == "part":
-            self.part(value, path)
+            self.part(value, path, label)
         elif kind == "collection":
-            self.collection(value, path)
+            self.collection(value, path, label)
         elif kind == "datafield":
-            self.datafield(value, field, path)
+            self.datafield(value, field, path, label)
         elif kind == "link":
-            self.link(value, path)
+            self.link(value, path, label)
         elif kind == "list":
-            self.list(value, field, path)
+            self.list(value, field, path, label)
 
-    def menu(self, value: Any, path: str) -> None:
+    def menu(self, value: Any, path: str, label: str) -> None:
         if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected an id")
+            self.error(path, "invalid_type", f"{label} must be an id.")
         elif len(value) > MAX_REF_LENGTH:
-            self.error(path, "too_long", "Not a valid id")
+            self.error(path, "too_long", f"{label} is not a valid id.")
         elif self.menu_ids is not None and value not in self.menu_ids:
-            self.error(path, "unknown_menu", "The menu does not exist.")
+            self.error(path, "unknown_menu", f"{label} does not exist.")
 
-    def part(self, value: Any, path: str) -> None:
+    def part(self, value: Any, path: str, label: str) -> None:
         if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected an id")
+            self.error(path, "invalid_type", f"{label} must be an id.")
         elif len(value) > MAX_REF_LENGTH:
-            self.error(path, "too_long", "Not a valid id")
+            self.error(path, "too_long", f"{label} is not a valid id.")
         elif self.parts is not None:
             if value not in self.parts:
-                self.error(path, "unknown_part", "The part does not exist.")
+                self.error(path, "unknown_part", f"{label} does not exist.")
             else:
                 info = self.parts[value]
                 if not isinstance(info, dict) or info.get("kind") != "shared":
-                    self.error(path, "wrong_part_kind", "That is not a shared part.")
+                    self.error(path, "wrong_part_kind", f"{label} is not a shared part.")
 
-    def collection(self, value: Any, path: str) -> None:
+    def collection(self, value: Any, path: str, label: str) -> None:
         if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected text")
+            self.error(path, "invalid_type", f"{label} must be text.")
         elif not _COLLECTION_ID.fullmatch(value) or (self.collections is not None and value not in self.collections):
-            self.error(path, "unknown_collection", "The collection does not exist.")
+            self.error(path, "unknown_collection", f"{label} does not exist.")
 
-    def datafield(self, value: Any, field: dict, path: str) -> None:
+    def datafield(self, value: Any, field: dict, path: str, label: str) -> None:
         if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected text")
+            self.error(path, "invalid_type", f"{label} must be text.")
             return
         if not _FIELD_NAME.fullmatch(value):
-            self.error(path, "unknown_field", "Not a field name.")
+            self.error(path, "unknown_field", f"{label} is not a field name.")
             return
         collection = self.field_collection(field)
         info = self.collections.get(collection) if collection is not None and self.collections is not None else None
@@ -667,66 +757,89 @@ class _Validator:
                 (f for f in (fields if isinstance(fields, list) else []) if isinstance(f, dict) and f.get("name") == value),
                 None,
             )
-            types = field.get("fieldTypes")
-            if found is None or (types and found.get("type") not in types):
-                self.error(path, "unknown_field", "Not a usable field of the collection.")
+            types = field.get("fieldTypes")  # an empty list allows no field at all, as in the engine
+            if found is None or (types is not None and found.get("type") not in types):
+                self.error(path, "unknown_field", f"{label} is not a usable field of the collection.")
 
-    def anchor(self, value: Any, path: str) -> None:
+    def reference(self, value: Any, path: str, kind: str, label: str) -> None:
         if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected text")
-        elif not _ANCHOR.fullmatch(value) or value == "main" or value.endswith("-sent") or value.endswith("-error"):
-            self.error(path, "invalid_anchor", "Use lowercase letters, digits and '-' (not main, -sent or -error)")
-        elif value in self.anchors:
-            self.error(path, "duplicate_anchor", "The anchor is used elsewhere in the page")
-        else:
-            self.anchors.add(value)
-
-    def reference(self, value: Any, path: str, kind: str) -> None:
-        if not isinstance(value, str):
-            self.error(path, "invalid_type", "Expected an id")
+            self.error(path, "invalid_type", f"{label} must be an id.")
         elif len(value) > MAX_REF_LENGTH:
-            self.error(path, "too_long", "The id is too long")
+            self.error(path, "too_long", f"{label} is not a valid id.")
         else:
             known, code = (self.media_ids, "unknown_media") if kind == "media" else (self.form_ids, "unknown_form")
             if known is not None and value not in known:
-                self.error(path, code, f"Unknown {kind}")
+                self.error(path, code, f"{label} does not exist.")
 
-    def link(self, value: Any, path: str) -> None:
+    def link(self, value: Any, path: str, label: str) -> None:
         if not isinstance(value, dict):
-            self.error(path, "invalid_type", "Expected a link")
+            self.error(path, "invalid_type", f"{label} must be a link.")
             return
         link_type = value.get("type")
         if link_type == "page":
             page_id = value.get("pageId")
             if not isinstance(page_id, str) or page_id == "":
-                self.error(f"{path}.pageId", "invalid_link", "Choose a page")
+                self.error(f"{path}.pageId", "invalid_link", "A page link needs a page id.")
             elif self.page_ids is not None and page_id not in self.page_ids:
-                self.error(f"{path}.pageId", "unknown_page", "Unknown page")
+                self.error(f"{path}.pageId", "unknown_page", "The linked page does not exist.")
         elif link_type == "url":
             url = value.get("url")
             if not isinstance(url, str) or not _is_valid_address(url):
-                self.error(f"{path}.url", "invalid_link", "Not a valid address")
+                self.error(f"{path}.url", "invalid_link",
+                           "Use an http(s), mailto or tel address, a path starting with / or an anchor.")
             elif len(url) > MAX_URL_LENGTH:
-                self.error(f"{path}.url", "too_long", "The address is too long")
+                self.error(f"{path}.url", "too_long", "The address has at most 2000 characters.")
+        elif link_type == "action":
+            self.action_link(value, path)
         else:
-            self.error(f"{path}.type", "invalid_type", "The link type must be page or url")
+            self.error(f"{path}.type", "invalid_type", "A link is a page, a url or an action.")
 
-    def list(self, value: Any, field: dict, path: str) -> None:
+    def action_link(self, value: dict, path: str) -> None:
+        """``{"type": "action", "actionId", "values"?}`` (the id of an action of the site) or, in a theme,
+        ``{"type": "action", "placeholder": name}``; no other key."""
+        keys = list(value)
+        if isinstance(value.get("actionId"), str) and all(k in ("type", "actionId", "values") for k in keys):
+            action_id = value["actionId"]
+            if not _ACTION_ID.fullmatch(action_id):
+                self.error(f"{path}.actionId", "invalid_link", "An action link needs the id of an action.")
+            elif self.action_ids is not None and action_id not in self.action_ids:
+                self.error(f"{path}.actionId", "unknown_action", "The action does not exist.")
+            if "values" in value:
+                values = value["values"]
+                if (
+                    not isinstance(values, dict)
+                    or len(values) > 10
+                    or any(not action_value_ok(k, x) for k, x in values.items())
+                ):
+                    self.error(f"{path}.values", "invalid_link",
+                               "values are text (500 characters) or { from: \"row\", field } for the names the action allows (at most 10).")
+        elif isinstance(value.get("placeholder"), str) and all(k in ("type", "placeholder") for k in keys):
+            if action_link(value) is None:
+                self.error(f"{path}.placeholder", "invalid_link", "The placeholder is a name of 1 to 80 characters.")
+        else:
+            self.error(path, "invalid_link",
+                       "An action link is { type: \"action\", actionId } (or { type: \"action\", placeholder: name } in a theme).")
+
+    def list(self, value: Any, field: dict, path: str, label: str) -> None:
         if not isinstance(value, list):
-            self.error(path, "invalid_type", "Expected a list")
+            self.error(path, "invalid_type", f"{label} must be a list.")
             return
-        if len(value) > field.get("maxItems", _DEFAULT_MAX_ITEMS):
-            self.error(path, "too_many_items", "Too many items")
+        maximum = field.get("maxItems")
+        if maximum is None:
+            maximum = _DEFAULT_MAX_ITEMS
+        if len(value) > maximum:
+            self.error(path, "too_many_items", f"{label} has at most {maximum} items.")
             return
         for i, row in enumerate(value):
             if not isinstance(row, dict):
-                self.error(f"{path}[{i}]", "invalid_type", "Expected an object")
+                self.error(f"{path}[{i}]", "invalid_type", "A list item must be an object.")
                 continue
-            for item_field in field.get("itemFields", []):
+            for item_field in field.get("itemFields") or []:
                 self.field(row.get(item_field["name"]), item_field, f"{path}[{i}].{item_field['name']}")
 
 
-_REF_KEYS = ("mediaIds", "formIds", "pageIds", "menuIds", "parts", "paletteIds", "collections", "itemPages")
+_REF_KEYS = ("mediaIds", "formIds", "pageIds", "menuIds", "parts", "paletteIds", "collections", "itemPages",
+             "textNames", "actionIds")
 
 
 def _as_refs(refs: Any) -> Optional[dict]:
@@ -748,7 +861,10 @@ def validate_document(
     the item pages of the site; for the ``not_an_item_collection`` check of a list's item page), ``menuIds`` (iterable;
     ``unknown_menu`` at a ``menu`` field; absent or None: not checked), ``parts`` (``{partId: {"kind": "header"|"footer"|
     "shared"}}``; ``unknown_part`` / ``wrong_part_kind`` at a ``part`` field; absent: not checked) and ``paletteIds``
-    (iterable; a ``palette:<id>`` style value not in it is ``invalid_style``; absent: not checked). ``page`` is the page
+    (iterable; a ``palette:<id>`` style value not in it is ``invalid_style``; absent: not checked), ``textNames`` (iterable;
+    a ``{"bind": {"text": name}}`` value of a string, text or markdown field whose name is not in it is ``unknown_text``;
+    absent: not checked) and ``actionIds`` (iterable; an ``action`` link to an id not in it is ``unknown_action``; absent:
+    not checked). ``page`` is the page
     that holds the document (``{"kind": "page"|"item", "itemCollection": str|None, "part": "header"|"footer"|"shared"}``,
     absent: an ordinary page; ``part`` set: the document is a part's, so a ``shared`` block is ``shared_in_part``); its
     own errors (path ``kind`` or ``itemCollection``) come first."""
@@ -757,19 +873,19 @@ def validate_document(
         validator.check_page(validator.page)
 
     if not isinstance(doc, dict):
-        validator.error("", "invalid_document", "The document must be an object")
+        validator.error("", "invalid_document", "The document must be an object.")
         return validator.errors
     if _is_number(doc.get("version")) is False or doc.get("version") != 1:
-        validator.error("version", "invalid_document", "version must be 1")
+        validator.error("version", "invalid_document", "The document version must be 1.")
     blocks = doc.get("blocks")
     if not isinstance(blocks, list):
-        validator.error("blocks", "invalid_document", "blocks must be a list")
+        validator.error("blocks", "invalid_document", "The document must have a list of blocks.")
         return validator.errors
     if _json_size(doc, MAX_BYTES) > MAX_BYTES:
         validator.error("", "too_long", "The document is larger than 512 KB.")
         return validator.errors
     if _count_blocks(blocks, MAX_BLOCKS) > MAX_BLOCKS:
-        validator.error("blocks", "too_many_blocks", f"A page holds at most {MAX_BLOCKS} blocks")
+        validator.error("blocks", "too_many_blocks", f"A document has at most {MAX_BLOCKS} blocks.")
         return validator.errors
     if _count_blocks_of_type(blocks, "shared") > MAX_SHARED_BLOCKS:
         validator.error("blocks", "too_many_shared", f"A document has at most {MAX_SHARED_BLOCKS} shared blocks.")

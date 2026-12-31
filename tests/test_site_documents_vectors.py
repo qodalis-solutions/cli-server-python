@@ -134,8 +134,9 @@ def test_page_context_and_collection_refs():
     assert validate_document(doc, None, refs, {"kind": "page"}) == []
 
 
-def test_lone_surrogates_count_as_replacement_characters_in_the_size():
+def test_lone_surrogates_count_as_their_six_character_escape_in_the_size():
+    # the engine measures JSON.stringify, which writes a lone surrogate as \\udXXX (6 bytes), not as U+FFFD (3)
     doc = {"version": 1, "blocks": [], "pad": "\ud800", "\udc00": 1}
     assert documents._json_size(doc, 10**9) == len(
-        json.dumps({"version": 1, "blocks": [], "pad": "\ufffd", "\ufffd": 1}, ensure_ascii=False, separators=(",", ":")).encode())
+        '{"version":1,"blocks":[],"pad":"\\ud800","\\udc00":1}'.encode())
     assert validate_document(doc) == []

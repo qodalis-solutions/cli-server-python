@@ -272,3 +272,30 @@ def used_palette_ids(document: Any) -> set:
         if isinstance(block.get("children"), list):
             stack.extend(block["children"])
     return out
+
+
+def _parse_color(c: str) -> Optional[tuple]:
+    if not _is_color(c):
+        return None
+    h = c[1:].lower()
+    if len(h) == 3:
+        h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _channel(v: int) -> float:
+    s = v / 255
+    return s / 12.92 if s <= 0.03928 else math.pow((s + 0.055) / 1.055, 2.4)
+
+
+def contrast_ratio(a: str, b: str) -> float:
+    """WCAG contrast ratio of two ``#rgb`` / ``#rrggbb`` colors (1 to 21; 1 when a color is invalid): the engine's ``contrastRatio``."""
+    x, y = _parse_color(a), _parse_color(b)
+    if x is None or y is None:
+        return 1.0
+
+    def lum(c: tuple) -> float:
+        return 0.2126 * _channel(c[0]) + 0.7152 * _channel(c[1]) + 0.0722 * _channel(c[2])
+
+    l1, l2 = lum(x), lum(y)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
