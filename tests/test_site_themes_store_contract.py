@@ -70,7 +70,7 @@ def test_what_the_real_store_answers_for_resolve_install_and_check(envs):
         env.check()
         now = env.theme()
         assert (what, now["trusted"]) == (what, kept)
-        assert (what, isinstance(now["trust"]["unconfirmedSince"], str)) == (what, kept)
+        assert (what, isinstance(now["trust"].get("unconfirmedSince"), str)) == (what, kept)
         env.dispose()
         envs.remove(env)
 
@@ -95,7 +95,7 @@ def test_the_positive_answer_the_item_of_the_exact_version_keeps_the_trust(envs)
     env = begin(envs, net)
     env.post("/themes/store/install", {"name": NAME})
     env.check()
-    assert env.theme()["trusted"] is True and env.theme()["trust"]["unconfirmedSince"] is None
+    assert env.theme()["trusted"] is True and "unconfirmedSince" not in env.theme()["trust"]
 
 
 @needs_engine
@@ -279,13 +279,14 @@ def test_get_themes_and_get_theme_carry_integrity_and_trust_given_by_by_at_after
     for item in (listed, one):
         assert item["integrity"].startswith("sha512-") and len(item["integrity"]) == 7 + 88
         assert item["trusted"] is False and item["source"] == "store" and item["package"] == NAME
-        assert item["trust"]["givenBy"] == "store" and isinstance(item["trust"]["at"], str) and item["trust"]["verified"] is False and item["trust"]["reviewed"] is False and "by" in item["trust"]
+        # an install that ends untrusted made no decision: the store's facts only, nothing null, no givenBy, by or at (``installedBy`` and ``installedAt`` are the theme's)
+        assert item["trust"] == {"publisher": "qodalis", "verified": False, "storeReviewed": False}
     assert listed["integrity"] == one["integrity"]
     assert env.post("/themes/harbor/trust", {"trusted": True, "version": one["version"]}).status_code == 400
     assert env.post("/themes/harbor/trust", {"trusted": True, "version": one["version"], "integrity": one["integrity"]}).status_code == 200
     listed, one = shapes()
     for item in (listed, one):
-        assert item["trusted"] is True and item["integrity"] == one["integrity"] and item["trust"]["givenBy"] == "admin" and isinstance(item["trust"]["at"], str) and "by" in item["trust"]
+        assert item["trusted"] is True and item["integrity"] == one["integrity"] and item["trust"]["givenBy"] == "admin" and isinstance(item["trust"]["at"], str) and "withdrawnAt" not in item["trust"] and "unconfirmedSince" not in item["trust"]
 
 
 @needs_engine

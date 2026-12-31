@@ -173,6 +173,10 @@ def _omit_unconfirmed(trust: Json) -> Json:
     return {k: x for k, x in trust.items() if k != "unconfirmedSince"}
 
 
+def _omit_withdrawn(trust: Json) -> Json:
+    return {k: x for k, x in trust.items() if k != "withdrawnAt"}
+
+
 class SiteThemeStore:
     """The store client of the site plugin.  ``o``: ``api() -> the plugin-store service or None``, ``themes`` (:class:`SiteThemes`), ``now() -> ISO text``, ``warn``,
     ``system`` (the caller of what the server does by itself), ``prefix`` (the site API address, the pictures are sent from it), ``mono() -> seconds`` (a clock that only
@@ -241,9 +245,9 @@ class SiteThemeStore:
             if not _is_object(i) or not isinstance(i.get("name"), str) or _NPM_NAME.fullmatch(i["name"]) is None:
                 continue
             name = i["name"]
-            theme_id = _str(i.get("themeId"), 40)
-            have = next((t for t in installed if t.get("package") == name), None) or (
-                next((t for t in installed if t["id"] == theme_id and t["source"] == "store"), None) if theme_id else None)
+            # the item of the real store has ``shortName`` and ``theme.id`` (the theme's id); a theme installed from the store under another package name is still the same theme
+            theme_ids = [x for x in (_str(i["theme"].get("id"), 40) if _is_object(i.get("theme")) else None, _str(i.get("shortName"), 100)) if x]
+            have = next((t for t in installed if t.get("package") == name), None) or next((t for t in installed if t["source"] == "store" and t["id"] in theme_ids), None)
             version = _str(i.get("latest"), 64) or _str(i.get("version"), 64)
             info = i.get("theme") if _is_object(i.get("theme")) else None
             picked = pick_store_item(i)
@@ -360,10 +364,9 @@ class SiteThemeStore:
         # administrator's "no" until an administrator changes it.
         https_store = api.url.startswith("https://")
         at = self._now()
-        by = getattr(caller, "name", None) or None
 
         def trust_for(previous: Optional[Json], scripts: list) -> Json:
-            base = {"verified": resolved["verified"], "reviewed": resolved["reviewed"], **({"publisher": resolved["publisher"]} if resolved.get("publisher") else {})}
+            base = {"verified": resolved["verified"], "storeReviewed": resolved["reviewed"], **({"publisher": resolved["publisher"]} if resolved.get("publisher") else {})}
             prev = previous.get("trust") if previous else None
             note: Optional[str] = None
             if isinstance(prev, dict) and prev.get("givenBy") == "admin":
@@ -373,7 +376,10 @@ class SiteThemeStore:
                     return {"trust": {**prev, **base}}
                 note = f'Trust of theme "{previous["name"]}" dropped: scripts changed'
             trusted = store_word_counts(https_store, resolved["reviewed"], resolved.get("scripts")) and len(scripts) > 0 and same_scripts(resolved.get("scripts"), scripts)
-            return {"trust": {**base, "trusted": trusted, "givenBy": "store", "scripts": scripts, "by": by, "at": at}, **({"note": note} if note else {})}
+            # ``givenBy`` names who made the current decision: the store when its review made the scripts trusted; an install that ends untrusted has no decision (and no
+            # by/at: ``installedBy`` and ``installedAt`` are the theme's)
+            record = {**base, "trusted": True, "givenBy": "store", "scripts": scripts, "at": at} if trusted else {**base, "trusted": False, "scripts": scripts}
+            return {"trust": record, **({"note": note} if note else {})}
 
         flags = InstallFlags(source="store", package=name, replace=body.get("replace") is True or force_replace, downgrade=body.get("downgrade") is True, trust_for=trust_for)
         theme, created = await self.themes.install_package(files, caller, flags)
@@ -433,7 +439,13 @@ class SiteThemeStore:
         kept = self._pictures.get(key)
         if kept is not None:
             return kept
-        info = (await self._ask_item(name, version)).get("theme")
+        item = await self._ask_item(name, version)
+        # only the item that was asked for: the store answers the newest version for one it does not have, and an unknown version has no pictures.  An item that is not
+        # compatible with this server has no ``version`` (its ``latest`` is what the list shows), so its pictures are those of ``latest``.
+        item_version = item["version"] if isinstance(item.get("version"), str) else item["latest"] if item.get("compatible") is False and isinstance(item.get("latest"), str) else None
+        if version is not None and item_version != version:
+            raise SiteError("the Plugin store has no such picture", 404, "file", "picture_not_found")
+        info = item.get("theme")
         theme = info if _is_object(info) else {}
         if file == "cover":
             address = _str(theme.get("cover"), 2000)
@@ -560,7 +572,7 @@ class SiteThemeStore:
                         return
                     for theme in await self.themes.all_records():
                         trust = theme.get("trust")
-                        if theme["source"] != "store" or not isinstance(trust, dict) or trust.get("givenBy") != "store" or not theme.get("package"):
+                        if theme["source"] != "store" or not isinstance(trust, dict) or trust.get("givenBy") == "admin" or not theme.get("package"):
                             continue
                         try:
                             await self._recheck_trust(theme)
@@ -624,16 +636,16 @@ class SiteThemeStore:
                 if trust.get("unconfirmedSince"):
                     await change(lambda t: {"trust": _omit_unconfirmed(t), "note": "the Plugin store confirmed it again"} if t.get("trusted") and t.get("unconfirmedSince") else None)
             elif verdict == "negative":
-                await change(lambda t: {"trust": {**_omit_unconfirmed(t), "trusted": False, "reviewed": False, "at": now}, "note": f"withdrawn: {why}"} if t.get("trusted") else None)
+                await change(lambda t: {"trust": {**_omit_unconfirmed(t), "trusted": False, "givenBy": "store", "storeReviewed": False, "withdrawnAt": now, "at": now}, "note": f"withdrawn: {why}"} if t.get("trusted") else None)
             elif not trust.get("unconfirmedSince"):
                 await change(lambda t: {"trust": {**t, "unconfirmedSince": now}, "note": f"the Plugin store cannot confirm it ({why}); kept for {UNCONFIRMED_DAYS} days"}
                              if t.get("trusted") and not t.get("unconfirmedSince") else None)
             elif _millis(now) - _millis(trust["unconfirmedSince"]) >= UNCONFIRMED_DAYS * 86_400_000:
-                await change(lambda t: {"trust": {**_omit_unconfirmed(t), "trusted": False, "reviewed": False, "at": now},
+                await change(lambda t: {"trust": {**_omit_unconfirmed(t), "trusted": False, "givenBy": "store", "storeReviewed": False, "withdrawnAt": now, "at": now},
                                         "note": f"withdrawn: the Plugin store could not confirm it for {UNCONFIRMED_DAYS} days ({why})"} if t.get("trusted") and t.get("unconfirmedSince") else None)
         elif verdict == "positive" and https_store:
-            await change(lambda t: {"trust": {**_omit_unconfirmed(t), "trusted": True, "reviewed": True, "at": now},
-                                    "note": "given back: the Plugin store lists and reviews exactly the installed scripts"}
+            await change(lambda t: {"trust": {**_omit_withdrawn(_omit_unconfirmed(t)), "trusted": True, "givenBy": "store", "storeReviewed": True, "at": now},
+                                    "note": ("given back" if t.get("withdrawnAt") else "granted") + ": the Plugin store lists and reviews exactly the installed scripts"}
                          if not t.get("trusted") and isinstance(t.get("scripts"), list) and len(t["scripts"]) > 0 else None)
 
     async def update(self, theme_id: str, caller: Any) -> Json:

@@ -204,6 +204,11 @@ def issue(i: Json) -> Json:
     return out
 
 
+def _trust_view(trust: Json) -> Json:
+    """The trust record as the routes show it: only the fields that are set (nothing is sent as null)."""
+    return {k: trust[k] for k in ("givenBy", "unconfirmedSince", "withdrawnAt", "publisher", "verified", "storeReviewed", "by", "at") if trust.get(k) is not None}
+
+
 def _same_json(a: Any, b: Any) -> bool:
     return json.dumps(a, sort_keys=True, separators=(",", ":")) == json.dumps(b, sort_keys=True, separators=(",", ":"))
 
@@ -585,8 +590,7 @@ class SiteThemes:
             "builtin": theme["source"] == "bundled", "schemes": schemes, "hasScripts": theme["hasScripts"], "integrity": theme["integrity"], "scriptsActive": self.scripts_active(theme),
             "cover": self._file_url(theme["id"], cover["path"]) if cover else None, "usedBy": used_by, "update": self.o.update_of(theme) if self.o.update_of else None,
             "trusted": is_trusted_theme(theme), **({"package": theme["package"]} if theme.get("package") else {}),
-            **({"trust": {"givenBy": trust.get("givenBy"), "unconfirmedSince": trust.get("unconfirmedSince"), "publisher": trust.get("publisher"), "verified": trust.get("verified"),
-                          "reviewed": trust.get("reviewed"), "by": trust.get("by"), "at": trust.get("at")}} if isinstance(trust := theme.get("trust"), dict) else {}),
+            **({"trust": _trust_view(trust)} if isinstance(trust := theme.get("trust"), dict) else {}),
             "size": theme["size"], "installedAt": theme["installedAt"],
         }
 
@@ -634,8 +638,10 @@ class SiteThemes:
                 raise SiteError(f'the theme "{theme_id}" is not the package you looked at (version {theme["version"]} now): look at it again', 409, "version", "theme_changed")
             scripts = theme_scripts((theme["manifest"] or {}).get("js"), await self.store.list_theme_files(theme_id))
             name = getattr(caller, "name", None)
-            trust = {**(theme.get("trust") or {}), "trusted": trusted, "givenBy": "admin", "scripts": scripts, "by": name or None, "at": self.o.now()}
-            trust.pop("unconfirmedSince", None)
+            # a fresh record: the store's facts (publisher, verified, what it said about the review) stay, nothing of the store's decision state (``unconfirmedSince``, ``withdrawnAt``)
+            was = theme.get("trust") or {}
+            trust = {"trusted": trusted, "givenBy": "admin", "scripts": scripts, **{k: was[k] for k in ("publisher", "verified", "storeReviewed") if was.get(k) is not None},
+                     **({"by": name} if name else {}), "at": self.o.now()}
             if not await self.store.set_theme_trust(theme_id, trust):
                 raise SiteError("theme not found", 404, None, "not_found")
             self._built.pop(theme_id, None)
@@ -652,7 +658,7 @@ class SiteThemes:
         async with self.o.locked(f"theme:{theme_id}"):
             theme = await self.store.get_theme(theme_id)
             trust = theme.get("trust") if theme else None
-            if not theme or theme["source"] != "store" or not isinstance(trust, dict) or trust.get("givenBy") != "store" or theme["version"] != checked["version"] or theme["integrity"] != checked["integrity"]:
+            if not theme or theme["source"] != "store" or not isinstance(trust, dict) or trust.get("givenBy") == "admin" or theme["version"] != checked["version"] or theme["integrity"] != checked["integrity"]:
                 return False
             nxt = change(trust)
             if not nxt:

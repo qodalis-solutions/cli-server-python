@@ -509,7 +509,7 @@ def test_an_answer_of_i_do_not_know_keeps_the_trust_and_notes_since_when_seven_d
     # the store is healthy again: confirmed, the note is gone, the trust never left
     net.resolve_answer = None
     env.check()
-    assert [env.theme()["trusted"], env.theme()["trust"]["unconfirmedSince"]] == [True, None]
+    assert [env.theme()["trusted"], env.theme()["trust"].get("unconfirmedSince")] == [True, None]
     details = [e["details"] for e in trust_events(env)]
     assert len(details) == 2 and "cannot confirm it" in details[0] and "kept for 7 days" in details[0] and "confirmed it again" in details[1]
     # nothing but unknown answers for seven days: withdrawn
@@ -542,8 +542,8 @@ def test_trust_the_store_withdrew_comes_back_on_a_later_positive_answer_for_exac
     reviewed_at(net, True)
     env.check()
     now = env.theme()
-    assert now["trusted"] is True and now["trust"]["givenBy"] == "store" and now["trust"]["reviewed"] is True
-    assert "given back" in env.audit[-1]["details"]
+    assert now["trusted"] is True and now["trust"]["givenBy"] == "store" and now["trust"]["storeReviewed"] is True
+    assert "given back" in env.audit[-1]["details"] and "granted" not in env.audit[-1]["details"]
     # an administrator's no stays whatever the store says, an administrator's yes is left alone when the store turns negative
     env.trust(False)
     env.check()
@@ -638,3 +638,163 @@ def test_an_upload_never_carries_trust_and_an_upload_over_a_store_theme_loses_it
     assert up.status_code == 200
     now = env.theme()
     assert [now["source"], now["trusted"], "trust" in now] == ["upload", False, False]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- review 4: the exact trust record, lookup, pictures, grant vs give-back
+
+
+def facts(**more: Any) -> dict:
+    """The facts of the fake store's publisher (``publisher``, ``verified``) and its word on the review, plus ``more``."""
+    return {"publisher": "qodalis", "verified": True, **more}
+
+
+def stamped(trust: dict) -> dict:
+    """The trust as the route shows it, with ``at`` checked and taken out (the moment is the clock's)."""
+    assert isinstance(trust.get("at"), str) and trust["at"]
+    return {k: x for k, x in trust.items() if k != "at"}
+
+
+def test_the_trust_record_the_routes_show_for_the_six_states_only_the_fields_that_are_set_never_null_givenby_only_when_someone_decided(envs):
+    # 1. an install over plain http with an item the store reviewed: no decision (no givenBy, by, at), the store's facts only; installer and time are the theme's
+    net = FakeStoreNet()
+    reviewed_at(net, True)
+    net.store_base = "http://market.test"
+    http = begin(envs, net)
+    done = http.post("/themes/store/install", {"name": NAME})
+    assert [done.status_code, done.json()["trusted"]] == [201, False]
+    assert done.json()["trust"] == facts(storeReviewed=True) and http.theme()["trust"] == facts(storeReviewed=True)
+    assert "installedAt" in http.theme()
+    stored = http.call(http.service.themes.all_records)[0]["trust"]
+    assert stored["trusted"] is False and len(stored["scripts"]) == 1 and "givenBy" not in stored and "by" not in stored and "at" not in stored
+    # the check of a record like that runs (over http nothing is granted) and changes nothing
+    http.check()
+    assert http.theme()["trust"] == facts(storeReviewed=True)
+
+    # 2. an install over https with the store's yes: the store decided
+    net = FakeStoreNet()
+    reviewed_at(net, True)
+    env = begin(envs, net)
+    done = env.post("/themes/store/install", {"name": NAME})
+    assert done.json()["trusted"] is True
+    assert stamped(env.theme()["trust"]) == facts(givenBy="store", storeReviewed=True)
+    assert not any(x is None for x in env.theme()["trust"].values())
+
+    # 3. the store takes its word back
+    reviewed_at(net, False)
+    env.check()
+    withdrawn = env.theme()
+    assert withdrawn["trusted"] is False
+    assert stamped(withdrawn["trust"]) == {**facts(givenBy="store", storeReviewed=False), "withdrawnAt": withdrawn["trust"]["withdrawnAt"]}
+    assert isinstance(withdrawn["trust"]["withdrawnAt"], str)
+    assert "withdrawn" in trust_events(env)[-1]["details"]
+
+    # 4. and gives it back
+    reviewed_at(net, True)
+    env.check()
+    assert env.theme()["trusted"] is True
+    assert stamped(env.theme()["trust"]) == facts(givenBy="store", storeReviewed=True)
+    assert "given back" in trust_events(env)[-1]["details"]
+
+    # 5. an administrator's yes, 6. an administrator's no: a fresh record (``by`` only when the caller has a name)
+    for decision in (True, False):
+        assert env.trust(decision).status_code == 200
+        trust = env.theme()["trust"]
+        assert env.theme()["trusted"] is decision
+        assert stamped({k: x for k, x in trust.items() if k != "by"}) == facts(givenBy="admin", storeReviewed=True)
+        assert not any(x is None for x in trust.values())
+        assert "unconfirmedSince" not in trust and "withdrawnAt" not in trust
+
+
+def test_rule_1_an_administrators_decision_is_a_fresh_record_it_keeps_the_stores_facts_and_never_unconfirmedsince_or_withdrawnat(envs):
+    net = FakeStoreNet()
+    reviewed_at(net, True)
+    env = begin(envs, net)
+    env.post("/themes/store/install", {"name": NAME})
+    # unconfirmed (the store does not know it), then the administrator says yes: the mark of the store's doubt is gone
+    net.resolve_answer = lambda q: (404, {"error": "not found"})
+    env.check()
+    assert "unconfirmedSince" in env.theme()["trust"]
+    env.trust(True)
+    stored = env.call(env.service.themes.all_records)[0]["trust"]
+    assert sorted(stored) == sorted(["trusted", "givenBy", "scripts", "publisher", "verified", "storeReviewed", "at", *(["by"] if "by" in stored else [])])
+    # withdrawn by the store, then the administrator's no: no withdrawnAt either
+    net.resolve_answer = None
+    env.trust(False)
+    reviewed_at(net, False)
+    env.check()
+    assert env.theme()["trust"]["givenBy"] == "admin"
+    env.trust(True)
+    after = env.call(env.service.themes.all_records)[0]["trust"]
+    assert "withdrawnAt" not in after and "unconfirmedSince" not in after and after["storeReviewed"] is True
+
+
+def test_rule_1_the_withdrawn_record_then_an_administrators_yes_has_no_withdrawnat(envs):
+    net = FakeStoreNet()
+    reviewed_at(net, True)
+    env = begin(envs, net)
+    env.post("/themes/store/install", {"name": NAME})
+    reviewed_at(net, False)
+    env.check()
+    assert "withdrawnAt" in env.theme()["trust"]
+    assert env.trust(True).status_code == 200
+    trust = env.theme()["trust"]
+    assert "withdrawnAt" not in trust and trust["givenBy"] == "admin" and trust["storeReviewed"] is False
+
+
+def test_rule_2_a_theme_installed_under_another_package_name_is_installed_by_the_items_theme_id_or_short_name_only_from_the_store(envs):
+    net = FakeStoreNet()
+    net.publish_theme(NAME, theme_id="harbor", versions=[{"version": "1.0.0", "files": harbor("1.0.0")}])
+    net.publish_theme("@acme/site-theme-harbor-fork", theme_id="harbor", versions=[{"version": "1.0.0", "files": harbor("1.0.0")}])
+    env = begin(envs, net)
+    assert env.post("/themes/store/install", {"name": NAME}).status_code == 201
+    items = {i["name"]: i for i in env.get("/themes/store").json()["items"]}
+    assert items[NAME]["installed"] == {"version": "1.0.0", "id": "harbor"}
+    assert items["@acme/site-theme-harbor-fork"]["installed"] == {"version": "1.0.0", "id": "harbor"}
+    # an uploaded theme with that id is not the store's
+    assert env.api.delete("/themes/harbor").status_code == 204
+    assert upload_to(env.api, "/themes/upload", pack_theme("harbor", with_version("1.0.0")), "harbor.zip").status_code == 201
+    assert all(i["installed"] is None for i in env.get("/themes/store").json()["items"])
+
+
+def test_rule_3_a_picture_is_answered_only_for_the_exact_version_asked_an_incompatible_item_answers_for_its_latest(envs):
+    cover = {"url": "https://cdn.jsdelivr.net/npm/x/cover.png", "bytes": b"\x89PNG\r\n\x1a\n" + bytes([1]) * 40}
+    net = FakeStoreNet()
+    net.publish_theme(NAME, theme_id="harbor", cover=cover, versions=[{"version": "1.0.0", "files": harbor("1.0.0")}, {"version": "1.1.0", "files": harbor("1.1.0")}])
+    net.publish_theme("@acme/future", theme_id="future", incompatible="needs siteThemeApi 2", cover=cover, versions=[{"version": "2.0.0", "files": harbor("2.0.0")}])
+    env = begin(envs, net)
+    ask = lambda name, version: env.get("/themes/store/pictures", params={"name": name, "version": version, "file": "cover"})  # noqa: E731
+    assert ask(NAME, "1.0.0").status_code == 200 and ask(NAME, "1.1.0").status_code == 200
+    # the store answers the newest version for a version it does not have: that is not the item asked for
+    def newest(name: str) -> Any:
+        entry = net.themes[name]
+        top = net._listed_versions(entry)[0]
+        return lambda q: (200, {"matches": [net._item(name, entry, top, top["version"])]})
+
+    net.resolve_answer = newest(NAME)
+    other = ask(NAME, "9.9.9")
+    assert [other.status_code, other.json()["code"]] == [404, "picture_not_found"]
+    assert ask(NAME, "1.1.0").status_code == 200
+    net.resolve_answer = None
+    assert ask("@acme/future", "2.0.0").status_code == 200
+    net.resolve_answer = newest("@acme/future")
+    wrong = ask("@acme/future", "1.0.0")
+    assert [wrong.status_code, wrong.json()["code"]] == [404, "picture_not_found"]
+
+
+def test_rule_5_a_positive_answer_for_an_untrusted_record_is_granted_without_withdrawnat_and_given_back_with_it_both_clear_it(envs):
+    net = FakeStoreNet()
+    reviewed_at(net, False)
+    env = begin(envs, net)
+    assert env.post("/themes/store/install", {"name": NAME}).json()["trusted"] is False
+    assert env.theme()["trust"] == facts(storeReviewed=False)
+    reviewed_at(net, True)
+    env.check()
+    assert env.theme()["trusted"] is True and stamped(env.theme()["trust"]) == facts(givenBy="store", storeReviewed=True)
+    assert "granted" in trust_events(env)[-1]["details"] and "given back" not in trust_events(env)[-1]["details"]
+    reviewed_at(net, False)
+    env.check()
+    assert "withdrawnAt" in env.theme()["trust"]
+    reviewed_at(net, True)
+    env.check()
+    assert "given back" in trust_events(env)[-1]["details"] and "withdrawnAt" not in env.theme()["trust"]
+    assert "withdrawnAt" not in env.call(env.service.themes.all_records)[0]["trust"]

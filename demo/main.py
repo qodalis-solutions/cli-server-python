@@ -595,8 +595,22 @@ def create_demo_server():  # noqa: ANN201
 
     # Build the admin plugin — the Console logs in through the users plugin
     # (requires the admin:access permission; root has '*').
+    admin_builder = _from_env(QdAdminBuilder(), "set_console_path", "QD_DEMO_CONSOLE_DIST")
+    # QD_DEMO_THEME_STORE=1: a stand-in Plugin store with a few site themes (QD_DEMO_THEME_STORE_PORT, default 18147, 127.0.0.1 only), so the Themes page's Store tab has
+    # something to show.  It is plain http, so nothing from it is trusted by the rule: a theme with scripts installs sandboxed (the administrator's trust switch can be tried).
+    if os.environ.get("QD_DEMO_THEME_STORE") == "1":
+        from demo_theme_store import start_demo_theme_store
+
+        store_port = int(os.environ.get("QD_DEMO_THEME_STORE_PORT") or 18147)
+        try:
+            theme_store = start_demo_theme_store(store_port, os.path.join(DEMO_DIR, "..", "plugins", "site", "qodalis_server_site", "bundled_themes"))
+            logger.info("Demo theme store on %s", theme_store.url)
+            # a name, not an IP literal: a download from an IP-literal host is refused
+            admin_builder.set_marketplace({"url": f"http://localhost:{store_port}"})
+        except OSError as err:
+            logger.error("Demo theme store did not start: %s", err)
     admin_plugin = (
-        _from_env(QdAdminBuilder(), "set_console_path", "QD_DEMO_CONSOLE_DIST")
+        admin_builder
         .set_users_plugin(users_plugin)
         .build(AdminBuildDeps(
             registry=result.registry,
