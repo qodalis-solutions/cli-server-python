@@ -1,3 +1,14 @@
+# The ten bundled themes of the site plugin: packed by the engine's command line (needs Node 20+) from the themes/ folder of its npm
+# package @qodalis/site-engine. The build fails when they cannot be packed, so a clean checkout builds a demo that seeds.
+# CI passes the version the release manager pinned (SITE_ENGINE_VERSION in .github/workflows/publish.yml).
+FROM node:22-slim AS themes
+ARG SITE_ENGINE_VERSION=latest
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /engine
+RUN npm install --no-save --no-package-lock --ignore-scripts "@qodalis/site-engine@${SITE_ENGINE_VERSION}"
+COPY plugins/site/scripts/pack_themes.py /work/plugins/site/scripts/pack_themes.py
+RUN python3 /work/plugins/site/scripts/pack_themes.py --engine /engine/node_modules/@qodalis/site-engine --out /themes
+
 FROM python:3.12-slim
 WORKDIR /app
 
@@ -8,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 COPY plugins/ plugins/
+COPY --from=themes /themes/ plugins/site/qodalis_server_site/bundled_themes/
 
 # Copy the Qodalis Console into the admin plugin before installing
 RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
