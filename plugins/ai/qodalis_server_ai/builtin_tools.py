@@ -59,25 +59,26 @@ def _words(text: str) -> list[str]:
     return [w for w in re.split(r"[\W_]+", text.lower()) if len(w) >= 2]
 
 
-def _forms(word: str) -> list[str]:
-    """The forms a query word is looked for in: itself, and without its final ``s`` when it is longer than 3 characters."""
-    return [word, word[:-1]] if len(word) > 3 and word.endswith("s") else [word]
+def _singular(w: str) -> str:
+    """A word in its singular form: without its final ``s`` when it is longer than 3 characters (``sites`` is ``site``, ``them`` stays ``them``)."""
+    return w[:-1] if len(w) > 3 and w.endswith("s") else w
+
+
+def _singular_words(text: str) -> list[str]:
+    return [_singular(w) for w in _words(text)]
 
 
 def _score_of(tool: AiToolInfo, wanted: Sequence[str]) -> int:
-    """Per word 3 for a segment of the name (split on ``_``) or the provider id, else 2 for the name, else 1 for the description."""
-    name = tool["name"].lower()
-    segments = name.split("_")
-    provider = tool["provider"].lower()
-    description = tool["description"].lower()
+    """Per word 3 when it equals a segment of the name (split on ``_``) or the provider id, else 1 when it equals a word of the description; whole words
+    only, both sides in the singular form."""
+    segments = [_singular(s) for s in tool["name"].lower().split("_")]
+    provider = _singular(tool["provider"].lower())
+    description = _singular_words(tool["description"])
     score = 0
-    for word in wanted:
-        forms = _forms(word)
-        if any(x in segments or x == provider for x in forms):
+    for word in (_singular(w) for w in wanted):
+        if word in segments or word == provider:
             score += 3
-        elif any(x in name for x in forms):
-            score += 2
-        elif any(x in description for x in forms):
+        elif word in description:
             score += 1
     return score
 
@@ -96,34 +97,68 @@ def search_tools(query: str, limit: int, visible: Sequence[AiToolInfo]) -> list[
     return [t for t, _ in rank_tools(query, limit, visible)]
 
 
-def _stem(w: str) -> str:
-    """A word without its plural ``s`` (longer than 3 characters), so ``report`` finds the topic ``reports`` and the other way round."""
-    return w[:-1] if len(w) > 3 and w.endswith("s") else w
-
-
 def pick_guide_topic(message: str, guide: Sequence[GuideTopic]) -> Optional[GuideTopic]:
     """The guide topic that fits the person's message best: per word of the message (the word rules of ``rank_tools``) 3 when it equals the topic id or a
-    word of its title, else 1 when the topic text contains it; the best topic with a score of 3 or more (ties: topic id, ordinal), never ``overview``."""
-    wanted = _words(message)
+    word of its title, else 1 when it is a word of the topic text; the best topic with a score of 3 or more (ties: topic id, ordinal), never ``overview``."""
+    wanted = [_singular(w) for w in _words(message)]
     best: Optional[tuple[GuideTopic, int]] = None
     for topic in guide:
         if topic["topic"] == "overview":
             continue
-        ident = _stem(topic["topic"].lower())
-        title = [_stem(w) for w in _words(topic["title"])]
-        text = topic["text"].lower()
+        ident = _singular(topic["topic"].lower())
+        title = _singular_words(topic["title"])
+        text = _singular_words(topic["text"])
         score = 0
         for word in wanted:
-            forms = _forms(word)
-            if any(_stem(x) == ident or _stem(x) in title for x in forms):
+            if word == ident or word in title:
                 score += 3
-            elif any(x in text for x in forms):
+            elif word in text:
                 score += 1
         if score < 3:
             continue
         if best is None or score > best[1] or (score == best[1] and topic["topic"] < best[0]["topic"]):
             best = (topic, score)
     return best[0] if best else None
+
+
+#: The most tools the turn loads from the person's message before its first step, and the most of one area.
+PRELOAD_MAX = 30
+PRELOAD_AREA_MAX = 20
+#: The provider id of the tools that are commands: they are not feature tools.
+COMMANDS_PROVIDER = "commands"
+
+
+def preload_names(message: str, visible: Sequence[AiToolInfo], guide: Sequence[GuideTopic]) -> list[str]:
+    """The tools a request needs, loaded before the first step, in this order, without duplicates, at most ``PRELOAD_MAX``: (1) every visible tool the
+    picked guide topic names (a whole identifier of its text), in order of first appearance; (2) per area (the name up to the first ``_``) a word of the
+    message names (singular form), the visible tools of that area that are not commands, read-only first, then by name, at most ``PRELOAD_AREA_MAX``;
+    (3) the ranked matches with a score of 3 or more, at most 8."""
+    candidates = [t for t in visible if t["name"] not in BUILTIN_NAMES]
+    out: list[str] = []
+
+    def add(name: str) -> None:
+        if len(out) < PRELOAD_MAX and name not in out:
+            out.append(name)
+
+    by_name = {t["name"] for t in candidates}
+    topic = pick_guide_topic(message, guide)
+    if topic:
+        for token in re.findall(r"[a-z0-9_]+", topic["text"].lower()):
+            if token in by_name:
+                add(token)
+    named: set[str] = set()
+    for word in _singular_words(message):
+        if word in named:
+            continue
+        named.add(word)
+        feature = [t for t in candidates if _singular(t["name"].lower().split("_")[0]) == word and t["provider"] != COMMANDS_PROVIDER]
+        feature.sort(key=lambda t: (0 if (t.get("annotations") or {}).get("readOnlyHint") is True else 1, t["name"]))
+        for t in feature[:PRELOAD_AREA_MAX]:
+            add(t["name"])
+    for t, score in rank_tools(message, 8, candidates):
+        if score >= 3:
+            add(t["name"])
+    return out
 
 
 def merge_loaded(loaded: Sequence[str], found: Sequence[str]) -> list[str]:

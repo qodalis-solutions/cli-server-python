@@ -14,7 +14,7 @@ import pytest
 from qodalis_server_ai.approvals import SHELL_ASK_TOOLS, args_hash, canonical_json, decide_approval
 from qodalis_server_ai.budget import billable_tokens, iso, utc_day_range, utc_month_range
 from qodalis_server_ai.guard import OWN_SETTINGS_MESSAGE, targets_own_settings
-from qodalis_server_ai.builtin_tools import pick_guide_topic, run_builtin
+from qodalis_server_ai.builtin_tools import pick_guide_topic, preload_names, run_builtin
 from qodalis_server_ai.instructions import build_instructions, server_info_of
 from qodalis_server_ai.tool_list import filter_visible, matches_list, select_tools, tool_areas
 from qodalis_server_ai.truncate import truncate_middle
@@ -151,6 +151,13 @@ def test_tools_search(case: dict[str, Any]) -> None:
     out = run_builtin("tools_search", {"query": case["query"], **({"limit": case["limit"]} if case.get("limit") else {})}, visible=visible, guide=[])
     assert {"text": out["text"], "loaded": out["loaded"]} == case["expected"]
     assert out["isError"] is False
+
+
+@pytest.mark.parametrize("case", VECTORS["toolList"]["preload"]["cases"], ids=lambda c: c["name"])
+def test_preload(case: dict[str, Any]) -> None:
+    pre = VECTORS["toolList"]["preload"]
+    visible = [{**info(t["name"], t["provider"], t["description"]), **({"annotations": {"readOnlyHint": True}} if t.get("readOnly") else {})} for t in pre["tools"]]
+    assert preload_names(case["message"], visible, pre["guide"]) == case["expected"]
 
 
 @pytest.mark.parametrize("case", VECTORS["guidePick"]["cases"], ids=lambda c: f"{c['message']} -> {c['expected']}")
