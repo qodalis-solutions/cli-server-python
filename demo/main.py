@@ -476,15 +476,17 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(content_plugin)
 
     # Site plugin: a site builder (the Console's Site page, `site` commands, MCP tools); published sites are served by the server
-    # itself.  One site is seeded and published at /site, with a blog (the content plugin's articles, at /site/blog/<slug>), a Customers page
-    # (a data set on the demo-sqlite source) and a Guestbook page (a form with public fields) (its version 1 is a build of the real site engine, committed in
-    # demo_site_build.json: Python does not render, the Console builds with the engine and uploads).  The sites live in the demo
+    # itself.  One site, Harbor, is seeded and published at /site (the Node demo's, see demo_site.py): a blog (the content plugin's articles, at
+    # /site/blog/<slug>), a Customers page (a data set on the demo-sqlite source), forms (Contact, Newsletter, Guestbook, Quote), the callback and
+    # notify buttons, the theme harbor and the flows they start (demo_site_flows.py).  Its version 1 is a build of the real site engine, committed in
+    # demo_site_build.json (Python does not render; run make_demo_site_build.py again when the pages change).  The sites live in the demo
     # SQLite database (tables QdSite*, migration source qd-site), so they survive a restart.
     import sqlite3
 
     from qodalis_server_databases import sqlite_connection
     from qodalis_server_site import QdSiteBuilder
-    from demo_site import seed_demo_site
+    from demo_site import seed_demo_articles, seed_demo_site
+    from qodalis_server_flows import SYSTEM_CALLER as FLOWS_SYSTEM_CALLER
 
     site_plugin = (
         _from_env(_from_env(QdSiteBuilder(), "set_console_dir", "QD_DEMO_SITE_CONSOLE"), "media_dir", "QD_DEMO_SITE_MEDIA")
@@ -623,9 +625,11 @@ def create_demo_server():  # noqa: ANN201
         await seed_demo_tasks(tasks_plugin, SYSTEM_CALLER)
         await seed_demo_flow(flows_plugin, tasks_plugin, users_plugin)
         await content_plugin.start()
+        await seed_demo_articles(content_plugin)  # three published articles, so the site's Blog list (and its row button) show something at once
         await site_plugin.start()
-        await seed_demo_site(site_plugin.service)
         await messaging_plugin.start()
+        # The site, its forms, actions and flows (the flows send email through the capture provider and make tasks in DEMO), after the plugins they use
+        await seed_demo_site(site_plugin.service, flows_plugin, tasks_plugin, FLOWS_SYSTEM_CALLER)
         await reports_plugin.start()
         try:
             async with original_lifespan(app) as state:  # type: ignore[arg-type]

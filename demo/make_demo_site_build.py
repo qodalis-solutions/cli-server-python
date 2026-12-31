@@ -20,17 +20,25 @@ from qodalis_server_content import QdContentBuilder  # noqa: E402
 from qodalis_server_content.site_source import create_content_site_source  # noqa: E402
 from qodalis_server_site import SYSTEM_CALLER, QdSiteBuilder  # noqa: E402
 
-from demo_site import _page_ids, create_demo_pages  # noqa: E402
+from demo_site import PlainActions, _page_ids, create_demo_pages, identities  # noqa: E402
+
+
+class _FlowsPort:
+    async def get(self, caller, flow_id):
+        return {"id": flow_id}
+
+    async def create(self, caller, body):
+        return {"id": "flow"}
 
 
 class _Services:
-    """What the site plugin looks up on a server: the content plugin's source, and a data explorer that knows the demo's SQLite source (the
-    build needs the shape of the collections, not their rows)."""
+    """What the site plugin looks up on a server: the content plugin's source, a data explorer that knows the demo's SQLite source (the
+    build needs the shape of the collections, not their rows), and a flows port so that the buttons that start a flow are in the build."""
 
     def __init__(self) -> None:
         content = QdContentBuilder().build()
         explorer = SimpleNamespace(sources=lambda: [SimpleNamespace(name="demo-sqlite")], can_query=lambda caller, source: True)
-        self.items = {"site.sources:content": create_content_site_source(content.service), "data-explorer": explorer}
+        self.items = {"site.sources:content": create_content_site_source(content.service), "data-explorer": explorer, "flows": _FlowsPort()}
 
     def get(self, name: str):
         return self.items.get(name)
@@ -46,7 +54,8 @@ async def main(engine_dir: str) -> None:
     plugin = QdSiteBuilder().use_memory().use_services(_Services()).background(False).set_console_dir(False).build()
     service = plugin.service
     await service.store.ready()
-    site, pages = await create_demo_pages(service)
+    await plugin.themes_ready()  # the theme harbor is a bundled one
+    site, pages, _ = await create_demo_pages(service, PlainActions())
     ids = [site["homePageId"], *_page_ids(pages)]
     made = await service.bundle(site["id"], {"publish": ids}, SYSTEM_CALLER)
     with tempfile.TemporaryDirectory() as tmp:
@@ -59,8 +68,9 @@ async def main(engine_dir: str) -> None:
         with open(target, encoding="utf-8") as f:
             built = json.load(f)
     paths = {p["id"]: p["path"] for p in made["bundle"]["pages"]}
+    # The ids of the records the files name: the seed replaces them with the ones of its own site
     out = {"files": built["files"], "routes": [{"path": r["path"]} for r in built["routes"]], "paths": sorted(paths.values()),
-           "guestbookCollection": pages.get("guestbookCollection")}
+           "ids": await identities(service, site["id"], made["bundle"])}
     with open(os.path.join(HERE, "demo_site_build.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"{len(out['files'])} files, routes {[r['path'] for r in out['routes']]}")
