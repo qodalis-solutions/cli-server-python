@@ -225,9 +225,10 @@ def _meta_of(v: Record) -> Optional[str]:
         meta["themeTrusted"] = v.get("themeTrusted") is True
     if v.get("themeScripts"):
         meta["themeScripts"] = v["themeScripts"]
-    if v.get("scriptIds"):
+    if v.get("scriptIds") is not None:  # an empty list is recorded too: a missing key is a version from before identities
         meta["scriptIds"] = v["scriptIds"]
-        meta["scriptLabels"] = v.get("scriptLabels") or {}
+        if v["scriptIds"]:
+            meta["scriptLabels"] = v.get("scriptLabels") or {}
     if v.get("packs"):
         meta["packs"] = v["packs"]
         meta["packBlocks"] = v.get("packBlocks") or {}
@@ -900,6 +901,13 @@ class SqlSiteStore(SiteStore):
 
     async def list_version_files(self, version_id: str) -> list[Record]:
         return await self._many("SiteVersionFiles", [("VersionId", version_id)], ["Path"], _file_from)
+
+    async def list_version_paths(self, version_id: str) -> list[str]:
+        async def run(c: _Ctx) -> list[str]:
+            rows = await c.db.query(f"SELECT {c.q('Path')} FROM {c.t('SiteVersionFiles')} WHERE {c.q('VersionId')} = ? ORDER BY {c.q('Path')}", [version_id])
+            return [str(r["Path"]) for r in rows]
+
+        return await self._session(run)
 
     async def get_version_source(self, version_id: str) -> Optional[str]:
         async def run(c: _Ctx) -> Optional[str]:

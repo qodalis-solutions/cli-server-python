@@ -304,6 +304,10 @@ class SiteStore(ABC):
     async def list_version_files(self, version_id: str) -> list[Record]: ...
 
     @abstractmethod
+    async def list_version_paths(self, version_id: str) -> list[str]:
+        """The paths of the files of a version, sorted, WITHOUT their content."""
+
+    @abstractmethod
     async def delete_version(self, version_id: str) -> None: ...
 
     @abstractmethod

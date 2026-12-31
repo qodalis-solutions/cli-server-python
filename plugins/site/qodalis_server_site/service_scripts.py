@@ -37,7 +37,7 @@ class SiteScriptsMixin:
         if ids is None:
             # a version made before identities were recorded, or one with no owner script: the files of its own scripts decide (the engine's own are not the owner's)
             engine = engine_script_addresses()
-            if any(_SITE_SCRIPT_FILE.fullmatch(f["path"]) and f["path"] not in engine for f in await self.store.list_version_files(version["id"])):  # type: ignore[attr-defined]
+            if any(_SITE_SCRIPT_FILE.fullmatch(p) and p not in engine for p in await self.store.list_version_paths(version["id"])):  # type: ignore[attr-defined]
                 return True
         if version.get("themeTrusted") is True and version.get("themeScripts") and version.get("themeId"):
             record = await self.store.get_theme(version["themeId"])  # type: ignore[attr-defined]
@@ -121,7 +121,8 @@ class SiteScriptsMixin:
         packs = [{"id": p["id"], "hash": pack_hash(p)} for p in bundle.get("packs") or [] if p["id"] in used]
         return {**({"themeSource": source, "themeTrusted": is_trusted_theme(record)} if source else {}),
                 **({"themeScripts": theme_scripts} if theme_scripts else {}),
-                **({"scriptIds": ids, "scriptLabels": labels} if ids else {}),
+                # always recorded (an empty list too): a version without it is one from before identities, and reading it means looking at its files
+                "scriptIds": ids, **({"scriptLabels": labels} if ids else {}),
                 **({"packs": packs, "packBlocks": {k: v for k, v in used.items() if v}} if packs else {})}
 
     async def _origin_warnings(self, theme_id: Optional[str], scripts: Optional[list], used: dict[str, list[str]]) -> list[Json]:
@@ -175,7 +176,7 @@ class SiteScriptsMixin:
         engine = engine_script_addresses()
         now_files = {a for a in site_script_bodies(scripts) if a not in engine}
         hosts = script_hosts_of(scripts)
-        files = [f["path"] for f in await self.store.list_version_files(version["id"])  # type: ignore[attr-defined]
-                 if _SITE_SCRIPT_FILE.fullmatch(f["path"]) and f["path"] not in engine]
+        files = [p for p in await self.store.list_version_paths(version["id"])  # type: ignore[attr-defined]
+                 if _SITE_SCRIPT_FILE.fullmatch(p) and p not in engine]
         extra = [p for p in files if p not in now_files] + [h for h in (version.get("scriptHosts") or []) if h not in hosts]
         return [{"name": "a script", "kind": "unknown", "change": "added"} for _ in extra]

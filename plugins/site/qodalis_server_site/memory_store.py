@@ -480,6 +480,9 @@ class MemorySiteStore(SiteStore):
     async def list_version_files(self, version_id: str) -> list[Record]:
         return [_copy(f) for f in sorted(self._version_files.get(version_id, {}).values(), key=lambda f: f["path"])]
 
+    async def list_version_paths(self, version_id: str) -> list[str]:
+        return sorted(self._version_files.get(version_id, {}))
+
     async def delete_version(self, version_id: str) -> None:
         self._versions.pop(version_id, None)
         self._version_files.pop(version_id, None)
