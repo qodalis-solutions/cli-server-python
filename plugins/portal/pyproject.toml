@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-portal"
-version = "3.3.0"
+version = "3.4.0"
 description = "Portal plugin for Qodalis CLI servers — the prebuilt portal site (guides and API reference) at one mount, with portal.json"
 readme = "README.md"
 license = "MIT"

@@ -4,6 +4,32 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.4.0
+
+### Added
+
+- **Site builder** (`qodalis-server-plugin-site`, plugin id `site`; a new package): sites with pages made of blocks, menus, shared parts (header, footer, snippets), media kept in Files, forms with submissions, site texts, versions you publish and roll back, redirects, and a Console page to edit it all. This server does **not** build pages: the Console or the `site-engine` command line builds the site and uploads the result (`POST /sites/{id}/versions`, checked against a stamp of the bundle the server made); the server then serves the live version at the root or under a path prefix, per host if you give the site hosts. Anything that would need the engine here (`publish`, the page preview) answers `409 render_on_client`.
+- **Themes**: ten themes ship with the plugin (atlas, ember, folio, harbor, lumen, manual, market, quill, summit, verde) next to the built-in look; themes can be installed from a zip or from the Plugin store, applied to a site (with an undo), exported from a site, and a theme that carries scripts runs them only after an administrator trusted it (or the Plugin store reviewed it); untrusted theme scripts run sandboxed. Own blocks of a theme, colour schemes, sections and pages a theme adds.
+- **Scripts and plugin blocks**: a site's own scripts (analytics and similar) with visitor consent, and blocks that other plugins bring (the weather plugin brings a forecast block); a plugin declares what it does beyond its server (`capabilities`) and the Console shows it before the install.
+- **Flows on forms and buttons**: a button on a page can start a flow (recipes: email me, notify me, create a task, call a URL, add a row ...), a form submission can start one, and flows have steps for the site builder, limited to the sites a flow may use (`scope`).
+- **A site-only host**: a site can keep the Console off its own address (`isolateHost`): that host then answers only the site, its files and its public routes.
+- Site data: collections from other plugins (content articles, a data explorer source) as lists and item pages; a maintenance mode with a message; `rebuildNeeded` and `sharesConsoleAddress` / `scriptsShareConsole` on every site.
+- Commands (`site ...`) and MCP tools for all of it.
+- Files: the file service reads and writes bytes for other plugins, usage providers tell where a file is used (the site shows its pages and sites there; the site's name only to accounts that may read sites), and the OS file provider opens each file once without following links.
+- A plugin loaded by the loader gets its services bound to its own identity and cannot replace another plugin's or the host's service.
+
+### Security
+
+The final review of this release found and fixed these: an uploaded non-page file could carry a script and run on the server's origin (only pages are filled and get the page policy now, every other file is sandboxed, and the upload checks every hashed asset name); anonymous form posts and button presses are limited per address (IPv6 by /56, with a wider /48 bucket) and per form, and read at most 64 KB while the stream is read; the site-only host stays outermost, keeps its last known host table if the site database cannot be read, answers `no-store` when only a header isolated the request, and cannot be locked out of by a forwarded host; the Plugin store downloads share one 60 second budget over every redirect, refuse more special-purpose address ranges and read the npm tarball with a strict, linear reader; the OS file provider closed a check-then-open gap; the site plugin's context for a loaded plugin has no path to the unbound plugin services.
+
+### Upgrade notes
+
+- The site plugin creates its tables on first start (migration source `qd-site`, step 7 in this release); the flows plugin has a new step 13 (`recipe`); both can run again after a partial failure on every engine, and were run on PostgreSQL 17, MySQL 8.4 and SQL Server 2022, fresh and from the released schema.
+- New plugin setting `submissionsPerFormPerHour` (default 200: the most form posts one form takes per hour from all addresses).
+- The site plugin needs FastAPI 0.115.7 or newer and Starlette 0.44.0 or newer (the multipart reader of the public forms).
+- `qodalis-server`, `qodalis-server-plugin-admin` and `qodalis-server-plugin-weather` need `qodalis-server-abstractions>=3.4.0`; the other packages keep `>=3.1.0`.
+- The admin plugin embeds Qodalis Console 3.4.0.
+
 ## 3.3.0
 
 ### Added
