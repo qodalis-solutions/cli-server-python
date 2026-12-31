@@ -35,6 +35,7 @@ from .site_scripts import script_summary
 from .store import SiteStore
 from .theme import validate_theme
 from .theme_apply import keep_site_own, tokens_of
+from .theme_store import SiteThemeStore
 from .themes import BASE_THEME_ID, SiteThemes, SiteThemesOptions
 from .documents import validate_chrome
 
@@ -191,6 +192,11 @@ class SiteServiceOptions:
     #: The seam of the plugin capabilities: ``(plugin id) -> list of what it declared`` or ``None`` for a plugin the server did not load.  Absent: every plugin may
     #: register a pack (the capabilities are checked by a later step).
     capabilities_of: Optional[Callable[[str], Optional[list]]] = None
+    #: ``() -> the Plugin store client the admin plugin shares (the service plugin-store) or None``, looked up on every use; default: the one of ``services``.  Without it
+    #: (no admin plugin, or no store configured) every store route answers 503 ``store_unavailable``.
+    plugin_store: Optional[Callable[[], Any]] = None
+    #: Whether this process runs the background work (the check of the trust the Plugin store gave runs on a timer only then).
+    background: bool = True
 
 
 def actor_name(caller: SiteCaller) -> Optional[str]:
@@ -209,7 +215,10 @@ class SiteServiceBase:
             now=lambda: self._now().timestamp() * 1000, warn=self._warn))
         self.themes = SiteThemes(SiteThemesOptions(
             store=options.store, require=self.require, audit=self.audit, locked=self.locked, now=self.iso, scripts=self.theme_scripts_mode,
-            prefix="/api/v1/qd/site", reserved_segments=self._server_segments, emit=self._emit_theme_event, has_pack=lambda i: self.blocks.registered(i)))
+            prefix="/api/v1/qd/site", reserved_segments=self._server_segments, emit=self._emit_theme_event, has_pack=lambda i: self.blocks.registered(i),
+            update_of=lambda t: self.theme_store.peek_update(t), on_start=self._start_theme_trust_check))
+        #: Themes from the Plugin store: browse, install, update, and the check of the trust the store gave.
+        self.theme_store = SiteThemeStore(api=self._plugin_store, themes=self.themes, now=self.iso, warn=self._warn, system=SYSTEM_CALLER, prefix="/api/v1/qd/site")
         #: Blocks that other plugins add (``site.blocks``): ``register(pack, plugin)`` and ``unregister(id)``.
         self.blocks = SiteBlockPacks(
             now=self.iso, warn=self._warn, has_theme=lambda i: i in self.themes.known_ids, capabilities_of=options.capabilities_of,
@@ -236,6 +245,24 @@ class SiteServiceBase:
             return bool(host) and any(host in (e.get("hosts") or []) for e in await self.routing_table())
         except Exception:  # noqa: BLE001
             return False
+
+    def _plugin_store(self) -> Any:
+        """The Plugin store client of the server (the service ``plugin-store`` of the admin plugin), or None."""
+        if self.options.plugin_store is not None:
+            return self.options.plugin_store()
+        services = self.options.services
+        try:
+            return services.get("plugin-store") if services is not None and callable(getattr(services, "has", None)) and services.has("plugin-store") else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _start_theme_trust_check(self) -> None:
+        """The check of store trust: at start (once the bundled themes are in) and every 10 minutes, on a timer (only where this process does the background work)."""
+        if self.options.background:
+            self.theme_store.start(self.themes.when_ready)
+
+    def stop_theme_trust_check(self) -> None:
+        self.theme_store.stop()
 
     def theme_scripts_mode(self) -> str:
         """The server's ``themeScripts`` policy now: ``allow``, ``official`` or ``deny`` (anything else is ``allow``, the default)."""

@@ -100,6 +100,18 @@ def themes_commands(service: SiteService) -> list[ICliCommandProcessor]:
                    f"{': ' + ', '.join(s['id'] for s in schemes) if schemes else ''}.")
 
     async def install_run(c: Ctx) -> None:
+        if _flag(c, "store"):
+            given = need(c, 0, "site themes install <name>[@version] --store")
+            at = given.rfind("@")
+            name = given[:at] if at > 0 else given
+            version = given[at + 1:] if at > 0 else None
+            theme, created = await service.install_store_theme({"name": name, **({"version": version} if version else {}), **({"replace": True} if _flag(c, "replace") else {}),
+                                                                **({"downgrade": True} if _flag(c, "downgrade") else {})}, c.caller)
+            outcome = "installed" if created else f"updated from {theme.get('previousVersion')}"
+            trusted_note = "" if theme.get("trusted") else "; its scripts run in the sandbox (site themes trust to change that)" if theme.get("hasScripts") else ""
+            c.out.success(f'Theme "{theme["name"]}" {theme["version"]} {outcome} from the Plugin store{trusted_note}.')
+            _note_warnings(c, theme.get("warnings"))
+            return
         path = need(c, 0, "site themes install <file>")
         data = await read_package(c, path)
         theme, created = await service.upload_theme({"buffer": data}, c.caller, replace=_flag(c, "replace"), downgrade=_flag(c, "downgrade"))
@@ -108,6 +120,30 @@ def themes_commands(service: SiteService) -> list[ICliCommandProcessor]:
         _note_warnings(c, theme.get("warnings"))
         for n in theme.get("notes") or []:
             c.out.info(n)
+
+    async def store_run(c: Ctx) -> None:
+        q = arg(c, "q") or " ".join(c.plain) or None
+        result = await service.list_store_themes({**paging(c)[1], **({"q": q} if q else {})}, c.caller)
+        print_list(c, result, "The Plugin store has no themes.", [col.code("Name"), col.text("Title"), col.text("Latest"), col.text("Publisher"), col.text("Installed"), col.text("Update")],
+                   lambda t: [t["name"], t.get("title"), t.get("version"), (t.get("publisher") or {}).get("name") or "-", (t.get("installed") or {}).get("version") or "-", "yes" if t.get("update") else "-"],
+                   lambda t: f"site themes install {t['name']} --store")
+
+    async def update_run(c: Ctx) -> None:
+        theme_id = need(c, 0, "site themes update <theme>")
+        done = await service.update_store_theme(theme_id, c.caller)
+        if done.get("updated"):
+            c.out.success(f'Theme "{theme_id}" updated from {done.get("previousVersion")} to {done.get("version")}.')
+        else:
+            c.out.info(f'Theme "{theme_id}" is up to date ({done.get("version")}).')
+
+    async def trust_run(c: Ctx) -> None:
+        theme_id = need(c, 0, "site themes trust <theme> on|off")
+        mode = need(c, 1, "site themes trust <theme> on|off")
+        if mode not in ("on", "off"):
+            raise SiteError("site themes trust <theme> on|off")
+        seen = await service.show_theme(theme_id)
+        await service.set_theme_trust(theme_id, {"trusted": mode == "on", "version": str(seen["version"]), "integrity": str(seen["integrity"])}, c.caller)
+        c.out.success(f'Scripts of the theme "{theme_id}" ' + ("are trusted: new builds run them without the sandbox" if mode == "on" else "are no longer trusted") + ".")
 
     async def download_run(c: Ctx) -> None:
         theme_id = need(c, 0, "site themes download <theme>")
@@ -185,8 +221,18 @@ def themes_commands(service: SiteService) -> list[ICliCommandProcessor]:
         command(service, command="show", description="Shows a theme: its version, author, what it brings (pages, sections, parts, blocks, colour schemes) and the sites that use it",
                 usage="site themes show <theme> [--json]", example="site themes show harbor", permission=SitePermissions.READ, parameters=[json_out_param], run=show_run),
         command(service, command="install", description="Installs a theme package (a zip of Files, needs files:read; needs site:themes). A bad package is refused with the reasons",
-                usage="site themes install <file> [--replace] [--downgrade]", example="site themes install /data/themes/harbor-3.1.1.zip", permission=SitePermissions.THEMES,
-                parameters=[_param("replace", "Replace the theme when its id is installed", "boolean"), _param("downgrade", "With --replace: allow an older version", "boolean")], run=install_run),
+                usage="site themes install <file> [--replace] [--downgrade]  |  site themes install <name>[@version] --store [--replace] [--downgrade]",
+                example="site themes install /data/themes/harbor-3.1.1.zip", permission=SitePermissions.THEMES,
+                parameters=[_param("store", "Install the theme with this package name from the Plugin store (the argument is the name, `name@version` for one version)", "boolean"),
+                            _param("replace", "Replace the theme when its id is installed", "boolean"), _param("downgrade", "With --replace: allow an older version", "boolean")], run=install_run),
+        command(service, command="store", description="Lists the themes of the Plugin store (needs site:themes), with the installed version and whether an update is there",
+                usage="site themes store [q] [--page <n>] [--size <n>]", example="site themes store harbor", permission=SitePermissions.THEMES,
+                parameters=[json_out_param, q_param("the name, title or description"), *paging_params], run=store_run),
+        command(service, command="update", description="Updates an installed Plugin store theme to the newest version (needs site:themes)", usage="site themes update <theme>",
+                example="site themes update harbor", permission=SitePermissions.THEMES, run=update_run),
+        command(service, command="trust",
+                description="Lets the scripts of an installed theme run without the sandbox (on) or puts them back in it (off); needs site:admin. New builds of a site follow it",
+                usage="site themes trust <theme> on|off", example="site themes trust harbor on", permission=SitePermissions.ADMIN, run=trust_run),
         command(service, command="download", description="Prints the address that downloads the package of a theme as a zip (needs site:themes)", usage="site themes download <theme>",
                 example="site themes download harbor", permission=SitePermissions.THEMES, run=download_run),
         command(service, command="rm", description="Removes an installed theme (needs site:themes; refused for a bundled theme and while a site uses it)", usage="site themes rm <theme> --yes",
@@ -219,4 +265,4 @@ def themes_commands(service: SiteService) -> list[ICliCommandProcessor]:
 
 def themes_group(service: SiteService) -> ICliCommandProcessor:
     subs = themes_commands(service)
-    return group("themes", "Installed themes (the looks of sites): list, show, install, download, rm, apply, add, preview, export", subs, fallback=subs[0], example="site themes list")
+    return group("themes", "Installed themes (the looks of sites): list, show, install, store, update, trust, download, rm, apply, add, preview, export", subs, fallback=subs[0], example="site themes list")

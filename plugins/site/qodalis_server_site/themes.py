@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import hashlib
+import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace as replace_flags
@@ -32,6 +34,8 @@ Json = dict[str, Any]
 #: The built-in look: no files, never removed, never stored.
 BASE_THEME_ID = "base"
 THEME_ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{1,39}", re.ASCII)
+#: Ids a theme cannot take: ``GET /themes/store``, ``/themes/check`` and ``/themes/upload`` are routes before ``/themes/{id}``.
+RESERVED_THEME_IDS = frozenset(("store", "check", "upload"))
 #: The most a packed theme may be (the engine's limit, 20 MB); the upload route reads at most this.
 MAX_THEME_UPLOAD_BYTES = 20 * 1024 * 1024
 #: ``installedBy`` is clipped to the width of its column.
@@ -98,6 +102,29 @@ def compare_versions(a: str, b: str) -> int:
     return 0
 
 
+def theme_scripts(manifest_js: Optional[list], files: list) -> list[Json]:
+    """The script files of a package (the manifest's ``js`` and every file under ``js/``) with their hashes, sorted by path: what a script trust is for.
+    ``files``: ``{path, hash}`` (the SHA-256 in lower case hex)."""
+    named = set(manifest_js or [])
+    return sorted(({"path": f["path"], "sha256": f["hash"]} for f in files if f["path"] in named or f["path"].startswith("js/")), key=lambda x: x["path"])
+
+
+def same_scripts(a: Optional[list], b: Optional[list]) -> bool:
+    """Equality of two script lists as sets in both directions, with no entry twice on either side (a list with a repeated entry is not the other list).  A list
+    that is missing, or that has an entry that is not ``{path, sha256}``, is never the same as anything."""
+    if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
+        return False
+
+    def key(x: Any) -> Optional[tuple]:
+        return (x["path"], x["sha256"]) if isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("sha256"), str) else None
+
+    left = [key(x) for x in a]
+    right = [key(x) for x in b]
+    if None in left or None in right:
+        return False
+    return len(set(left)) == len(left) and len(set(right)) == len(right) and set(left) == set(right)
+
+
 def default_bundled_themes_dir() -> Optional[str]:
     """Where the packed bundled themes are by default: ``bundled_themes`` inside the package, made by ``scripts/pack_themes.py``."""
     folder = Path(__file__).resolve().parent / "bundled_themes"
@@ -134,6 +161,10 @@ class SiteThemesOptions:
     emit: Callable[[str, Json], Awaitable[None]]
     #: Whether a block pack of a plugin has this id (a theme and a pack never share one: 409 ``pack_id`` at install).
     has_pack: Optional[Callable[[str], bool]] = None
+    #: The newest version the Plugin store has of a theme that came from it (kept, never waits): ``{version}`` or None.
+    update_of: Optional[Callable[[Json], Optional[Json]]] = None
+    #: Called once when the bundled install begins (a running loop exists): the check of store trust starts with it.
+    on_start: Optional[Callable[[], None]] = None
 
 
 @dataclass
@@ -147,6 +178,11 @@ class InstallFlags:
     package: Optional[str] = None
     #: The caller already holds the lock of this theme id (the reinstall of a bundled theme inside ``remove``).
     held: bool = False
+    #: What the Plugin store said of the publisher and whether the scripts are trusted (a store install).
+    trust: Optional[Json] = None
+    #: Decides the trust of a store install from the record it replaces (read under the lock of the theme id) and the scripts it installs: ``(previous, scripts) ->
+    #: {trust, note?}``; the audit note is written when a decision was dropped.  Takes the place of ``trust`` for a store install.
+    trust_for: Optional[Callable[[Optional[Json], list], Json]] = None
 
 
 @dataclass
@@ -164,6 +200,10 @@ def issue(i: Json) -> Json:
     if i.get("line"):
         out["line"] = i["line"]
     return out
+
+
+def _same_json(a: Any, b: Any) -> bool:
+    return json.dumps(a, sort_keys=True, separators=(",", ":")) == json.dumps(b, sort_keys=True, separators=(",", ":"))
 
 
 def _bytes_of(content: Any) -> bytes:
@@ -209,6 +249,8 @@ class SiteThemes:
         except RuntimeError:
             return
         self._starting = loop.create_task(self._run_start(*self._config))
+        if self.o.on_start is not None:
+            self.o.on_start()
 
     async def when_ready(self) -> None:
         """Resolves when the bundled themes are installed (never raises).  Call it BEFORE taking any theme lock."""
@@ -259,7 +301,10 @@ class SiteThemes:
         except ZipError as err:
             return {"files": [], "manifest": None, "errors": [{"path": "", "code": err.code, "message": err.message}], "warnings": []}
         result = read_theme_package(archive["files"], archive["packedSize"])
-        errors = result["errors"] or self._reserved_problems(archive["files"])
+        manifest = result["manifest"]
+        reserved_id = [{"path": "theme.json", "code": "reserved_id", "field": "id",
+                        "message": f'The id "{manifest["id"]}" is reserved by the server (a route of /themes has it)'}] if isinstance(manifest, dict) and isinstance(manifest.get("id"), str) and manifest["id"] in RESERVED_THEME_IDS else []
+        errors = [*result["errors"], *reserved_id] if result["errors"] else [*self._reserved_problems(archive["files"]), *reserved_id]
         return {"files": archive["files"], "manifest": result["manifest"], "errors": errors, "warnings": result["warnings"]}
 
     def _reserved_problems(self, files: list) -> list[Json]:
@@ -358,12 +403,15 @@ class SiteThemes:
         read = self.evaluate(data)
         if read["errors"] or not read["manifest"]:
             errors = read["errors"]
-            raise SiteError(f"the theme made from the site is not valid ({len(errors)} problem{'' if len(errors) == 1 else 's'}): {errors[0]['message'] if errors else 'no theme.json'}",
+            what = "package from the Plugin store" if flags.source == "store" else "made from the site"
+            raise SiteError(f"the theme {what} is not valid ({len(errors)} problem{'' if len(errors) == 1 else 's'}): {errors[0]['message'] if errors else 'no theme.json'}",
                             409, None, "export_invalid", {"errors": [issue(i) for i in errors], "warnings": [issue(i) for i in read["warnings"]]})
         return await self.install(read["manifest"], read["files"], data, caller, flags, read["warnings"])
 
     async def install(self, manifest: Json, files: list, packed: bytes, caller: Any, flags: InstallFlags, warnings: Optional[list] = None) -> tuple[Json, bool]:
         """Stores a checked package.  Also used by the export of a site and by the bundled themes.  ``(theme, created)``."""
+        if manifest["id"] in RESERVED_THEME_IDS:
+            raise SiteError(f'the id "{manifest["id"]}" is reserved by the server', 400, "id", "reserved_id")
         if self.o.has_pack is not None and self.o.has_pack(manifest["id"]):
             raise SiteError(f'the id "{manifest["id"]}" is taken by a block pack of a plugin: a theme cannot have it', 409, None, "pack_id")
         warnings = warnings or []
@@ -380,7 +428,10 @@ class SiteThemes:
             "source": source, "package": flags.package or None,
             "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed_bytes).digest()).decode("ascii"), "manifest": manifest,
             "hasScripts": len(manifest.get("js") or []) > 0, "size": len(packed_bytes), "installedAt": self.o.now(), "installedBy": name[:MAX_INSTALLED_BY] if name else None,
+            **({"trust": copy.deepcopy(flags.trust)} if flags.trust else {}),
         }
+        scripts = theme_scripts(manifest.get("js"), stored)
+        trust_note: Optional[str] = None
         async with (_held() if flags.held else self.o.locked(f"theme:{manifest['id']}")):
             conflict = await self._conflict_of(manifest, flags, record["integrity"])
             if conflict.get("refusal"):
@@ -388,6 +439,22 @@ class SiteThemes:
             installed = conflict.get("installed")
             same = bool(conflict.get("same"))
             created = not installed
+            if flags.trust_for is not None:
+                decided = flags.trust_for(installed, scripts)
+                record["trust"] = decided["trust"]
+                trust_note = decided.get("note")
+            if same:
+                # Store trust is only for a record that came from the store: the same bytes installed some other way (an upload of the downloaded zip) stay what they are
+                if flags.trust_for is not None and installed and installed["source"] != "store":
+                    where = "the server" if installed["source"] == "bundled" else "an upload"
+                    raise SiteError(f'the theme "{installed["id"]}" {installed["version"]} is installed from {where}, not from the Plugin store: remove it to install it from the store', 409, "id", "theme_exists")
+                # The same bytes again: the trust is still refreshed from what the store said now
+                if installed and flags.trust_for is not None and _same_json(installed.get("trust"), record.get("trust")):
+                    pass
+                elif installed and flags.trust_for is not None:
+                    await self.store.set_theme_trust(installed["id"], record["trust"])
+                    installed = {**installed, "trust": record["trust"]}
+                    self._built.pop(installed["id"], None)
             if not same:
                 try:
                     await self.store.save_theme(record, stored, replace=bool(installed))
@@ -395,13 +462,19 @@ class SiteThemes:
                     raise SiteError("the theme was installed at the same moment; try again", 409, None, "conflict") from None
                 self.known_ids.add(record["id"])
         previous = installed
+        if trust_note:
+            await self.o.audit("site.theme.trust", caller, f"theme:{record['id']}", trust_note, {"themeId": record["id"], "trusted": (record.get("trust") or {}).get("trusted") is True})
         # The same package again changes nothing
         if same:
             return {**(await self.item(previous)), "previousVersion": previous["version"], "warnings": [issue(i) for i in warnings], "unchanged": True}, False
         if not flags.silent:
+            trust = record.get("trust")
+            from_store = f" from the Plugin store ({record['package']})" if record.get("package") else ""
             await self.o.audit("site.theme.install" if created else "site.theme.update", caller, f"theme:{record['id']}",
-                               f'Theme "{record["name"]}" {record["version"]} installed' if created else f'Theme "{record["name"]}" updated from {previous["version"]} to {record["version"]}',
-                               {"themeId": record["id"], "version": record["version"], "source": source, **({"previousVersion": previous["version"]} if previous else {})})
+                               f'Theme "{record["name"]}" {record["version"]} installed{from_store}' if created else f'Theme "{record["name"]}" updated from {previous["version"]} to {record["version"]}',
+                               {"themeId": record["id"], "version": record["version"], "source": source, **({"package": record["package"]} if record.get("package") else {}),
+                                **({"trusted": trust.get("trusted") is True, **({"verified": trust["verified"]} if "verified" in trust else {})} if trust else {}),
+                                **({"previousVersion": previous["version"]} if previous else {})})
             await self.o.emit("site:theme-installed", {"themeId": record["id"], "name": record["name"], "version": record["version"], "source": source, "updated": not created,
                                                        **({"previousVersion": previous["version"]} if previous else {})})
         note = self._scripts_note(record)
@@ -483,12 +556,86 @@ class SiteThemes:
             schemes.append({"id": s.get("id"), "name": s.get("name"), "primary": colors.get("primary"), "background": colors.get("background")})
         return {
             "id": theme["id"], "name": theme["name"], "version": theme["version"], "author": theme["author"], "description": theme["description"], "source": theme["source"],
-            "builtin": theme["source"] == "bundled", "schemes": schemes, "hasScripts": theme["hasScripts"], "scriptsActive": self.scripts_active(theme),
-            "cover": self._file_url(theme["id"], cover["path"]) if cover else None, "usedBy": used_by, "update": None, "size": theme["size"], "installedAt": theme["installedAt"],
+            "builtin": theme["source"] == "bundled", "schemes": schemes, "hasScripts": theme["hasScripts"], "integrity": theme["integrity"], "scriptsActive": self.scripts_active(theme),
+            "cover": self._file_url(theme["id"], cover["path"]) if cover else None, "usedBy": used_by, "update": self.o.update_of(theme) if self.o.update_of else None,
+            "trusted": is_trusted_theme(theme), **({"package": theme["package"]} if theme.get("package") else {}),
+            **({"trust": {"givenBy": trust.get("givenBy"), "unconfirmedSince": trust.get("unconfirmedSince"), "publisher": trust.get("publisher"), "verified": trust.get("verified"),
+                          "reviewed": trust.get("reviewed"), "by": trust.get("by"), "at": trust.get("at")}} if isinstance(trust := theme.get("trust"), dict) else {}),
+            "size": theme["size"], "installedAt": theme["installedAt"],
         }
 
     def _file_url(self, theme_id: str, path: str) -> str:
         return f"{self.o.prefix}/themes/{theme_id}/files/{path}"
+
+    def require_read(self, caller: Any) -> None:
+        """``site:read``, for the picture route of the store themes."""
+        self.o.require(caller, SitePermissions.READ)
+
+    def require_themes(self, caller: Any) -> None:
+        """``site:themes``, for the store routes."""
+        self.o.require(caller, SitePermissions.THEMES)
+
+    async def all_records(self) -> list[Json]:
+        """Every installed theme (for the store lists and the check of store trust)."""
+        await self.when_ready()
+        return await self.store.all_themes()
+
+    async def record(self, theme_id: str) -> Json:
+        """An installed theme, or 404."""
+        return await self._require(theme_id)
+
+    async def set_trust(self, theme_id: str, body: Any, caller: Any) -> Json:
+        """``POST /themes/{id}/trust {trusted, version, integrity}`` (``site:admin``, audited): the administrator vouches for the scripts of the installed package they
+        saw (they run without the sandbox) or takes it back.  ``version`` and ``integrity`` (the sha512 the theme item shows) are the ones the administrator looked at: when
+        another package is installed by now (read again under the lock; also the same version uploaded again after a removal) the answer is 409 ``theme_changed``.  The
+        decision is for the ``js`` files installed now (path and hash): an update with other scripts drops a "yes" (audited); a "no" stays until an administrator changes
+        it.  A bundled theme is always trusted (409 ``theme_builtin``)."""
+        self.o.require(caller, SitePermissions.ADMIN)
+        if not v.is_object(body) or not isinstance(body.get("trusted"), bool):
+            raise SiteError("trusted must be true or false", 400, "trusted")
+        if not isinstance(body.get("version"), str) or not body["version"]:
+            raise SiteError("version is required: the version of the theme you looked at", 400, "version")
+        if not isinstance(body.get("integrity"), str) or not body["integrity"]:
+            raise SiteError("integrity is required: the integrity of the theme package you looked at (the `integrity` of the theme)", 400, "integrity")
+        wanted, wanted_integrity, trusted = body["version"], body["integrity"], body["trusted"]
+        await self.when_ready()  # before the lock: the bundled install takes it too
+        async with self.o.locked(f"theme:{theme_id}"):
+            theme = await self._require(theme_id)
+            if theme["source"] == "bundled":
+                raise SiteError(f'the theme "{theme_id}" is bundled with the server: its scripts are always trusted', 409, None, "theme_builtin")
+            # the bytes, not the label: a theme removed and uploaded again under the same version is another package
+            if theme["version"] != wanted or theme["integrity"] != wanted_integrity:
+                raise SiteError(f'the theme "{theme_id}" is not the package you looked at (version {theme["version"]} now): look at it again', 409, "version", "theme_changed")
+            scripts = theme_scripts((theme["manifest"] or {}).get("js"), await self.store.list_theme_files(theme_id))
+            name = getattr(caller, "name", None)
+            trust = {**(theme.get("trust") or {}), "trusted": trusted, "givenBy": "admin", "scripts": scripts, "by": name or None, "at": self.o.now()}
+            trust.pop("unconfirmedSince", None)
+            if not await self.store.set_theme_trust(theme_id, trust):
+                raise SiteError("theme not found", 404, None, "not_found")
+            self._built.pop(theme_id, None)
+            title = theme["name"]
+        await self.o.audit("site.theme.trust", caller, f"theme:{theme_id}", f'Scripts of theme "{title}" {"marked trusted" if trusted else "no longer trusted"}',
+                           {"themeId": theme_id, "trusted": trusted, "version": wanted})
+        return await self.item(await self._require(theme_id))
+
+    async def change_store_trust(self, theme_id: str, checked: Json, change: Callable[[Json], Optional[Json]], caller: Any) -> bool:
+        """Changes the trust the Plugin store gave (never an administrator's decision), only when the record under the lock is still the one that was checked (same version and
+        integrity: an update that landed in between is not touched).  ``change(trust)`` gets the current trust and answers ``{trust, note}``, or ``None`` for no change; the
+        transition is audited with ``note``.  Answers whether something was written."""
+        await self.when_ready()
+        async with self.o.locked(f"theme:{theme_id}"):
+            theme = await self.store.get_theme(theme_id)
+            trust = theme.get("trust") if theme else None
+            if not theme or theme["source"] != "store" or not isinstance(trust, dict) or trust.get("givenBy") != "store" or theme["version"] != checked["version"] or theme["integrity"] != checked["integrity"]:
+                return False
+            nxt = change(trust)
+            if not nxt:
+                return False
+            await self.store.set_theme_trust(theme_id, nxt["trust"])
+            self._built.pop(theme_id, None)
+            await self.o.audit("site.theme.trust", caller, f"theme:{theme_id}", f'Trust of theme "{theme["name"]}": {nxt["note"]}',
+                               {"themeId": theme_id, "trusted": nxt["trust"].get("trusted"), "version": theme["version"]})
+            return True
 
     async def _require(self, theme_id: str) -> Json:
         await self.when_ready()

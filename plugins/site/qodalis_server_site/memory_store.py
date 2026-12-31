@@ -359,6 +359,13 @@ class MemorySiteStore(SiteStore):
         self._themes[theme["id"]] = _copy(theme)
         self._theme_files[theme["id"]] = {f["path"]: _copy(f) for f in files}
 
+    async def set_theme_trust(self, theme_id: str, trust: Record) -> bool:
+        found = self._themes.get(theme_id)
+        if not found:
+            return False
+        found["trust"] = _copy(trust)
+        return True
+
     async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
         if unless_used and any(s.get("themeId") == theme_id for s in self._sites.values()):
             return False

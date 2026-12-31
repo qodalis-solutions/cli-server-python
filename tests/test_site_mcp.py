@@ -17,13 +17,13 @@ from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
 
 NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_block_packs_list", "site_page_create", "site_page_update", "site_publish",
-         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply", "site_scripts_list", "site_script_presets_list", "site_script_set", "site_maintenance_set", "site_actions_list", "site_automations_list"]
-READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_block_packs_list", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_scripts_list", "site_script_presets_list", "site_actions_list", "site_automations_list"]
+         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_themes_store_list", "site_theme_apply", "site_scripts_list", "site_script_presets_list", "site_script_set", "site_maintenance_set", "site_actions_list", "site_automations_list"]
+READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_block_packs_list", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_themes_store_list", "site_scripts_list", "site_script_presets_list", "site_actions_list", "site_automations_list"]
 PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_parts_list": "site:read",
                "site_part_get": "site:read", "site_blocks_catalog": "site:read", "site_block_packs_list": "site:read",
                "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_data_collections": "site:read",
                "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms",
-               "site_themes_list": "site:read", "site_theme_apply": "site:design", "site_scripts_list": "site:read", "site_script_presets_list": "site:read", "site_script_set": "site:scripts", "site_maintenance_set": "site:admin", "site_actions_list": "site:read", "site_automations_list": "site:read"}
+               "site_themes_list": "site:read", "site_themes_store_list": "site:themes", "site_theme_apply": "site:design", "site_scripts_list": "site:read", "site_script_presets_list": "site:read", "site_script_set": "site:scripts", "site_maintenance_set": "site:admin", "site_actions_list": "site:read", "site_automations_list": "site:read"}
 
 
 def doc(*blocks: tuple[str, str]) -> dict[str, Any]:
@@ -159,6 +159,26 @@ async def test_site_themes_list_pages_and_filters_and_site_theme_apply_puts_a_th
     assert refused.is_error and "site:design" in refused.text
     assert not (await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "base"}, ["site:read", "site:design"])).is_error
     assert not (await rig.call("site_themes_list", {}, ["site:read"])).is_error
+
+
+async def test_site_themes_store_list_lists_the_plugin_stores_themes_needs_site_themes_and_says_when_there_is_no_store(rig: Rig) -> None:
+    from .site_theme_store_helpers import NAME, FakeStoreNet
+
+    none = await rig.call("site_themes_store_list", {})
+    assert none.is_error and "no Plugin store is configured" in none.text
+    net = FakeStoreNet()
+    net.publish_theme(NAME, theme_id="harbor", versions=[{"version": "1.0.0", "raw": b""}, {"version": "1.1.0", "raw": b""}])
+    rig.service.options.plugin_store = net.api
+    listed = await rig.call("site_themes_store_list", {"q": "harbor", "page": 1, "size": 5})
+    assert not listed.is_error and listed.structured["total"] == 1 and listed.structured["items"][0]["name"] == NAME and listed.structured["items"][0]["installed"] is None
+    assert listed.text == f"{NAME} 1.1.0"
+    assert (await rig.call("site_themes_store_list", {"q": "nothing"})).text == "No themes in the store"
+    refused = await rig.call("site_themes_store_list", {}, ["site:read"])
+    assert refused.is_error and "site:themes" in refused.text
+    assert not (await rig.call("site_themes_store_list", {}, ["site:themes"])).is_error
+    net.market_down = True
+    down = await rig.call("site_themes_store_list", {})
+    assert down.is_error and "cannot be reached" in down.text
 
 
 async def test_site_maintenance_set_turns_one_site_on_with_a_retry_after_and_off(rig: Rig) -> None:

@@ -51,6 +51,8 @@ async def test_a_database_at_step_6_reaches_the_full_shape_and_keeps_its_rows():
     for base, name, _cols, unique in STEP7_INDEXES:
         assert indexes(raw, base)[f"{'UX' if unique else 'IX'}_{names[base]}_{name}"] == (1 if unique else 0)
     assert {"Pressed", "Refused", "LastRefusedReason"} <= set(cols(raw, "SiteActionCounters"))
+    # the trust of a theme's scripts (JSON text, nullable), edited into step 7 in place
+    assert "Trust" in cols(raw, "SiteThemes")
     # An old form row reads as moderated (null: the behaviour before the setting)
     store = SqlSiteStore(conn)
     await store.ready()

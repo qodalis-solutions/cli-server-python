@@ -235,6 +235,10 @@ class SiteStore(ABC):
         """Every file of the theme with its bytes (a build, an export, a check)."""
 
     @abstractmethod
+    async def set_theme_trust(self, theme_id: str, trust: Record) -> bool:
+        """Sets the trust of an installed theme without touching its files; False when it is not installed."""
+
+    @abstractmethod
     async def save_theme(self, theme: Record, files: list[Record], *, replace: bool = False) -> None:
         """Installs or replaces (the old files go in the same transaction).  Without ``replace``, an id that exists raises StoreConflictError('theme')."""
 

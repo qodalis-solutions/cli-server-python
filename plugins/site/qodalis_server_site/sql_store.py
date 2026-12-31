@@ -276,7 +276,7 @@ def _dataset_from(r: Record) -> Record:
             "fields": _json(r["Fields"], []), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or ""}
 
 
-_THEME_COLUMNS = ("Id", "Version", "Name", "Author", "Description", "Source", "Package", "Integrity", "Manifest", "HasScripts", "Size", "InstalledAt", "InstalledBy")
+_THEME_COLUMNS = ("Id", "Version", "Name", "Author", "Description", "Source", "Package", "Integrity", "Manifest", "HasScripts", "Size", "InstalledAt", "InstalledBy", "Trust")
 
 
 def _theme_from(r: Record) -> Record:
@@ -284,6 +284,7 @@ def _theme_from(r: Record) -> Record:
         "id": str(r["Id"]), "version": str(r["Version"]), "name": str(r["Name"]), "author": str(r["Author"] or ""), "description": str(r["Description"] or ""),
         "source": str(r["Source"]), "package": _s(r["Package"]), "integrity": str(r["Integrity"] or ""), "manifest": _json(r["Manifest"], {}),
         "hasScripts": _flag(r["HasScripts"]), "size": _n(r["Size"]), "installedAt": to_iso(r["InstalledAt"]) or "", "installedBy": _s(r["InstalledBy"]),
+        **({"trust": _json(r.get("Trust"), {"trusted": False})} if r.get("Trust") else {}),
     }
 
 
@@ -958,7 +959,7 @@ class SqlSiteStore(SiteStore):
                 ("Id", theme["id"]), ("Version", theme["version"]), ("Name", theme["name"]), ("Author", theme["author"]), ("Description", theme["description"]),
                 ("Source", theme["source"]), ("Package", theme.get("package")), ("Integrity", theme["integrity"]), ("Manifest", _dump(theme["manifest"])),
                 ("HasScripts", 1 if theme.get("hasScripts") else 0), ("Size", theme["size"]), ("InstalledAt", theme["installedAt"]),
-                ("InstalledBy", theme.get("installedBy"))])
+                ("InstalledBy", theme.get("installedBy")), ("Trust", _dump(theme["trust"]) if theme.get("trust") else None)])
             # One file per insert: a file is up to 5 MB of text, never batch them
             for f in files:
                 await self._insert(c, "SiteThemeFiles", [("ThemeId", theme["id"]), ("Path", f["path"]), ("ContentType", f["contentType"]), ("Size", f["size"]),
@@ -972,6 +973,16 @@ class SqlSiteStore(SiteStore):
             if is_unique_violation(exc):
                 raise StoreConflictError("theme") from exc
             raise
+
+    async def set_theme_trust(self, theme_id: str, trust: Record) -> bool:
+        async def run(c: _Ctx) -> bool:
+            rows = await c.db.query(f"SELECT 1 AS {c.q('X')} FROM {c.t('SiteThemes')} WHERE {c.q('Id')} = ?", [theme_id])
+            if not rows:
+                return False
+            await self._update(c, "SiteThemes", [("Trust", _dump(trust))], [("Id", theme_id)])
+            return True
+
+        return await self._tx(run)
 
     async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
         removed = True

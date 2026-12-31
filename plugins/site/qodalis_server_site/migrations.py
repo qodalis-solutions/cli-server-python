@@ -129,6 +129,8 @@ SPECS: dict[str, dict[str, Any]] = {
             _c("Id", "tid"), _c("Version", "ctype"), _c("Name", "short"), _c("Author", "short"), _c("Description", "title"), _c("Source", "key"),
             _c("Package", "short", True), _c("Integrity", "ctype"), _c("Manifest", "long"), _c("HasScripts", "int"), _c("Size", "int"),
             _c("InstalledAt", "time"), _c("InstalledBy", "short", True),
+            # the trust of the theme's scripts (JSON: who gave it, the script hashes it is for, ...); null: not trusted (a bundled theme is always trusted)
+            _c("Trust", "long", True),
         ],
         "pk": ["Id"],
         "since": 7,

@@ -649,6 +649,40 @@ def create_site_router(service: SiteService) -> APIRouter:
         theme, created = await service.upload_theme(file, caller, replace=_flag(request, "replace"), downgrade=_flag(request, "downgrade"))
         return ok(theme, 201 if created else 200)
 
+    # Themes from the Plugin store (site:themes; the pictures need site:read): the static routes come before ``/themes/{theme_id}``
+    @router.get("/themes/store")
+    @guarded
+    async def list_store_themes(request: Request) -> Any:
+        return ok(await service.list_store_themes(q(request), caller_of(request)))
+
+    @router.get("/themes/store/pictures")
+    @guarded
+    async def store_picture(request: Request) -> Any:
+        data, kind = await service.store_picture(q(request), caller_of(request))
+        # a picture, whatever else it might be taken for: sniffing off, no script, no frame, kept by the browser of this person only
+        return Response(content=data, status_code=200, headers={"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "private, max-age=3600",
+                                                                "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
+
+    @router.post("/themes/store/install")
+    @guarded
+    async def install_store_theme(request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.THEMES)
+        theme, created = await service.install_store_theme(await json_body(request), caller)
+        return ok(theme, 201 if created else 200)
+
+    @router.post("/themes/{theme_id}/update")
+    @guarded
+    async def update_store_theme(theme_id: str, request: Request) -> Any:
+        return ok(await service.update_store_theme(theme_id, caller_of(request)))
+
+    @router.post("/themes/{theme_id}/trust")
+    @guarded
+    async def trust_theme(theme_id: str, request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.ADMIN)
+        return ok(await service.set_theme_trust(theme_id, await json_body(request), caller))
+
     @router.post("/themes/{theme_id}/preview")
     @guarded
     async def preview_theme_page(theme_id: str, request: Request) -> Any:

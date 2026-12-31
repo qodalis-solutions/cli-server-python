@@ -308,6 +308,8 @@ class QdSitePlugin:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
+        # the check of the trust the Plugin store gave
+        self.service.stop_theme_trust_check()
         # the refusals counted in the last second are written (best effort; the store may be closed already)
         try:
             loop = asyncio.get_running_loop()
@@ -423,6 +425,7 @@ class QdSiteBuilder:
         self._block_packs_disabled: Optional[Callable[[], list]] = None
         self._block_packs_save: Optional[Callable[[list], Awaitable[None]]] = None
         self._capabilities_of: Optional[Callable[[str], Optional[list]]] = None
+        self._plugin_store: Optional[Callable[[], Any]] = None
 
     # -- store
 
@@ -520,6 +523,12 @@ class QdSiteBuilder:
         ``site-blocks``), or ``None`` for a plugin the server did not load (not checked).  Not set (the default): the loader's record (the plugin service
         ``server.plugins``, looked up on every use; without it no plugin is checked)."""
         self._capabilities_of = read
+        return self
+
+    def use_plugin_store(self, store: Any) -> "QdSiteBuilder":
+        """The Plugin store client (``PluginStoreApi`` of the admin plugin: ``url``, ``json``, ``download``, ``integrity``, ``unpack``) or a function returning it (read on every
+        use).  Not set (the default): the plugin service ``plugin-store`` of the server, looked up on every use; without one every store route answers 503 ``store_unavailable``."""
+        self._plugin_store = store if callable(store) and not hasattr(store, "json") else (lambda: store)
         return self
 
     def set_bundled_themes_dir(self, directory: str | bool) -> "QdSiteBuilder":
@@ -625,6 +634,7 @@ class QdSiteBuilder:
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
             theme_scripts=self._theme_scripts, bundled_themes_dir=self._bundled_themes_dir,
             block_packs_disabled=self._block_packs_disabled, block_packs_save=self._block_packs_save, capabilities_of=self._capabilities_of or loader_capabilities,
+            plugin_store=self._plugin_store, background=self._background,
         ))
         # The bundled themes are installed once the store is ready; reads of themes wait for it, the server does not
         bundled = self._bundled_themes_dir

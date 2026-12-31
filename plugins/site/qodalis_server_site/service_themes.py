@@ -52,6 +52,28 @@ class SiteThemesMixin:
     async def remove_theme(self, theme_id: str, caller: Any) -> None:
         await self.themes.remove(theme_id, caller)  # type: ignore[attr-defined]
 
+    # -- themes from the Plugin store (``theme_store.SiteThemeStore``)
+
+    async def list_store_themes(self, query: Any, caller: Any) -> Json:
+        """``GET /themes/store?page&size&q`` (``site:themes``): the store's themes, each marked with ``installed`` and ``update``."""
+        return await self.theme_store.list(query, caller)  # type: ignore[attr-defined]
+
+    async def store_picture(self, query: Any, caller: Any) -> tuple[bytes, str]:
+        """``GET /themes/store/pictures?name&version&file`` (``site:read``): ``(bytes, content type)`` of a picture of a store theme."""
+        return await self.theme_store.picture(query, caller)  # type: ignore[attr-defined]
+
+    async def install_store_theme(self, body: Any, caller: Any) -> tuple[Json, bool]:
+        """``POST /themes/store/install {name, version?, replace?, downgrade?}`` (``site:themes``): ``(theme, created)``."""
+        return await self.theme_store.install(body, caller)  # type: ignore[attr-defined]
+
+    async def update_store_theme(self, theme_id: str, caller: Any) -> Json:
+        """``POST /themes/{id}/update`` (``site:themes``)."""
+        return await self.theme_store.update(theme_id, caller)  # type: ignore[attr-defined]
+
+    async def set_theme_trust(self, theme_id: str, body: Any, caller: Any) -> Json:
+        """``POST /themes/{id}/trust {trusted, version, integrity}`` (``site:admin``)."""
+        return await self.themes.set_trust(theme_id, body, caller)  # type: ignore[attr-defined]
+
     async def preview_page(self, site_id: str, body: Any, caller: Any) -> Json:
         """``POST /sites/{id}/preview``: this server does not render (the Console does), so after the checks of the Node route (``site:read``, a JSON body, the
         site) always 409 ``render_on_client``."""

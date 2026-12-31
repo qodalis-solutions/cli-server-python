@@ -72,7 +72,7 @@ def _ids(value: Any) -> list[str]:
 
 
 class SiteMcpToolProvider:
-    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_block_packs_list``, ``site_themes_list`` and ``site_scripts_list`` (``site:read``) and
+    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_block_packs_list``, ``site_themes_list`` and ``site_scripts_list`` (``site:read``), ``site_themes_store_list`` (``site:themes``) and
     ``site_form_submissions_list`` (``site:forms``) are read-only; ``site_page_create`` and ``site_page_update``
     (``site:edit``), ``site_theme_apply`` (``site:design``), ``site_script_set`` (``site:scripts``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
     change data and are left out of a read-only server."""
@@ -123,6 +123,15 @@ class SiteMcpToolProvider:
         async def themes_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             result = await s.list_themes({**_paging(args), **_str_filters(args, "q")})
             return _json(result, "\n".join(f"{x['id']} {x['name']} {x['version']} ({x['source']}, used by {x['usedBy']})" for x in result["items"]) or "No themes")
+
+        async def themes_store_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = await s.list_store_themes({**_paging(args), **_str_filters(args, "q")}, caller)
+
+            def line(x: dict) -> str:
+                have = x.get("installed")
+                return f"{x['name']} {x.get('version') or ''}" + (f" (installed {have['version']}{', update' if x.get('update') else ''})" if have else "")
+
+            return _json(result, "\n".join(line(x) for x in result["items"]) or "No themes in the store")
 
         async def theme_apply(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
             body = {k: v for k, v in args.items() if k != "siteId"}
@@ -235,6 +244,12 @@ class SiteMcpToolProvider:
                 "Lists the installed themes (the looks a site can have): id, name, version, source, whether it brings scripts, and how many sites use it. `base` is the built-in look",
                 object_schema({"q": {"type": "string", "description": "Text to search in the id, name, author and description"}, **PAGING}),
                 _guarded(themes_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_themes_store_list",
+                "Lists the themes of the Plugin store: package name, title, latest version, publisher (and whether it is verified), whether it brings scripts, the installed version and whether an update is there. Needs the store to be configured (otherwise `store_unavailable`)",
+                object_schema({"q": {"type": "string", "description": "Text to search"}, **PAGING}),
+                _guarded(themes_store_list), [SitePermissions.THEMES], dict(READ_ONLY),
             ),
             McpTool(
                 "site_theme_apply",

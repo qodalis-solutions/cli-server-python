@@ -263,7 +263,7 @@ The themes of `site theme presets` are the engine's (`engine_data.json`, from `t
 ## MCP tools
 
 `site_sites_list`, `site_pages_list`, `site_page_get`, `site_parts_list`, `site_part_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
-`site_themes_list`, `site_scripts_list`, `site_actions_list`, `site_automations_list` (read-only), `site_theme_apply`, `site_script_set` (`site:scripts`: adds or replaces one script by id) and
+`site_themes_list`, `site_themes_store_list` (`site:themes`), `site_scripts_list`, `site_actions_list`, `site_automations_list` (read-only), `site_theme_apply`, `site_script_set` (`site:scripts`: adds or replaces one script by id) and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
 
 ## Themes
@@ -290,7 +290,37 @@ format and the checks belong to the engine (`readThemePackage`); the plugin stor
 Limits: 20 MB packed, 40 MB unpacked, 400 files, 5 MB a file. The ten bundled themes are installed at start when missing or older (`source: bundled`).
 Events: `site:theme-applied` (`{ siteId, siteName, themeId, themeVersion, scheme, change: apply|restore|create|tokens }`), `site:theme-installed`,
 `site:theme-removed`. Audit: `site.theme.install|update|remove|apply|export`. Flow step `site.theme.apply` (needs `site:design`; config `site`, `theme`, `scheme?`,
-`tokens?`, `chrome?`; output `themeId`, `themeVersion`, `tokens`, `chrome`). Not ported yet: themes of the Plugin store and `site themes trust`.
+`tokens?`, `chrome?`; output `themeId`, `themeVersion`, `tokens`, `chrome`).
+
+### Themes from the Plugin store, and trust
+
+Kind `site-theme` of the Plugin store (the one client of the server: the admin plugin shares it as the service `plugin-store`, or `QdSiteBuilder().use_plugin_store(client)`;
+without it every store route is 503 `store_unavailable`, `reason: not_configured`; a store that does not answer is `reason: unreachable`). Code: `theme_store.py`; the rules are the
+Node plugin's `CHOICES.md`, "Themes from the Plugin store". There is no second client and no second tarball reader: a tarball is read by the admin plugin's strict reader
+(`npm_tarball.py`, the shared corpus `tests/fixtures/site/npm-tarballs.json`), after its sha512 integrity was checked and from an address the store resolved (an allowed host only).
+
+| Route | Answer | Needs |
+|---|---|---|
+| `GET /themes/store?page&size&q` | the store's themes (named fields only; never `tarball` or `integrity`), each with `installed { version, id } \| null`, `update`, `willTrustScripts`; the pictures are addresses of the next route | `site:themes` |
+| `GET /themes/store/pictures?name&version&file=cover\|<name>` | a PNG, JPEG, WebP or AVIF the store lists for the theme (never SVG, at most 2 MB, fetched by this server; `Cache-Control: private`, `nosniff`, sandbox CSP) | `site:read` |
+| `POST /themes/store/install` `{ name, version?, replace?, downgrade? }` | resolve, download, check the integrity, unpack, install as an upload does with `source: store`; 201 or 200 | `site:themes` |
+| `POST /themes/{id}/update` | the newest version of a store theme (`updated: false` when none); 409 `not_a_store_theme` | `site:themes` |
+| `POST /themes/{id}/trust` `{ trusted, version, integrity }` | the administrator's decision for the package they saw: 409 `theme_changed` inside the theme lock when another package is installed | `site:admin` |
+
+Terminal: `site themes store [q]`, `install <name>[@version] --store`, `update <theme>` (all `site:themes`), `trust <theme> on|off` (`site:admin`); MCP: `site_themes_store_list`.
+Errors: `theme_not_found` (404, also for a version the store lists differently or not at all), `theme_incompatible` (409), `integrity_unsupported` (only sha512), `integrity_mismatch`,
+`download_refused`, `too_large`, `invalid_package`, `not_a_theme`, `store_invalid`; the ids `store`, `check` and `upload` are reserved (`reserved_id`); installs go one at a time.
+
+**Trust** (a trusted theme's scripts run without the sandbox, so this is a security boundary). A store theme is trusted only when the store is `https://`, says `theme.scriptsReviewed`
+for exactly the installed version, **and** the installed `js` files (the manifest's `js` and every file under `js/`) are exactly `theme.scripts` of the store item by path and
+SHA-256 (a missing or malformed list is no trust). `publisher.verified` is only recorded. An administrator's "yes" is kept across an update only for identical script hashes (else
+dropped and audited), an "no" always. The record keeps `trust` (`trusted`, `givenBy` `store|admin`, `scripts`, `verified`, `reviewed`, `publisher`, `by`, `at`, `unconfirmedSince`;
+the nullable JSON column `Trust` of `SiteThemes`, step 7); a bundled theme is always trusted; every decision point (script activation under `themeScripts: official`, the page
+policy, the build cache, the version's `themeTrusted`) goes through `model.is_trusted_theme`. The store's word is not a snapshot: a timer (at start and every 10 minutes, monotonic
+clock, ended by `dispose()`; only where the process does the background work) asks again for the installed version: a definite no (not listed, not offered, another version, not
+reviewed, other scripts) withdraws the trust at once and audits `site.theme.trust` ("withdrawn: ..."); "I do not know" (404, an empty list, another package, an unknown shape) keeps
+it and notes `unconfirmedSince`, and withdraws it only after 7 days of nothing else; a network failure or a 5xx changes nothing; trust the store withdrew returns on a later yes for
+the installed scripts; an administrator's decision is never touched; a change is written only if the record still has the version and integrity that were checked.
 
 ## Site scripts
 
@@ -306,7 +336,7 @@ identity of each of its scripts, the source of its theme and the hashes of its t
 now needs `site:scripts` (403 `scripts_differ`, naming them: `id`, `name`, `kind`, `change: added|changed`). The page policy is decided when the page is served: owner scripts are never
 sandboxed (exact `script-src`, `https://<host>` for the version's `scriptHosts`, `connect-src 'self'`); a theme's script runs unsandboxed only if the version was built with a trusted
 theme (bundled, or marked trusted) and the installed theme is still trusted and still has that script; any other theme script of the version runs sandboxed, or not at all next
-to owner scripts (`themeScripts.reason: "site_scripts"`). Not ported yet: block packs and themes of the Plugin store (so only bundled themes are trusted).
+to owner scripts (`themeScripts.reason: "site_scripts"`). A theme is trusted when bundled, or by the Plugin store's or an administrator's decision (see "Themes from the Plugin store, and trust").
 
 ## Data
 
