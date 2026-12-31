@@ -427,7 +427,7 @@ def create_ai_router(deps: AiApiDeps) -> APIRouter:
         if "args" in body and not isinstance(body["args"], dict):
             raise _bad("args must be an object", "args")
         reason = _text(body.get("reason"), "reason", 1000)
-        decision = {"decision": body["decision"], **({"scope": body["scope"]} if body.get("scope") else {}), **({"args": body["args"]} if body.get("args") else {}),
+        decision = {"decision": body["decision"], **({"scope": body["scope"]} if body.get("scope") else {}), **({"args": body["args"]} if "args" in body else {}),
                     **({"reason": reason} if reason else {})}
         await runner().decide(conversation["id"], approval_id, context, decision)
         deps.announce(conversation["userId"], conversation["id"])

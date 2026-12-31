@@ -53,6 +53,22 @@ def redact_deep(value: Any) -> Any:
     return value
 
 
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def restore_masked(edited: Any, original: Any) -> Any:
+    """The arguments the person sent back, with every value that is exactly the redacted form of the original value at the same path put back to the
+    original (the approval view showed the mask, and posting it back must not run the tool with the mask).  What the person really changed stays."""
+    if _canonical(redact_deep(original)) == _canonical(edited):
+        return original
+    if isinstance(edited, list) and isinstance(original, list):
+        return [restore_masked(v, original[i]) if i < len(original) else v for i, v in enumerate(edited)]
+    if isinstance(edited, dict) and isinstance(original, dict):
+        return {k: restore_masked(v, original[k]) if k in original else v for k, v in edited.items()}
+    return edited
+
+
 def compact(value: Any) -> str:
     return safe_dumps(value)
 

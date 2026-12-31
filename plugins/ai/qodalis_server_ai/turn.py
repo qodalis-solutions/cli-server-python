@@ -32,7 +32,7 @@ from .instructions import build_instructions
 from .lease import AI_DECIDED_EVENT, AI_STOP_EVENT, AiLease
 from .model import AiProviderError, billable_tokens
 from .providers import AiProviders
-from .results import EVENT_RESULT_LIMIT, MODEL_RESULT_LIMIT, STORED_RESULT_LIMIT, close_open_calls, is_plain_object, redact_deep, store_result
+from .results import EVENT_RESULT_LIMIT, MODEL_RESULT_LIMIT, STORED_RESULT_LIMIT, close_open_calls, is_plain_object, redact_deep, restore_masked, store_result
 from .sentences import SENTENCES
 from .store import AiStore
 from .title import make_title
@@ -449,6 +449,8 @@ class AiTurnRunner:
             args = d["args"]
             if not is_plain_object(args):
                 raise AiError("bad_request", SENTENCES["notAnObject"], 400)
+            # The view showed the arguments redacted: a value sent back as it was shown is the original again
+            args = restore_masked(args, approval["args"])
             if targets_own_settings(approval["tool"], args):
                 raise AiError("bad_request", OWN_SETTINGS_MESSAGE, 400)
             builtin = approval["tool"] in BUILTIN_NAMES

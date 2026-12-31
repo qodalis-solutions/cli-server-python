@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from qodalis_server_ai.approvals import args_hash
+from qodalis_server_ai.results import redact_deep
 from qodalis_server_ai.model import AiProviderError
 from qodalis_server_ai.turn import AiError
 
@@ -151,6 +152,33 @@ async def test_approve_with_edited_arguments_binds_the_approval_to_them_and_the_
     assert matches(stored, {"status": "approved", "scope": "once", "args": {"v": "2"}, "argsHash": args_hash({"v": "2"}), "decidedBy": "u1"}) is None
     note = next(m for m in await h.messages(conv["id"]) if m["role"] == "tool")["result"]["text"]
     assert note == '[The person changed the arguments before approving. The call ran with: {"v":"2"}]\nchanged:2'
+
+
+async def test_edited_arguments_never_carry_the_mask_back_a_value_that_is_the_redacted_form_of_the_original_goes_back_to_the_original(make: Any) -> None:
+    h = make(script=[[call("c1", "t_change", {"v": SECRET_VALUE, "note": "first", "nested": {"key": SECRET_VALUE, "keep": "a"}}), END_CALLS], [{"type": "text", "delta": "ok"}, END_STOP]])
+    conv = await h.conversation()
+    await h.runner.send(conv["id"], h.caller, message("go"))
+    await h.runner.idle(conv["id"])
+    approval = await h.approval_of(conv["id"], "c1")
+    # What the approval view showed: the secret masked.  The person edits only ``note`` and ``nested.keep``
+    shown = redact_deep(approval["args"])
+    assert SECRET_VALUE not in json.dumps(shown)
+    await h.runner.decide(conv["id"], approval["id"], h.caller, {"decision": "approve", "args": {**shown, "note": "second", "nested": {**shown["nested"], "keep": "b"}}})
+    await h.runner.idle(conv["id"])
+    expected = {"v": SECRET_VALUE, "note": "second", "nested": {"key": SECRET_VALUE, "keep": "b"}}
+    assert [c["args"] for c in h.log.named("t_change")] == [expected]
+    assert (await h.store.approvals.get(approval["id"]))["argsHash"] == args_hash(expected)
+
+
+async def test_edited_arguments_where_the_person_typed_a_new_value_over_the_mask_keep_the_typed_value(make: Any) -> None:
+    h = make(script=[[call("c1", "t_change", {"v": SECRET_VALUE}), END_CALLS], [{"type": "text", "delta": "ok"}, END_STOP]])
+    conv = await h.conversation()
+    await h.runner.send(conv["id"], h.caller, message("go"))
+    await h.runner.idle(conv["id"])
+    approval = await h.approval_of(conv["id"], "c1")
+    await h.runner.decide(conv["id"], approval["id"], h.caller, {"decision": "approve", "args": {"v": "typed"}})
+    await h.runner.idle(conv["id"])
+    assert [c["args"] for c in h.log.named("t_change")] == [{"v": "typed"}]
 
 
 async def test_approve_with_edited_arguments_that_fail_the_schema_is_a_400_and_the_approval_stays_pending(make: Any) -> None:
