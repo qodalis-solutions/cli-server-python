@@ -794,9 +794,12 @@ class SitePublishMixin:
     async def delete_version(self, version_id: str, caller: SiteCaller) -> None:
         self.require(caller, SitePermissions.ADMIN)
         version, site = await self._require_version(version_id)
-        if site["activeVersionId"] == version_id:
-            raise SiteError("the active version cannot be deleted; activate another one first", 409, None, "active_version")
-        await self.store.delete_version(version_id)
+        # under the lock of activation and publishing: the check and the delete cannot interleave with an activation of this version
+        async with self.locked(f"publish:{site['id']}"):
+            site = await self.require_site(site["id"])
+            if site["activeVersionId"] == version_id:
+                raise SiteError("the active version cannot be deleted; activate another one first", 409, None, "active_version")
+            await self.store.delete_version(version_id)
         await self.audit("site.version.delete", caller, f"version:{version_id}",
                          f'Version {version["number"]} of "{site["name"]}" deleted',
                          {"siteId": site["id"], "versionId": version_id})

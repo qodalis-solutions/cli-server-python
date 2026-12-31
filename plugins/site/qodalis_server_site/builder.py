@@ -488,6 +488,7 @@ class QdSiteBuilder:
         self._max_upload_mb = 10
         self._cache_seconds = 60
         self._submissions_per_hour = 10
+        self._submissions_per_form_per_hour: Optional[int] = None
         self._keep_versions = 20
         self._data_max_rows = 1000
         self._data_cache_seconds: float = 30
@@ -555,6 +556,11 @@ class QdSiteBuilder:
     def cache_seconds(self, seconds: int) -> "QdSiteBuilder":
         """``Cache-Control: public, max-age=`` of the served pages (default 60 seconds)."""
         self._cache_seconds = int(seconds)
+        return self
+
+    def submissions_per_form_per_hour(self, count: int) -> "QdSiteBuilder":
+        """The most form posts per hour one form takes in total, from all addresses (default 1000, as the press limiter's site limit)."""
+        self._submissions_per_form_per_hour = int(count)
         return self
 
     def submissions_per_hour(self, count: int) -> "QdSiteBuilder":
@@ -718,7 +724,7 @@ class QdSiteBuilder:
         version = _package_version()
         service = SiteService(SiteServiceOptions(
             store=store, files=files, version=version, render="client", max_upload_mb=self._max_upload_mb,
-            cache_seconds=self._cache_seconds, submissions_per_hour=self._submissions_per_hour, keep_versions=self._keep_versions,
+            cache_seconds=self._cache_seconds, submissions_per_hour=self._submissions_per_hour, submissions_per_form_per_hour=self._submissions_per_form_per_hour, keep_versions=self._keep_versions,
             data_max_rows=self._data_max_rows, data_cache_seconds=self._data_cache_seconds, services=self._services,
             sources=sources_of(self._services) if self._services is not None else None,
             explorer=explorer_of(self._services) if self._services is not None else None,
