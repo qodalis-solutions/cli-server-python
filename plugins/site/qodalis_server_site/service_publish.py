@@ -22,6 +22,7 @@ from .model import (
     BUNDLE_PART_KINDS, LIMITS, SITE_PUBLIC_PREFIX, Record, SiteError, SitePermissions, StoreConflictError, new_id, snapshot_of,
 )
 from .script_forms import check_built_scripts
+from .site_scripts import script_hosts_of, site_script_bodies
 from .service_base import ASSET_TYPES, BUILD_PATH, BUILD_TYPES, ID_PATTERN, THEME_ASSET, SiteCaller, actor_name, is_binary_type, item_address
 from .theme_blocks import catalog_for
 from .slug import slugify
@@ -343,7 +344,9 @@ class SitePublishMixin:
                 "footerText": site["footerText"], "indexable": site["indexable"], "theme": site["theme"],
                 "homePageId": site["homePageId"],
                 "header": site["header"], "footer": site["footer"],
-                **({"texts": site["texts"]} if site.get("texts") else {})},
+                **({"texts": site["texts"]} if site.get("texts") else {}),
+                **({"scripts": site["scripts"]} if site.get("scripts") else {}),
+                **({"consent": site["consent"]} if site.get("consent") else {})},
             "pages": bundle_pages,
             "menus": [{"id": m["id"], "name": m["name"], "items": keep(m["items"])} for m in menus],
             "parts": bundle_parts,
@@ -431,9 +434,9 @@ class SitePublishMixin:
         return clean_warnings(value)
 
     def _site_script_hosts(self, bundle: Json) -> set[str]:
-        """The outside hosts the owner's scripts talk to.  The owner's own scripts are not ported yet: none (the seam where they, and the hosts of a preset, are
-        read from ``bundle["site"]["scripts"]``)."""
-        return set()
+        """The outside hosts the owner's scripts talk to: the host of an ``external`` address and the hosts of a preset (what it always uses and the host of an
+        address it is given), read from ``bundle["site"]["scripts"]``."""
+        return script_hosts_of((bundle.get("site") or {}).get("scripts") or [])
 
     def _read_uploaded_hosts(self, value: Any, bundle: Json) -> list[str]:
         """The ``scriptHosts`` of a client's build: absent means none.  A host is accepted only when the site's own scripts name it (the host of an ``external``
@@ -472,10 +475,9 @@ class SitePublishMixin:
         return out
 
     def _site_script_bodies(self, bundle: Json) -> dict[str, str]:
-        """The files a site's own scripts may be built into, by address (without the site's prefix) with their exact body: the two files of the engine (consent
-        banner, forms).  The seam where the owner's own scripts (one file per script with code, exactly its body) are added."""
-        scripts = load_catalog().get("engineScripts") or {}
-        return {e["address"]: e["body"] for e in scripts.values() if isinstance(e, dict) and isinstance(e.get("address"), str) and isinstance(e.get("body"), str)}
+        """The files a site's own scripts may be built into, by address (without the site's prefix) with their exact body: the owner's own (one file per script with
+        code, and one per preset, exactly its body) and the two files of the engine (consent banner, forms)."""
+        return site_script_bodies((bundle.get("site") or {}).get("scripts"))
 
     def _pack_script_bodies(self, bundle: Json) -> dict[str, str]:
         """``/assets/pack.<id>.<hash20>.js`` -> body, for the scripts of the block packs the bundle carries (packs are not ported yet: the seam)."""
@@ -490,7 +492,7 @@ class SitePublishMixin:
     def known_site_scripts(self, bundle: Json) -> dict[str, str]:
         """The scripts this server knows for a site, by built address (``/assets/theme.<hash20>.js``, ``/assets/pack.<id>.<hash20>.js``) with their exact body:
         those of the site's theme and of the block packs it may use, as the bundle carries them (empty under ``themeScripts: deny``, and for an uploaded theme
-        under ``official``: the bundle has no scripts then).  A build a client uploads may hold no other script.  The place where a site's own scripts are added."""
+        under ``official``: the bundle has no scripts then), the site's own scripts and the engine's two files.  A build a client uploads may hold no other script."""
         out: dict[str, str] = {}
         for js in (bundle.get("theme") or {}).get("js") or []:
             out[f"/assets/theme.{script_hash(js['content'])}.js"] = js["content"]
@@ -512,7 +514,7 @@ class SitePublishMixin:
         known = self.known_site_scripts(bundle)
         # a site whose only scripts are external (an `https` address, no file) has script tags too: `check_built_scripts` checks every page of such a build
         # against the engine's plan
-        built_scripts = any(_BUILT_SCRIPT_FILE.fullmatch(f["path"]) for f in files) or bool((bundle.get("site") or {}).get("scripts"))
+        built_scripts = any(_BUILT_SCRIPT_FILE.fullmatch(f["path"]) for f in files) or any(isinstance(x, dict) and x.get("enabled") is True for x in (bundle.get("site") or {}).get("scripts") or [])
         for f in files:
             path = f["path"]
             kind = f["contentType"].split(";")[0].strip().lower()
@@ -669,7 +671,9 @@ class SitePublishMixin:
                        "warnings": clean_warnings(warnings), "siteRevision": site["revision"],
                        # the theme and version the version was built with (kept when the theme is removed later)
                        **({"themeId": bundle["theme"]["id"], "themeVersion": bundle["theme"]["version"]} if bundle.get("theme") else {}),
-                       **({"scriptHosts": script_hosts} if script_hosts else {})}
+                       **({"scriptHosts": script_hosts} if script_hosts else {}),
+                       # the theme's source and script hashes and the identity of each owner script (activating the version checks them; serving trusts the theme by them)
+                       **await self._version_meta(bundle)}
             by_page = {p["id"]: p for p in pages}
             to_publish = [i for i in publish if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]]
             path_of = {r["pageId"]: r["path"] for r in routes}
@@ -727,6 +731,12 @@ class SitePublishMixin:
         # Serialised with publish (and other activations) of the same site: the active version is the one chosen last
         async with self.locked(f"publish:{first[1]['id']}"):
             version, site = await self._require_version(version_id)
+            # A version that carries scripts the site does not have now (removed on purpose, maybe because they were compromised) comes back only with `site:scripts`
+            extra = await self._scripts_only_in(version, site)
+            if extra and not caller.can(SitePermissions.SCRIPTS):
+                named = ", ".join("{} ({})".format(x["name"], x["change"]) for x in extra)
+                raise SiteError(f"this version runs scripts the site no longer has ({named}); activating it needs {SitePermissions.SCRIPTS}", 403, None, "scripts_differ",
+                                {"scripts": extra})
             await self.store.set_active_version(site["id"], version["id"], self.iso())
         await self.audit("site.version.activate", caller, f"version:{version_id}",
                          f'Version {version["number"]} of "{site["name"]}" activated',

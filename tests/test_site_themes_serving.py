@@ -150,8 +150,8 @@ def test_a_page_the_theme_did_not_build_a_script_for_keeps_the_plain_policy(env)
     assert "script-src" not in csp(a, "/demo/about") and "sandbox allow-scripts" in csp(a)
 
 
-def test_a_version_whose_theme_script_is_not_the_one_installed_now_runs_none(env):
-    h, a, _site, _version = env
+def test_a_version_runs_the_theme_scripts_it_was_built_with_sandboxed_whatever_is_installed_now_and_none_it_does_not_know(env):
+    h, a, _site, version = env
     assert "sandbox allow-scripts" in csp(a)
 
     def edit(files: list, manifest: dict) -> None:
@@ -160,7 +160,14 @@ def test_a_version_whose_theme_script_is_not_the_one_installed_now_runs_none(env
         f["content"] = bytes(f["content"]) + b"\n// changed\n"
 
     assert upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", edit), "harbor.zip").status_code in (200, 201)
-    # the page of the version links the script the version was built with: the installed theme has another now
+    # the version records the hashes of the scripts it was built with (an uploaded theme: sandboxed): its page still runs its own script, in the sandbox, whatever
+    # the installed theme has now
+    assert "sandbox allow-scripts" in csp(a)
+    # a script the version does not know (no hash recorded for it) is left out
+    stored = h.client.portal.call(h.plugin.service.store.get_version, version["id"])
+    assert stored["themeSource"] == "upload" and stored["themeTrusted"] is False and len(stored["themeScripts"]) == 1
+    # (the policy reads what the version recorded, kept in memory after the first read)
+    h.plugin.service.__dict__["_version_builds"] = {version["id"]: {"themeId": "harbor", "trusted": False, "scripts": [], "hosts": []}}
     assert "script-src" not in csp(a)
 
 

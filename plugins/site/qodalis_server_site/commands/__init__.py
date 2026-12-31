@@ -15,6 +15,7 @@ from .media import media_group
 from .menus import menus_group
 from .pages import pages_group
 from .parts import parts_group
+from .scripts import scripts_group
 from .publish import export_command, flows_group, publish_command, redirects_group, versions_group
 from .sites import info_commands, sites_group
 from .texts import texts_group
@@ -25,7 +26,7 @@ __all__ = ["CliSiteCommandProcessor", "terminal_caller"]
 
 
 class CliSiteCommandProcessor(CliCommandProcessor):
-    """``site``: ``info``, ``stats``, ``sites``, ``pages``, ``parts``, ``menus``, ``media``, ``forms``, ``data``, ``theme``, ``themes``, ``publish``, ``versions``,
+    """``site``: ``info``, ``stats``, ``sites``, ``pages``, ``parts``, ``menus``, ``media``, ``forms``, ``data``, ``scripts``, ``theme``, ``themes``, ``publish``, ``versions``,
     ``redirects``, ``export`` and ``flows``."""
 
     command = "site"
@@ -38,7 +39,7 @@ class CliSiteCommandProcessor(CliCommandProcessor):
     def __init__(self, service: SiteService) -> None:
         self._processors: list[ICliCommandProcessor] = [
             *info_commands(service), sites_group(service), pages_group(service), parts_group(service), menus_group(service), media_group(service), forms_group(service),
-            data_group(service), texts_group(service), theme_group(service), themes_group(service), publish_command(service), versions_group(service), redirects_group(service), export_command(service), flows_group(service),
+            data_group(service), texts_group(service), scripts_group(service), theme_group(service), themes_group(service), publish_command(service), versions_group(service), redirects_group(service), export_command(service), flows_group(service),
         ]
 
     @property

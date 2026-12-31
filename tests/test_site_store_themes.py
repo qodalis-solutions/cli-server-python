@@ -84,6 +84,22 @@ async def test_form_moderation_media_decorative_and_submission_data_and_status_l
     assert (await store.get_submission("U1"))["data"] == {"email": "x@y.z"}
 
 
+async def test_a_version_keeps_what_it_was_built_with_the_theme_source_and_script_hashes_and_the_identity_of_each_owner_script(store):
+    await store.save_site(site(), create=True)
+    await store.save_page(page(), create=True, keep_revisions=5)
+    meta = {"themeSource": "bundled", "themeTrusted": True, "themeScripts": ["0123456789abcdef0123"], "scriptIds": ["a" * 20, "b" * 20],
+            "scriptLabels": {"a" * 20: {"id": "ga", "name": "GA", "kind": "preset"}, "b" * 20: {"id": "chat", "name": "Chat", "kind": "external"}}}
+    v = version("V1", "S1", 1, themeId="aurora", themeVersion="1.0.0", scriptHosts=["cdn.example.com"], **meta)
+    await store.commit_publish(commit("S1", v))
+    assert await store.get_version("V1") == v
+    # an untrusted source says so; a version with nothing recorded has none of the keys
+    v2 = version("V2", "S1", 2, themeSource="upload", themeTrusted=False)
+    await store.commit_publish(commit("S1", v2))
+    assert await store.get_version("V2") == v2
+    await store.commit_publish(commit("S1", version("V3", "S1", 3)))
+    assert not {"themeSource", "themeTrusted", "themeScripts", "scriptIds", "scriptLabels"} & set(await store.get_version("V3"))
+
+
 async def test_versions_keep_theme_script_hosts_encoding_and_source(store):
     await store.save_site(site(), create=True)
     await store.save_page(page(), create=True, keep_revisions=5)

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 from . import inputs as v
-from .model import SitePermissions, SiteError, StoreConflictError
+from .model import SitePermissions, SiteError, StoreConflictError, is_trusted_theme
 from .engine import base_theme_manifest
 from .store import SiteStore
 from .theme_apply import is_reserved_address, reserved_targets
@@ -401,11 +401,12 @@ class SiteThemes:
         return None
 
     def scripts_active(self, theme: Json) -> bool:
-        """Whether the scripts of an installed theme run on the sites that use it: ``allow`` always, ``deny`` never, ``official`` only for bundled and Plugin store themes."""
+        """Whether the scripts of an installed theme run on the sites that use it: ``allow`` always, ``deny`` never, ``official`` only for trusted themes (bundled,
+        or marked trusted: see ``model.is_trusted_theme``)."""
         if not theme.get("hasScripts"):
             return False
         mode = self.o.scripts()
-        return mode == "allow" or (mode == "official" and theme.get("source") in ("bundled", "store"))
+        return mode == "allow" or (mode == "official" and is_trusted_theme(theme))
 
     async def list(self, query: Any) -> Json:
         await self.when_ready()

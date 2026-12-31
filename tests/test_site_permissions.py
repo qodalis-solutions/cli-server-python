@@ -50,12 +50,12 @@ def different(current: dict, key: str, extra: dict) -> Any:
     return f"{key}-{_counter}"
 
 
-def test_the_seven_permissions_are_in_the_catalog_group_site_with_their_texts():
+def test_the_eight_permissions_are_in_the_catalog_group_site_with_their_texts():
     h = start_site("memory")
     try:
         entries = [p for p in h.cli.builder.permissions.all() if p.group == "Site"]
         assert [(p.name, p.surface) for p in entries] == [
-            ("site:read", "cli"), ("site:edit", "cli"), ("site:publish", "cli"), ("site:design", "cli"), ("site:forms", "cli"), ("site:admin", "cli"), ("site:themes", "cli"),
+            ("site:read", "cli"), ("site:edit", "cli"), ("site:publish", "cli"), ("site:design", "cli"), ("site:forms", "cli"), ("site:admin", "cli"), ("site:scripts", "cli"), ("site:themes", "cli"),
         ]
         assert all(len(p.description) > 10 for p in entries)
     finally:

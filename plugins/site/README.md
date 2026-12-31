@@ -175,6 +175,7 @@ site's 404 (with the same max-age), a source that is down is a 503 with `Retry-A
 | `site:design` | a site's name, texts, logo, theme, and menus in use |
 | `site:forms` | submissions (read, mark, delete, export), with `site:read` |
 | `site:admin` | create and delete sites, addresses (`pathPrefix`, `hosts`, `baseUrl`, `indexable`), delete versions, export |
+| `site:scripts` | a site's own scripts and the consent banner texts (`scripts`, `consent`): whoever has it runs code in every visitor's browser; also activating a version that carries scripts the site no longer has |
 
 `PUT /sites/{id}` checks the permission per changed field (a field sent with its current value is not a change).
 
@@ -246,6 +247,8 @@ wins). On a server that does not render, the publishing commands end with 1 and 
 | `site themes apply <site> <theme> [--scheme] [--keep-tokens] [--keep-chrome] [--header-menu] [--footer-menu] [--pages a,b] [--sections a,b]` | puts a theme on a site (nothing is published) | `site:design` |
 | `site themes add <site> <theme> [--pages a,b] [--sections a,b]`, `apply ... --pages --sections` | adds ready pages and sections of a theme (drafts) | `site:edit` |
 | `site themes preview <site> <page> [<theme>] [--scheme]` | always `render_on_client` here (this server does not render; the Console shows the preview) | `site:read` |
+| `site scripts list <site>`, `presets` | the owner's scripts of a site and whether the theme's own script runs; the ready-made scripts (analytics and the like) | `site:read` |
+| `site scripts add <site> <id> name= kind=preset\|external\|code [preset= value.<name>= src= code= attr.<name>= placement= consent= pages=]`, `set`, `enable`, `disable`, `remove --yes` | changes the scripts (nothing is published) | `site:scripts` |
 | `site themes export <site> <id> --name [--version --author --description --pages --sections --replace]` | saves a site as a theme | `site:design` + `site:themes` |
 | `site publish <site> [--pages] [--unpublish --yes] [--all] [--note]` | a new version (the pages named, every draft with `--all`) | `site:publish` |
 | `site versions list <site>`, `show <version>` | versions, newest first | `site:read` |
@@ -259,7 +262,7 @@ The themes of `site theme presets` are the engine's (`engine_data.json`, from `t
 ## MCP tools
 
 `site_sites_list`, `site_pages_list`, `site_page_get`, `site_parts_list`, `site_part_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
-`site_themes_list` (read-only), `site_theme_apply` and
+`site_themes_list`, `site_scripts_list` (read-only), `site_theme_apply`, `site_script_set` (`site:scripts`: adds or replaces one script by id) and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
 
 ## Themes
@@ -287,6 +290,22 @@ Limits: 20 MB packed, 40 MB unpacked, 400 files, 5 MB a file. The ten bundled th
 Events: `site:theme-applied` (`{ siteId, siteName, themeId, themeVersion, scheme, change: apply|restore|create|tokens }`), `site:theme-installed`,
 `site:theme-removed`. Audit: `site.theme.install|update|remove|apply|export`. Flow step `site.theme.apply` (needs `site:design`; config `site`, `theme`, `scheme?`,
 `tokens?`, `chrome?`; output `themeId`, `themeVersion`, `tokens`, `chrome`). Not ported yet: themes of the Plugin store and `site themes trust`.
+
+## Site scripts
+
+A site holds the owner's own scripts (an analytics preset such as Google Analytics 4, an external `https` script, or code up to 64 KB, at most 20) and the texts of the
+consent banner (`consent: { text?, accept?, reject? }`, each at most 300 characters). They are saved with `PUT /sites/{id}` (`scripts`, `consent`) and need `site:scripts`
+(403 before anything is parsed; a value equal to the stored one is not a change; audit `site.scripts.change` with a hash of what each script runs, never the code);
+`GET /sites/{id}/scripts` (`scripts`, `consent`, `themeScripts`) and `GET /script-presets` need `site:read`. The checks are the engine's (`site_scripts.validate_site_scripts`,
+400 `invalid_scripts` with the list of problems, proven by the engine's vectors); the presets and the engine's two files (consent banner, forms) are read from `catalog.json`.
+**Python does not render**: the Console builds the site (each script with code or a preset becomes `/assets/site.<hash>.js`, linked from the pages) and uploads it; the upload
+may hold only the site script files the server knows byte for byte (`script_unknown`), `scriptHosts` only hosts the site's scripts name (an external address's host, a
+preset's hosts, the host of an address a preset is given, the preset's default), and every page is checked against the engine's plan of tags (`built_plan`). A version records the
+identity of each of its scripts, the source of its theme and the hashes of its theme scripts (column `Meta` of step 7). Activating a version that has a script the site does not have
+now needs `site:scripts` (403 `scripts_differ`, naming them: `id`, `name`, `kind`, `change: added|changed`). The page policy is decided when the page is served: owner scripts are never
+sandboxed (exact `script-src`, `https://<host>` for the version's `scriptHosts`, `connect-src 'self'`); a theme's script runs unsandboxed only if the version was built with a trusted
+theme (bundled, or marked trusted) and the installed theme is still trusted and still has that script; any other theme script of the version runs sandboxed, or not at all next
+to owner scripts (`themeScripts.reason: "site_scripts"`). Not ported yet: block packs and themes of the Plugin store (so only bundled themes are trusted).
 
 ## Data
 

@@ -51,28 +51,14 @@ def _page_id(bundle: dict, path: str) -> str:
     return bundle["site"]["homePageId"]
 
 
-def _has_preset(bundle: dict) -> bool:
-    return any(s.get("kind") == "preset" for s in bundle["site"].get("scripts", []))
-
-
 @pytest.mark.parametrize("case", _load("site-scripts/build.json"), ids=lambda c: c["name"])
 def test_site_scripts_plans(case):
     bundle = case["bundle"]
     for page in bundle["pages"]:
-        plan = site_built_plan(bundle, page["id"])
-        expected = case["plans"][page["id"]]
-        if _has_preset(bundle):
-            # presets are not ported: their tags are missing from the plan (stricter), everything else is the engine's
-            assert plan["forms"] == expected["forms"]
-            assert all(t in expected["head"] for t in plan["head"])
-            assert all(t in expected["bodyEnd"] for t in plan["bodyEnd"])
-            assert len(plan["head"]) + len(plan["bodyEnd"]) < len(expected["head"]) + len(expected["bodyEnd"])
-        else:
-            assert plan == expected, case["name"] + " " + page["id"]
-    if not _has_preset(bundle):
-        for p in case["pages"]:
-            r = check_built_scripts(p["html"], [], case["plans"][_page_id(bundle, p["path"])])
-            assert r["ok"], case["name"] + " " + p["path"] + ": " + str(r.get("message"))
+        assert site_built_plan(bundle, page["id"]) == case["plans"][page["id"]], case["name"] + " " + page["id"]
+    for p in case["pages"]:
+        r = check_built_scripts(p["html"], [], case["plans"][_page_id(bundle, p["path"])])
+        assert r["ok"], case["name"] + " " + p["path"] + ": " + str(r.get("message"))
 
 
 @pytest.mark.parametrize("case", _load("site-actions/build.json"), ids=lambda c: c["name"])

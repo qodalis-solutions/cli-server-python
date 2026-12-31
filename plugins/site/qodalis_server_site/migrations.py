@@ -228,6 +228,8 @@ STEP7_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
     ("SiteSites", _c("Consent", "long", True)),
     # the outside hosts the scripts of a version use (JSON list); null: none
     ("SiteVersions", _c("ScriptHosts", "long", True)),
+    # what a version was built with besides its columns (JSON: the theme's source, trust and script hashes, the identity of each owner script); null: a version of before
+    ("SiteVersions", _c("Meta", "long", True)),
     # the actions buttons start (JSON list); null: none
     ("SiteSites", _c("Actions", "long", True)),
 ]

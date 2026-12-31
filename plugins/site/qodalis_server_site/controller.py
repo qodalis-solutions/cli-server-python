@@ -25,6 +25,7 @@ SITE_PERMISSION_ENTRIES = [
     {"name": SitePermissions.DESIGN, "description": "Change a site's name, texts, logo, favicon, header and footer menus and theme", "group": "Site"},
     {"name": SitePermissions.FORMS, "description": "Read, mark, delete and export form submissions", "group": "Site"},
     {"name": SitePermissions.ADMIN, "description": "Create and delete sites, set their address, delete versions, export a version", "group": "Site"},
+    {"name": SitePermissions.SCRIPTS, "description": "Add, change and remove the scripts of a site (analytics, widgets, its own code) and the consent banner texts: they run in every visitor's browser", "group": "Site"},
     {"name": SitePermissions.THEMES, "description": "Install, upload, update, download and remove themes (a theme can run its own scripts on the pages of a site)", "group": "Site"},
 ]
 
@@ -442,6 +443,18 @@ def create_site_router(service: SiteService) -> APIRouter:
     @guarded
     async def update_submission_values(submission_id: str, request: Request) -> Any:
         return ok(await service.update_submission_values(submission_id, await json_body(request), caller_of(request)))
+
+    # The owner's own scripts: the catalogue of presets and the scripts of a site (changed with PUT /sites/{id}, which needs site:scripts)
+    @router.get("/script-presets")
+    @guarded
+    async def script_presets(request: Request) -> Any:
+        service.require(caller_of(request), SitePermissions.READ)
+        return ok(service.script_presets())
+
+    @router.get("/sites/{site_id}/scripts")
+    @guarded
+    async def list_scripts(site_id: str, request: Request) -> Any:
+        return ok(await service.list_scripts(site_id, caller_of(request)))
 
     @router.get("/sites/{site_id}/texts")
     @guarded

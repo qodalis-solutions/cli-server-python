@@ -42,7 +42,7 @@ def test_answers_the_shape_of_the_spec_on_read_and_the_list_is_paged(env):
     assert len(body["items"]) == 1
     assert sorted(body["items"][0].keys()) == sorted(
         ["id", "name", "pathPrefix", "hosts", "baseUrl", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId",
-         "footerText", "header", "footer", "indexable", "theme", "dataCollections", "maintenance", "mediaFolder", "homePageId", "activeVersionId", "revision", "createdAt", "updatedAt", "themeId", "themeVersion", "themeScheme", "pageCount", "url"])
+         "footerText", "header", "footer", "indexable", "theme", "dataCollections", "maintenance", "mediaFolder", "scripts", "consent", "homePageId", "activeVersionId", "revision", "createdAt", "updatedAt", "themeId", "themeVersion", "themeScheme", "pageCount", "url"])
 
 
 @pytest.mark.parametrize("query", ["page=0", "page=x", "size=0", "size=101", "size=abc", "page=-1"])

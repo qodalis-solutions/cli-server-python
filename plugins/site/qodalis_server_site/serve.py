@@ -147,11 +147,12 @@ def script_page_csp(origin: str, prefix: str, scripts: list[str], routes: Option
     ])
 
 
-def trusted_page_csp(scripts: list[str], hosts: list[str], origin: str, routes: Optional[list[str]] = None) -> str:
-    """The policy of a page that runs only the engine's own scripts (forms, consent): no sandbox, the scripts only from their exact addresses and the outside hosts
-    the site's scripts name (``scriptHosts`` of the version), which may also be connected to."""
+def trusted_page_csp(scripts: list[str], hosts: list[str], origin: str, routes: Optional[list[str]] = None, *, connect_self: bool = False) -> str:
+    """The policy of a page that runs only trusted scripts (the engine's forms and consent files, a bundled theme's, the owner's own): no sandbox, the scripts only
+    from their exact addresses and the outside hosts the site's scripts name (``scriptHosts`` of the version), which may also be connected to.  ``connect_self``
+    (a script that needs it runs: the owner's, a trusted theme's): ``connect-src 'self'``; else only the site's public routes (and ``routes``)."""
     outside = [f"https://{h}" for h in hosts]
-    connect = " ".join([f"{origin}/api/qd/site/public/", *(f"{origin}{r}" for r in (routes or []))])
+    connect = "'self'" if connect_self else " ".join([f"{origin}/api/qd/site/public/", *(f"{origin}{r}" for r in (routes or []))])
     return "; ".join([
         "default-src 'none'",
         f"script-src {' '.join([*scripts, *outside])}",

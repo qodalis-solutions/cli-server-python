@@ -29,6 +29,7 @@ from .model import (
     LIMITS, RESERVED_PREFIX_SEGMENTS, RESERVED_ROOT_SLUGS, RevisionConflictError, SiteError, SitePermissions, Record, iso_now, join_path,
     new_id, snapshot_of,
 )
+from .site_scripts import script_summary
 from .store import SiteStore
 from .theme import validate_theme
 from .theme_apply import keep_site_own, tokens_of
@@ -451,6 +452,7 @@ class SiteServiceBase:
             "theme": s["theme"], "homePageId": s["homePageId"], "header": s["header"], "footer": s["footer"],
             "dataCollections": s["dataCollections"], "mediaFolder": s.get("mediaFolder") or "",
             "maintenance": s.get("maintenance") or None,
+            "scripts": s.get("scripts") or [], "consent": s.get("consent") or {},
             "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "themeId": s.get("themeId") or "base", "themeVersion": s.get("themeVersion"), "themeScheme": s.get("themeScheme"),
@@ -647,13 +649,19 @@ class SiteServiceBase:
             if canonical_json(raw) == canonical_json(first.get(key)):
                 continue
             self.require_field(caller, SitePermissions.ADMIN if key in ADMIN_FIELDS else SitePermissions.DESIGN, key)
+        # The owner's own scripts run in every visitor's browser: changing them (or the consent banner texts) needs `site:scripts`, whatever else the request holds
+        # (a value equal to the stored one is not a change)
+        if "scripts" in body and canonical_json(body["scripts"]) != canonical_json(first.get("scripts") or []):
+            self.require_field(caller, SitePermissions.SCRIPTS, "scripts")
+        if "consent" in body and canonical_json(body["consent"]) != canonical_json(first.get("consent") or {}):
+            self.require_field(caller, SitePermissions.SCRIPTS, "consent")
         async with self._lock_site(site_id):
             site = await self.require_site(site_id)
             nxt = copy.deepcopy(site)
             touched: list[str] = []
 
             def put(key: str, value: Any) -> None:
-                if canonical_json(value) != canonical_json(site[key]) and key not in touched:
+                if canonical_json(value) != canonical_json(site.get(key, {"scripts": [], "consent": {}}.get(key))) and key not in touched:
                     touched.append(key)
                 nxt[key] = value
 
@@ -683,6 +691,8 @@ class SiteServiceBase:
                     raise SiteError(f"{key} must be a part id or null", 400, key, "invalid_type")
             set_("dataCollections", self._read_data_collections(body))
             set_("mediaFolder", self._read_media_folder(body))
+            set_("scripts", await self._read_scripts(body, site["id"]))  # type: ignore[attr-defined]
+            set_("consent", self._read_consent(body))  # type: ignore[attr-defined]
             for key in ("logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId"):
                 if key not in body:
                     continue
@@ -695,6 +705,8 @@ class SiteServiceBase:
                     self.require_field(caller, SitePermissions.ADMIN, key)
                 elif key in DESIGN_FIELDS:
                     self.require_field(caller, SitePermissions.DESIGN, key)
+                elif key in ("scripts", "consent"):
+                    self.require_field(caller, SitePermissions.SCRIPTS, key)
             if "logoMediaId" in touched or "faviconMediaId" in touched:
                 media = await self.usable_media(site["id"])
                 for key in ("logoMediaId", "faviconMediaId"):
@@ -733,6 +745,10 @@ class SiteServiceBase:
                     raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
+        if "scripts" in touched:
+            # the entries' names and kinds and a hash of what they run, never the code
+            await self.audit("site.scripts.change", caller, f"site:{site['id']}", f'Scripts of "{nxt["name"]}" changed ({len(nxt.get("scripts") or [])})',
+                             {"siteId": site["id"], "scripts": [script_summary(x) for x in nxt.get("scripts") or []]})
         if "theme" in touched:
             await self.emit("site:theme-applied", nxt, {"themeId": nxt.get("themeId") or "base", "themeVersion": nxt.get("themeVersion"),
                                                         "scheme": nxt.get("themeScheme"), "change": "tokens"})

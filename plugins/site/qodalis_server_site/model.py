@@ -26,15 +26,26 @@ class SitePermissions:
     ADMIN = "site:admin"
     #: Installing, uploading, removing, downloading and exporting themes (a theme can carry scripts).
     THEMES = "site:themes"
+    #: Adding, changing and removing the owner's own scripts (analytics, widgets, code): whoever has it runs code in every visitor's browser.
+    SCRIPTS = "site:scripts"
 
 
 ALL_PERMISSIONS = (
     SitePermissions.READ, SitePermissions.EDIT, SitePermissions.PUBLISH,
-    SitePermissions.DESIGN, SitePermissions.FORMS, SitePermissions.ADMIN, SitePermissions.THEMES,
+    SitePermissions.DESIGN, SitePermissions.FORMS, SitePermissions.ADMIN, SitePermissions.THEMES, SitePermissions.SCRIPTS,
 )
 
 #: Where an installed theme came from: shipped with the plugin (``bundled``), the Plugin store (``store``), an upload, or an export of a site.
 THEME_SOURCES = ("bundled", "store", "upload", "export")
+
+
+def is_trusted_theme(theme: Any) -> bool:
+    """Whether the scripts of a theme run without the sandbox: bundled with the server, or marked trusted (``trust.trusted``: by the Plugin store's word at install
+    or by an administrator; this server does not install from the Plugin store yet, so only a record that carries it)."""
+    if not isinstance(theme, dict):
+        return False
+    trust = theme.get("trust")
+    return theme.get("source") == "bundled" or (isinstance(trust, dict) and trust.get("trusted") is True)
 
 
 class LIMITS:

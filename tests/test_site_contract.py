@@ -116,7 +116,7 @@ def test_3_json_shapes(started):
 
     assert keys(a.get(f"/sites/{site['id']}").json()) == sorted([
         "activeVersionId", "baseUrl", "createdAt", "dataCollections", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "hosts",
-        "homePageId", "id", "indexable", "language", "logoMediaId", "maintenance", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
+        "homePageId", "id", "indexable", "language", "logoMediaId", "maintenance", "mediaFolder", "mediaFolderResolved", "name", "pageCount", "pathPrefix", "revision", "scripts", "consent", "theme", "themeId", "themeScheme", "themeScripts", "themeVersion", "title", "updatedAt", "url"])
     assert keys(summary) == sorted(["childCount", "id", "itemCollection", "kind", "layout", "parentId", "path", "position", "publishedAt", "siteId", "slug", "state", "title", "updatedAt", "updatedBy"])
     full = a.get(f"/pages/{page['id']}").json()
     assert keys(full) == sorted([
@@ -708,4 +708,4 @@ def test_7_limits_and_constants():
 def test_8_permissions(started):
     _, h = started
     names = [p.name for p in h.cli.builder.permissions.all() if p.group == "Site"]
-    assert names == ["site:read", "site:edit", "site:publish", "site:design", "site:forms", "site:admin", "site:themes"]
+    assert names == ["site:read", "site:edit", "site:publish", "site:design", "site:forms", "site:admin", "site:scripts", "site:themes"]

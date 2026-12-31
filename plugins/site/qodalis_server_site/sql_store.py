@@ -211,6 +211,30 @@ def _media_from(r: Record) -> Record:
     }
 
 
+_VERSION_META_KEYS = ("themeSource", "themeTrusted", "themeScripts", "scriptIds", "scriptLabels")
+
+
+def _meta_of(v: Record) -> Optional[str]:
+    """What a version carries besides its columns, as JSON (None when nothing)."""
+    meta: Record = {}
+    if v.get("themeSource"):
+        meta["themeSource"] = v["themeSource"]
+        meta["themeTrusted"] = v.get("themeTrusted") is True
+    if v.get("themeScripts"):
+        meta["themeScripts"] = v["themeScripts"]
+    if v.get("scriptIds"):
+        meta["scriptIds"] = v["scriptIds"]
+        meta["scriptLabels"] = v.get("scriptLabels") or {}
+    return _dump(meta) if meta else None
+
+
+def _meta_from(raw: Any) -> Record:
+    if not raw:
+        return {}
+    data = _json(raw, {})
+    return {k: data[k] for k in _VERSION_META_KEYS if isinstance(data, dict) and k in data}
+
+
 def _version_from(r: Record) -> Record:
     return {
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "number": _n(r["Number"]), "createdAt": to_iso(r["CreatedAt"]) or "", "createdBy": _s(r["CreatedBy"]),
@@ -220,6 +244,8 @@ def _version_from(r: Record) -> Record:
         **({"siteRevision": _n(r["SiteRevision"])} if r.get("SiteRevision") is not None else {}),
         **({"themeId": str(r["ThemeId"]), "themeVersion": str(r.get("ThemeVersion") or "")} if r.get("ThemeId") is not None else {}),
         **({"scriptHosts": _json(r["ScriptHosts"], [])} if r.get("ScriptHosts") else {}),
+        # what the build was made of (the theme's source and script hashes, the identity of each owner script), kept apart from the columns
+        **(_meta_from(r.get("Meta"))),
     }
 
 
@@ -824,7 +850,7 @@ class SqlSiteStore(SiteStore):
                 ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
                 ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision")),
                 ("ThemeId", v.get("themeId")), ("ThemeVersion", (v.get("themeVersion") or "") if v.get("themeId") else None),
-                ("ScriptHosts", _dump(v["scriptHosts"]) if v.get("scriptHosts") else None)])
+                ("ScriptHosts", _dump(v["scriptHosts"]) if v.get("scriptHosts") else None), ("Meta", _meta_of(v))])
             if commit.get("source") is not None:
                 await self._insert(c, "SiteVersionSources", [("VersionId", v["id"]), ("Source", commit["source"])])
             files = commit["files"]

@@ -17,13 +17,13 @@ from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
 
 NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
-         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply"]
-READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list"]
+         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply", "site_scripts_list", "site_script_set"]
+READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_scripts_list"]
 PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_parts_list": "site:read",
                "site_part_get": "site:read", "site_blocks_catalog": "site:read",
                "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_data_collections": "site:read",
                "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms",
-               "site_themes_list": "site:read", "site_theme_apply": "site:design"}
+               "site_themes_list": "site:read", "site_theme_apply": "site:design", "site_scripts_list": "site:read", "site_script_set": "site:scripts"}
 
 
 def doc(*blocks: tuple[str, str]) -> dict[str, Any]:
@@ -54,7 +54,7 @@ async def rig():
     return r
 
 
-def test_the_fourteen_tools_have_schemas_permissions_and_hints() -> None:
+def test_the_sixteen_tools_have_schemas_permissions_and_hints() -> None:
     tools = Rig().tools
     assert sorted(tools) == sorted(NAMES)
     for name, t in tools.items():

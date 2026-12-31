@@ -8,8 +8,8 @@ import re
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Optional
 
-from .documents import load_catalog
-from .model import SiteError, SitePermissions
+from .model import SiteError, SitePermissions, is_trusted_theme
+from .site_scripts import engine_script_addresses, https_host
 from .themes import BASE_THEME_ID, InstallFlags
 
 Json = dict[str, Any]
@@ -86,22 +86,26 @@ class SiteThemesMixin:
         return self.themes.scripts_active(theme)  # type: ignore[attr-defined]
 
     async def theme_script_state(self, site: Json) -> Json:
-        """Whether the scripts of the site's theme run on its pages now, and why not: ``policy`` (the server's ``themeScripts``) or ``none`` (the theme has
-        none).  The seam for the owner's own scripts: ``site_scripts`` (they are on and the theme is not trusted) comes with them.  For the Console."""
+        """Whether the scripts of the site's theme run on its pages now, and why not: ``site_scripts`` (the owner's own scripts are on and the theme is not
+        trusted), ``policy`` (the server's ``themeScripts``) or ``none`` (the theme has none).  For the Console."""
         record = await self.store.get_theme(site["themeId"]) if site.get("themeId") else None  # type: ignore[attr-defined]
         if not record or not record.get("hasScripts"):
             return {"runs": False, "reason": "none"}
         if not self.themes.scripts_active(record):  # type: ignore[attr-defined]
             return {"runs": False, "reason": "policy"}
+        if any(isinstance(s, dict) and s.get("enabled") is True for s in site.get("scripts") or []) and not is_trusted_theme(record):
+            return {"runs": False, "reason": "site_scripts"}
         return {"runs": True, "reason": None}
 
     async def _version_build(self, version_id: str) -> Json:
-        """What a version was built with, recorded at publish (``themeId``, the outside ``scriptHosts``); a version never changes, so it is kept (at most 500)."""
+        """What a version was built with, recorded at publish: the theme, whether it was trusted (bundled, or marked trusted) and the hashes of its scripts, and the
+        outside ``scriptHosts``; what is installed now decides nothing about trust.  A version never changes, so it is kept (at most 500)."""
         cache: dict[str, Json] = self.__dict__.setdefault("_version_builds", {})
         built = cache.get(version_id)
         if built is None:
-            version = await self.store.get_version(version_id)  # type: ignore[attr-defined]
-            built = {"themeId": (version or {}).get("themeId"), "hosts": list((version or {}).get("scriptHosts") or [])}
+            version = (await self.store.get_version(version_id)) or {}  # type: ignore[attr-defined]
+            built = {"themeId": version.get("themeId"), "trusted": version.get("themeTrusted") is True, "scripts": list(version.get("themeScripts") or []),
+                     "hosts": list(version.get("scriptHosts") or [])}
             if len(cache) > 500:
                 cache.clear()
             cache[version_id] = built
@@ -109,12 +113,15 @@ class SiteThemesMixin:
 
     async def page_policy(self, site: Json, version_id: str, html: str, origin: str) -> Optional[Json]:
         """The Content-Security-Policy of an HTML page of a version, decided when it is served (so a change of ``themeScripts`` is effective at once), or None for
-        the plain site policy.  The scripts the page links are sorted: the engine's own files (forms, consent banner) always run, each only from its exact address;
-        a theme's only while its setting lets it run, the theme the version was built with is still installed and still has a script with that hash; anything else
-        (an address that is not a file of this site, a script of the owner or of a pack: not ported yet) is left out.  A page that runs a theme's script is
-        sandboxed: ``serve.script_page_csp`` (no ``allow-same-origin``, whatever the theme's source: the version does not record where its theme came from, so no
-        theme is trusted); one that runs only the engine's has ``serve.trusted_page_csp``."""
+        the plain site policy.  The scripts the page links are sorted: the engine's own files (forms, consent banner) always run; a theme's only while its setting
+        lets it run; the owner's own scripts (an ``https`` address, or a file ``/assets/site.<hash>.js`` that is not the engine's) always, and a page that has one
+        never runs an untrusted theme's script: the owner's scripts need the real origin (cookies, ``localStorage``), which the sandbox of an untrusted theme's page
+        takes away.  A page that runs an untrusted theme's script (and none of the owner's) is sandboxed: ``serve.script_page_csp``.  A theme's script is trusted
+        (no sandbox) only if the version was built with a trusted theme (bundled, or marked trusted), the theme installed now with that id is still trusted and still
+        has a script with that hash; any other theme script of the version (its recorded hash) is sandboxed, one the version does not know is left out.  Block
+        packs are not ported yet: a pack's script is never allowed."""
         from .serve import script_page_csp, trusted_page_csp
+        from .service_publish import script_hash
 
         if "<script" not in html:
             return None
@@ -125,40 +132,49 @@ class SiteThemesMixin:
                 linked.append(_unescape(m.group(1)))
         if not linked:
             return None
-        engine_scripts = (load_catalog().get("engineScripts") or {}).values()
-        engine_addresses = {e["address"] for e in engine_scripts if isinstance(e, dict) and isinstance(e.get("address"), str)}
+        engine_addresses = engine_script_addresses()
         base = f"{site['pathPrefix']}/assets/"
+        own: list[str] = []
         engine: list[str] = []
-        themed: list[tuple[str, str]] = []
+        themed: dict[str, str] = {}
         for address in linked:
-            if not address.startswith(base):
-                continue
-            name = address[len(base):]
-            if _SITE_SCRIPT.fullmatch(name):
-                if f"/assets/{name}" in engine_addresses and address not in engine:
-                    engine.append(address)
-                continue
-            m = _THEME_SCRIPT.fullmatch(name)
-            if m and (address, m.group(1)) not in themed:
-                themed.append((address, m.group(1)))
-        if not engine and not themed:
-            return None
+            if address.startswith("https://"):
+                if address not in own:
+                    own.append(address)
+            elif address.startswith(base):
+                name = address[len(base):]
+                if _SITE_SCRIPT.fullmatch(name):
+                    target = engine if f"/assets/{name}" in engine_addresses else own
+                    if address not in target:
+                        target.append(address)
+                else:
+                    m = _THEME_SCRIPT.fullmatch(name)
+                    if m:
+                        themed[address] = m.group(1)
         built = await self._version_build(version_id)
-        run_themed: list[str] = []
-        if themed and built["themeId"]:
-            record = await self.store.get_theme(built["themeId"])  # type: ignore[attr-defined]
-            if record and self.themes.scripts_active(record):  # type: ignore[attr-defined]
-                try:
-                    found = await self.themes.bundle_theme(record["id"])  # type: ignore[attr-defined]
-                except SiteError:
-                    found = None
-                from .service_publish import script_hash
-
-                installed = {script_hash(j["content"]) for j in ((found or {}).get("theme") or {}).get("js") or []}
-                run_themed = [a for a, h in themed if h in installed]
-        scripts = [*engine, *run_themed]
-        if not scripts:
+        record = await self.store.get_theme(built["themeId"]) if built["themeId"] else None  # type: ignore[attr-defined]
+        theme_runs = bool(record) and self.themes.scripts_active(record)  # type: ignore[attr-defined]
+        installed: set[str] = set()
+        if theme_runs and is_trusted_theme(record):
+            try:
+                found = await self.themes.bundle_theme(record["id"])  # type: ignore[attr-defined]
+            except SiteError:
+                found = None
+            installed = {script_hash(j["content"]) for j in ((found or {}).get("theme") or {}).get("js") or []}
+        trusted_themed = [a for a, h in themed.items() if theme_runs and built["trusted"] and h in installed]
+        sandboxed_themed = [a for a, h in themed.items() if theme_runs and a not in trusted_themed and h in built["scripts"]]
+        run_themed = [*trusted_themed, *(sandboxed_themed if not own else [])]
+        trusted = not sandboxed_themed or bool(own)
+        scripts = [*engine, *run_themed, *[a for a in own if not a.startswith("https:")]]
+        if not scripts and not own:
             return None
-        if run_themed:
+        if not trusted:
             return {"csp": script_page_csp(origin, site["pathPrefix"], scripts)}
-        return {"csp": trusted_page_csp([origin + a for a in scripts], built["hosts"], origin)}
+        outside: list[str] = list(built["hosts"])
+        for a in own:
+            if a.startswith("https:"):
+                host = https_host(a)
+                if host and host not in outside:
+                    outside.append(host)
+        wide = bool(own) or bool(trusted_themed)
+        return {"csp": trusted_page_csp([origin + a for a in scripts], outside, origin, connect_self=wide)}

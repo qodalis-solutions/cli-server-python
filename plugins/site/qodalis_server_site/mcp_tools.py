@@ -72,9 +72,9 @@ def _ids(value: Any) -> list[str]:
 
 
 class SiteMcpToolProvider:
-    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_themes_list`` (``site:read``) and
+    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_themes_list`` and ``site_scripts_list`` (``site:read``) and
     ``site_form_submissions_list`` (``site:forms``) are read-only; ``site_page_create`` and ``site_page_update``
-    (``site:edit``), ``site_theme_apply`` (``site:design``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
+    (``site:edit``), ``site_theme_apply`` (``site:design``), ``site_script_set`` (``site:scripts``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
     change data and are left out of a read-only server."""
 
     name = "site"
@@ -154,6 +154,19 @@ class SiteMcpToolProvider:
             result = await s.list_submissions(str(args.get("formId") or ""), query, caller)
             return _json(result, "\n".join(f"{x['id']} {x['status']} {x['createdAt']} {json.dumps(x['data'])}" for x in result["items"]) or "No submissions")
 
+        async def scripts_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = await s.list_scripts(str(args.get("siteId") or ""), caller)
+            text = "\n".join("{} {} ({}, {})".format(x["id"], x["name"], x["kind"], "on" if x["enabled"] else "off") for x in result["scripts"]) or "No scripts"
+            return _json(result, text)
+
+        async def script_set(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            site_id = str(args.get("siteId") or "")
+            script = args.get("script")
+            current = (await s.list_scripts(site_id, caller))["scripts"]
+            same = script.get("id") if isinstance(script, dict) else None
+            site = await s.update_site(site_id, {"scripts": [*[x for x in current if x["id"] != same], script]}, caller)
+            return _json({"scripts": site["scripts"]}, f"Saved script {same}; {len(site['scripts'])} in all (not published)")
+
         layouts = {"type": "string", "enum": ["default", "narrow", "landing"]}
         return [
             McpTool(
@@ -208,6 +221,21 @@ class SiteMcpToolProvider:
                     "restore": {"type": "object", "description": "The `undo` of an earlier answer: puts that look back instead of applying a theme"},
                 }, ["siteId"]),
                 _guarded(theme_apply), [SitePermissions.DESIGN],
+            ),
+            McpTool(
+                "site_scripts_list",
+                "The owner's own scripts of a site (analytics presets, external scripts, own code), the consent banner texts and whether the theme's script runs. Nothing runs until the site is published",
+                object_schema({"siteId": {"type": "string", "description": "The site id"}}, ["siteId"]),
+                _guarded(scripts_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_script_set",
+                "Adds a script to a site, or replaces the one with the same id (other scripts are kept). kind preset (id of a preset with its values), external (an https src) or code (JavaScript). Needs site:scripts; publish the site afterwards",
+                object_schema({
+                    "siteId": {"type": "string", "description": "The site id"},
+                    "script": {"type": "object", "description": "The script: { id, name, enabled, kind, preset?, values?, src?, attributes?, code?, placement: head|bodyEnd, pages: all|{only:[ids]}|{except:[ids]}, consent: none|analytics|marketing|preferences }"},
+                }, ["siteId", "script"]),
+                _guarded(script_set), [SitePermissions.SCRIPTS],
             ),
             McpTool(
                 "site_blocks_catalog",

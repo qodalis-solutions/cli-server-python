@@ -11,10 +11,11 @@ from .service_menus_forms import SiteMenusFormsMixin
 from .service_pages import SitePagesMixin
 from .service_parts import SitePartsMixin
 from .service_publish import SitePublishMixin
+from .service_scripts import SiteScriptsMixin
 from .service_texts import SiteTextsMixin
 from .service_theme_apply import SiteThemeApplyMixin
 from .service_themes import SiteThemesMixin
 
 
-class SiteService(SiteAdminMixin, SiteDataMixin, SiteFlowMixin, SitePagesMixin, SitePartsMixin, SitePublishMixin, SiteMenusFormsMixin, SiteTextsMixin, SiteMediaMixin, SiteThemesMixin, SiteThemeApplyMixin, SiteServiceBase):
+class SiteService(SiteAdminMixin, SiteDataMixin, SiteFlowMixin, SitePagesMixin, SitePartsMixin, SitePublishMixin, SiteScriptsMixin, SiteMenusFormsMixin, SiteTextsMixin, SiteMediaMixin, SiteThemesMixin, SiteThemeApplyMixin, SiteServiceBase):
     pass
