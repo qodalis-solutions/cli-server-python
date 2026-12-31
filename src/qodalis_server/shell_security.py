@@ -182,18 +182,23 @@ def resolve_mode(options: QdShellOptions, has_provider: bool) -> str:
     return MODE_LOCKED
 
 
-def presented_token(websocket: Any) -> str | None:
-    """The bearer token from the ``Authorization`` header or the
-    ``_header_Authorization`` query parameter (browser clients)."""
-    value = websocket.headers.get("authorization")
-    if not value:
-        value = websocket.query_params.get("_header_Authorization")
+def bearer_token(value: str | None) -> str | None:
+    """The token of an ``Authorization: Bearer <token>`` value (scheme case-insensitive), or ``None``."""
     if not value:
         return None
     value = value.strip()
     if value[:7].lower() != "bearer ":
         return None
     return value[7:].strip() or None
+
+
+def presented_token(websocket: Any) -> str | None:
+    """The bearer token from the ``Authorization`` header or the
+    ``_header_Authorization`` query parameter (browser clients)."""
+    value = websocket.headers.get("authorization")
+    if not value:
+        value = websocket.query_params.get("_header_Authorization")
+    return bearer_token(value)
 
 
 def tokens_equal(presented: str, expected: str) -> bool:
@@ -284,6 +289,7 @@ __all__ = [
     "ShellPrincipal",
     "ShellRejected",
     "check_authorize",
+    "bearer_token",
     "check_token",
     "forwarded_client_ip",
     "presented_token",

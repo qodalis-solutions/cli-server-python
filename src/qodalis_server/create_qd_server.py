@@ -164,6 +164,7 @@ from .security import ANONYMOUS_ADMIN_PERMISSIONS, LiveCorsMiddleware, anonymous
 from .config.choices_controller import create_choices_router
 from qodalis_server_abstractions.config import QdConfigCaller, qd_config_context
 from .shell_security import QdShellOptions, ShellAccessProvider, remote_address
+from .shell_ticket_route import create_shell_ticket_route
 from .services.cli_prompt_streams import DEFAULT_PROMPT_TIMEOUT_SECONDS, CliPromptStreams
 from .services.cli_command_executor_service import command_auth, set_trust_proxy
 from .services import (
@@ -1507,6 +1508,9 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     if opts.qd_routes:
         app.include_router(router, prefix="/api/v1/qd")
         app.include_router(version_router, prefix="/api/qd")
+        # The ticket of the shell socket in token mode (the users plugin answers the same path when it is mounted: the route
+        # then does not match and the plugin's, mounted later, does)
+        app.router.routes.append(create_shell_ticket_route(shell_session_manager, "/api/v1/qd/sessions/ws-ticket"))
         # Restart: GET the status (admin:access), POST restarts (server:restart)
         app.include_router(create_restart_router(restart), prefix="/api/v1/qd/server/restart")
         # System notifications: every signed-in user, each sees those whose permission they hold

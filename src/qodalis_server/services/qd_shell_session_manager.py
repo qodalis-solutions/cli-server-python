@@ -25,6 +25,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from ..shell_tickets import ShellTicketStore
 from ..shell_security import (
     BASE_ENV_NAMES,
     CLOSE_DISABLED,
@@ -35,6 +36,7 @@ from ..shell_security import (
     MAX_SESSION_CHECK_INTERVAL,
     MODE_ANONYMOUS,
     MODE_LOCKED,
+    MODE_TOKEN,
     MODE_USERS,
     REASON_DISABLED,
     REASON_FORBIDDEN,
@@ -114,6 +116,8 @@ class QdShellSessionManager:
         self.options = options or QdShellOptions()
         self.enabled = enabled
         self._provider: ShellAccessProvider | None = None
+        #: Single-use tickets of the ``token`` mode (``POST /sessions/ws-ticket``)
+        self.tickets = ShellTicketStore()
         self._sessions: dict[str, _ShellSession] = {}
         self._locked_logged = False
 
@@ -236,7 +240,12 @@ class QdShellSessionManager:
         # token / authorize: every configured check must pass.
         if mode != MODE_ANONYMOUS:
             if opts.token:
-                check_token(websocket, opts.token)
+                if mode == MODE_TOKEN and "ticket" in websocket.query_params:
+                    # A ticket decides alone: unknown, expired or used is as a missing token (the client asks for a new one)
+                    if not self.tickets.consume(websocket.query_params.get("ticket")):
+                        raise ShellRejected(CLOSE_UNAUTHORIZED, REASON_LOGIN_REQUIRED)
+                else:
+                    check_token(websocket, opts.token)
             if opts.authorize is not None:
                 await check_authorize(websocket, opts.authorize)
         return mode, principal
