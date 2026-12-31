@@ -19,7 +19,7 @@ from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
 from .memory_store import MemorySiteStore
 from .model import SITE_PUBLIC_PREFIX, SitePermissions
 from .public import create_public_router
-from .serve import SiteRootMiddleware, site_not_found_owner
+from .serve import SiteHostGate, SiteRootMiddleware, site_not_found_owner
 from .service import SiteService
 from .data import explorer_of, sources_of
 from .flow_steps import create_site_flow_steps
@@ -276,6 +276,9 @@ class QdSitePlugin:
             # Not ``add_middleware``: a plugin installed from the marketplace is mounted after the app started, which Starlette refuses.
             # Innermost (appended): a request still passes the host guard, CORS and the sign-in middleware first
             app.user_middleware.append(Middleware(SiteRootMiddleware, service=self.service))
+            # Outermost (index 0): a site that keeps the Console off its hosts (``isolateHost``) is answered before the host guard's neighbours, CORS and the sign-in
+            # middleware can say anything else
+            app.user_middleware.insert(0, Middleware(SiteHostGate, service=self.service))
             app.middleware_stack = None
         self.find_scheduler()
         self._spawn_ready()

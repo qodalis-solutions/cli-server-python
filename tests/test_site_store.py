@@ -42,7 +42,7 @@ def site(id_="S1", **kw):
         "id": id_, "name": "Site " + id_, "pathPrefix": "/" + id_.lower(), "hosts": ["a.example.com"], "baseUrl": "https://a.example.com",
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
         "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
-        "header": None, "footer": None, "mediaFolder": "", "themeId": None, "themeVersion": None, "themeScheme": None, "maintenance": None, "texts": {},
+        "header": None, "footer": None, "mediaFolder": "", "themeId": None, "themeVersion": None, "themeScheme": None, "maintenance": None, "isolateHost": False, "texts": {},
         "scripts": [], "consent": {}, "actions": [], "activeVersionId": None, "revision": 1, "sourceRevision": 0, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)

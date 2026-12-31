@@ -43,6 +43,13 @@ def client_ip(request: Request) -> Optional[str]:
     return request.client.host if request.client else None
 
 
+def request_host_of(request: Request) -> Optional[str]:
+    """The plain host a request arrived on (the ``Host`` header, or ``X-Forwarded-Host`` behind a trusted proxy), as the site middleware reads it."""
+    from .serve import request_hostname
+
+    return request_hostname(request.scope).rstrip(".") or None
+
+
 def caller_of(request: Request) -> SiteCaller:
     """The signed-in user with their permissions, or (a server without sign-in) one who may do everything."""
     ctx = auth_context(request)

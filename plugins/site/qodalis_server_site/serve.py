@@ -17,6 +17,7 @@ from .data import SourceUnavailableError, is_site_key
 from .inputs import whatwg_href
 from .regions import scan_regions
 from .service import SiteService
+from .model import SITE_PUBLIC_PREFIX
 from .service_base import THEME_ASSET
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
@@ -433,6 +434,104 @@ def site_not_found_owner(service: SiteService) -> Any:
                                      headers.get("referer", ""))
 
     return owner
+
+
+_PLAIN_HOST = re.compile(r"[a-z0-9.-]*")
+_ID_SEGMENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_HOST_SPLIT = re.compile(r"[\s,;@\\/]+")
+
+
+def isolated_site_of(scope: dict, isolated: dict[str, str]) -> Optional[str]:
+    """The id of the site that keeps the Console off the host this request is for, or None.  The host is read as the site middleware reads it
+    (``request_hostname``: ``Host``, or the first ``X-Forwarded-Host`` behind a trusted proxy; lower case, no port); a trailing dot is ignored.  A value that is
+    not a plain host name (junk around a listed host) counts as that host: a malformed ``Host`` can only make a request more isolated, never less."""
+    host = request_hostname(scope).strip(".")
+    found = isolated.get(host)
+    if found is not None or _PLAIN_HOST.fullmatch(host):
+        return found
+    for token in _HOST_SPLIT.split(host):
+        found = isolated.get(re.sub(r":\d*$", "", token).strip("."))
+        if found is not None:
+            return found
+    return None
+
+
+class SiteHostGate:
+    """The outermost middleware of the app (``isolateHost``, spec "A site and the Console on one address"): a request for a host of a site that keeps the Console
+    off its hosts is answered only with the site's pages and built files (through the site middleware), the anonymous public routes of that site and the public
+    routes the block packs that are on declare; everything else (the Console, the private API, the sockets, other plugins' and other sites' routes) gets the site's
+    404 page, whatever the sign-in middleware or any route would have said.  A WebSocket on such a host is closed before it is accepted (no allowed route is one)."""
+
+    def __init__(self, app: Any, service: SiteService) -> None:
+        self.app = app
+        self.service = service
+        self._pages = SiteRootMiddleware(None, service)
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        kind = scope["type"]
+        if kind not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        isolated = await self.service.isolated_hosts()
+        site_id = isolated_site_of(scope, isolated) if isolated else None
+        if site_id is None:
+            await self.app(scope, receive, send)
+            return
+        if kind == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if await self._allowed(scope, site_id):
+            await self.app(scope, receive, send)
+            return
+        response = await self._site_answer(scope, site_id)
+        await response(scope, receive, send)
+
+    async def _allowed(self, scope: dict, site_id: str) -> bool:
+        path: str = scope["path"]
+        if not path.startswith("/api/"):
+            return False
+        store = self.service.store
+        if path.startswith(SITE_PUBLIC_PREFIX + "/"):
+            segments = path[len(SITE_PUBLIC_PREFIX) + 1:].removesuffix("/").split("/")
+            if any(x in ("", ".", "..") for x in segments):
+                return False
+            if segments[0] == "sites":
+                return len(segments) >= 3 and segments[1] == site_id and all(_ID_SEGMENT.fullmatch(x) for x in segments[1:3])
+            if segments[0] == "forms" and len(segments) == 2 and _ID_SEGMENT.fullmatch(segments[1]):
+                form = await store.get_form(segments[1])
+                return bool(form) and form["siteId"] == site_id
+            if segments[0] == "media" and len(segments) == 3 and _ID_SEGMENT.fullmatch(segments[1]):
+                media = await store.get_media(segments[1])
+                return bool(media) and media["siteId"] == site_id
+            return False
+        # a route ending in ``/`` is a prefix (as in the page policy's ``connect-src``: ``/api/qd/weather/public/``), any other is that address
+        if any(x in (".", "..") for x in path.split("/")):
+            return False
+        return any(path == route if not route.endswith("/") else path.startswith(route) or path == route[:-1]
+                   for pack in self.service.blocks.bundle_packs() for route in pack.get("publicRoutes") or [])  # type: ignore[attr-defined]
+
+    async def _site_answer(self, scope: dict, site_id: str) -> Response:
+        service = self.service
+        path: str = scope["path"]
+        method = scope.get("method")
+        table = await service.routing_table()
+        if method in ("GET", "HEAD") and not _RESERVED.match(path):
+            raw_path = scope.get("raw_path")
+            raw = raw_path.decode("latin-1").split("?", 1)[0] if raw_path else path
+            host = request_hostname(scope)
+            site = pick_site(table, host, raw)
+            # only a site that lists this host (never a site without hosts, which the Console's address would also show)
+            if site is not None and host in site["hosts"]:
+                response = await self._pages._answer(scope)
+                if response is not None:
+                    return response
+        entry = next((e for e in table if e["siteId"] == site_id), None)
+        if entry is None:
+            out = _base_headers("no-store")
+            out["Content-Type"] = "text/html; charset=utf-8"
+            return Response(content=b"" if method == "HEAD" else b"Not found", status_code=404, headers=out)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        return await _site_not_found(service, entry, method == "HEAD", f"public, max-age={service.cache_seconds}", request_origin(scope, headers, entry))
 
 
 def _age(seconds: float) -> str:

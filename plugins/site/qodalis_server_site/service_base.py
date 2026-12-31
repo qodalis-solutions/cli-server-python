@@ -46,7 +46,7 @@ Json = dict[str, Any]
 _STAGE: "contextvars.ContextVar[Optional[Json]]" = contextvars.ContextVar("qd_site_stage", default=None)
 
 ROUTING_TTL_SECONDS = 5.0
-ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections", "mediaFolder")
+ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "isolateHost", "indexable", "dataCollections", "mediaFolder")
 DESIGN_FIELDS = ("name", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId",
                  "footerMenuId", "footerText", "theme", "header", "footer")
 #: FROZEN (never rename): the prefix of the hash that identifies a visitor's address in stored submissions; a changed
@@ -226,6 +226,8 @@ class SiteServiceBase:
             disabled=options.block_packs_disabled, save_disabled=options.block_packs_save)
         self.blocks.origin_allowed = self._origin_allowed
         self._routing: Optional[tuple[float, list[Record]]] = None
+        #: ``(when, {host: siteId})`` of the sites that keep the Console off their hosts (``isolateHost``); see :meth:`isolated_hosts`.
+        self._isolated: Optional[tuple[float, dict[str, str]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
         self._background_events: set = set()
         #: What is behind the work being done: ``{hops, correlationId?, cause: 'flow'}`` for a step of a flow (``with_flow``), or ``None``.
@@ -372,6 +374,28 @@ class SiteServiceBase:
     def invalidate_routing(self) -> None:
         """Forgets the routing table (every write, and the event of another copy)."""
         self._routing = None
+        self._isolated = None
+
+    async def isolated_hosts(self) -> dict[str, str]:
+        """``{host: siteId}`` of every site with ``isolateHost`` on (live or not), for the gate in front of the whole app.  Cached like the routing table: at most 5
+        seconds old (another copy's change shows within that), forgotten at once by every write of this copy (``invalidate_routing``).  When the store fails the last
+        known set is kept (never an empty one, which would open the Console on those hosts); with none known yet the answer is empty and is not cached."""
+        import time
+        cached = self._isolated
+        if cached and time.monotonic() - cached[0] < ROUTING_TTL_SECONDS:
+            return cached[1]
+        try:
+            sites = await self.store.list_sites()
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"site: reading the isolated hosts failed: {err}")
+            return cached[1] if cached else {}
+        found: dict[str, str] = {}
+        for site in sites:
+            if site.get("isolateHost"):
+                for host in site.get("hosts") or []:
+                    found.setdefault(host, site["id"])
+        self._isolated = (time.monotonic(), found)
+        return found
 
     async def routing_table(self) -> list[Record]:
         """The sites that have an active version, at most 5 seconds old."""
@@ -576,7 +600,15 @@ class SiteServiceBase:
             "themeId": s.get("themeId") or "base", "themeVersion": s.get("themeVersion"), "themeScheme": s.get("themeScheme"),
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
             "rebuildNeeded": await self._rebuild_needed(s),
+            "isolateHost": bool(s.get("isolateHost")),
+            **await self._console_sharing(s),
         }
+
+    async def _console_sharing(self, s: Record) -> Json:
+        """``sharesConsoleAddress`` (the site can be reached on an address that serves the Console: it has no hosts, or ``isolateHost`` is off) and
+        ``scriptsShareConsole`` (that, and the live pages run a script without the sandbox)."""
+        shares = not s.get("hosts") or not s.get("isolateHost")
+        return {"sharesConsoleAddress": shares, "scriptsShareConsole": shares and await self.live_runs_unsandboxed_script(s)}  # type: ignore[attr-defined]
 
     async def list_sites(self, query: Any) -> Json:
         p = v.page_params(query)
@@ -684,7 +716,22 @@ class SiteServiceBase:
                             400, "dataCollections")
         return list(dict.fromkeys(value))
 
-    async def create_site(self, body: Any, caller: SiteCaller) -> Json:
+    @staticmethod
+    def _check_isolation(isolate: bool, hosts: list[str], request_host: Optional[str], *, set_now: bool, hosts_changed: bool) -> None:
+        """The rules of ``isolateHost``: it needs a host (400 ``hosts_required``: on ``isolateHost`` when it is being set, on ``hosts`` when the last host goes) and
+        is refused (409 ``would_lock_out``) when the request that turns it on, or adds a host to a site that has it on, arrives on one of the site's hosts: the
+        Console would be gone from under the person.  A request without a host (a command, MCP, a flow) is never refused."""
+        if not isolate:
+            return
+        if not hosts:
+            if set_now:
+                raise SiteError("isolateHost needs at least one host on the site", 400, "isolateHost", "hosts_required")
+            raise SiteError("the last host cannot be removed while isolateHost is on", 400, "hosts", "hosts_required")
+        if (set_now or hosts_changed) and request_host and request_host.rstrip(".") in hosts:
+            raise SiteError("this request comes from one of the site's hosts: the Console would no longer be reachable here; make the change from another address",
+                            409, "isolateHost" if set_now else "hosts", "would_lock_out")
+
+    async def create_site(self, body: Any, caller: SiteCaller, request_host: Optional[str] = None) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.ADMIN)
@@ -697,6 +744,8 @@ class SiteServiceBase:
         description = v.text(body, "description", 500) or ""
         indexable = v.boolean(body, "indexable")
         indexable = True if indexable is None else indexable
+        isolate = bool(v.boolean(body, "isolateHost"))
+        self._check_isolation(isolate, hosts, request_host, set_now=True, hosts_changed=False)
         from_theme = await self._read_new_site_theme(body)  # type: ignore[attr-defined]
         theme = await self._read_theme(body)
         if not theme:
@@ -718,7 +767,7 @@ class SiteServiceBase:
                 }
                 on_theme = bool(from_theme and from_theme["themeId"] != BASE_THEME_ID)
                 site = {
-                    "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
+                    "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url, "isolateHost": isolate,
                     "language": language, "title": title, "description": description, "logoMediaId": None,
                     "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
                     "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "mediaFolder": "",
@@ -750,8 +799,9 @@ class SiteServiceBase:
             return {**await self._site_json(with_theme), "warnings": warnings}
         return await self._site_json(site)
 
-    async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None) -> Json:
-        """``info`` (optional) receives, from inside the per-site lock, ``touched`` (the fields this request changed) and ``active`` (the
+    async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None, request_host: Optional[str] = None) -> Json:
+        """``request_host`` (optional): the plain host the request arrived on, from the controller (a command, MCP or a flow pass none): see ``_check_isolation``.
+        ``info`` (optional) receives, from inside the per-site lock, ``touched`` (the fields this request changed) and ``active`` (the
         active version of the site as read there): what a wrapper needs to decide ``rebuildNeeded``."""
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
@@ -766,7 +816,7 @@ class SiteServiceBase:
                 continue
             if isinstance(raw, str) and raw == "" and key in nullable:
                 raw = None
-            if canonical_json(raw) == canonical_json(first.get(key)):
+            if canonical_json(raw) == canonical_json(bool(first.get(key)) if key == "isolateHost" else first.get(key)):
                 continue
             self.require_field(caller, SitePermissions.ADMIN if key in ADMIN_FIELDS else SitePermissions.DESIGN, key)
         # The owner's own scripts run in every visitor's browser: changing them (or the consent banner texts) needs `site:scripts`, whatever else the request holds
@@ -781,7 +831,7 @@ class SiteServiceBase:
             touched: list[str] = []
 
             def put(key: str, value: Any) -> None:
-                if canonical_json(value) != canonical_json(site.get(key, {"scripts": [], "consent": {}}.get(key))) and key not in touched:
+                if canonical_json(value) != canonical_json(site.get(key, {"scripts": [], "consent": {}, "isolateHost": False}.get(key))) and key not in touched:
                     touched.append(key)
                 nxt[key] = value
 
@@ -793,6 +843,7 @@ class SiteServiceBase:
             set_("pathPrefix", self._read_prefix(body))
             set_("hosts", self._read_hosts(body))
             set_("baseUrl", self._read_base_url(body))
+            set_("isolateHost", v.boolean(body, "isolateHost"))
             set_("language", v.language(v.text(body, "language", 35)))
             set_("title", v.text(body, "title", 200, required="title" in body))
             set_("description", v.text(body, "description", 500))
@@ -827,6 +878,8 @@ class SiteServiceBase:
                     self.require_field(caller, SitePermissions.DESIGN, key)
                 elif key in ("scripts", "consent"):
                     self.require_field(caller, SitePermissions.SCRIPTS, key)
+            self._check_isolation(bool(nxt.get("isolateHost")), nxt["hosts"], request_host, set_now="isolateHost" in touched and bool(nxt.get("isolateHost")),
+                                  hosts_changed="hosts" in touched)
             if "logoMediaId" in touched or "faviconMediaId" in touched:
                 media = await self.usable_media(site["id"])
                 for key in ("logoMediaId", "faviconMediaId"):
@@ -864,8 +917,13 @@ class SiteServiceBase:
                     await self.store.save_site(nxt, create=False, expected_revision=site["revision"])
                 except RevisionConflictError:
                     raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
+                self.invalidate_routing()
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
+        if "isolateHost" in touched:
+            await self.audit("site.site.isolate-host", caller, f"site:{site['id']}",
+                             f'Site "{nxt["name"]}": the Console is {"kept off" if nxt["isolateHost"] else "served again on"} its hosts ({", ".join(nxt["hosts"]) or "none"})',
+                             {"siteId": site["id"], "isolateHost": bool(nxt["isolateHost"]), "previousIsolateHost": bool(site.get("isolateHost")), "hosts": nxt["hosts"]})
         if "scripts" in touched:
             # the entries' names and kinds and a hash of what they run, never the code
             await self.audit("site.scripts.change", caller, f"site:{site['id']}", f'Scripts of "{nxt["name"]}" changed ({len(nxt.get("scripts") or [])})',
@@ -884,6 +942,7 @@ class SiteServiceBase:
         site = await self.require_site(site_id)
         # The links go with the site, never the files
         await self.store.delete_site(site_id)
+        self.invalidate_routing()
         disabled = 0
         try:
             flows = self.options.flows() if self.options.flows else None

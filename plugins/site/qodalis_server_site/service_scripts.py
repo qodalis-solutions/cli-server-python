@@ -24,6 +24,31 @@ _CONTROL = re.compile("[\x00-\x1f]")
 
 
 class SiteScriptsMixin:
+    async def live_runs_unsandboxed_script(self, site: Json) -> bool:
+        """Whether the pages of the LIVE version run a script on the server's own origin (no sandbox), from the same facts as the serve-time page policy
+        (``page_policy``): an owner script of the version, the script of a trusted (or bundled) theme that is still installed, trusted and allowed to run, or the
+        script of a block pack the version uses that is registered and on.  False without a live version."""
+        version = await self.store.get_version(site["activeVersionId"]) if site.get("activeVersionId") else None  # type: ignore[attr-defined]
+        if not version:
+            return False
+        ids = version.get("scriptIds")
+        if ids:
+            return True
+        if ids is None:
+            # a version made before identities were recorded, or one with no owner script: the files of its own scripts decide (the engine's own are not the owner's)
+            engine = engine_script_addresses()
+            if any(_SITE_SCRIPT_FILE.fullmatch(f["path"]) and f["path"] not in engine for f in await self.store.list_version_files(version["id"])):  # type: ignore[attr-defined]
+                return True
+        if version.get("themeTrusted") is True and version.get("themeScripts") and version.get("themeId"):
+            record = await self.store.get_theme(version["themeId"])  # type: ignore[attr-defined]
+            if record and is_trusted_theme(record) and self.themes.scripts_active(record):  # type: ignore[attr-defined]
+                return True
+        for used in version.get("packs") or []:
+            pack = self.blocks.pack(used.get("id"))  # type: ignore[attr-defined]
+            if pack and pack.get("js"):
+                return True
+        return False
+
     async def list_scripts(self, site_id: str, caller: Any) -> Json:
         """``GET /sites/{id}/scripts``: the owner's scripts of a site (code included: it is the owner's own), the consent banner texts and whether the theme's own script
         runs (and why not).  Needs ``site:read``."""

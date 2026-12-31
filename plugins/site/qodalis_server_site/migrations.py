@@ -223,6 +223,8 @@ STEP7_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
     ("SiteForms", _c("Moderation", "int", True)),
     # the site's own maintenance page (JSON {message}); null: off
     ("SiteSites", _c("Maintenance", "long", True)),
+    # keep the Console off the site's hosts (0/1); null reads as off
+    ("SiteSites", _c("IsolateHost", "int", True)),
     # the site's named texts (JSON); null: none
     ("SiteSites", _c("Texts", "long", True)),
     # the owner's own scripts and the consent banner texts (JSON); null: none

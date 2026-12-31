@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from qodalis_server.utils.body_limit import RequestBodyTooLarge, read_capped
 
-from .http import VERSIONS_LIMIT, caller_of, guarded, json_body
+from .http import VERSIONS_LIMIT, caller_of, guarded, json_body, request_host_of
 from .model import SiteError, SitePermissions
 from .service import SiteService
 from .themes import MAX_THEME_UPLOAD_BYTES
@@ -140,7 +140,7 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.post("/sites")
     @guarded
     async def create_site(request: Request) -> Any:
-        return ok(await service.create_site(await json_body(request), caller_of(request)), 201)
+        return ok(await service.create_site(await json_body(request), caller_of(request), request_host_of(request)), 201)
 
     # Registered before ``/sites/{site_id}``: the check saves nothing and needs no more than the permission to read
     @router.post("/sites/address-check")
@@ -157,7 +157,7 @@ def create_site_router(service: SiteService) -> APIRouter:
     @router.put("/sites/{site_id}")
     @guarded
     async def update_site(site_id: str, request: Request) -> Any:
-        return ok(await service.update_site(site_id, await json_body(request), caller_of(request)))
+        return ok(await service.update_site(site_id, await json_body(request), caller_of(request), request_host=request_host_of(request)))
 
     @router.delete("/sites/{site_id}")
     @guarded
