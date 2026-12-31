@@ -25,6 +25,21 @@ SITE = {
     "description": "Harbor puts your team\u2019s email, chat and contact forms in one calm shared inbox, so everyone sees who is answering what and nobody replies twice.",
     "pathPrefix": "",
 }
+#: The address the pre-built files were made for (``make_demo_site_build.py``); the seed puts the demo's own address in its place
+BUILD_BASE_URL = "http://localhost:8048"
+
+
+def demo_base_url() -> str:
+    """The public address of the demo as it starts: ``QD_DEMO_BASE_URL``, else ``http://<HOST>:<PORT>`` (``localhost`` for a wildcard host), the way ``main.py`` reads them."""
+    explicit = (os.environ.get("QD_DEMO_BASE_URL") or "").rstrip("/")
+    if explicit:
+        return explicit
+    host = os.environ.get("HOST", "0.0.0.0")
+    if host in ("", "0.0.0.0", "::", "[::]"):
+        host = "localhost"
+    return f"http://{host}:{os.environ.get('PORT', '8048')}"
+
+
 CALLBACK_NAME = "Request a callback"
 NOTIFY_NAME = "Notify me about posts like this"
 ANNOUNCEMENT = "Harbor 4 is here: shared drafts and a calmer inbox."
@@ -126,13 +141,13 @@ async def _seed_parts(service: SiteService, site_id: str, chrome: bool) -> None:
     await service.update_site(site_id, {"header": header["id"], "footer": footer["id"]}, SYSTEM_CALLER)
 
 
-async def create_demo_pages(service: SiteService, actions: Optional[DemoActions] = None) -> tuple[dict, dict[str, dict], dict[str, Any]]:
+async def create_demo_pages(service: SiteService, actions: Optional[DemoActions] = None, base_url: str = BUILD_BASE_URL) -> tuple[dict, dict[str, dict], dict[str, Any]]:
     """The site with all its records, as drafts (nothing is published): the pages Home, Landing, About, Blog (a paged list of the content plugin's
     articles, with its item page served at ``/blog/<slug>``), Contact, Newsletter, Guestbook, Quote and Callback; Customers when the data explorer is
     there; the forms, the data set, the actions (``actions``: none makes no callback and no row button), the menu Main, the theme ``harbor`` and the
     site text ``announcement``.  Returns the site, its pages by name and ``{"forms": {name: id}, "callback": id, "callbackFlow": id}``."""
     C = SYSTEM_CALLER
-    site = await service.create_site(SITE, C)
+    site = await service.create_site({**SITE, "baseUrl": base_url}, C)
     home = site["homePageId"]
     landing = await service.create_page(site["id"], {"title": "Landing", "slug": "landing", "document": document("landing", {"@home": home})}, C)
     about = await service.create_page(site["id"], {"title": "About", "slug": "about", "document": document("about", {"@home": home, "@landing": landing["id"]})}, C)
@@ -290,7 +305,8 @@ async def seed_demo_site(service: SiteService, flows_plugin: Any = None, tasks_p
     with_flows = flows_plugin is not None and tasks_plugin is not None and flows_caller is not None
     if with_flows:
         await _make_tasks_admin(tasks_plugin)
-    site, pages, extra = await create_demo_pages(service, DemoActions() if with_flows else None)
+    base_url = demo_base_url()
+    site, pages, extra = await create_demo_pages(service, DemoActions() if with_flows else None, base_url)
     ids = _page_ids(pages)
     made = await service.bundle(site["id"], {"publish": ids}, SYSTEM_CALLER)
     with open(BUILD, encoding="utf-8") as f:
@@ -304,6 +320,8 @@ async def seed_demo_site(service: SiteService, flows_plugin: Any = None, tasks_p
         new = mine.get(key)
         if new and new != old:
             files = [x if x.get("encoding") == "base64" else {**x, "content": x["content"].replace(old, new).replace(old.lower(), new.lower())} for x in files]
+    if base_url != BUILD_BASE_URL:  # the build's links, canonical and sitemap addresses name the address it was made for
+        files = [x if x.get("encoding") == "base64" else {**x, "content": x["content"].replace(BUILD_BASE_URL, base_url)} for x in files]
     published = [p for p in ids if p in {r["pageId"] for r in routes}]
     await service.create_version(
         site["id"], {"stamp": made["stamp"], "publish": published, "note": "Seeded by the demo", "files": files, "routes": routes}, SYSTEM_CALLER)
