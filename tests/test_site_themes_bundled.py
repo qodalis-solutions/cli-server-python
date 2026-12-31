@@ -71,7 +71,7 @@ def env() -> Iterator[Env]:
 
 
 def test_are_present_on_first_start_without_an_upload_source_bundled_builtin_from_the_packed_files(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor"), "lumen-3.1.1.zip": pack_theme("lumen")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1")), "lumen-3.1.1.zip": pack_theme("lumen", with_version("3.1.1"))}))
     a = Api(h)
     listed = a.get("/themes").json()
     assert listed["total"] == 2
@@ -84,7 +84,7 @@ def test_are_present_on_first_start_without_an_upload_source_bundled_builtin_fro
 
 
 def test_a_start_without_the_folder_or_with_a_bad_file_in_it_still_works_the_bad_file_is_left_out_and_logged(env):
-    d = env.folder({"harbor-3.1.1.zip": pack_theme("harbor"), "broken-1.0.0.zip": b"not a zip"})
+    d = env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1")), "broken-1.0.0.zip": b"not a zip"})
     h = env.start(d)
     assert [t["id"] for t in Api(h).get("/themes").json()["items"]] == ["harbor"]
     assert any("broken-1.0.0.zip is not valid" in m for m in env.warnings.messages)
@@ -93,7 +93,7 @@ def test_a_start_without_the_folder_or_with_a_bad_file_in_it_still_works_the_bad
 
 
 def test_cannot_be_removed_409_theme_builtin_only_a_newer_upload_replaces_one_and_an_older_one_cannot(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     a = Api(h)
     deleted = a.delete("/themes/harbor")
     assert (deleted.status_code, deleted.json()["code"]) == (409, "theme_builtin")
@@ -105,16 +105,16 @@ def test_cannot_be_removed_409_theme_builtin_only_a_newer_upload_replaces_one_an
 
 
 def test_an_upload_with_the_version_of_the_bundled_theme_is_refused_whatever_its_contents_only_a_higher_version_replaces_it(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     a = Api(h)
-    other = upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", lambda files, m: files.append({"path": "css/extra.css", "content": b"/* more */"})))
+    other = upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", lambda files, m: (with_version("3.1.1")(files, m), files.append({"path": "css/extra.css", "content": b"/* more */"}))))
     assert (other.status_code, other.json()["code"]) == (409, "theme_builtin")
     shown = a.get("/themes/harbor").json()
     assert (shown["source"], shown["version"]) == ("bundled", "3.1.1")
 
 
 def test_removing_the_upload_that_replaced_one_brings_the_bundled_copy_back(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     a = Api(h)
     upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", with_version("3.2.0")))
     assert a.delete("/themes/harbor").status_code == 204
@@ -126,11 +126,11 @@ def test_removing_the_upload_that_replaced_one_brings_the_bundled_copy_back(env)
 
 def test_the_next_start_installs_a_newer_bundled_copy_over_an_older_install_even_an_upload_and_leaves_an_equal_or_newer_one_alone(env):
     store = MemorySiteStore()
-    first = env.start(env.folder({"harbor-3.0.0.zip": pack_theme("harbor", with_version("3.0.0")), "lumen-3.1.1.zip": pack_theme("lumen")}), store)
+    first = env.start(env.folder({"harbor-3.0.0.zip": pack_theme("harbor", with_version("3.0.0")), "lumen-3.1.1.zip": pack_theme("lumen", with_version("3.1.1"))}), store)
     assert Api(first).get("/themes/harbor").json()["version"] == "3.0.0"
     upload_to(Api(first), "/themes/upload?replace=1", pack_theme("lumen", with_version("3.5.0")))
     env.harnesses.pop().dispose()
-    second = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor"), "lumen-3.1.1.zip": pack_theme("lumen")}), store)
+    second = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1")), "lumen-3.1.1.zip": pack_theme("lumen", with_version("3.1.1"))}), store)
     a = Api(second)
     harbor, lumen = a.get("/themes/harbor").json(), a.get("/themes/lumen").json()
     assert (harbor["version"], harbor["source"]) == ("3.1.1", "bundled")
@@ -147,7 +147,7 @@ def test_a_theme_a_site_uses_is_replaced_by_the_newer_bundled_copy_the_site_keep
         await store.save_site({**record, "themeId": "harbor", "themeVersion": "3.0.0", "revision": record["revision"] + 1}, create=False)
 
     first.client.portal.call(use)
-    second = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}), store)
+    second = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}), store)
     shown = Api(second).get("/themes/harbor").json()
     assert (shown["version"], shown["usedBy"]) == ("3.1.1", 1)
     assert second.client.portal.call(store.get_site, site["id"])["themeId"] == "harbor"
@@ -177,7 +177,7 @@ async def slow_service(directory: str) -> tuple[SiteService, SlowStore]:
 
 
 async def test_removing_a_theme_while_the_bundled_install_is_still_running_waits_for_it_and_does_not_deadlock(env):
-    service, store = await slow_service(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    service, store = await slow_service(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     removing = asyncio.ensure_future(service.themes.remove("harbor", SYSTEM_CALLER))
     await asyncio.sleep(0.15)
     assert not removing.done()
@@ -190,7 +190,7 @@ async def test_removing_a_theme_while_the_bundled_install_is_still_running_waits
 
 
 async def test_taking_a_theme_lock_for_apply_waits_for_the_bundled_install_and_does_not_deadlock(env):
-    service, store = await slow_service(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    service, store = await slow_service(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
 
     async def locked() -> bool:
         async with service.theme_lock("harbor"):
@@ -208,7 +208,7 @@ async def test_taking_a_theme_lock_for_apply_waits_for_the_bundled_install_and_d
 def test_the_ids_of_the_bundled_themes_are_taken_before_anything_can_register_a_pack_with_one_is_refused_at_once_and_removing_a_theme_leaves_its_id_reserved(env):
     from qodalis_server_site import QdSiteBuilder
 
-    d = env.folder({"harbor-3.1.1.zip": pack_theme("harbor"), "lumen-3.1.1.zip": pack_theme("lumen")})
+    d = env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1")), "lumen-3.1.1.zip": pack_theme("lumen", with_version("3.1.1"))})
     plugin = QdSiteBuilder().background(False).set_console_dir(False).set_bundled_themes_dir(d).build()
 
     def pack(pack_id: str) -> dict:
@@ -226,7 +226,7 @@ def test_the_ids_of_the_bundled_themes_are_taken_before_anything_can_register_a_
 
 
 def test_removing_a_theme_that_replaced_a_bundled_one_leaves_the_bundled_id_reserved_for_the_packs(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     a = Api(h)
     upload_to(a, "/themes/upload?replace=1", pack_theme("harbor", with_version("3.2.0")))
     assert a.delete("/themes/harbor").status_code == 204
@@ -241,7 +241,7 @@ def test_a_bundled_theme_that_cannot_be_installed_is_an_error_in_the_log_and_an_
         async def save_theme(self, theme: Any, files: Any, *, replace: bool = False) -> None:
             raise RuntimeError("disk full")
 
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}), Failing())
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}), Failing())
     h.client.portal.call(h.plugin.themes_ready)
     h.client.portal.call(lambda: asyncio.sleep(0.1))
     assert any("installing the bundled theme harbor failed: disk full" in m for m in env.warnings.messages)
@@ -251,7 +251,7 @@ def test_a_bundled_theme_that_cannot_be_installed_is_an_error_in_the_log_and_an_
 
 
 def test_a_bundled_theme_that_installs_leaves_site_ok_in_the_health_list(env):
-    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor")}))
+    h = env.start(env.folder({"harbor-3.1.1.zip": pack_theme("harbor", with_version("3.1.1"))}))
     h.client.portal.call(h.plugin.themes_ready)
     h.client.portal.call(lambda: asyncio.sleep(0.1))
     entry = next(x for x in h.cli.builder.service_health.state() if x["id"] == "site")
