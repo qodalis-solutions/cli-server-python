@@ -231,13 +231,13 @@ def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
     return b"".join(out)
 
 
-def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -> dict[str, bytes]:
+def read_npm_tarball(data: bytes, options: Optional[Mapping[str, float]] = None) -> dict[str, bytes]:
     """The files of an npm tarball, by path inside the package (without ``package/``).  Raises ``TarballError``.
-    ``options`` can only lower the limits (the keys of ``TARBALL_LIMITS``)."""
+    ``options`` can only lower the limits (the keys of ``TARBALL_LIMITS``): a number (float too, never a bool) above 0 and below the default, as in TS (NaN, infinity, 0 and negatives are ignored; a fraction is compared as it is)."""
     limits = dict(TARBALL_LIMITS)
     for key in limits:
         value = (options or {}).get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and 0 < value < limits[key]:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < limits[key]:
             limits[key] = value
     tar = _inflate(data, limits)
 

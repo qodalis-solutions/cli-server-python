@@ -69,3 +69,51 @@ def test_too_large_while_inflating():
     with pytest.raises(TarballError) as err:
         read_npm_tarball(data, {"maxInflatedBytes": 2000})
     assert err.value.code == "too_large"
+
+
+# options: what the TS reader does (`typeof v === 'number' && v > 0 && v < default`): a fraction is a limit as it is, compared with
+# `>` (1.5 allows 1 file, 1024.5 allows 1024 bytes); NaN, Infinity, 0 and negatives are ignored; booleans are not numbers.
+_TWO_FILES = _member(_tar({"a.txt": b"x" * 1024, "b.txt": b"y"}))
+_ONE_FILE = _member(_tar({"a.txt": b"x" * 1024}))
+
+
+def test_fractional_option_limits():
+    assert set(read_npm_tarball(_ONE_FILE, {"maxFiles": 1.5})) == {"a.txt"}
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_TWO_FILES, {"maxFiles": 1.5})
+    assert err.value.code == "too_many_files"
+    assert len(read_npm_tarball(_ONE_FILE, {"maxFileBytes": 1024.5})["a.txt"]) == 1024
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE, {"maxFileBytes": 1023.5})
+    assert err.value.code == "file_too_large"
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE, {"maxTotalBytes": 1023.5})
+    assert err.value.code == "too_large"
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE, {"maxInflatedBytes": 1.5})
+    assert err.value.code == "too_large"
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE, {"maxNameBytes": 12.5})
+    assert err.value.code == "name_too_long"
+    assert set(read_npm_tarball(_ONE_FILE, {"maxNameBytes": 13.5})) == {"a.txt"}
+
+
+def test_fractional_inflated_limit_boundary():
+    tar_size = len(_tar({"a.txt": b"x" * 1024}))
+    assert set(read_npm_tarball(_ONE_FILE, {"maxInflatedBytes": tar_size + 0.5})) == {"a.txt"}
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE, {"maxInflatedBytes": tar_size - 0.5})
+    assert err.value.code == "too_large"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 0, 0.0, -1, -0.5, True, False, None, "1", 1e99])
+def test_ignored_option_values(value):
+    for key in ("maxFiles", "maxFileBytes", "maxTotalBytes", "maxInflatedBytes", "maxNameBytes", "maxTrailingZeros"):
+        assert set(read_npm_tarball(_TWO_FILES + b"\0", {key: value})) == {"a.txt", "b.txt"}
+
+
+def test_trailing_zeros_fraction():
+    assert set(read_npm_tarball(_ONE_FILE + b"\0\0", {"maxTrailingZeros": 2.5})) == {"a.txt"}
+    with pytest.raises(TarballError) as err:
+        read_npm_tarball(_ONE_FILE + b"\0\0\0", {"maxTrailingZeros": 2.5})
+    assert err.value.code == "trailing_data"
