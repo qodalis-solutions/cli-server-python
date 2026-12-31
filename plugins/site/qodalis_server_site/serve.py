@@ -455,13 +455,18 @@ def _isolated_for(host: str, isolated: dict[str, str]) -> Optional[str]:
     return None
 
 
+def request_hosts(scope: dict) -> list[str]:
+    """Every host value the gate looks at: the derived host, the ``Host`` header and every ``X-Forwarded-Host`` value (plain, lower case, no port, no trailing dot)."""
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+    candidates = [request_hostname(scope), hostname_of(headers.get("host", "")), *(hostname_of(x) for x in headers.get("x-forwarded-host", "").split(",") if x.strip())]
+    return list(dict.fromkeys(x.strip(".") for x in candidates if x.strip(".")))
+
+
 def isolated_site_of(scope: dict, isolated: dict[str, str]) -> Optional[str]:
     """The id of the site that keeps the Console off the host this request is for, or None.  A request is isolated when its ``Host`` header, ANY of its
     ``X-Forwarded-Host`` values (trusted proxy or not) or the host the site middleware derives (``request_hostname``) is a host of a site with ``isolateHost`` on: a
     header can only add isolation, never remove it."""
-    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-    candidates = [request_hostname(scope), hostname_of(headers.get("host", "")), *(hostname_of(x) for x in headers.get("x-forwarded-host", "").split(",") if x.strip())]
-    for host in candidates:
+    for host in request_hosts(scope):
         found = _isolated_for(host, isolated)
         if found is not None:
             return found
@@ -536,7 +541,7 @@ class SiteHostGate:
             host = request_hostname(scope)
             site = pick_site(table, host, raw)
             # only a site that lists this host (never a site without hosts, which the Console's address would also show)
-            if site is not None and host in site["hosts"]:
+            if site is not None and host in site["hosts"] and site["siteId"] == site_id:  # never another site (a forwarded host can isolate a request that is for another host)
                 response = await self._pages._answer(scope)
                 if response is not None:
                     return response

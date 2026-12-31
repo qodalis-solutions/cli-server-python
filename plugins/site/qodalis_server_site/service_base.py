@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Optional, Union
+from typing import Any, Awaitable, Callable, Optional, Sequence, Union
 
 from . import inputs as v
 from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
@@ -744,7 +744,7 @@ class SiteServiceBase:
         return list(dict.fromkeys(value))
 
     @staticmethod
-    def _check_isolation(isolate: bool, hosts: list[str], request_host: Optional[str], *, set_now: bool, hosts_changed: bool) -> None:
+    def _check_isolation(isolate: bool, hosts: list[str], request_host: Union[str, Sequence[str], None], *, set_now: bool, hosts_changed: bool) -> None:
         """The rules of ``isolateHost``: it needs a host (400 ``hosts_required`` on the field ``isolateHost``, whether it is being set or the last host goes) and
         is refused (409 ``would_lock_out``) when the request that turns it on, or adds a host to a site that has it on, arrives on one of the site's hosts: the
         Console would be gone from under the person.  A request without a host (a command, MCP, a flow) is never refused."""
@@ -754,11 +754,13 @@ class SiteServiceBase:
             if set_now:
                 raise SiteError("isolateHost needs at least one host on the site", 400, "isolateHost", "hosts_required")
             raise SiteError("the last host cannot be removed while isolateHost is on", 400, "isolateHost", "hosts_required")
-        if (set_now or hosts_changed) and request_host and request_host.rstrip(".") in hosts:
+        # the hosts the gate looks at: one host, or the list of the Host header, every X-Forwarded-Host value and the derived host (``serve.request_hosts``)
+        seen = [request_host] if isinstance(request_host, str) else list(request_host or [])
+        if (set_now or hosts_changed) and any(x.rstrip(".").lower() in hosts for x in seen if x):
             raise SiteError("this request comes from one of the site's hosts: the Console would no longer be reachable here; make the change from another address",
                             409, "isolateHost" if set_now else "hosts", "would_lock_out")
 
-    async def create_site(self, body: Any, caller: SiteCaller, request_host: Optional[str] = None) -> Json:
+    async def create_site(self, body: Any, caller: SiteCaller, request_host: Union[str, Sequence[str], None] = None) -> Json:
         if not isinstance(body, dict):
             raise SiteError("the body must be a JSON object")
         self.require(caller, SitePermissions.ADMIN)
@@ -826,7 +828,7 @@ class SiteServiceBase:
             return {**await self._site_json(with_theme), "warnings": warnings}
         return await self._site_json(site)
 
-    async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None, request_host: Optional[str] = None) -> Json:
+    async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None, request_host: Union[str, Sequence[str], None] = None) -> Json:
         """``request_host`` (optional): the plain host the request arrived on, from the controller (a command, MCP or a flow pass none): see ``_check_isolation``.
         ``info`` (optional) receives, from inside the per-site lock, ``touched`` (the fields this request changed) and ``active`` (the
         active version of the site as read there): what a wrapper needs to decide ``rebuildNeeded``."""

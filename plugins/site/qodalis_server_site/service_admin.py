@@ -91,7 +91,7 @@ class SiteAdminMixin:
 
         return pick_site(await self.routing_table(), request_hostname(scope), "/") is not None  # type: ignore[attr-defined]
 
-    async def update_site(self, site_id: str, body: Any, caller: Any, info: Optional[Json] = None, request_host: Optional[str] = None) -> Json:
+    async def update_site(self, site_id: str, body: Any, caller: Any, info: Optional[Json] = None, request_host: Any = None) -> Json:
         """Moving a live site: this server does not render, so a change this request makes to what the build bakes in (path prefix,
         base URL) of a site that has an active version is saved and answered ``rebuildNeeded: true`` (like every change that feeds the pages; the old version stays served;
         the Console builds again and uploads a version with the note ``Address changed``).  Decided from what the base read inside
