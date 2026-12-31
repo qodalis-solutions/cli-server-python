@@ -4,6 +4,17 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.5.0
+
+### Added
+
+- **Shell in token mode:** a server whose shell is protected by a static token (no users plugin) answers `POST /api/v1/qd/sessions/ws-ticket` for that token with a single-use ticket that is valid for 30 seconds, and the shell socket accepts `?ticket=`, so the web terminal 3.0 and later opens the shell without the token in a URL (web-cli#275). The `Authorization` header and `_header_Authorization` keep working.
+
+### Upgrade notes
+
+- Nothing to do when upgrading.
+- The admin plugin embeds Qodalis Console 3.5.0.
+
 ## 3.4.0
 
 ### Added

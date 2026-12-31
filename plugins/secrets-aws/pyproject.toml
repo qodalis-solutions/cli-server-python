@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-secrets-aws"
-version = "3.4.0"
+version = "3.5.0"
 description = "AWS Secrets Manager as an external backend of the Qodalis CLI server secrets vault: the secrets of an account and region mounted at a folder, signed with SigV4 (no SDK)"
 readme = "README.md"
 license = "MIT"
