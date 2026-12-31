@@ -165,6 +165,12 @@ class SiteMcpToolProvider:
                              for a in result["items"]) or "No actions"
             return _json(result, text)
 
+        async def automations_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            query = {**_paging(args), **{k: args[k] for k in ("kind", "formId", "actionId") if isinstance(args.get(k), str) and args[k]}}
+            result = await s.actions.automations(str(args.get("siteId") or ""), query, caller)
+            text = "\n".join("{} {} ({}): {} -> {}".format(r["id"], r["kind"], "on" if r["enabled"] else "off", r["when"]["label"], r["then"]["text"]) for r in result["items"]) or "Nothing yet"
+            return _json(result, text)
+
         async def scripts_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
             result = await s.list_scripts(str(args.get("siteId") or ""), caller)
             text = "\n".join("{} {} ({}, {})".format(x["id"], x["name"], x["kind"], "on" if x["enabled"] else "off") for x in result["scripts"]) or "No scripts"
@@ -345,6 +351,14 @@ class SiteMcpToolProvider:
                 "The actions of a site (what its buttons start): the flow each runs, whether it is on, how often it was pressed and the last refusal",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}, **PAGING}, ["siteId"]),
                 _guarded(actions_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_automations_list",
+                "What a site does by itself: its buttons, forms, events and schedules, each with the flow it starts, whether it is on and how often it ran in the last 7 days. "
+                "What a flow was given (addresses, project keys) is shown only to someone who may read flows. Filter by kind (action, form, event, schedule)",
+                object_schema({"siteId": {"type": "string", "description": "The site id"}, "kind": {"type": "string", "description": "action, form, event or schedule"},
+                               "formId": {"type": "string", "description": "Only what a form starts"}, "actionId": {"type": "string", "description": "Only what an action starts"}, **PAGING}, ["siteId"]),
+                _guarded(automations_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_form_submissions_list",

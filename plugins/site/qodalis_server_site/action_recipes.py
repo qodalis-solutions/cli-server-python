@@ -279,10 +279,16 @@ def _js_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
-def recipe_sentence(recipe_id: str, params: dict) -> str:
-    """The sentence the Flows tab shows for what the recipe does."""
+_MASKED_SENTENCES = {"email-me": "send an email", "notify-me": "notify me in the Console", "create-task": "create a task", "call-url": "call an address", "run-flow": "run a flow"}
+
+
+def recipe_sentence(recipe_id: str, params: dict, masked: bool = False) -> str:
+    """The sentence the Flows tab shows for what the recipe does.  ``masked``: for someone who may not read flows, the sentence says what is done and not to
+    whom or where (no address, project, task title or flow name)."""
     if is_event_recipe(recipe_id):
-        return recipe_sentence(_js_text(params["do"] if params.get("do") is not None else "notify-me"), params)
+        return recipe_sentence(_js_text(params["do"] if params.get("do") is not None else "notify-me"), params, masked)
+    if masked:
+        return _MASKED_SENTENCES.get(recipe_id, recipe_id)
 
     def p(name: str) -> str:
         return plain_text(_js_text(params.get(name)))

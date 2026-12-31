@@ -256,13 +256,14 @@ wins). On a server that does not render, the publishing commands end with 1 and 
 | `site redirects list <site>` | redirects | `site:read` |
 | `site versions rm <version> --yes`, `site versions export <version>`, `site export <site>` | deletes a version; prints the address of the zip | `site:admin` |
 | `site flows list <site>` | the flows scoped to the site (only with the flows plugin) | `site:read` (+ `flows:read`) |
+| `site actions list\|recipes\|add\|set\|enable\|disable\|remove\|stats\|test\|usage <site> …`, `site automations list\|set\|remove\|test <site> …` | buttons that start a flow (`usage`: the buttons that use an action) and everything a site does by itself (`automations list [kind=action\|form\|event\|schedule] [form=<id>] [action=<id>]`, `set <id> param-<field>=…`, `remove <id> --yes`, `test <form> <flow> [<field>=<value>…]`) | `site:read` to look, `site:edit` to change or test |
 
 The themes of `site theme presets` are the engine's (`engine_data.json`, from `themePresets`). `admin maintenance status|on|off` and `admin error-pages show|set|reset` are commands of the admin plugin.
 
 ## MCP tools
 
 `site_sites_list`, `site_pages_list`, `site_page_get`, `site_parts_list`, `site_part_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
-`site_themes_list`, `site_scripts_list` (read-only), `site_theme_apply`, `site_script_set` (`site:scripts`: adds or replaces one script by id) and
+`site_themes_list`, `site_scripts_list`, `site_actions_list`, `site_automations_list` (read-only), `site_theme_apply`, `site_script_set` (`site:scripts`: adds or replaces one script by id) and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
 
 ## Themes
@@ -353,7 +354,7 @@ is the client's job, the server stores and validates the actions, makes their fl
   `GET|PUT|DELETE /sites/{id}/actions/{id}` (PUT replaces an action that exists; DELETE is 409 `in_use` while a button uses it, removes the flow a recipe made, switches off any other flow that filters on the
   action, and answers 403 before anything changes when the person may not do that); `PUT .../enabled`, `PUT .../recipe`, `POST .../test`, `GET .../usage`; `GET /sites/{id}/automations` (filters
   `formId`, `actionId`, `kind`); `PUT /sites/{id}/automations/{flow:<id>|action:<id>}/recipe`; `DELETE /sites/{id}/automations/{id}`; `POST /sites/{id}/forms/{formId}/flows/{flowId}/test`.
-  Commands `site actions list|recipes|add|set|enable|disable|remove|stats|test`; MCP tool `site_actions_list`.
+  Commands `site actions list|recipes|add|set|enable|disable|remove|stats|test|usage` and `site automations list|set|remove|test`; MCP tools `site_actions_list` and `site_automations_list`.
 - **Recipes**: `email-me`, `notify-me`, `create-task`, `call-url`, `run-flow`, `add-row` (never available), and the event recipes `entry-approved`, `page-not-found`, `publish-failed` (field `do`:
   `email-me`, `notify-me` or `create-task`). `to`, `url`, `flow` and `project` are literals (no `{{ }}`); `url` is `https` and a host the HTTP step may call (`FlowsService.check_http_target`); a recipe
   that makes tasks adds its flow to the project's members as the person (409 `recipe_needs` when they may not). The flows plugin keeps the marker `{recipe, params, hash}`; the flows HTTP API cannot set it.

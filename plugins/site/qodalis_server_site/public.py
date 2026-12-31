@@ -138,6 +138,7 @@ def create_public_router(service: SiteService) -> APIRouter:
         try:
             outcome = await service.actions.press(site_id, action_id, body, {
                 "ip": client_ip(request), "origin": request.headers.get("origin"), "referer": request.headers.get("referer"), "host": request.headers.get("host"),
+                "scheme": "https" if _is_secure(request) else request.url.scheme,
                 "userAgent": request.headers.get("user-agent"), "language": request.headers.get("accept-language"),
                 "forwardedUntrusted": bool(request.headers.get("x-forwarded-for")) and not _trusts_proxy(request)})
         except SiteError as err:

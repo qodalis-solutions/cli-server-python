@@ -281,6 +281,10 @@ def test_terminal_commands_carry_the_permissions_of_their_actions(prot):
     assert themes["install"] == themes["download"] == themes["rm"] == ["site:themes"]
     media = perms("media")
     assert media["list"] == ["site:read"] and media["link"] == media["rm"] == ["site:edit"]
+    actions = perms("actions")
+    assert actions["list"] == actions["recipes"] == actions["stats"] == actions["usage"] == ["site:read"]
+    assert actions["add"] == actions["set"] == actions["enable"] == actions["disable"] == actions["remove"] == actions["test"] == ["site:edit"]
+    assert perms("automations") == {"list": ["site:read"], "set": ["site:edit"], "remove": ["site:edit"], "test": ["site:edit"]}
     sub = sub_permissions(cli, "site")
     assert sub["publish"] == ["site:publish"] and sub["export"] == ["site:admin"]
     assert run_command(p.client, cli, "site sites list", p.tokens["none"]).status == 403

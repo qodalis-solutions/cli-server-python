@@ -155,6 +155,12 @@ def actions_group(service: SiteService) -> ICliCommandProcessor:
         done = await api.test(site["id"], await action_id(service, c, site["id"], need(c, 1, "site actions test <site> <id>")), c.caller)
         c.out.success(f"Test run {done['runId']} started.")
 
+    async def usage_run(c: Ctx) -> None:
+        site = await resolve_site(c, need(c, 0, "site actions usage <site> <id>"))
+        result = await api.usage(site["id"], await action_id(service, c, site["id"], need(c, 1, "site actions usage <site> <id>")), c.caller)
+        print_list(c, {"items": result["items"], "total": len(result["items"])}, "No button uses this action.", [col.text("Where"), col.code("Block")],
+                   lambda u: [f"part {u['partName']}" if u.get("partId") else f"page {u['pageTitle']}", u["blockId"]])
+
     subs = [
         command(service, command="list", description="Lists the actions of a site: the flow each starts, its state and how often it was pressed", usage="site actions list <site> [--page n --size n] [--json]",
                 example="site actions list shop", permission=SitePermissions.READ, parameters=[json_out_param, *paging_params], run=list_run),
@@ -172,8 +178,70 @@ def actions_group(service: SiteService) -> ICliCommandProcessor:
                 example="site actions stats shop callback", permission=SitePermissions.READ, parameters=[json_out_param], run=stats_run),
         command(service, command="test", description="Runs the action's flow once as a test (not counted, limits not applied)", usage="site actions test <site> <id>",
                 example="site actions test shop callback", permission=SitePermissions.EDIT, run=test_run),
+        command(service, command="usage", description="Lists the buttons (pages and parts) that use an action", usage="site actions usage <site> <id> [--json]",
+                example="site actions usage shop callback", permission=SitePermissions.READ, parameters=[json_out_param], run=usage_run),
     ]
-    return group("actions", "Buttons that start a flow: list, recipes, add, set, enable, disable, remove, stats, test", subs)
+    return group("actions", "Buttons that start a flow: list, recipes, add, set, enable, disable, remove, stats, test, usage", subs)
+
+
+def automations_group(service: SiteService) -> ICliCommandProcessor:
+    """``site automations list|set|remove|test``: everything a site does by itself (buttons, forms, events and schedules with their flows)."""
+    api = service.actions
+
+    async def list_run(c: Ctx) -> None:
+        site = await resolve_site(c, need(c, 0, "site automations list <site>"))
+        query: Json = {**paging(c)[1]}
+        for key, value in c.pairs:
+            if key in ("kind", "form", "action"):
+                query["formId" if key == "form" else "actionId" if key == "action" else key] = value
+            else:
+                raise SiteError(f'unknown setting "{key}"', 400, key, "usage")
+        result = await api.automations(site["id"], query, c.caller)
+        print_list(c, result, "Nothing yet.", [col.code("Id"), col.text("Kind"), col.text("When"), col.text("Then"), col.text("On"), col.text("Last 7 days")],
+                   lambda r: [r["id"], r["kind"], (r.get("when") or {}).get("label"), (r.get("then") or {}).get("text"), "yes" if r["enabled"] else "no", (r.get("stats") or {}).get("last7Days")])
+
+    async def set_run(c: Ctx) -> None:
+        site = await resolve_site(c, need(c, 0, "site automations set <site> <id> …"))
+        ident = need(c, 1, "site automations set <site> <id> …")
+        params: dict[str, str] = {}
+        for key, value in c.pairs:
+            if not key.startswith("param-"):
+                raise SiteError(f'unknown setting "{key}"', 400, key, "usage")
+            params[key[6:]] = value
+        if not params:
+            raise SiteError("site automations set <site> <id> param-<field>=...", 400, None, "usage")
+        await api.edit_automation_recipe(site["id"], ident, {"params": params}, c.caller)
+        c.out.success(f'Automation "{ident}" changed.')
+
+    async def remove_run(c: Ctx):
+        site = await resolve_site(c, need(c, 0, "site automations remove <site> <id>"))
+        ident = need(c, 1, "site automations remove <site> <id>")
+        if not confirmed(c, f'remove the automation "{ident}"'):
+            return 1
+        await api.remove_automation(site["id"], ident, c.caller)
+        c.out.success(f'Automation "{ident}" removed.')
+
+    async def test_run(c: Ctx) -> None:
+        site = await resolve_site(c, need(c, 0, "site automations test <site> <form> <flow>"))
+        form = need(c, 1, "site automations test <site> <form> <flow>")
+        flow = need(c, 2, "site automations test <site> <form> <flow>")
+        values = {key: value for key, value in c.pairs}
+        done = await api.test_form_flow(site["id"], form, flow, {"values": values}, c.caller)
+        c.out.success(f"Test run {done['runId']} started.")
+
+    subs = [
+        command(service, command="list", description="Lists what a site does by itself: buttons, forms, events and schedules with their flows (what a flow was given is shown with flows:read)",
+                usage="site automations list <site> [kind=action|form|event|schedule] [form=<id>] [action=<id>] [--page n --size n] [--json]", example="site automations list shop",
+                permission=SitePermissions.READ, parameters=[json_out_param, *paging_params], run=list_run),
+        command(service, command="set", description="Changes the values of a recipe-made flow of the site (param-<field>=...)", usage="site automations set <site> <id> param-<field>=...",
+                example='site automations set shop flow:01H... param-message="Hello"', permission=SitePermissions.EDIT, run=set_run),
+        command(service, command="remove", description="Removes a flow a recipe made (flow:<id>), or an action with its flows (action:<id>)", usage="site automations remove <site> <id> --yes",
+                example="site automations remove shop flow:01H... --yes", permission=SitePermissions.EDIT, parameters=[yes_param], run=remove_run),
+        command(service, command="test", description="Runs a flow of the site that a form starts once as a test with sample values (field=value words set some)",
+                usage="site automations test <site> <form> <flow> [<field>=<value>...]", example="site automations test shop contact site-abc email=a@b.co",
+                permission=SitePermissions.EDIT, run=test_run),
+    ]
+    return group("automations", "What a site does: list, set, remove, test", subs, fallback=subs[0], example="site automations list shop")
 
 
 def _number(text: str) -> Any:

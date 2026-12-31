@@ -79,7 +79,8 @@ def test_a_button_made_from_a_recipe_action_flow_and_link_a_press_starts_the_flo
 def test_a_browser_form_posts_without_a_script_303_back_to_the_page_with_a_short_cookie_a_success_page_redirects_there(w):
     created = w.made(name="Plain")
     res = w.press(created["action"]["id"], {"_page": "/pricing"}, {"Accept": "text/html"})
-    assert res.status_code == 303 and res.headers["location"] == "/shop/pricing"
+    # the page is not live yet: the visitor goes back to the site's root, never to a path made up
+    assert res.status_code == 303 and res.headers["location"] == "/shop"
     assert re.search(r"qs_action=ok:Done\.", res.headers["set-cookie"]) and "Path=/shop" in res.headers["set-cookie"] and "Max-Age=30" in res.headers["set-cookie"]
     publish(w.a, w.sid(), [w.site["homePageId"], w.page["id"]])
     assert w.press(created["action"]["id"], {"_page": "/pricing"}, {"Accept": "text/html"}).headers["location"] == "/shop/pricing"

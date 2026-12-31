@@ -23,7 +23,6 @@ from .action_recipes import (
     build_recipe_flow, check_params, event_label, event_recipe, human_schedule, is_event_recipe, plain_text, recipe_catalogue, recipe_ids, recipe_sentence, unmet_needs,
 )
 from .model import LIMITS, RevisionConflictError, SITE_PUBLIC_PREFIX, SiteError, SitePermissions, Record, new_id, to_iso
-from .serve import hostname_of
 from .site_actions import validate_site_actions
 from .site_texts import UNSET, js_trim, utf16_length
 
@@ -224,6 +223,37 @@ def _blocks_of(blocks: Any):
 
 def _dumps(value: Any) -> str:
     return json.dumps(value if value is not None else {}, ensure_ascii=False, separators=(",", ":"))
+
+
+def _split_host(host: str) -> Optional[tuple]:
+    """``new URL("http://" + host)``: the host name (lower case, IPv6 in brackets) and the port as text (``""`` for none or the default of http), or ``None``."""
+    try:
+        parts = urlsplit("http://" + host)
+        name = parts.hostname
+        port = parts.port
+    except ValueError:
+        return None
+    if not name:
+        return None
+    return (f"[{name}]" if ":" in name else name), ("" if port is None or port == 80 else str(port))
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin_of(value: str) -> str:
+    """``new URL(value).origin`` for an http(s) address: scheme, host and port (the default port left out), lower case; ``""`` for anything else."""
+    try:
+        parts = urlsplit(js_trim(value))
+        scheme = parts.scheme.lower()
+        name = parts.hostname
+        port = parts.port
+    except ValueError:
+        return ""
+    if scheme not in _DEFAULT_PORTS or not name:
+        return ""
+    host = f"[{name}]" if ":" in name else name
+    return f"{scheme}://{host}" + ("" if port is None or port == _DEFAULT_PORTS[scheme] else f":{port}")
 
 
 def _query_number(query: Any, name: str, default: int) -> int:
@@ -554,7 +584,7 @@ class SiteActions:
         f = await flows.get(SYSTEM_FLOWS, flow_id)
         return {k: v for k, v in f.items() if k != "recipe"} if f and f.get("hasDraftChanges") is True else f
 
-    async def _flow_state(self, flows: Any, flow_id: Optional[str]) -> Json:
+    async def _flow_state(self, flows: Any, flow_id: Optional[str], can_read_flows: bool = False) -> Json:
         if not flow_id:
             return {"id": None, "name": None, "title": None, "state": "unbound", "recipe": None}
         if flows is None:
@@ -562,13 +592,16 @@ class SiteActions:
         try:
             f = await self._flow_of(flows, flow_id)
             state = "unpublished" if f.get("publishedVersion") is None else "on" if f.get("enabled") else "off"
-            return {"id": f["id"], "name": f["name"], "title": f["title"], "state": state,
-                    "recipe": {"id": f["recipe"]["recipe"], "params": f["recipe"]["params"]} if f.get("recipe") else None}
+            # what a recipe was given (addresses, project keys, URLs) is for someone who may read flows; the others see which recipe, with no values
+            recipe = f.get("recipe")
+            title = recipe_sentence(recipe["recipe"], {}, True) if recipe and not can_read_flows else f["title"]
+            shown = None if not recipe else {"id": recipe["recipe"], "params": recipe["params"]} if can_read_flows else {"id": recipe["recipe"], "params": {}, "masked": True}
+            return {"id": f["id"], "name": f["name"], "title": title, "state": state, "recipe": shown}
         except Exception:  # noqa: BLE001
             return {"id": flow_id, "name": None, "title": None, "state": "missing", "recipe": None}
 
-    async def _view(self, site: Record, a: Json, flows: Any) -> Json:
-        flow = await self._flow_state(flows, a.get("flowId"))
+    async def _view(self, site: Record, a: Json, flows: Any, can_read_flows: bool = False) -> Json:
+        flow = await self._flow_state(flows, a.get("flowId"), can_read_flows)
         stats = await self._stats_of(site["id"], a["id"], _iso(self._now_ms() - 7 * DAY_MS))
         return {**a, "flowId": a.get("flowId"), "flow": flow, "stats": stats}
 
@@ -580,7 +613,7 @@ class SiteActions:
         page = max(1, _query_number(query, "page", 1))
         every = site.get("actions") or []
         flows = self._port()
-        return {"items": [await self._view(site, a, flows) for a in every[(page - 1) * size: page * size]], "total": len(every)}
+        return {"items": [await self._view(site, a, flows, caller.can("flows:read")) for a in every[(page - 1) * size: page * size]], "total": len(every)}
 
     async def get(self, site_id: str, action_id: str, caller: Any) -> Json:
         self._require(caller, SitePermissions.READ)
@@ -588,7 +621,7 @@ class SiteActions:
         found = next((a for a in site.get("actions") or [] if a["id"] == action_id), None)
         if not found:
             raise SiteError("action not found", 404)
-        return await self._view(site, found, self._port())
+        return await self._view(site, found, self._port(), caller.can("flows:read"))
 
     async def create(self, site_id: str, body: Any, caller: Any) -> Json:
         """``POST /sites/{id}/actions``: makes an action (not from a recipe) with a new id; ``name`` and optionally ``flowId`` and the other fields.  Needs
@@ -601,7 +634,7 @@ class SiteActions:
         action = {**own, "id": self._new_action_id(), "enabled": own["enabled"] if "enabled" in own else True,
                   "flowId": own["flowId"] if own.get("flowId") is not None else None}
         saved = await self._save(site_id, caller, action, "create")
-        return await self._view(await self._require_site(site_id), saved, self._port())
+        return await self._view(await self._require_site(site_id), saved, self._port(), caller.can("flows:read"))
 
     async def put(self, site_id: str, action_id: str, body: Any, caller: Any) -> Json:
         """``PUT /sites/{id}/actions/{actionId}``: replaces an action that exists (404 for another id: ids are never chosen, see :meth:`create`).  Needs ``site:edit``,
@@ -619,7 +652,7 @@ class SiteActions:
         action = {**own, "id": action_id, "enabled": existing["enabled"] if "enabled" not in own else own["enabled"],
                   "flowId": (existing.get("flowId")) if "flowId" not in own else own["flowId"]}
         saved = await self._save(site_id, caller, action, "change")
-        return await self._view(await self._require_site(site_id), saved, self._port())
+        return await self._view(await self._require_site(site_id), saved, self._port(), caller.can("flows:read"))
 
     async def _save(self, site_id: str, caller: Any, wanted: Json, how: str) -> Json:
         """Checks and saves one action in the site's list.  Saving an action never builds the site: a published page that shows its button follows at the next publish."""
@@ -669,9 +702,9 @@ class SiteActions:
         if not found:
             raise SiteError("action not found", 404)
         if found["enabled"] == body["enabled"]:
-            return await self._view(site, found, self._port())
+            return await self._view(site, found, self._port(), caller.can("flows:read"))
         saved = await self._save(site_id, caller, {**found, "enabled": body["enabled"]}, "enabled")
-        return await self._view(await self._require_site(site_id), saved, self._port())
+        return await self._view(await self._require_site(site_id), saved, self._port(), caller.can("flows:read"))
 
     async def usage(self, site_id: str, action_id: str, caller: Any) -> Json:
         """``GET /sites/{id}/actions/{id}/usage``: the buttons that use the action, in pages and in parts."""
@@ -717,14 +750,18 @@ class SiteActions:
         used = await self._used_by(first, action_id)
         if used:
             raise SiteError(f"{len(used)} button(s) still use this action", 409, None, "in_use", {"usedBy": used})
-        # the flows that start from this action: a recipe-made one goes with it, any other one is switched off (an action that is gone starts nothing)
+        # the flows that start from this action, whatever their scope: a flow the site's recipe made goes with it, every other one is switched off (an action that is gone
+        # starts nothing, and no flow stays on pointing at it).  Nothing changes before everything the person may not do is refused.
         listening: list[Json] = []
         if flows is not None:
-            for row in await self._scoped_flows(flows, site_id):
+            for row in await self._every_flow(flows):
                 trigger = row.get("trigger") or {}
                 if trigger.get("event") != "site:action-pressed" or f"'{action_id}'" not in (trigger.get("filter") or ""):
                     continue
-                listening.append({"id": row["id"], "name": row["name"], "recipe": bool(row.get("recipe")) and row.get("hasDraftChanges") is not True, "enabled": row.get("enabled") is True})
+                scope = await flows.scope_of(row["id"])
+                own_flow = bool(scope) and scope.get("plugin") == "site" and scope.get("id") == site_id
+                listening.append({"id": row["id"], "name": row["name"], "recipe": own_flow and bool(row.get("recipe")) and row.get("hasDraftChanges") is not True,
+                                  "enabled": row.get("enabled") is True})
             if found.get("flowId") and not any(l["id"] == found["flowId"] for l in listening):
                 try:
                     own = await self._flow_of(flows, found["flowId"])
@@ -735,25 +772,63 @@ class SiteActions:
                     listening.append({"id": own["id"], "name": own["name"], "recipe": True, "enabled": own.get("enabled") is True})
             if any(l["recipe"] for l in listening) and not caller.can("flows:edit"):
                 raise SiteError("removing this action removes its flow, which needs flows:edit", 403, None, "forbidden")
-            if any(not l["recipe"] and l["enabled"] for l in listening) and not caller.can("flows:publish"):
+            if any(l["enabled"] for l in listening) and not caller.can("flows:publish"):
                 raise SiteError("this action starts flows that must be switched off, which needs flows:publish", 403, None, "forbidden")
-        async with self.service._lock_site(site_id):
-            site = await self._require_site(site_id)
-            try:
-                await self.store.save_site({**site, "actions": [a for a in site.get("actions") or [] if a["id"] != action_id], "revision": site["revision"] + 1,
-                                            "updatedAt": self.service.iso()}, create=False, expected_revision=site["revision"])
-            except RevisionConflictError:
-                raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
-            await self.service.audit("site.action.remove", caller, f"site:{site_id}", f'Action "{found["name"]}" removed',
-                                     {"siteId": site_id, "actionId": action_id, "flows": [l["name"] for l in listening]})
-        await self.store.delete_presses(site_id, action_id)
+        fc = _flows_caller(caller)
+        # 1. every flow that is on is switched off, and switched on again if one of them cannot be: the action and its flows stay as they were
+        switched_off: list[str] = []
+
+        async def switch_back() -> None:
+            for flow_id in reversed(switched_off):
+                try:
+                    await flows.set_enabled(fc, flow_id, True)
+                except Exception as err:  # noqa: BLE001
+                    self.service._warn(f"site: switching a flow back on failed: {err}")
+
         if flows is not None:
-            fc = _flows_caller(caller)
-            for l in listening:
-                if l["recipe"]:
-                    await flows.remove(fc, l["id"], force=True)
-                elif l["enabled"]:
+            try:
+                for l in [x for x in listening if x["enabled"]]:
                     await flows.set_enabled(fc, l["id"], False)
+                    switched_off.append(l["id"])
+            except BaseException:
+                await switch_back()
+                raise
+        # 2. the action goes (and if that fails the flows are switched on again)
+        try:
+            async with self.service._lock_site(site_id):
+                site = await self._require_site(site_id)
+                try:
+                    await self.store.save_site({**site, "actions": [a for a in site.get("actions") or [] if a["id"] != action_id], "revision": site["revision"] + 1,
+                                                "updatedAt": self.service.iso()}, create=False, expected_revision=site["revision"])
+                except RevisionConflictError:
+                    raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
+                await self.service.audit("site.action.remove", caller, f"site:{site_id}", f'Action "{found["name"]}" removed',
+                                         {"siteId": site_id, "actionId": action_id, "flows": [l["name"] for l in listening], "switchedOff": len(switched_off)})
+        except BaseException:
+            await switch_back()
+            raise
+        # 3. what cannot be undone any more is only cleaning up: the counters, and the flows the recipe made (a flow that cannot be removed stays, switched off)
+        try:
+            await self.store.delete_presses(site_id, action_id)
+        except Exception as err:  # noqa: BLE001
+            self.service._warn(f"site: removing the counters of an action failed: {err}")
+        if flows is not None:
+            for l in [x for x in listening if x["recipe"]]:
+                try:
+                    await flows.remove(fc, l["id"], force=True)
+                except Exception as err:  # noqa: BLE001
+                    self.service._warn(f'site: the flow "{l["name"]}" of a removed action could not be removed and stays switched off: {err}')
+
+    async def _every_flow(self, flows: Any) -> list[Json]:
+        """Every flow, whatever its scope (paged through)."""
+        every: list[Json] = []
+        page = 1
+        while True:
+            part = await flows.list(SYSTEM_FLOWS, {"size": 100, "page": page})
+            every.extend(part["items"])
+            if page * 100 >= part["total"] or not part["items"]:
+                return every
+            page += 1
 
     # ------------------------------------------------------------------ recipes on an action
 
@@ -793,7 +868,7 @@ class SiteActions:
             raise self._flow_error(err) from None
         await self._move_project(flow["id"], self._project_of(recipe_id, flow["recipe"].get("params") or {}), self._project_of(recipe_id, checked["values"]), caller)
         await self.service.audit("site.action.recipe", caller, f"site:{site_id}", f'Recipe of action "{action["name"]}" changed', {"siteId": site_id, "actionId": action_id, "flowId": flow["id"]})
-        return await self._view(site, action, flows)
+        return await self._view(site, action, flows, caller.can("flows:read"))
 
     async def edit_automation_recipe(self, site_id: str, automation_id: str, body: Any, caller: Any) -> Json:
         """``PUT /sites/{id}/automations/{flow:<id>|action:<id>}/recipe { params }``: the recipe form of anything a recipe made: a button's flow, a form's, an event's.
@@ -927,6 +1002,15 @@ class SiteActions:
             return {"id": flow["lastRun"]["id"], "status": flow["lastRun"]["status"], "error": error}
 
         used_flows: set[str] = set()
+        # what a recipe was given is for someone who may read flows; the others get the sentence without the values
+        may_read = bool(caller.can("flows:read"))
+
+        def shown(recipe: Optional[Json]) -> Optional[Json]:
+            return {"id": recipe["id"], "params": {}, "masked": True} if recipe and not may_read else recipe
+
+        def sentence(recipe: Optional[Json], fallback: str) -> str:
+            return recipe_sentence(recipe["id"], recipe["params"], not may_read) if recipe else plain_text(fallback)
+
         for a in site.get("actions") or []:
             flow = None
             if a.get("flowId") and flows is not None:
@@ -941,10 +1025,11 @@ class SiteActions:
             used = await self._used_by(site, a["id"])
             rows.append({
                 "id": f"action:{a['id']}", "kind": "action", "enabled": bool(a["enabled"] and flow and flow.get("enabled") is True),
-                "flow": {"id": flow["id"], "name": flow["name"], "title": flow["title"]} if flow else {"id": a.get("flowId"), "name": None, "title": None},
-                "recipe": recipe,
+                "flow": {"id": flow["id"], "name": flow["name"], "title": sentence(recipe, "") if recipe and not may_read else flow["title"]} if flow
+                else {"id": a.get("flowId"), "name": None, "title": None},
+                "recipe": shown(recipe),
                 "when": {"kind": "action", "label": a["name"], "actionId": a["id"], **({"pageId": used[0]["pageId"], "pageTitle": used[0]["pageTitle"]} if used and used[0].get("pageId") else {})},
-                "then": {"text": recipe_sentence(recipe["id"], recipe["params"]) if recipe else plain_text((flow or {}).get("title") or "a flow that is not there any more")},
+                "then": {"text": sentence(recipe, (flow or {}).get("title") or "a flow that is not there any more")},
                 "usedBy": [{"pageId": u["pageId"], "pageTitle": u["pageTitle"], "blockId": u["blockId"], **({"partId": u["partId"], "partName": u["partName"]} if u.get("partId") else {})} for u in used],
                 "stats": {"last7Days": stats["last7Days"], "lastAt": stats["lastAt"], "lastRun": await last_run(flow)},
                 "editable": "recipe" if recipe else "flow",
@@ -983,9 +1068,9 @@ class SiteActions:
                             **({"actionId": pressed["id"]} if pressed else {})}
                 rows.append({
                     "id": f"flow:{row['id']}", "kind": kind, "enabled": row.get("enabled") is True,
-                    "flow": {"id": row["id"], "name": row["name"], "title": row["title"]},
-                    "recipe": recipe, "when": when,
-                    "then": {"text": recipe_sentence(recipe["id"], recipe["params"]) if recipe else plain_text(row["title"])},
+                    "flow": {"id": row["id"], "name": row["name"], "title": sentence(recipe, "") if recipe and not may_read else row["title"]},
+                    "recipe": shown(recipe), "when": when,
+                    "then": {"text": sentence(recipe, row["title"])},
                     "usedBy": [],
                     "stats": {"last7Days": runs["total"] if runs else 0, "lastAt": (row.get("lastRun") or {}).get("startedAt"), "lastRun": await last_run(row)},
                     "editable": "recipe" if recipe else "flow",
@@ -1098,13 +1183,19 @@ class SiteActions:
 
         # a site in maintenance, or never published, takes no presses
         if site.get("maintenance") is not None or not site.get("activeVersionId"):
+            page_path = ""
             return await refuse("unavailable", 503, text["failure"])
-        # the origin: a browser sends it on a post; it must be one of the site's own addresses (the host the request came to counts only for a site that names no address)
-        own = [*(h.lower() for h in site.get("hosts") or []), *([hostname_of(site["baseUrl"])] if site.get("baseUrl") else [])]
-        allowed = set(own if own else ([hostname_of(req["host"])] if req.get("host") else []))
+        # the page the visitor is sent back to (and the event's page) is a page of this site that is live, else the site's root: never a path the visitor made up
+        live_routes: list = []
+        if page_path:
+            live_routes = ((await self.store.get_version(site["activeVersionId"])) or {}).get("routes") or []
+            if not any(r["path"] == page_path for r in live_routes):
+                page_path = ""
+        # the origin: a browser sends it on a post; it must be one of the site's own origins (scheme, host and port, not the host alone)
         origin = req.get("origin")
         source = origin if origin and origin != "null" else req.get("referer")
-        if not source or hostname_of(source) not in allowed:
+        from_origin = _origin_of(source) if source else ""
+        if not from_origin or from_origin not in self._allowed_origins(site, req):
             return await refuse("origin", 403, text["failure"])
         website = body.get("website")
         if isinstance(website, str) and js_trim(website) != "":
@@ -1136,6 +1227,16 @@ class SiteActions:
                 if utf16_length(clean) > f["maxLength"]:
                     return await refuse("invalid_field", 400, text["failure"])
                 fields[f["name"]] = clean
+        # the flow must be there, published and on: asked before the visitor's budget is used, so that a refusal that is the server's fault does not cost a press
+        flows = self._port()
+        flow = None
+        if flows is not None:
+            try:
+                flow = await self._flow_of(flows, action["flowId"])
+            except Exception:  # noqa: BLE001
+                flow = None
+        if not flow or not flow.get("enabled") or flow.get("publishedVersion") is None:
+            return await refuse("flow_unavailable", 503, text["failure"])
         # the limits, in memory (bounded): a visitor address and the site, per hour
         configured = self.service.options
         limit = action.get("limit") or {}
@@ -1153,29 +1254,35 @@ class SiteActions:
         counted = self.limiter.hit(site_id, action_id, ip_hash or None, wide_hash or None, limits, now)
         if counted != "ok":
             return await refuse(counted, 429, text["failure"])
-        # the flow must be there, published and on
-        flows = self._port()
-        flow = None
-        if flows is not None:
-            try:
-                flow = await self._flow_of(flows, action["flowId"])
-            except Exception:  # noqa: BLE001
-                flow = None
-        if not flow or not flow.get("enabled") or flow.get("publishedVersion") is None:
-            return await refuse("flow_unavailable", 503, text["failure"])
         await self.store.add_press({"id": new_id(), "siteId": site_id, "actionId": action_id, "at": _iso(now), "ipHash": ip_hash or None})
-        route = None
-        if page_path and site.get("activeVersionId"):
-            version = await self.store.get_version(site["activeVersionId"])
-            route = next((r for r in (version or {}).get("routes") or [] if r["path"] == page_path), None)
+        route = next((r for r in live_routes if r["path"] == page_path), None) if page_path else None
         page_id = route["pageId"] if route else None
         page_title = ((await self.store.get_page(page_id)) or {}).get("title") or "" if page_id else ""
         await self.service.emit(SITE_ACTION_PRESSED_EVENT, site, {
-            "actionId": action_id, "actionName": action["name"], "pageId": page_id, "pagePath": page_path if route else "", "pageTitle": page_title,
+            "actionId": action_id, "actionName": action["name"], "pageId": page_id, "pagePath": page_path, "pageTitle": page_title,
             "input": action.get("input") or {}, "fields": fields,
             "visitor": {"addressHash": ip_hash, "userAgent": _one_line(req.get("userAgent") or "")[:200], "language": _one_line((req.get("language") or "").split(",")[0])[:35]},
         })
         return {"ok": True, "status": 200, "code": "ok", "message": text["ok"], "redirect": await self._redirect_of(site, action), "site": site, "pagePath": page_path}
+
+    @staticmethod
+    def _allowed_origins(site: Record, req: Json) -> set:
+        """The origins a press may come from: the site's hosts with the port the request came to (``https`` always, ``http`` only when the request itself was
+        ``http``), the origin of ``baseUrl`` as it is, and for a site that names neither the origin of the host the request came to."""
+        asked = _split_host(req.get("host") or "")
+        schemes = ["https", *(["http"] if req.get("scheme") == "http" else [])]
+        allowed: set = set()
+        if site.get("baseUrl"):
+            base = _origin_of(site["baseUrl"])
+            if base:
+                allowed.add(base)
+        hosts = [h.lower() for h in site.get("hosts") or []] or ([asked[0]] if asked and not site.get("baseUrl") else [])
+        for host in hosts:
+            for scheme in schemes:
+                made = _origin_of(f"{scheme}://{host}{':' + asked[1] if asked and asked[1] else ''}")
+                if made:
+                    allowed.add(made)
+        return allowed
 
     async def _redirect_of(self, site: Record, action: Json) -> Optional[str]:
         """Where a visitor goes after: the page the action names, else nowhere (a browser form goes back to the page it was on)."""
