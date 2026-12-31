@@ -519,8 +519,7 @@ def test_the_entry_declares_requires_ai_order_67_after_the_ai_plugin_and_a_manif
     info = openai_entry.plugin
     assert (info.id, info.package, info.requires) == ("ai-openai", "qodalis-server-plugin-ai-openai", {"ai": "*"})
     assert openai_entry.order == 67 and openai_entry.order > ai_entry.order
-    manifest = json.loads((ROOT / "plugins" / "ai-openai" / "qodalis_server_ai_openai" / "qodalis.json").read_text(encoding="utf-8"))
-    assert manifest["order"] == 67
+    assert not (ROOT / "plugins" / "ai-openai" / "qodalis_server_ai_openai" / "qodalis.json").exists()  # no settings, no manifest: the order lives in plugin.py
     project = tomllib.loads((ROOT / "plugins" / "ai-openai" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     ai_project = tomllib.loads((ROOT / "plugins" / "ai" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["name"] == "qodalis-server-plugin-ai-openai" and project["version"] == ai_project["version"]
