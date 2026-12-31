@@ -15,7 +15,7 @@ import pytest
 from qodalis_server_abstractions import FlowStepError
 from qodalis_server_flows import QdFlowsBuilder, SYSTEM_CALLER
 
-from .site_helpers import ADMIN, PNG, PUBLIC, Api, doc, form_block, publish, publish_on_client, start_site, upload
+from .site_helpers import ADMIN, PNG, PUBLIC, STORES, Api, doc, form_block, publish, publish_on_client, start_site, upload
 
 ALL = ["site:read", "site:edit", "site:design", "site:publish", "site:forms", "site:admin", "files:read"]
 
@@ -79,7 +79,7 @@ class Rig:
         self.call(go)
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=STORES)
 def rig(request):
     r = Rig(request.param)
     yield r

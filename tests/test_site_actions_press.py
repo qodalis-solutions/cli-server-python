@@ -11,7 +11,7 @@ import pytest
 from qodalis_server_site.actions import MAX_VISITOR_KEYS, PressLimiter, ip_key, ip_wide_key
 
 from .site_actions_helpers import HOST, World, caller
-from .site_helpers import PUBLIC, Api, publish, start_site
+from .site_helpers import PUBLIC, STORES, Api, publish, start_site
 
 NOW = 1_798_713_000_000  # an instant inside an hour
 LIMITS = {"perVisitor": 3, "perSite": 50}
@@ -77,7 +77,7 @@ def test_the_limits_count_an_ipv6_visitor_by_its_56_and_a_second_bucket_by_its_4
     assert isinstance(ip_key("zz:::1:xyz"), str)
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=STORES)
 def w(request):
     world = World(request.param)
     yield world

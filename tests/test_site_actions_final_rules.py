@@ -11,9 +11,9 @@ import pytest
 from qodalis_server_flows import SYSTEM_CALLER as FLOWS_SYSTEM
 
 from .site_actions_helpers import FLOWS, HOST, World, caller
-from .site_helpers import publish
+from .site_helpers import STORES, publish
 
-KINDS = ["memory", "sqlite"]
+KINDS = STORES
 _ips = itertools.count(1)
 
 

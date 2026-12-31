@@ -12,11 +12,10 @@ from qodalis_server_site.bundle import server_stamp_of, stamp_of
 from qodalis_server_site.model import SITE_FEED_FIELDS, site_feeds_differ
 
 from .command_helpers import run_command
-from .site_helpers import PNG, Api, fake_build_site, publish, start_site, upload
+from .site_helpers import PNG, STORES, Api, fake_build_site, publish, start_site, upload
 from .site_themes_helpers import HAS_ENGINE_THEMES, SKIP_WITHOUT_ENGINE, pack_theme, start_themes, upload_to, with_version
 from .test_site_block_packs import shop
 
-STORES = ["memory", "sqlite"]
 needs_engine = pytest.mark.skipif(not HAS_ENGINE_THEMES, reason=SKIP_WITHOUT_ENGINE)
 DOC = {"version": 1, "blocks": [{"id": "n1", "type": "richText", "settings": {"body": "Note"}}]}
 

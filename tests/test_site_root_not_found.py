@@ -3,12 +3,12 @@ maintenance answers sites with the server's 503 page.  Port of ``site-root-not-f
 
 import pytest
 
-from tests.site_helpers import Api, publish, start_site
+from tests.site_helpers import STORES, Api, publish, start_site
 
 HTML = "text/html"
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=STORES)
 def start(request):
     harnesses = []
 

@@ -8,9 +8,9 @@ import re
 import pytest
 
 from .site_actions_helpers import FLOWS, HOST, World, caller
-from .site_helpers import publish
+from .site_helpers import STORES, publish
 
-KINDS = ["memory", "sqlite"]
+KINDS = STORES
 
 
 @pytest.fixture(params=KINDS)
