@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
 
+env:
+  # THE release manager's pin: the npm version of @qodalis/site-engine whose themes/ folder is packed into the site plugin wheel
+  # (and into the demo image, as a build argument). Replace it before the release; the job fails while it is not a version.
+  # Alternative without npm: actions/checkout of qodalis-solutions/site-engine (with its dist/ built) into ./site-engine and
+  # `python plugins/site/scripts/pack_themes.py --engine site-engine`.
+  SITE_ENGINE_VERSION: "TODO-pin-at-release"
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -164,8 +171,16 @@ jobs:
           npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/site @qodalis/console-module-site
           python plugins/site/scripts/copy_console.py
           test -f plugins/site/qodalis_server_site/console/extension.js
+          # The ten bundled themes: packed by the engine's command line from the themes/ folder of its npm package
+          test "$SITE_ENGINE_VERSION" != "TODO-pin-at-release" || { echo "SITE_ENGINE_VERSION is not pinned"; exit 1; }
+          engine_dir="$(mktemp -d)"
+          npm install --no-save --no-package-lock --ignore-scripts --prefix "$engine_dir" "@qodalis/site-engine@$SITE_ENGINE_VERSION"
+          python plugins/site/scripts/pack_themes.py --engine "$engine_dir/node_modules/@qodalis/site-engine"
           python -m build plugins/site/ --outdir dist-plugin-site/
           python -m zipfile -l dist-plugin-site/*.whl | grep -q "qodalis_server_site/console/extension.js"
+          for theme in harbor lumen quill atlas ember folio manual market summit verde; do
+            python -m zipfile -l dist-plugin-site/*.whl | grep -Eq "qodalis_server_site/bundled_themes/$theme-[0-9][^/]*\\.zip" || { echo "theme $theme is missing from the wheel"; exit 1; }
+          done
 
       - name: Publish site plugin to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -602,6 +617,8 @@ jobs:
         with:
           context: .
           file: demo/Dockerfile
+          build-args: |
+            SITE_ENGINE_VERSION=${{ env.SITE_ENGINE_VERSION }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
