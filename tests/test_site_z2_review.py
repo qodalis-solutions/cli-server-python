@@ -266,3 +266,54 @@ def test_a_signed_in_person_testing_a_dataset_reaches_the_explorer_as_themselves
         assert env.f.last_request.caller is who
     finally:
         env.h.dispose()
+
+
+# ---- F S-L3: the store refuses to delete the active version, and to activate one that is gone ----
+
+from qodalis_server_site.model import SiteError  # noqa: E402
+
+
+async def test_the_store_refuses_to_delete_the_active_version_and_to_activate_a_missing_one(store):  # noqa: F811
+    await store.save_site(site_record("S1"), create=True)
+    for n in (1, 2):
+        await store.commit_publish(commit("S1", version(f"V{n}", "S1", n, fileCount=1, createdAt=t(n)), [vfile("/")], publish=[], unpublish=[]))
+    await store.set_active_version("S1", "V2", t(5))
+    with pytest.raises(SiteError) as refused:
+        await store.delete_version("V2")
+    assert (refused.value.status, refused.value.code) == (409, "active_version")
+    assert await store.get_version("V2") is not None and await store.list_version_paths("V2") == ["/"]
+    await store.delete_version("V1")
+    assert await store.get_version("V1") is None
+    with pytest.raises(SiteError) as gone:
+        await store.set_active_version("S1", "V1", t(6))
+    assert (gone.value.status, gone.value.code) == (409, "version_gone")
+    assert (await store.get_site("S1"))["activeVersionId"] == "V2"
+
+
+@pytest.fixture(params=STORES)
+def two_versions(request):
+    h = start_site(request.param)
+    a = Api(h)
+    site = a.site()
+    first = publish(a, site["id"], [site["homePageId"]])
+    second = publish(a, site["id"], [site["homePageId"]])
+    yield h, a, site, first, second
+    h.dispose()
+
+
+def test_deleting_the_active_version_is_a_409_even_when_the_check_in_the_service_read_a_stale_site(two_versions):
+    h, a, site, first, second = two_versions
+    service = h.plugin.service
+    real = service._require_version
+
+    async def stale(version_id):
+        version, record = await real(version_id)
+        return version, {**record, "activeVersionId": first["id"]}  # what a site read just before an activation looked like
+
+    service._require_version = stale
+    res = a.delete(f"/versions/{second['id']}")
+    service._require_version = real
+    assert (res.status_code, res.json()["code"]) == (409, "active_version")
+    assert a.get(f"/sites/{site['id']}").json()["activeVersionId"] == second["id"]
+    assert a.get(f"/sites/{site['id']}/versions").json()["total"] == 2
+    assert a.delete(f"/versions/{first['id']}").status_code == 204

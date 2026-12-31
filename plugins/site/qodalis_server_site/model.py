@@ -141,6 +141,11 @@ class RevisionConflictError(Exception):
         super().__init__("the record was changed by someone else")
 
 
+def ACTIVE_VERSION_ERROR() -> "SiteError":
+    """What a store answers when asked to delete the version a site serves (the check is in the store's own transaction, next to the delete)."""
+    return SiteError("the active version cannot be deleted; activate another one first", 409, None, "active_version")
+
+
 class StoreConflictError(Exception):
     """Two sites cannot share an address, a version number cannot be taken twice: the store reports it, the service
     answers 409.  ``what`` names what failed: ``site``, ``page``, ``page slug``, ``menu``, ``form``, ``media``, ``dataset``,

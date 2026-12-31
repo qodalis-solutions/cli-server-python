@@ -138,6 +138,7 @@ async def test_routing_table_lists_sites_with_an_active_version(store):
 
 async def test_set_active_version(store):
     await store.save_site(site(), create=True)
+    await store.commit_publish(commit("S1", version("V1", "S1", 1), [vfile("/")], publish=[], unpublish=[]))
     await store.set_active_version("S1", "V1", t(9))
     s = await store.get_site("S1")
     assert (s["activeVersionId"], s["updatedAt"]) == ("V1", t(9))

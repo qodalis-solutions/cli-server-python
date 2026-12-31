@@ -14,7 +14,7 @@ from qodalis_server_databases.dialects import TRANSACTION
 from qodalis_server_databases.runner import QdMigrationDatabaseOptions, QdMigrationRunner, QdMigrationRunOptions
 
 from .migrations import site_migrations, table_names
-from .model import BUNDLE_PART_KINDS, Record, RevisionConflictError, StoreConflictError, media_patch_feeds, site_feeds_differ, to_iso
+from .model import ACTIVE_VERSION_ERROR, BUNDLE_PART_KINDS, Record, RevisionConflictError, SiteError, StoreConflictError, media_patch_feeds, site_feeds_differ, to_iso
 from .store import SiteStore
 
 _CHUNK = 400
@@ -916,8 +916,20 @@ class SqlSiteStore(SiteStore):
 
         return await self._session(run)
 
+    async def _lock_site(self, c: _Ctx, site_id: str) -> Optional[Record]:
+        """The site row, locked until the end of the transaction (SQLite: the transaction is exclusive): a delete and an activation of its versions are one at a time."""
+        d = c.db.dialect
+        lock = " FOR UPDATE" if d in ("postgres", "mysql") else ""
+        hint = " WITH (UPDLOCK, HOLDLOCK)" if d == "mssql" else ""
+        rows = await c.db.query(f"SELECT {c.q('ActiveVersionId')} AS {c.q('Active')} FROM {c.t('SiteSites')}{hint} WHERE {c.q('Id')} = ?{lock}", [site_id])
+        return rows[0] if rows else None
+
     async def delete_version(self, version_id: str) -> None:
         async def run(c: _Ctx) -> None:
+            owner = await c.db.query(f"SELECT {c.q('SiteId')} AS {c.q('S')} FROM {c.t('SiteVersions')} WHERE {c.q('Id')} = ?", [version_id])
+            site = await self._lock_site(c, str(owner[0]["S"])) if owner else None
+            if site is not None and _s(site["Active"]) == version_id:
+                raise ACTIVE_VERSION_ERROR()
             await self._remove(c, "SiteVersionSources", [("VersionId", version_id)])
             await self._remove(c, "SiteVersionFiles", [("VersionId", version_id)])
             await self._remove(c, "SiteVersions", [("Id", version_id)])
@@ -925,7 +937,15 @@ class SqlSiteStore(SiteStore):
         await self._tx(run)
 
     async def set_active_version(self, site_id: str, version_id: Optional[str], updated_at: str) -> None:
-        await self._tx(lambda c: self._update(c, "SiteSites", [("ActiveVersionId", version_id), ("UpdatedAt", updated_at)], [("Id", site_id)]))
+        async def run(c: _Ctx) -> None:
+            if version_id is not None:
+                await self._lock_site(c, site_id)
+                found = await c.db.query(f"SELECT {c.q('Id')} FROM {c.t('SiteVersions')} WHERE {c.q('Id')} = ?", [version_id])
+                if not found:
+                    raise SiteError("the version is gone", 409, None, "version_gone")
+            await self._update(c, "SiteSites", [("ActiveVersionId", version_id), ("UpdatedAt", updated_at)], [("Id", site_id)])
+
+        await self._tx(run)
 
     async def commit_publish(self, commit: Record) -> list[str]:
         async def run(c: _Ctx) -> list[str]:

@@ -6,7 +6,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Optional
 
-from .model import BUNDLE_PART_KINDS, Record, RevisionConflictError, StoreConflictError, media_patch_feeds, site_feeds_differ
+from .model import BUNDLE_PART_KINDS, Record, RevisionConflictError, SiteError, StoreConflictError, ACTIVE_VERSION_ERROR, media_patch_feeds, site_feeds_differ
 from .store import SiteStore
 
 
@@ -84,7 +84,7 @@ class MemorySiteStore(SiteStore):
         for m in [m for m in self._media.values() if m["siteId"] == site_id]:
             del self._media[m["id"]]
         for v in [v for v in self._versions.values() if v["siteId"] == site_id]:
-            await self.delete_version(v["id"])
+            self._drop_version(v["id"])
         for r in [r for r in self._redirects.values() if r["siteId"] == site_id]:
             del self._redirects[r["id"]]
         await self.delete_presses(site_id)
@@ -484,6 +484,13 @@ class MemorySiteStore(SiteStore):
         return sorted(self._version_files.get(version_id, {}))
 
     async def delete_version(self, version_id: str) -> None:
+        found = self._versions.get(version_id)
+        site = self._sites.get(found["siteId"]) if found else None
+        if site is not None and site["activeVersionId"] == version_id:
+            raise ACTIVE_VERSION_ERROR()
+        self._drop_version(version_id)
+
+    def _drop_version(self, version_id: str) -> None:
         self._versions.pop(version_id, None)
         self._version_files.pop(version_id, None)
         self._version_sources.pop(version_id, None)
@@ -491,6 +498,8 @@ class MemorySiteStore(SiteStore):
     async def set_active_version(self, site_id: str, version_id: Optional[str], updated_at: str) -> None:
         s = self._sites.get(site_id)
         if s:
+            if version_id is not None and version_id not in self._versions:
+                raise SiteError("the version is gone", 409, None, "version_gone")
             s["activeVersionId"] = version_id
             s["updatedAt"] = updated_at
 
