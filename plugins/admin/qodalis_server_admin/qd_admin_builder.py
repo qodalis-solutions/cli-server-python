@@ -145,8 +145,12 @@ class QdAdminPlugin:
 
     @property
     def shared(self) -> list[tuple[str, Any]]:
-        """Services the plugin shares with the others: ``logs.remote`` takes a warning or error forwarded from another copy (contract 29.1)."""
-        return [("logs.remote", self.log_buffer.add_remote)]
+        """Services the plugin shares with the others: ``logs.remote`` takes a warning or error forwarded from another copy (contract 29.1), ``plugin-store`` is the Plugin store client (``PluginStoreApi``; absent when the server marketplace is off)."""
+        shared: list[tuple[str, Any]] = [("logs.remote", self.log_buffer.add_remote)]
+        # ``plugin-store``: the Plugin store client for other plugins (the site plugin installs themes from the store with it)
+        if self.server_marketplace is not None:
+            shared.append(("plugin-store", self.server_marketplace.store_api()))
+        return shared
 
     #: Status samples of ``GET /status/history``; sampling runs with the
     #: app's lifespan once the plugin is mounted.
@@ -607,7 +611,7 @@ class QdAdminBuilder:
             server_marketplace = ServerPluginMarketplace(ServerPluginMarketplaceOptions(
                 url=m.url, install=m.install, fetch=m.fetch, download=m.download, timeout=m.timeout,
                 pypi_url=m.pypi_url, pip=m.pip, server_version=m.server_version,
-                trusted_dependencies=m.trusted_dependencies,
+                trusted_dependencies=m.trusted_dependencies, npm_registry=m.npm_registry, download_hosts=m.download_hosts,
             ), ServerPluginMarketplaceDeps(
                 plugins=server_plugins,
                 installed_plugins=lambda: list(getattr(deps.builder, "installed_plugins", None) or []),

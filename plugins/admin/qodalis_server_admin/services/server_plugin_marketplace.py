@@ -61,6 +61,7 @@ from qodalis_server_abstractions.plugin_dependencies import (
 )
 
 from .plugin_manifest import manifest_of_distribution, manifest_of_wheel
+from .plugin_store_api import PluginStoreApi
 from .store_list_cache import StoreListCache
 from .plugins_folder import DATA_DIR_HINT, plugins_folder_error
 from .console_marketplace import (
@@ -87,6 +88,8 @@ SERVER_PLUGIN_PLATFORM_FILTERS = ("this", "all", *SERVER_PLUGIN_PLATFORMS)
 PLUGINS_INSTALL_PERMISSION = QD_PLUGINS_INSTALL_PERMISSION
 #: The package index wheels and their hashes come from.
 DEFAULT_PYPI_URL = "https://pypi.org"
+#: The npm registry the tarballs of site themes (Plugin store) come from.
+DEFAULT_NPM_REGISTRY = "https://registry.npmjs.org"
 #: The largest wheel accepted.
 SERVER_PLUGIN_MAX_WHEEL_BYTES = 50 * 1024 * 1024
 #: The server package whose version this server reports (every server package shares one version).
@@ -165,6 +168,10 @@ class ServerPluginMarketplaceOptions:
     #: Dependencies a plugin may bring when the marketplace pins none (names, or prefixes ``acme-*``); without a pin
     #: or a match the install is refused ("untrusted dependency").
     trusted_dependencies: Optional[list[str]] = None
+    #: The npm registry the site themes' tarballs come from (default ``https://registry.npmjs.org``; only the Plugin store client, ``store_api()``).
+    npm_registry: Optional[str] = None
+    #: Hosts a download for another plugin (a site theme's tarball) may come from, besides the Plugin store's and the npm registry's.
+    download_hosts: Optional[list[str]] = None
 
 
 @dataclass
@@ -712,6 +719,25 @@ class ServerPluginMarketplace:
         self.trusted_dependencies = [t for t in options.trusted_dependencies or [] if isinstance(t, str) and t.strip()]
         self._deps = deps
         self._locks: dict[int, asyncio.Lock] = {}
+        npm_registry = (options.npm_registry or DEFAULT_NPM_REGISTRY).strip().rstrip("/")
+        if not re.match(r"^https?://[^/\s]+", npm_registry, re.IGNORECASE):
+            raise ValueError(f"invalid npm registry: {options.npm_registry}")
+        self.npm_registry = npm_registry
+        self._download_hosts = [h for h in options.download_hosts or [] if isinstance(h, str) and h.strip()]
+        self._injected_fetch = options.fetch
+        self._injected_download = options.download
+        self._store_api: Optional[PluginStoreApi] = None
+
+    def store_api(self) -> PluginStoreApi:
+        """What other plugins use of the Plugin store's client (the site plugin's themes; shared as the service ``plugin-store``): its JSON, guarded
+        downloads (the store's, the npm registry's and the configured hosts, ``https`` unless the store itself is ``http``) and the strict tarball
+        reader.  The one client: the address, the fetch, the timeout and the install policy are the admin plugin's ``set_marketplace``."""
+        if self._store_api is None:
+            self._store_api = PluginStoreApi(
+                self.url, self.install, self.npm_registry, self._download_hosts,
+                fetch=self._injected_fetch, download=self._injected_download, timeout=self._timeout,
+            )
+        return self._store_api
 
     @property
     def server_version(self) -> Optional[str]:

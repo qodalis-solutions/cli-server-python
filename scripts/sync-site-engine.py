@@ -11,6 +11,7 @@ vectors/normalize.json,
 vectors/markdown-lite.json, theme.json, parts.json, warnings.json,
 vectors/data/*, vectors/template/*, vectors/render/*, vectors/site-theme/*, vectors/site-scripts/*, vectors/site-actions/*,
 vectors/site-texts/*   -> tests/fixtures/site/ (the same folders)
+vectors/npm-tarballs.json -> tests/fixtures/site/ (the strict npm tarball reader's corpus, tests/test_npm_tarball_corpus.py)
 """
 import json
 import os
@@ -46,7 +47,7 @@ with open(os.path.join(package_dir, 'engine_data.json'), 'w', encoding='utf-8', 
 print('templates and default theme -> ' + os.path.relpath(os.path.join(package_dir, 'engine_data.json'), root))
 
 os.makedirs(fixtures_dir, exist_ok=True)
-for name in ('markdown-lite.json', 'theme.json', 'parts.json', 'warnings.json'):
+for name in ('markdown-lite.json', 'theme.json', 'parts.json', 'warnings.json', 'npm-tarballs.json'):
     copies.append((os.path.join(engine, 'vectors', name), os.path.join(fixtures_dir, name)))
 for folder in ('data', 'template', 'render', 'site-theme', 'site-scripts', 'site-actions', 'site-texts'):
     os.makedirs(os.path.join(fixtures_dir, folder), exist_ok=True)

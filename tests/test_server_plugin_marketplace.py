@@ -161,6 +161,16 @@ def test_server_ranges_and_wheels():
 # --------------------------------------------------------------------------- browsing
 
 
+def test_the_admin_plugin_shares_the_plugin_store_client(start):
+    """The site plugin installs themes with the one client of the admin plugin: the service ``plugin-store`` (Node: ``storeApi()``)."""
+    host = start()
+    shared = dict(host.admin.shared)
+    api = shared["plugin-store"]
+    assert api is host.admin.server_marketplace.store_api()
+    assert api.url == MARKET and "logs.remote" in shared
+    assert host.result.builder.plugin_services.get("plugin-store") is api
+
+
 def test_info_search_and_details_are_annotated_for_python(start):
     host = start()
     host.net.publish()

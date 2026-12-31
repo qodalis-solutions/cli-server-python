@@ -198,6 +198,10 @@ class ConsoleMarketplaceOptions:
     server_version: Optional[str] = None
     #: Server plugins: the dependencies a plugin may bring when the marketplace pins none (names, or ``prefix*``).
     trusted_dependencies: Optional[list[str]] = None
+    #: Site themes from the Plugin store: the npm registry their tarballs come from (default ``https://registry.npmjs.org``).
+    npm_registry: Optional[str] = None
+    #: Site themes from the Plugin store: hosts a download may come from besides the store's and the npm registry's.
+    download_hosts: Optional[list[str]] = None
 
 
 @dataclass
