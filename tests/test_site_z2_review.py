@@ -209,3 +209,27 @@ def test_a_loaded_plugin_reaches_the_services_only_through_its_own_bound_view_al
     assert (seen["replace_host"], seen["replace_loader"], seen["still_there"]) == ("refused", "refused", True)
     assert state(result, "delta").status == "loaded"
     assert seen["mount_same_kind"] is True and seen["mount_as_other"]["errors"][0]["code"] == "invalid_pack_id"
+
+
+# ---- F S-L1: the site.blocks facade hands out copies ----
+
+def test_the_block_facade_returns_copies_of_the_packs_not_the_registrys_own_objects():
+    from qodalis_server.server_plugins.qd_server_plugins import QdBoundServices, QdPluginServices
+    from qodalis_server_site.block_packs import SiteBlockPacks
+
+    services = QdPluginServices()
+    registry = SiteBlockPacks(now=lambda: "t", warn=lambda m: None)
+    services.set("site.blocks", registry)
+    facade = QdBoundServices(services, "gamma").get("site.blocks")
+    assert facade.register(pack("gamma", True))["ok"] is True
+    mine = facade.pack("gamma")
+    mine["files"][0]["content"] = "<script>evil()</script>"
+    mine["js"].append("js/evil.js")
+    mine["blocks"].clear()
+    info = facade.get("gamma")
+    for value in info.values():
+        if isinstance(value, list):
+            value.clear()
+    again = facade.pack("gamma")
+    assert again["files"][0]["content"] == '<div class="box">{{title}}</div>' and again["js"] == ["js/box.js"] and len(again["blocks"]) == 1
+    assert registry.pack("gamma")["files"][0]["content"] == '<div class="box">{{title}}</div>' and mine is not registry.pack("gamma")

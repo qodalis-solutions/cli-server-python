@@ -303,10 +303,10 @@ class BoundBlockPacks:
             return packs.registered(pack_id)
 
         def pack(pack_id: str) -> Any:
-            return packs.pack(pack_id)
+            return copy.deepcopy(packs.pack(pack_id))  # a copy: the registry's own object is never handed to another plugin
 
         def get(pack_id: str) -> Any:
-            return packs.get(pack_id)
+            return copy.deepcopy(packs.get(pack_id))
 
         for name, fn in (("register", register), ("unregister", unregister), ("has", has), ("registered", registered), ("pack", pack), ("get", get)):
             object.__setattr__(self, name, fn)
