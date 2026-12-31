@@ -197,10 +197,11 @@ class SitePartsMixin:
     async def get_part(self, part_id: str) -> Json:
         return self._part_json((await self._require_part(part_id))[0])
 
-    async def _check_part_document(self, site_id: str, kind: str, value: Any) -> Json:
-        """A part's document, validated as the document of a part of its kind (a snippet and a template as page documents)."""
+    async def _check_part_document(self, site_id: str, kind: str, value: Any, catalog: Optional[Json] = None) -> Json:
+        """A part's document, validated as the document of a part of its kind (a snippet and a template as page documents); ``catalog``: the
+        catalogue to check against (a theme's own, when its parts are being added)."""
         return await self._check_document(  # type: ignore[attr-defined]
-            site_id, value, None, kind if kind in BUNDLE_PART_KINDS else None)
+            site_id, value, None, kind if kind in BUNDLE_PART_KINDS else None, catalog)
 
     @staticmethod
     def _read_part_name(body: Json, create: bool) -> Optional[str]:
@@ -223,6 +224,8 @@ class SitePartsMixin:
     async def _write_part(self, part: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
         try:
             await self.store.save_part(part, create=create, expected_revision=expected_revision)  # type: ignore[attr-defined]
+            if create:
+                self.on_undo(lambda: self.store.delete_part(part["id"]))  # type: ignore[attr-defined]
         except RevisionConflictError:
             raise SiteError("the part was changed by someone else; reload it", 409, "revision", "conflict") from None
         except StoreConflictError as err:

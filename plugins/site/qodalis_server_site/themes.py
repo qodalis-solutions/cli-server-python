@@ -21,6 +21,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 from . import inputs as v
 from .model import SitePermissions, SiteError, StoreConflictError
+from .engine import base_theme_manifest
 from .store import SiteStore
 from .theme_apply import is_reserved_address, reserved_targets
 from .theme_package import _decode, _parse_json, read_theme_package
@@ -178,6 +179,7 @@ class SiteThemes:
         self._bundled: dict[str, _Bundled] = {}
         self._config: Optional[tuple] = None
         self._starting: Optional["asyncio.Future[None]"] = None
+        self._built: dict[str, tuple[str, Json]] = {}
 
     @property
     def store(self) -> SiteStore:
@@ -541,10 +543,39 @@ class SiteThemes:
     # -- what the rest of the service reads
 
     async def manifest_of(self, theme_id: str) -> Optional[Json]:
-        """The manifest of an installed theme; ``None`` when the id is not installed (``base`` is the engine's built-in look: the caller handles it)."""
+        """The manifest of an installed theme, or ``base``'s (the built-in look); ``None`` when the id is not installed."""
+        if theme_id == BASE_THEME_ID:
+            return base_theme_manifest()
         await self.when_ready()
         found = await self.store.get_theme(theme_id)
         return found["manifest"] if found else None
+
+    async def bundle_theme(self, theme_id: str) -> Optional[Json]:
+        """``{theme, record}`` of an installed theme: ``theme`` is what a build (and the site's catalogue) takes (``{id, version, css, js, files, blocks,
+        blockStyles, ...}``, its scripts left out where the ``themeScripts`` policy does not run them); ``None`` for the built-in look.  409
+        ``theme_missing`` when the id is not installed, ``theme_invalid`` when its stored files are not a valid package any more."""
+        if theme_id == BASE_THEME_ID:
+            return None
+        await self.when_ready()
+        record = await self.store.get_theme(theme_id)
+        if not record:
+            raise SiteError(f'the theme "{theme_id}" is not installed', 409, "themeId", "theme_missing")
+        scripts = self.scripts_active(record)
+        key = f"{record['integrity']}:{record['version']}:{scripts}"
+        hit = self._built.get(theme_id)
+        if hit and hit[0] == key:
+            return {"theme": hit[1], "record": record}
+        files = [{"path": f["path"], "content": base64.b64decode(f["content"])} for f in await self.store.read_theme_files(theme_id)]
+        result = read_theme_package(files)
+        if not result["theme"]:
+            first = result["errors"][0]["message"] if result["errors"] else "unknown error"
+            raise SiteError(f'the installed theme "{theme_id}" is not valid any more: {first}', 409, "themeId", "theme_invalid")
+        theme = result["theme"] if scripts else {**result["theme"], "js": []}
+        # a replace between the two reads would cache the new files under the old key: cache only when the record is still the one the files were read for
+        again = await self.store.get_theme(theme_id)
+        if again and again["integrity"] == record["integrity"]:
+            self._built[theme_id] = (key, theme)
+        return {"theme": theme, "record": record}
 
     async def read_json(self, theme_id: str, folder: str, name: str) -> Any:
         """A JSON file of a theme's ``parts/``, ``pages/`` or ``sections/`` folder (read as the package reader checked it at install time); ``None`` when the

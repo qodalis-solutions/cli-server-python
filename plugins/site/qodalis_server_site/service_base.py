@@ -8,6 +8,7 @@ dicts with the API's camelCase keys."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import re
 from contextlib import asynccontextmanager
@@ -21,18 +22,23 @@ from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
 from .bundle import canonical_json
 from .data import SiteData, SiteDataOptions, explorer_of, sources_of
 from .documents import load_catalog
+from .theme_blocks import catalog_for
 from .engine import ENGINE, default_theme, engine_version, template_document
 from .media_type import MEDIA_TYPES
 from .model import (
-    LIMITS, RESERVED_PREFIX_SEGMENTS, RevisionConflictError, SiteError, SitePermissions, Record, iso_now, join_path,
+    LIMITS, RESERVED_PREFIX_SEGMENTS, RESERVED_ROOT_SLUGS, RevisionConflictError, SiteError, SitePermissions, Record, iso_now, join_path,
     new_id, snapshot_of,
 )
 from .store import SiteStore
 from .theme import validate_theme
-from .themes import SiteThemes, SiteThemesOptions
+from .theme_apply import keep_site_own, tokens_of
+from .themes import BASE_THEME_ID, SiteThemes, SiteThemesOptions
 from .documents import validate_chrome
 
 Json = dict[str, Any]
+
+#: The staged change of the request being served (see :meth:`SiteServiceBase.staged`): ``{"audits": [...], "undo": [...]}``.
+_STAGE: "contextvars.ContextVar[Optional[Json]]" = contextvars.ContextVar("qd_site_stage", default=None)
 
 ROUTING_TTL_SECONDS = 5.0
 ADMIN_FIELDS = ("pathPrefix", "hosts", "baseUrl", "indexable", "dataCollections", "mediaFolder")
@@ -297,8 +303,44 @@ class SiteServiceBase:
         self._routing = (time.monotonic(), table)
         return table
 
+    async def staged(self, fn: Callable[[], Awaitable[Any]]) -> Any:
+        """Runs a change that writes several things as one: what it audits waits until it succeeds (then goes out in order), and when it raises, what it made
+        (parts, forms, media rows and their files, pages) is taken back in reverse order, each undo that fails being logged.  Nested calls join the outer one.
+        Nothing is audited for a change that did not happen.  Best effort, not a database transaction: a process that dies midway leaves what it had made."""
+        if _STAGE.get() is not None:
+            return await fn()
+        stage: Json = {"audits": [], "undo": []}
+        token = _STAGE.set(stage)
+        try:
+            result = await fn()
+        except BaseException:
+            _STAGE.reset(token)
+            for undo in reversed(stage["undo"]):
+                try:
+                    await undo()
+                except Exception as err:  # noqa: BLE001
+                    self._warn(f"site: taking back a change failed: {err}")
+            raise
+        _STAGE.reset(token)
+        for audit in stage["audits"]:
+            await audit()
+        return result
+
+    def on_undo(self, undo: Callable[[], Awaitable[Any]]) -> None:
+        """What to do to take back a write when the staged change fails (nothing outside one)."""
+        stage = _STAGE.get()
+        if stage is not None:
+            stage["undo"].append(undo)
+
     async def audit(self, event: str, caller: SiteCaller, target: str, details: str,
                     properties: Optional[Json] = None) -> None:
+        stage = _STAGE.get()
+        if stage is not None:
+            stage["audits"].append(lambda: self._audit_now(event, caller, target, details, properties))
+            return
+        await self._audit_now(event, caller, target, details, properties)
+
+    async def _audit_now(self, event: str, caller: SiteCaller, target: str, details: str, properties: Optional[Json] = None) -> None:
         properties = properties or {}
         self.invalidate_routing()
         try:
@@ -364,6 +406,16 @@ class SiteServiceBase:
     def catalog(self) -> Json:
         return load_catalog()
 
+    async def catalog_of_site(self, site_id: str) -> Json:
+        """``GET /catalog?site=``: the catalogue of a site: the engine's blocks with its theme's block styles, then the theme's own blocks."""
+        await self.require_site(site_id)
+        return await self._catalog_of(site_id)
+
+    async def _catalog_of(self, site_id: str) -> Json:
+        site = await self.store.get_site(site_id)
+        found = await self.themes.bundle_theme(site["themeId"]) if site and site.get("themeId") else None
+        return catalog_for(found["theme"] if found else None)
+
     async def stats(self) -> Json:
         sites, pages, new_submissions = await asyncio.gather(
             self.store.count_sites(), self.store.count_pages(), self.store.new_submission_count())
@@ -381,6 +433,7 @@ class SiteServiceBase:
             "dataCollections": s["dataCollections"], "mediaFolder": s.get("mediaFolder") or "",
             "activeVersionId": s["activeVersionId"],
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
+            "themeId": s.get("themeId") or "base", "themeVersion": s.get("themeVersion"), "themeScheme": s.get("themeScheme"),
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
         }
 
@@ -402,6 +455,16 @@ class SiteServiceBase:
             return await self._media_folder_of(site)  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001
             return None
+
+    async def reserved_roots(self, site: Record) -> set[str]:
+        """The first path segments a page at the root of this site cannot take: the fixed ones, the server's own (Console, other plugins' mounts and public
+        prefixes) and, for a site at ``/``, the prefixes of the other sites."""
+        out = {*RESERVED_ROOT_SLUGS, *self._server_segments()}
+        if site["pathPrefix"] == "":
+            for other in await self.store.list_sites():
+                if other["id"] != site["id"] and other["pathPrefix"]:
+                    out.add(other["pathPrefix"].split("/")[1].lower())
+        return out
 
     def _read_prefix(self, body: Json) -> Optional[str]:
         value = v.text(body, "pathPrefix", 200)
@@ -491,30 +554,57 @@ class SiteServiceBase:
         description = v.text(body, "description", 500) or ""
         indexable = v.boolean(body, "indexable")
         indexable = True if indexable is None else indexable
-        theme = await self._read_theme(body) or default_theme()
+        from_theme = await self._read_new_site_theme(body)  # type: ignore[attr-defined]
+        theme = await self._read_theme(body)
+        if not theme:
+            theme = keep_site_own(tokens_of(from_theme["manifest"], from_theme["scheme"]), default_theme(), set())["tokens"] if from_theme else default_theme()
         now = self.iso()
-        async with self.locked("addresses"):
-            await self._check_address(None, path_prefix, hosts)
-            site_id, home_id = new_id(), new_id()
-            home = {
-                "id": home_id, "siteId": site_id, "parentId": "", "slug": "", "title": name, "position": 0,
-                "layout": "default", "document": template_document("blank"), "seoTitle": "", "seoDescription": "",
-                "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
-                "header": "default", "footer": "default", "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
-                "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
-            }
-            site = {
-                "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
-                "language": language, "title": title, "description": description, "logoMediaId": None,
-                "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
-                "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "mediaFolder": "", "activeVersionId": None, "revision": 1,
-                "createdAt": now, "updatedAt": now,
-            }
-            await self.store.save_site(site, create=True)
-            await self.store.save_page(home, create=True, keep_revisions=LIMITS.MAX_REVISIONS, revision={
-                "pageId": home_id, "revision": 1, "snapshot": snapshot_of(home), "createdAt": now,
-                "createdBy": actor_name(caller)})
-        await self.audit("site.site.create", caller, f"site:{site['id']}", f'Site "{name}" created', {"siteId": site["id"]})
+        # Lock order: the theme (after the bundled install), then the addresses
+        async with self.theme_lock(from_theme["themeId"] if from_theme else None):  # type: ignore[attr-defined]
+            async with self.locked("addresses"):
+                if from_theme and from_theme["themeId"] != BASE_THEME_ID and not await self.themes.manifest_of(from_theme["themeId"]):
+                    raise SiteError(f'the theme "{from_theme["themeId"]}" is not installed', 400, "themeId", "unknown_theme")
+                await self._check_address(None, path_prefix, hosts)
+                site_id, home_id = new_id(), new_id()
+                home = {
+                    "id": home_id, "siteId": site_id, "parentId": "", "slug": "", "title": name, "position": 0,
+                    "layout": "default", "document": template_document("blank"), "seoTitle": "", "seoDescription": "",
+                    "seoOgImageMediaId": None, "seoCanonicalUrl": "", "seoNoindex": False, "inSitemap": True,
+                    "header": "default", "footer": "default", "kind": "page", "itemCollection": "", "status": "draft", "publishedRevision": None, "publishedAt": None, "revision": 1, "createdAt": now,
+                    "updatedAt": now, "createdBy": actor_name(caller), "updatedBy": actor_name(caller),
+                }
+                on_theme = bool(from_theme and from_theme["themeId"] != BASE_THEME_ID)
+                site = {
+                    "id": site_id, "name": name, "pathPrefix": path_prefix, "hosts": hosts, "baseUrl": base_url,
+                    "language": language, "title": title, "description": description, "logoMediaId": None,
+                    "faviconMediaId": None, "headerMenuId": None, "footerMenuId": None, "footerText": "",
+                    "indexable": indexable, "theme": theme, "homePageId": home_id, "header": None, "footer": None, "dataCollections": [], "mediaFolder": "",
+                    "themeId": from_theme["themeId"] if on_theme else None, "themeVersion": from_theme["manifest"]["version"] if on_theme else None,
+                    "themeScheme": from_theme["scheme"] if from_theme else None, "activeVersionId": None, "revision": 1,
+                    "createdAt": now, "updatedAt": now,
+                }
+                await self.store.save_site(site, create=True)
+                await self.store.save_page(home, create=True, keep_revisions=LIMITS.MAX_REVISIONS, revision={
+                    "pageId": home_id, "revision": 1, "snapshot": snapshot_of(home), "createdAt": now,
+                    "createdBy": actor_name(caller)})
+        with_theme, warnings = site, []
+        if from_theme:
+            try:
+                with_theme, warnings = await self.staged(lambda: self._start_from_theme(site, from_theme, caller))  # type: ignore[attr-defined]
+            except BaseException:
+                # A site that could not be made from its theme is not left half made
+                try:
+                    await self.store.delete_site(site["id"])
+                except Exception as err:  # noqa: BLE001
+                    self._warn(f"site: removing the half-made site {site['id']} failed: {err}")
+                raise
+        origin = f" from theme {from_theme['themeId']}" if from_theme else ""
+        await self.audit("site.site.create", caller, f"site:{site['id']}", f'Site "{name}" created{origin}',
+                         {"siteId": site["id"], **({"themeId": from_theme["themeId"], "pages": len(from_theme["pages"])} if from_theme else {})})
+        if from_theme:
+            await self.emit("site:theme-applied", with_theme, {"themeId": from_theme["themeId"], "themeVersion": with_theme.get("themeVersion"),
+                                                               "scheme": with_theme.get("themeScheme"), "change": "create"})
+            return {**await self._site_json(with_theme), "warnings": warnings}
         return await self._site_json(site)
 
     async def update_site(self, site_id: str, body: Any, caller: SiteCaller, info: Optional[Json] = None) -> Json:
@@ -623,7 +713,8 @@ class SiteServiceBase:
         await self.audit("site.site.update", caller, f"site:{site['id']}", f'Site "{nxt["name"]}" changed: {", ".join(touched)}',
                          {"siteId": site["id"], "fields": touched})
         if "theme" in touched:
-            await self.emit("site:theme-applied", nxt, {"themeId": "base"})
+            await self.emit("site:theme-applied", nxt, {"themeId": nxt.get("themeId") or "base", "themeVersion": nxt.get("themeVersion"),
+                                                        "scheme": nxt.get("themeScheme"), "change": "tokens"})
         if "pathPrefix" in touched or "hosts" in touched:
             await self.emit("site:address-changed", nxt, {"pathPrefix": nxt["pathPrefix"], "hosts": nxt["hosts"], "previousPathPrefix": site["pathPrefix"],
                                                           "previousHosts": site["hosts"], "rebuilt": False})

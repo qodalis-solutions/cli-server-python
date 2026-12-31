@@ -504,7 +504,9 @@ class SitePublishMixin:
             version = {"id": new_id(), "siteId": site_id, "number": number, "createdAt": now,
                        "createdBy": actor_name(caller), "engineVersion": engine_version(),
                        "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
-                       "warnings": clean_warnings(warnings), "siteRevision": site["revision"]}
+                       "warnings": clean_warnings(warnings), "siteRevision": site["revision"],
+                       # the theme and version the version was built with (kept when the theme is removed later)
+                       **({"themeId": site["themeId"], "themeVersion": site.get("themeVersion") or ""} if site.get("themeId") else {})}
             by_page = {p["id"]: p for p in pages}
             to_publish = [i for i in publish if i in page_ids and by_page[i]["publishedRevision"] != by_page[i]["revision"]]
             path_of = {r["pageId"]: r["path"] for r in routes}
@@ -539,7 +541,8 @@ class SitePublishMixin:
                 "createdAt": version["createdAt"], "createdBy": version["createdBy"],
                 "engineVersion": version["engineVersion"], "fileCount": version["fileCount"], "note": version["note"],
                 "warnings": version.get("warnings") or [], "active": version["id"] == active_id, "routes": version["routes"],
-                **({"siteRevision": version["siteRevision"]} if version.get("siteRevision") is not None else {})}
+                **({"siteRevision": version["siteRevision"]} if version.get("siteRevision") is not None else {}),
+                **({"themeId": version["themeId"], "themeVersion": version.get("themeVersion") or ""} if version.get("themeId") else {})}
 
     async def list_versions(self, site_id: str, query: Any) -> Json:
         site = await self.require_site(site_id)

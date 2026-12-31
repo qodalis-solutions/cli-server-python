@@ -1,5 +1,5 @@
 """Themes on a protected server (Node: site-themes-permissions.test.ts): reading needs site:read; installing, checking, downloading and removing a theme
-need site:themes (checked before the upload is read).  The routes that come with applying, previewing and exporting a theme are not built yet.  403 comes
+need site:themes (checked before the upload is read).  Applying, adding, previewing and exporting a theme are tested in test_site_themes_apply.py.  403 comes
 before 400."""
 
 from __future__ import annotations

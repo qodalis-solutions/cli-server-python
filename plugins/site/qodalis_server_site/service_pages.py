@@ -233,20 +233,22 @@ class SitePagesMixin:
         return out
 
     async def _check_document(self, site_id: str, value: Any, page: Optional[Json] = None,
-                              part: Optional[str] = None) -> Json:
-        """Normalizes a document and checks it against the catalogue and the site's own references (400
-        ``invalid_document`` with ``errors``)."""
+                              part: Optional[str] = None, catalog: Optional[Json] = None, extra_page_ids: Optional[list] = None) -> Json:
+        """Normalizes a document and checks it against the catalogue (the site's own: its theme's blocks too; ``catalog`` overrides it) and the site's
+        own references (400 ``invalid_document`` with ``errors``); ``extra_page_ids``: pages that are being made (links between them are valid)."""
         if not isinstance(value, dict):
             raise SiteError("document must be an object", 400, "document", "invalid_document",
                             {"errors": [{"path": "", "code": "invalid_document", "message": "document must be an object"}]})
-        catalog = load_catalog()
+        catalog = catalog or await self._catalog_of(site_id)  # type: ignore[attr-defined]
         doc = normalize_document(value, catalog)
         context: Json = {}
         if page:
             context.update({"kind": page["kind"], "itemCollection": page["itemCollection"] or None})
         if part:
             context["part"] = part
-        errors = validate_document(doc, catalog, await self._refs_of(site_id), context or None)
+        refs = await self._refs_of(site_id)
+        refs["pageIds"].extend(extra_page_ids or [])
+        errors = validate_document(doc, catalog, refs, context or None)
         if errors:
             raise SiteError("the document is not valid", 400, "document", "invalid_document", {"errors": errors})
         return doc

@@ -121,8 +121,9 @@ def create_site_router(service: SiteService) -> APIRouter:
 
     @router.get("/catalog")
     @guarded
-    async def catalog() -> Any:
-        return ok(service.catalog())
+    async def catalog(request: Request) -> Any:
+        site = request.query_params.get("site")
+        return ok(await service.catalog_of_site(site) if site else service.catalog())
 
     @router.get("/stats")
     @guarded
@@ -163,6 +164,37 @@ def create_site_router(service: SiteService) -> APIRouter:
         # 204, or 200 with how many flows scoped to the site were disabled (only when there were some)
         disabled = await service.delete_site(site_id, caller_of(request))
         return ok({"disabledFlows": disabled}) if disabled > 0 else no_content()
+
+    # The theme of a site: apply (or take back with `restore`), add its pages and sections, suggest menus, export the site as a theme.  The preview is the Console's
+    @router.post("/sites/{site_id}/theme")
+    @guarded
+    async def apply_theme(site_id: str, request: Request) -> Any:
+        return ok(await service.apply_theme(site_id, await json_body(request), caller_of(request)))
+
+    @router.post("/sites/{site_id}/theme/add")
+    @guarded
+    async def add_from_theme(site_id: str, request: Request) -> Any:
+        return ok(await service.add_from_theme(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.post("/sites/{site_id}/theme/export")
+    @guarded
+    async def export_theme(site_id: str, request: Request) -> Any:
+        caller = caller_of(request)
+        # 403 before the body is read or checked
+        service.require(caller, SitePermissions.DESIGN)
+        service.require(caller, SitePermissions.THEMES)
+        theme, created = await service.export_theme(site_id, await json_body(request), caller)
+        return ok(theme, 201 if created else 200)
+
+    @router.post("/sites/{site_id}/preview")
+    @guarded
+    async def preview_page(site_id: str, request: Request) -> Any:
+        return ok(await service.preview_page(site_id, await json_body(request), caller_of(request)))
+
+    @router.get("/sites/{site_id}/theme/suggest")
+    @guarded
+    async def theme_suggest(site_id: str, request: Request) -> Any:
+        return ok(await service.theme_suggest(site_id, caller_of(request)))
 
     # Pages and revisions
     @router.get("/sites/{site_id}/pages")
@@ -494,6 +526,11 @@ def create_site_router(service: SiteService) -> APIRouter:
         file, _fields = await _read_upload(request, service, MAX_THEME_UPLOAD_BYTES)
         theme, created = await service.upload_theme(file, caller, replace=_flag(request, "replace"), downgrade=_flag(request, "downgrade"))
         return ok(theme, 201 if created else 200)
+
+    @router.post("/themes/{theme_id}/preview")
+    @guarded
+    async def preview_theme_page(theme_id: str, request: Request) -> Any:
+        return ok(await service.preview_theme_page(theme_id, await json_body(request), caller_of(request)))
 
     @router.get("/themes/{theme_id}/sites")
     @guarded

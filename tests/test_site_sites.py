@@ -21,7 +21,7 @@ def test_creates_a_site_with_a_home_page_the_default_theme_and_its_address(env):
     h, a = env
     site = a.site(name="My site", pathPrefix="/blog", language="fr")
     expected = {"name": "My site", "pathPrefix": "/blog", "hosts": [], "baseUrl": "", "language": "fr", "title": "My site", "indexable": True,
-                "revision": 1, "activeVersionId": None, "pageCount": 1, "url": "/blog"}
+                "revision": 1, "activeVersionId": None, "pageCount": 1, "url": "/blog", "themeId": "base", "themeVersion": None, "themeScheme": None}
     for k, v in expected.items():
         assert site[k] == v, k
     assert re.match(r"^#", site["theme"]["colors"]["primary"])
@@ -42,7 +42,7 @@ def test_answers_the_shape_of_the_spec_on_read_and_the_list_is_paged(env):
     assert len(body["items"]) == 1
     assert sorted(body["items"][0].keys()) == sorted(
         ["id", "name", "pathPrefix", "hosts", "baseUrl", "language", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId",
-         "footerText", "header", "footer", "indexable", "theme", "dataCollections", "mediaFolder", "homePageId", "activeVersionId", "revision", "createdAt", "updatedAt", "pageCount", "url"])
+         "footerText", "header", "footer", "indexable", "theme", "dataCollections", "mediaFolder", "homePageId", "activeVersionId", "revision", "createdAt", "updatedAt", "themeId", "themeVersion", "themeScheme", "pageCount", "url"])
 
 
 @pytest.mark.parametrize("query", ["page=0", "page=x", "size=0", "size=101", "size=abc", "page=-1"])

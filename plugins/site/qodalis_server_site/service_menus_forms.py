@@ -275,6 +275,7 @@ class SiteMenusFormsMixin:
         form = {"id": new_id(), "siteId": site_id, **flat, "fields": form_fields,
                 "publicFields": self._read_public_fields(body, form_fields), "updatedAt": self.iso()}
         await self.store.save_form(form, create=True)
+        self.on_undo(lambda: self.store.delete_form(form["id"]))  # type: ignore[attr-defined]
         if form["publicFields"]:
             await self._data_changed(FORMS_SOURCE)
         await self.audit("site.form.create", caller, f"form:{form['id']}", f'Form "{form["name"]}" created',

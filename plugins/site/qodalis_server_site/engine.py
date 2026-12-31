@@ -113,3 +113,13 @@ def validate_theme(tokens: Any) -> list:
 def theme_presets() -> list[dict]:
     """The ready-made themes of the engine (``themePresets``): ``{id, name, description, theme}``."""
     return copy.deepcopy(_engine_data()["presets"])
+
+
+def base_theme_manifest() -> dict:
+    """The manifest of the built-in theme ``base`` (the engine's ``baseTheme``): the look the engine has always had, with no files; its eight presets
+    are its colour schemes.  A package cannot take the id ``base``."""
+    return {
+        "api": 1, "id": "base", "name": "Base", "version": engine_version(), "author": "Qodalis Solutions",
+        "description": "The built-in look of the site builder: clean and neutral, with eight colour schemes.", "engine": ">=3.1.0",
+        "tokens": default_theme(), "schemes": [{"id": p["id"], "name": p["name"], "tokens": p["theme"]} for p in theme_presets()],
+    }

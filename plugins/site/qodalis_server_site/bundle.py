@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, Optional
 
 from .documents import load_catalog
 
 
-def collect_refs(doc: Any) -> dict[str, set]:
+def collect_refs(doc: Any, catalog: Optional[dict] = None) -> dict[str, set]:
     """The media, form and page ids a document points at (by the catalogue's field types, also inside list rows):
     ``{media, forms, pages, parts, menus, palettes}`` (part ids of ``part`` fields, menu ids of ``menu`` fields, colour ids of
-    ``palette:<id>`` style values)."""
+    ``palette:<id>`` style values).  ``catalog``: the site's own (the theme's blocks too); default the engine's."""
     refs: dict[str, set] = {"media": set(), "forms": set(), "pages": set(), "parts": set(), "menus": set(), "palettes": set()}
-    by_type = {b["type"]: b for b in load_catalog()["blocks"]}
+    by_type = {b["type"]: b for b in (catalog or load_catalog())["blocks"]}
 
     def visit_value(field: dict, value: Any) -> None:
         if value is None:

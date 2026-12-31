@@ -105,9 +105,12 @@ SITE_EVENTS = [
         schema=event_fields({"siteId": "string", "siteName": "string", "pageId": "string", "title": "string", "path": "string", "revision": "integer", "versionId": "string"}),
     ),
     QdEventDeclaration(
-        SITE_THEME_APPLIED_EVENT, "The look (theme) of a site was changed", "Site", audience={"permission": SitePermissions.READ},
-        sample={"siteId": "01H...", "siteName": "Company", "themeId": "base"},
-        schema=event_fields({"siteId": "string", "siteName": "string", "themeId": "string"}),
+        SITE_THEME_APPLIED_EVENT, "The look (theme) of a site was changed: a theme applied or taken back, the theme tokens edited, or a site made from a theme (nothing is published)", "Site",
+        audience={"permission": SitePermissions.READ},
+        sample={"siteId": "01H...", "siteName": "Company", "themeId": "harbor", "themeVersion": "3.1.1", "scheme": "pine", "change": "apply"},
+        schema=event_fields({"siteId": "string", "siteName": "string", "themeId": {"type": "string", "description": "The theme the site is on now; base is the built-in look"},
+                             "themeVersion": {"type": "string", "description": "Its version; null for base"}, "scheme": {"type": "string", "description": "The colour scheme chosen; null when none"},
+                             "change": {"type": "string", "description": "apply, restore, create (a site made from a theme) or tokens (the theme form was edited)"}}),
     ),
     QdEventDeclaration(
         SITE_THEME_INSTALLED_EVENT, "A theme was installed or updated on the server (an upload, an export of a site, the Plugin store)", "Site",

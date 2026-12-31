@@ -267,12 +267,15 @@ class SiteMediaMixin:
             await self.audit("site.media.link", caller, f"media:{media['id']}", f'File "{path}" linked', {"siteId": site_id})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
 
-    async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller) -> tuple[Json, bool]:
+    async def upload_media(self, site_id: str, file: Optional[Json], fields: Json, caller: SiteCaller, subfolder: Optional[str] = None,
+                           decorative: Optional[bool] = None) -> tuple[Json, bool]:
         """The upload form of the site editor, a convenience over :meth:`link_media`: the file is stored in the site's media folder through the
         file service (a name clash is renamed, `` (2)``) and linked.  The type is the one the first bytes say.  Needs ``site:edit`` (not
         ``files:write``: the folder is the site's own, set by a site admin).  ``file``: ``{'buffer': bytes, 'originalname': str}`` or None.
         Returns ``(item, created)``: when the path the file was stored at already has a link of this site (its file was gone, so Files did not rename),
-        that link is refreshed like linking an existing path (``created`` is False: 200)."""
+        that link is refreshed like linking an existing path (``created`` is False: 200).  ``subfolder``: a folder of the media folder to store it in
+        (``theme/<id>``, a theme's pictures); ``decorative`` (set by the server's own imports): an image that needs no alt text, stored with ``alt`` empty.
+        A change made inside a staged request is taken back (the row and the file) when the request fails."""
         self.require(caller, SitePermissions.EDIT)  # type: ignore[attr-defined]
         await self.require_site(site_id)  # type: ignore[attr-defined]
         if not file:
@@ -286,14 +289,15 @@ class SiteMediaMixin:
         if media_type is WOFF2 and len(buffer) > MAX_FONT_BYTES:
             raise SiteError("a font is at most 2 MB", 413, "file", "too_large")
         alt = self._read_alt(fields)
-        if media_type.image and not alt:
+        if media_type.image and not alt and not decorative:
             raise SiteError("alt is required for images", 400, "alt")
         width = self._read_dimension(fields, "width", media_type)
         height = self._read_dimension(fields, "height", media_type)
         name = safe_file_name(file.get("originalname") or "file", media_type)
         async with self._lock_site(site_id):  # type: ignore[attr-defined]
             files = self._file_api()
-            folder = await self._media_folder_of(await self.require_site(site_id))  # type: ignore[attr-defined]
+            base = await self._media_folder_of(await self.require_site(site_id))  # type: ignore[attr-defined]
+            folder = f"{base}/{subfolder}" if subfolder else base
             if len(folder) + len(name) + 8 > LIMITS.MAX_PATH_LENGTH:
                 raise SiteError("the media folder path is too long", 400, "mediaFolder", "path_too_long")
 
@@ -315,13 +319,21 @@ class SiteMediaMixin:
             existing = await self.store.get_media_by_path(site_id, path)  # type: ignore[attr-defined]
             if existing:
                 media = {**existing, "contentType": media_type.content_type, "etag": etag, "size": len(buffer), "width": width, "height": height,
-                         "alt": alt if isinstance(fields.get("alt"), str) else existing["alt"]}
+                         "alt": alt if isinstance(fields.get("alt"), str) or decorative is not None else existing["alt"],
+                         "decorative": decorative if decorative is not None else (False if isinstance(fields.get("alt"), str) and alt else bool(existing.get("decorative")))}
                 await self.store.save_media(media, create=False)  # type: ignore[attr-defined]
                 await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded over its link', {"siteId": site_id})  # type: ignore[attr-defined]
                 return self._media_json(media, "ok"), False
             media = {"id": new_id(), "siteId": site_id, "path": path, "fileName": base_name(path), "contentType": media_type.content_type, "etag": etag,
-                     "size": len(buffer), "width": width, "height": height, "alt": alt, "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
+                     "size": len(buffer), "width": width, "height": height, "alt": alt, "decorative": decorative is True,
+                     "createdAt": self.iso(), "createdBy": actor_name(caller)}  # type: ignore[attr-defined]
             await self.store.save_media(media, create=True)  # type: ignore[attr-defined]
+
+            async def take_back() -> None:
+                await self.store.delete_media(media["id"])  # type: ignore[attr-defined]
+                await files.remove(media["path"], False, True)
+
+            self.on_undo(take_back)  # type: ignore[attr-defined]
             await self.audit("site.media.upload", caller, f"media:{media['id']}", f'File "{media["fileName"]}" uploaded', {"siteId": site_id})  # type: ignore[attr-defined]
             return self._media_json(media, "ok"), True
 
