@@ -167,6 +167,15 @@ def merge_loaded(loaded: Sequence[str], found: Sequence[str]) -> list[str]:
     return nxt[max(0, len(nxt) - MAX_LOADED_TOOLS):]
 
 
+def merge_preloaded(loaded: Sequence[str], found: Sequence[str]) -> list[str]:
+    """The conversation's loaded tools after the preload of a turn: the names not loaded yet are added at the end only while there is room (below 40); nothing is dropped."""
+    nxt = list(loaded)
+    for name in found:
+        if len(nxt) < MAX_LOADED_TOOLS and name not in nxt:
+            nxt.append(name)
+    return nxt
+
+
 def _error(text: str) -> dict[str, Any]:
     return {"text": text, "isError": True}
 

@@ -22,7 +22,7 @@ from qodalis_server_abstractions.secrets import redact_secret_values  # noqa: F4
 
 from .approvals import approval_view, args_hash, canonical_json, decide_approval
 from .budget import budget_problem, iso, used_today_by
-from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, pick_guide_topic, preload_names, run_builtin
+from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, merge_preloaded, pick_guide_topic, preload_names, run_builtin
 from .errors import AiError
 from .completion import UNKNOWN_CAPABILITIES
 from .guard import OWN_SETTINGS_MESSAGE, targets_own_settings
@@ -642,7 +642,7 @@ class AiTurnRunner:
                         if await self.end_batch(run):
                             return
                         await close_open_calls(self, run.conversation_id, SENTENCES["interrupted"])
-                await self.loop(run)
+                await self.loop(run, not resume)
             except IdentityEnded:
                 try:
                     await self.end_identity(run)
@@ -687,7 +687,8 @@ class AiTurnRunner:
 
     # ---- the loop: steps 2 to 6 ---------------------------------------------------------------------------------------------------------------------
 
-    async def loop(self, run: Run) -> None:
+    async def loop(self, run: Run, preload: bool = True) -> None:
+        """``preload``: a person's message started this turn (a turn that goes on after an approval, a ``continue`` or a takeover does not preload again)."""
         while True:
             if self.halted(run):
                 return await self.suspend(run)
@@ -700,7 +701,7 @@ class AiTurnRunner:
             blocked = await self._budget_problem(run.user_id, used)
             if blocked:
                 return await self.finish(run, "error", blocked["code"], blocked["message"])
-            if run.steps == 0:
+            if preload and run.steps == 0:
                 await self.preload_tools(run)
             run.steps += 1
             outcome = await self.model_call(run, used)
@@ -1232,6 +1233,7 @@ class AiTurnRunner:
             if run.abandoned:
                 return
             self.remember_failure(run, name, args, raw)
+            self.forget_failures_after_change(run, cls, raw)
             await store_result(self, run, call["callId"], raw)
             return
         await self.ask_approval(run, call, args, cls, decision["canGrant"], builtin)
@@ -1275,6 +1277,12 @@ class AiTurnRunner:
             return
         run.failed[_call_key(name, args)] = raw["text"][:500]
 
+    @staticmethod
+    def forget_failures_after_change(run: Run, cls: str, raw: dict[str, Any]) -> None:
+        """A call that ran and succeeded and is not a read changed something: what failed earlier in the turn may work now, so the turn forgets its failures."""
+        if not raw["isError"] and cls != "read":
+            run.failed.clear()
+
     async def preload_tools(self, run: Run) -> None:
         """Before the first model step of a turn, on a server with more tools than are listed: the tools the request needs (the ones the guide topic names, the
         feature tools of an area the message names, the best ranked matches: ``preload_names``) are loaded as a ``tools_search`` would.  Nothing is shown and no event is written."""
@@ -1288,13 +1296,13 @@ class AiTurnRunner:
                 return
             found = preload_names(text, visible, self.guide)
             if found and not await self.not_ours(run):
-                await self.load_tools(run.conversation_id, found)
+                await self.load_tools(run.conversation_id, found, merge_preloaded)
         except Exception as error:  # noqa: BLE001
             self._debug(f"ai: the tools for the request of conversation {run.conversation_id} were not loaded: {error}")
 
-    async def load_tools(self, conversation_id: str, found: list[str]) -> None:
+    async def load_tools(self, conversation_id: str, found: list[str], merge: Any = merge_loaded) -> None:
         conversation = await self.deps.store.conversations.get(conversation_id)
-        await self.deps.store.conversations.update(conversation_id, {"loadedTools": merge_loaded(conversation["loadedTools"], found)})
+        await self.deps.store.conversations.update(conversation_id, {"loadedTools": merge(conversation["loadedTools"], found)})
 
     # ---- approvals that were decided ----------------------------------------------------------------------------------------------------------------
 
@@ -1324,6 +1332,7 @@ class AiTurnRunner:
                 if run.abandoned:
                     return
                 self.remember_failure(run, approval["tool"], approval["args"], raw)
+                self.forget_failures_after_change(run, approval["class"], raw)
                 changed = approval["argsHash"] != args_hash(part["args"] if is_plain_object(part["args"]) else {})
                 if changed:
                     raw = {**raw, "text": f"[The person changed the arguments before approving. The call ran with: {json.dumps(approval['args'], separators=(',', ':'), ensure_ascii=False)}]\n{raw['text']}"}
