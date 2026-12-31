@@ -75,18 +75,25 @@ async def test_a_3_0_0_database_is_renamed_with_its_rows_indexes_and_history_and
 
     run = await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
 
-    assert run.status == "succeeded" and run.applied == []  # nothing ran again: the history was carried over
+    # the rename carried the history over, so no migration of 3.0.0 ran again; what came after 3.0.0 runs once: the flows steps 12 (the scope of a flow) and 13 (recipe)
+    assert run.status == "succeeded" and [(a["source"], a["id"]) for a in run.applied] == [("qd-flows", "12"), ("qd-flows", "13")]
     after = tables(conn)
     assert not [t for t in after if t.startswith("Qcli")]
     counts = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in after}
     renamed = {t.replace("Qcli", "Qd", 1): n for t, n in before.items()}
     renamed["QdMigrationRuns"] += 1  # the start itself is a run
+    renamed["QdMigrations"] += 2  # the two flows steps it applied
     assert renamed == counts
     indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert not [i for i in indexes if "Qcli" in i] and "IX_QdEvents_CreatedAt" in indexes
     assert {i.replace("Qcli", "Qd") for i in old_indexes} <= indexes
     sources = {r[0] for r in conn.execute('SELECT DISTINCT "Source" FROM "QdMigrations"')}
     assert sources and all(s.startswith("qd-") for s in sources)
+    # the flows of a 3.0.0 database end at step 13, and a second start finds nothing to do
+    flows_steps = {r[0] for r in conn.execute('SELECT "Id" FROM "QdMigrations" WHERE "Source" = ?', ("qd-flows",))}
+    assert {"12", "13"} <= flows_steps
+    again = await runner_for(conn).up(QdMigrationRunOptions(trigger="startup", wait=True))
+    assert again.status == "succeeded" and again.applied == []
     conn.close()
 
 

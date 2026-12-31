@@ -79,8 +79,11 @@ def test_it_is_listed_after_logs_with_its_title_description_order_and_one_naviga
         "Qodalis Console", "Settings of the Qodalis Console for every user", 85, True,
     )
     assert provider["storage"]["kind"] == "store"
-    section, address = provider["sections"]  # the root redirect is the sibling section ``address`` (tests/test_admin_redirect_root.py)
+    # the root redirect is the sibling section ``address`` (tests/test_admin_redirect_root.py), the pages the server answers itself and maintenance ``errorPages``
+    # (tests/test_admin_error_pages_command.py)
+    section, address, error_pages = provider["sections"]
     assert address["id"] == "address" and [e["key"] for e in address["entries"]] == ["redirectRoot"]
+    assert error_pages["id"] == "errorPages"
     assert (section["id"], section["title"], section["mutable"]) == ("navigation", "Navigation", True)
     [entry] = section["entries"]
     assert entry["key"] == "hiddenPages" and entry["label"] == "Pages hidden from the menu"

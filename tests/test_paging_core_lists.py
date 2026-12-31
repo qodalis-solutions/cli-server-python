@@ -60,9 +60,12 @@ class TestFsLs:
         assert set(body) == {"entries"}
         assert len(body["entries"]) == 8
 
-    def test_without_page_ignores_q(self, fs_client: TestClient) -> None:
+    def test_without_page_q_still_filters(self, fs_client: TestClient) -> None:
+        """The Files API contract (Node and .NET too): ``q`` is one of the list query values (``q``, ``sort``, ``dir``, ``kind``, ``hidden``) and applies with or
+        without a page; only the shape of the answer (``entries`` or a page) depends on ``page``."""
         body = fs_client.get(LS, params={"path": "/", "q": "file"}).json()
-        assert len(body["entries"]) == 8
+        assert set(body) == {"entries"}
+        assert sorted(e["name"] for e in body["entries"]) == ["file1.txt", "file2.txt", "file3.txt", "file4.txt", "file5.txt"]
 
     def test_first_page_dirs_first_then_name(self, fs_client: TestClient) -> None:
         body = fs_client.get(LS, params={"path": "/", "page": 1, "size": 3}).json()
