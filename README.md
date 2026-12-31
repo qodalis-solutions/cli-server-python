@@ -1415,7 +1415,7 @@ The PTY shell (`/ws/v1/qd/shell`, `/ws/qd/shell`) gives OS-level access. It is *
 | Mode (`shellAuth`) | When | Client must |
 |---|---|---|
 | `users` | the users plugin is mounted | connect with a WebSocket ticket (`?ticket=`) of a session holding `shell:execute` |
-| `token` | no users plugin, `shell=QdShellOptions(token="...")` | send `Authorization: Bearer <token>` (header, or the `_header_Authorization` query parameter browser clients use) |
+| `token` | no users plugin, `shell=QdShellOptions(token="...")` | send `Authorization: Bearer <token>` (header, or the `_header_Authorization` query parameter browser clients use), or connect with `?ticket=` from `POST /api/v1/qd/sessions/ws-ticket` (bearer = the token; 30 seconds, single use) |
 | `custom` | no users plugin, `shell=QdShellOptions(authorize=fn)` | pass `fn(websocket) -> bool \| Awaitable[bool]` (exceptions deny) |
 | `anonymous` | only with `shell=QdShellOptions(allow_anonymous=True)` | nothing — logs a startup WARNING; never expose such a server |
 | `locked` | enabled, none of the above | — every connection is closed with 4401 and an ERROR is logged at startup |
@@ -1444,7 +1444,7 @@ result = create_qd_server(QdServerOptions(
 
 Browsers cannot set WebSocket headers, so the server also accepts the token as the `_header_Authorization` query parameter for the shell.
 
-**Qodalis CLI 3.0 and later:** the web terminal no longer copies the `Authorization` header into a WebSocket URL, so a browser cannot open the shell in `token` mode by itself (the socket connects without credentials and is closed with `4401`). Until the servers issue WebSocket tickets without the users plugin ([web-cli#275](https://github.com/qodalis-solutions/web-cli/issues/275)), either install the users plugin, or register an `ICliServerAuthTokenProvider` in the page that hosts the terminal whose `getWebSocketParams` returns `{ _header_Authorization: 'Bearer <token>' }`. That puts the token in the URL again, so serve over TLS (`wss://`). Clients that set headers themselves (scripts, non-browser clients) are not affected.
+From server 3.5.0 a `token`-mode server answers `POST /api/v1/qd/sessions/ws-ticket` (bearer = the shell token) with a single-use ticket that lives 30 seconds (`{"ticket": "...", "expiresIn": 30}`); the web terminal 3.0 and later asks for it by itself when the token is in the server entry's `headers` and opens the socket with `?ticket=`, so the token is never in a URL. An older server (3.0 to 3.4) still needs the users plugin or an `ICliServerAuthTokenProvider` whose `getWebSocketParams` returns `{ _header_Authorization: 'Bearer <token>' }` (the token is then in the URL: serve over TLS).
 
 Or plug in your own check:
 
