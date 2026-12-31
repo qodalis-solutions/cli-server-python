@@ -66,7 +66,7 @@ SITE_CONSOLE_PREFIX = "/qd/modules/site"
 
 
 #: The most posts one form takes per hour in total (like the press limiter's site limit); an option ``submissions_per_form_per_hour`` overrides it.
-DEFAULT_FORM_PER_HOUR = 1000
+DEFAULT_FORM_PER_HOUR = 200
 
 
 class SiteMediaMixin:

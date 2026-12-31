@@ -39,6 +39,8 @@ def _settings() -> list[QdConfigSettingDefinition]:
                                    type="number", default=60, validation=QdConfigValidation(min=0, max=86400)),
         QdConfigSettingDefinition(key="submissionsPerHour", label="Submissions per hour", description="The most form posts per hour from one address to one form",
                                    type="number", default=10, validation=QdConfigValidation(min=1, max=10000)),
+        QdConfigSettingDefinition(key="submissionsPerFormPerHour", label="Submissions per form per hour", description="The most form posts per hour one form takes in total, from all addresses",
+                                   type="number", default=200, validation=QdConfigValidation(min=1, max=100000)),
         QdConfigSettingDefinition(key="dataMaxRows", label="Rows fetched per collection", description="The most rows a site fetches of a collection of a data source",
                                    type="number", default=1000, validation=QdConfigValidation(min=1, max=5000)),
         QdConfigSettingDefinition(key="dataCacheSeconds", label="Data cache seconds", description="How long the rows of a collection are kept per process (0: not at all)",
@@ -56,7 +58,7 @@ def _settings() -> list[QdConfigSettingDefinition]:
 def settings() -> list[QdConfigSettingDefinition]:
     """The settings with the hints of the form (keys, defaults and stored values unchanged)."""
     return add_config_hints(_settings(), {
-        "maxUploadMb": {"unit": "MB"}, "cacheSeconds": {"unit": "seconds"}, "dataCacheSeconds": {"unit": "seconds"}, "submissionsPerHour": {"unit": "per hour"},
+        "maxUploadMb": {"unit": "MB"}, "cacheSeconds": {"unit": "seconds"}, "dataCacheSeconds": {"unit": "seconds"}, "submissionsPerHour": {"unit": "per hour"}, "submissionsPerFormPerHour": {"unit": "per hour"},
     })
 
 
@@ -99,6 +101,8 @@ async def create_plugin(context: Any) -> Any:
         builder.cache_seconds(int(number("cacheSeconds")))
     if number("submissionsPerHour") is not None:
         builder.submissions_per_hour(int(number("submissionsPerHour")))
+    if number("submissionsPerFormPerHour") is not None:
+        builder.submissions_per_form_per_hour(int(number("submissionsPerFormPerHour")))
     if number("keepVersions") is not None:
         builder.keep_versions(int(number("keepVersions")))
     if number("dataMaxRows") is not None:

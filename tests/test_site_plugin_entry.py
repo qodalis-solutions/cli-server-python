@@ -172,7 +172,7 @@ def test_the_package_metadata_follows_its_entry_the_entry_is_load_order_60():
     assert site_entry.plugin.id == "site" and site_entry.plugin.package == "qodalis-server-plugin-site"
     assert site_entry.plugin.optional == {"databases": "*", "jobs": "*", "filesystem": "*"}
     assert site_entry.order == 60
-    assert [s.key for s in site_entry.settings()] == ["database", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions", "themeScripts", "disabledBlockPacks"]
+    assert [s.key for s in site_entry.settings()] == ["database", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "submissionsPerFormPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions", "themeScripts", "disabledBlockPacks"]
     # the installed package metadata registers the entry point
     registered = [e for e in entry_points(group="qodalis_server.plugins") if e.name == "site"]
     assert [e.value for e in registered] == ["qodalis_server_site.plugin:create_plugin"]
@@ -334,3 +334,17 @@ def test_the_console_page_is_listed_when_its_build_is_there_group_content_permis
     assert extension["entry"].startswith("/qd/modules/site/extension.js")
     assert sorted(extension["titles"]) == ["de", "es", "fr", "it", "ja", "ko", "pt", "ro", "ru", "zh"]
     plugin.dispose()
+
+
+def test_the_per_form_total_setting_reaches_the_builder(tmp_path, monkeypatch):
+    seen: list[int] = []
+    original = QdSiteBuilder.submissions_per_form_per_hour
+
+    def record(self, count):
+        seen.append(count)
+        return original(self, count)
+
+    monkeypatch.setattr(QdSiteBuilder, "submissions_per_form_per_hour", record)
+    with TestClient(start_full(tmp_path / "data", {"database": "main", "submissionsPerFormPerHour": 4}).app):
+        pass
+    assert seen == [4]

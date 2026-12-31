@@ -195,3 +195,25 @@ def test_an_html_upload_is_refused_so_it_is_never_served_and_a_sniffed_one_is_no
     assert res.headers["content-type"] == "image/png"
     assert res.headers["content-security-policy"] == "default-src 'none'; sandbox"
     assert res.headers["x-content-type-options"] == "nosniff"
+
+
+def test_the_per_form_total_is_a_plugin_setting_default_200_and_the_builder_option_changes_it():
+    from qodalis_server_site import QdSiteBuilder
+    from qodalis_server_site import plugin as site_entry
+
+    assert service_media.DEFAULT_FORM_PER_HOUR == 200
+    setting = next(s for s in site_entry.settings() if s.key == "submissionsPerFormPerHour")
+    assert (setting.default, setting.type) == (200, "number") and setting.unit == "per hour"
+    assert QdSiteBuilder().set_console_dir(False).background(False).build().service.options.submissions_per_form_per_hour is None
+    plugin = QdSiteBuilder().set_console_dir(False).background(False).submissions_per_form_per_hour(7).build()
+    assert plugin.service.options.submissions_per_form_per_hour == 7
+
+
+def test_the_per_form_total_setting_reaches_the_service_and_limits_a_form(proxied):
+    c = proxied(10)
+    c.h.plugin.service.options.submissions_per_form_per_hour = 2
+    assert _post(c, "203.0.113.1").status_code == 201
+    assert _post(c, "203.0.113.2").status_code == 201
+    refused = _post(c, "203.0.113.3")
+    assert (refused.status_code, refused.json()["code"]) == (429, "too_many_requests")
+    assert _stored(c) == 2
