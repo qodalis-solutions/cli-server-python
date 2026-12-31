@@ -642,6 +642,7 @@ def create_demo_server():  # noqa: ANN201
         await seed_demo_articles(content_plugin)  # three published articles, so the site's Blog list (and its row button) show something at once
         await site_plugin.start()
         await messaging_plugin.start()
+        await result.server_plugins.ready()  # the weather plugin registers its block pack with the site plugin: the About page uses it, so it must be there before the seed
         # The site, its forms, actions and flows (the flows send email through the capture provider and make tasks in DEMO), after the plugins they use
         await seed_demo_site(site_plugin.service, flows_plugin, tasks_plugin, FLOWS_SYSTEM_CALLER)
         await reports_plugin.start()

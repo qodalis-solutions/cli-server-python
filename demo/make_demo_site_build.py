@@ -19,6 +19,7 @@ from types import SimpleNamespace  # noqa: E402
 from qodalis_server_content import QdContentBuilder  # noqa: E402
 from qodalis_server_content.site_source import create_content_site_source  # noqa: E402
 from qodalis_server_site import SYSTEM_CALLER, QdSiteBuilder  # noqa: E402
+from qodalis_server_weather.weather_block_pack import weather_block_pack  # noqa: E402
 
 from demo_site import PlainActions, _page_ids, create_demo_pages, identities  # noqa: E402
 
@@ -53,6 +54,7 @@ class _Services:
 async def main(engine_dir: str) -> None:
     plugin = QdSiteBuilder().use_memory().use_services(_Services()).background(False).set_console_dir(False).build()
     service = plugin.service
+    service.blocks.register(weather_block_pack(), "weather")  # the About page has a weather block, which the weather plugin brings
     await service.store.ready()
     await plugin.themes_ready()  # the theme harbor is a bundled one
     site, pages, _ = await create_demo_pages(service, PlainActions())

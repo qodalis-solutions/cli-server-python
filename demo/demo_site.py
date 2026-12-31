@@ -3,7 +3,7 @@
 files), so the seed makes the pages, forms, actions and theme as ordinary records and uploads a build the real engine made from the same
 pages (``demo_site_build.json``, made by ``make_demo_site_build.py``: run it again when the pages, blocks, forms, actions or theme change).
 
-Not ported: the weather block of the About page (the Python weather plugin brings no ``site.blocks``).  The stand-in Plugin store with site themes is ``demo_theme_store.py``
+The About page has the weather block of the weather plugin (its pack is registered at the plugins' load, which the demo's seed waits for).  The stand-in Plugin store with site themes is ``demo_theme_store.py``
 (``QD_DEMO_THEME_STORE=1``)."""
 
 from __future__ import annotations
