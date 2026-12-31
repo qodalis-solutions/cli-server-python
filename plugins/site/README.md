@@ -131,6 +131,7 @@ site's 404 (with the same max-age), a source that is down is a 503 with `Retry-A
 ## Public routes (`/api/qd/site/public`, no sign-in)
 
 - `GET /media/{id}/{fileName}`: the uploaded file (`immutable`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`).
+  A file of Files that is linked to a site (`site media link`, the Console's picker) is public at this address **at once**, like a file uploaded to the media library of the site: it needs no publish, no page that uses it and no live version, and anyone who has the address can read it. Link only files that may be public.
 - `POST /forms/{formId}` (`application/x-www-form-urlencoded`, at most 64 KB): a filled `website` field is stored as `spam` and
   answered as a success; more than `submissionsPerHour` from one hashed address is 429; values are validated against the form;
   unknown fields are dropped. The answer is `303` to the site's prefix + `_page` (when it is a path of the live version, else the
