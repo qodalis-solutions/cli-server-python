@@ -539,12 +539,13 @@ class SiteData:
         rows = await self._fetch_rows(collection, max(1, self.options.max_rows()))
         return next((r for r in rows if _js_string(r.get(collection.keyField)) == key), None)
 
-    async def test_query(self, source: str, query: str, take: int) -> dict[str, Any]:
-        """Runs a statement for the data set test: the columns and the first rows.  Raises :class:`SourceUnavailableError`."""
+    async def test_query(self, source: str, query: str, take: int, caller: Any = None) -> dict[str, Any]:
+        """Runs a statement for the data set test: the columns and the first rows.  ``caller``: the person who asks, as the data explorer knows them (its rate limit and
+        audit then apply to the test).  Raises :class:`SourceUnavailableError`."""
         explorer = self.options.explorer()
         if not explorer:
             raise SourceUnavailableError("the data explorer is not there")
-        result = await explorer.execute(QdDataExplorerRequest(source=source, query=query, max_rows=take, origin="site"))
+        result = await explorer.execute(QdDataExplorerRequest(source=source, query=query, max_rows=take, caller=caller, origin="site"))
         if not result.success:
             raise SourceUnavailableError(result.error or "the query failed")
         rows = _map_result_rows(result.columns, result.rows)[:take]

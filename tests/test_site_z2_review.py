@@ -233,3 +233,36 @@ def test_the_block_facade_returns_copies_of_the_packs_not_the_registrys_own_obje
     again = facade.pack("gamma")
     assert again["files"][0]["content"] == '<div class="box">{{title}}</div>' and again["js"] == ["js/box.js"] and len(again["blocks"]) == 1
     assert registry.pack("gamma")["files"][0]["content"] == '<div class="box">{{title}}</div>' and mine is not registry.pack("gamma")
+
+
+# ---- F S-L2: the data set test goes to the explorer as the person who asks ----
+
+def test_the_dataset_test_passes_the_caller_to_the_explorer_and_the_rows_for_the_pages_stay_trusted():
+    import asyncio
+
+    from .test_site_data import Explorer, make
+
+    explorer = Explorer(columns=["id"], rows=[["a"]])
+    data, *_ = make(explorer=explorer)
+    who = object()
+    asyncio.run(data.test_query("db", "select 1", 20, who))
+    asyncio.run(data.test_query("db", "select 1", 20))
+    assert [r.caller for r in explorer.requests] == [who, None]
+
+
+@pytest.mark.parametrize("kind", ["memory", "sqlite"])
+def test_a_signed_in_person_testing_a_dataset_reaches_the_explorer_as_themselves(kind):
+    from qodalis_server_site.service_base import SiteCaller
+
+    from .test_site_dynamic_items import Env
+
+    env = Env(kind)
+    env.start()
+    try:
+        who = object()
+        person = SiteCaller(name="ann", user_id="u1", signed_in=True, can=lambda permission: True, explorer=who)
+        service = env.h.plugin.service
+        env.h.client.portal.call(lambda: service.test_dataset({"source": "db", "query": "select 1"}, person))
+        assert env.f.last_request.caller is who
+    finally:
+        env.h.dispose()

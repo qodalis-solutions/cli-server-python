@@ -185,6 +185,6 @@ class SiteDataMixin:
             raise SiteError("query is required", 400, "query")
         self._require_source_right(explorer, source, caller)
         try:
-            return await self.data.test_query(source, single_statement(query), 20)  # type: ignore[attr-defined]
+            return await self.data.test_query(source, single_statement(query), 20, caller.explorer)  # type: ignore[attr-defined]
         except SourceUnavailableError as err:
             raise SiteError(str(err), 400, "query", "query_failed") from None
