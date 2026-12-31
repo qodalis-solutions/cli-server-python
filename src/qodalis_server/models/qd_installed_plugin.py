@@ -49,6 +49,8 @@ class QdInstalledPlugin:
     #: ``requiresCapability`` in JSON.
     requires_capability: tuple[str, ...] | None = None
     provides: tuple[str, ...] | None = None
+    #: What it declared it does beyond its server (``QD_PLUGIN_CAPABILITIES``): shown by the Console before install and on the plugin's row.
+    capabilities: tuple[str, ...] | None = None
     #: Its declared dependencies and how each is doing (dicts with the JSON keys).
     dependencies: tuple[Any, ...] | None = field(default=None, hash=False)
     #: Ids of the plugins that hard-require it.
@@ -80,6 +82,8 @@ class QdInstalledPlugin:
             out["requiresCapability"] = list(self.requires_capability)
         if self.provides:
             out["provides"] = list(self.provides)
+        if self.capabilities:
+            out["capabilities"] = list(self.capabilities)
         if self.dependencies:
             out["dependencies"] = [dict(d) for d in self.dependencies]
         if self.dependents:

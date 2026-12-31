@@ -49,8 +49,10 @@ from qodalis_server_abstractions.plugin_entry import (
 from qodalis_server_abstractions.plugin_dependencies import (
     QdPluginResolved,
     blocking_plugin_dependencies,
+    normalize_plugin_capabilities,
     normalize_plugin_dependencies,
     plugin_dependencies_at_load,
+    plugin_capability_fields,
     plugin_dependency_fields,
     plugin_dependency_problems,
     plugin_id_of_package,
@@ -172,6 +174,9 @@ class QdServerPlugins:
         self.upgrade_install: Any = None
         self.upgrade_uninstall: Any = None
         self._states: list[QdServerPluginState] = []
+        #: The capabilities each plugin declared (``QD_PLUGIN_CAPABILITIES``), known from the moment its entry is read (before it mounts): what the host
+        #: checks a plugin's registrations against.  A plugin the loader did not load is not in it.
+        self.declared_capabilities: dict[str, list[str]] = {}
         self._host: Optional[QdServerPluginsHost] = None
         self._loaded = False
         self._code: list[_Candidate] = []
@@ -236,6 +241,12 @@ class QdServerPlugins:
                 pass
             raise
 
+    def capabilities_of(self, plugin: str) -> Optional[list[str]]:
+        """What a plugin the loader loaded declared (``QD_PLUGIN_CAPABILITIES``); ``None`` for one it did not load (the host's own code): the plugin service
+        ``server.plugins``."""
+        declared = self.declared_capabilities.get(plugin)
+        return None if declared is None else list(declared)
+
     def states(self) -> list[QdServerPluginState]:
         """What this process loaded at startup (empty before :meth:`ready`)."""
         return [QdServerPluginState(**vars(s)) for s in self._states]
@@ -273,6 +284,7 @@ class QdServerPlugins:
             order=_order_of(getattr(create_plugin, "order", None), getattr(module, "order", None)),
             options=dict(options or {}), title=info.title, icon=info.icon, description=info.description,
             dependencies=normalize_plugin_dependencies(info), version_unknown=version_unknown,
+            capabilities=normalize_plugin_capabilities(info),
         ))
 
     async def ready(self) -> list[QdServerPluginState]:
@@ -349,6 +361,7 @@ class QdServerPlugins:
             icon=record.get("icon"), description=record.get("description") or summary or None, record=record,
             # The record's copy of the marketplace's declarations, the entry's ``plugin`` winning per field
             dependencies=normalize_plugin_dependencies(record, info),
+            capabilities=normalize_plugin_capabilities(record, info),
         )
 
     async def _load_all(self, host: QdServerPluginsHost) -> None:
@@ -577,6 +590,7 @@ class QdServerPlugins:
     async def _load_one(
         self, host: QdServerPluginsHost, candidate: "_Candidate", resolved: Optional[QdPluginResolved] = None,
     ) -> None:
+        self.declared_capabilities[candidate.name] = list(candidate.capabilities)
         fields = _dependency_fields(candidate, resolved, resolved.dependencies if resolved is not None else [])
         state = QdServerPluginState(
             candidate.name, candidate.package, candidate.version, QD_SERVER_PLUGIN_LOADED,
@@ -787,6 +801,8 @@ class _Candidate:
     dependencies: dict[str, Any] = field(default_factory=lambda: normalize_plugin_dependencies())
     #: Added in code without a version and none found in the environment ("0.0.0" shown): satisfies only ``*``.
     version_unknown: bool = False
+    #: What it declared it does beyond its server (``QD_PLUGIN_CAPABILITIES``; the entry's ``plugin`` winning over the record's copy).
+    capabilities: list[str] = field(default_factory=list)
 
 
 def _dependency_fields(
@@ -795,7 +811,7 @@ def _dependency_fields(
     """The dependency fields of a state (keyword arguments of ``QdServerPluginState``; absent when the plugin declares
     none and nothing needs it)."""
     declared = plugin_dependency_fields(candidate.dependencies)
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = dict(plugin_capability_fields(candidate.capabilities))
     if "requires" in declared:
         out["requires"] = declared["requires"]
     if "optional" in declared:
@@ -819,7 +835,7 @@ def _installed_fields(fields: dict[str, Any]) -> dict[str, Any]:
     for key in ("requires", "optional"):
         if key in fields:
             out[key] = dict(fields[key])
-    for key in ("requires_capability", "provides", "dependents"):
+    for key in ("requires_capability", "provides", "capabilities", "dependents"):
         if key in fields:
             out[key] = tuple(fields[key])
     if "dependencies" in fields:

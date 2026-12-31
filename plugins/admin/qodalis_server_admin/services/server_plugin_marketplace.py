@@ -51,7 +51,9 @@ from qodalis_server_abstractions.plugin_setup import (
     qd_plugin_setup_secret_prefix,
 )
 from qodalis_server_abstractions.plugin_dependencies import (
+    normalize_plugin_capabilities,
     normalize_plugin_dependencies,
+    plugin_capability_fields,
     plugin_dependency_entries,
     plugin_dependency_fields,
     plugin_id_of_package,
@@ -962,6 +964,7 @@ class ServerPluginMarketplace:
         if not dependencies and isinstance(record.get("unmetDependencies"), list) and record["unmetDependencies"]:
             dependencies = record["unmetDependencies"]
         out.update(plugin_dependency_fields(normalize_plugin_dependencies(record)))
+        out.update(plugin_capability_fields(normalize_plugin_capabilities(record)))
         if dependencies:
             out["dependencies"] = [dict(d) for d in dependencies if isinstance(d, dict)]
         dependents = [d["name"] for d in self.dependents_of(record["name"])]
@@ -1316,6 +1319,9 @@ class ServerPluginMarketplace:
         range the server can install; the host's own out of range, an unknown plugin, a capability nobody present
         provides are conflicts).  ``steps``: the installs and updates in order, dependencies first."""
         plan = _empty_plan(action, plugin["name"], target["version"])
+        declared_capabilities = normalize_plugin_capabilities(target)
+        if declared_capabilities:
+            plan["plugin"]["capabilities"] = declared_capabilities
         steps: list[_PlanStep] = []
         present = self._present()
         # What will be there once the plan is carried out: id -> version, dependencies and its step
@@ -1618,6 +1624,7 @@ class ServerPluginMarketplace:
         record["installedBy"] = actor.user_name
         # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
         record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
+        record.update(plugin_capability_fields(normalize_plugin_capabilities(target)))
         self._start_setup(record, manifest_of_distribution(dist, QD_SERVER_PLUGIN_ENTRY_GROUP, own["package"]), actor)
         return record
 
@@ -1724,6 +1731,7 @@ class ServerPluginMarketplace:
         record["installedBy"] = actor.user_name
         # Its dependencies on other plugins, from the marketplace's version: its dependents are known without loading it
         record.update(plugin_dependency_fields(normalize_plugin_dependencies(target)))
+        record.update(plugin_capability_fields(normalize_plugin_capabilities(target)))
         self._start_setup(record, info.manifest, actor)
         return record
 

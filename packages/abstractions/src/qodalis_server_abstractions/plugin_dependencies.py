@@ -328,6 +328,41 @@ def normalize_plugin_dependencies(*sources: Any) -> dict[str, Any]:
     }
 
 
+#: What a plugin may declare it does beyond its own server (``capabilities`` in its entry's ``plugin`` or the ``qodalis`` block of its package metadata): a
+#: closed list with the text shown to the administrator before the plugin is installed and on its row.  A plugin that uses one of these without declaring it
+#: is refused where the host checks (the site plugin refuses a block pack with scripts from a plugin without ``visitor-scripts``).  An unknown value is ignored.
+QD_PLUGIN_CAPABILITIES: dict[str, str] = {
+    "site-blocks": "adds blocks to the site builder",
+    "visitor-scripts": "runs scripts for the visitors of your sites",
+    "public-routes": "answers anonymous requests",
+    "outbound-http": "calls other servers",
+}
+
+
+def is_plugin_capability(value: Any) -> bool:
+    """True when a value is one of :data:`QD_PLUGIN_CAPABILITIES`."""
+    return isinstance(value, str) and value in QD_PLUGIN_CAPABILITIES
+
+
+def normalize_plugin_capabilities(*sources: Any) -> list[str]:
+    """The declared capabilities (known values only, sorted, no repeats), from the same sources as :func:`normalize_plugin_dependencies` (a later one
+    winning).  Separate from it: the dependency contract (and its shared vectors) has four fields."""
+    found: Any = None
+    for s in sources:
+        if s is None:
+            continue
+        value = s.get("capabilities") if isinstance(s, dict) else getattr(s, "capabilities", None)
+        if value is not None:
+            found = value
+    return sorted({c for c in _list_of(found) if is_plugin_capability(c)})
+
+
+def plugin_capability_fields(capabilities: Optional[Iterable[str]]) -> dict[str, Any]:
+    """The declared capabilities as the fields of a state or a record (absent when none)."""
+    items = list(capabilities or [])
+    return {"capabilities": items} if items else {}
+
+
 def has_plugin_dependencies(d: Optional[dict[str, Any]]) -> bool:
     """True when a plugin declares anything."""
     return bool(d) and bool(d.get("requires") or d.get("optional") or d.get("requiresCapability") or d.get("provides"))
@@ -780,6 +815,7 @@ def plugin_dependencies_at_load(
 
 
 __all__ = [
+    "QD_PLUGIN_CAPABILITIES",
     "QD_PLUGIN_DEPENDENCY_STATUSES",
     "QD_PLUGIN_ID_PATTERN",
     "QdPluginDependencyEntry",
@@ -790,12 +826,15 @@ __all__ = [
     "blocking_plugin_dependencies",
     "compare_plugin_versions",
     "has_plugin_dependencies",
+    "is_plugin_capability",
     "is_valid_plugin_id",
     "is_valid_plugin_version_range",
+    "normalize_plugin_capabilities",
     "normalize_plugin_dependencies",
     "normalize_plugin_version",
     "parse_plugin_version",
     "parse_plugin_version_range",
+    "plugin_capability_fields",
     "plugin_dependencies_at_load",
     "plugin_dependency_entries",
     "plugin_dependency_fields",

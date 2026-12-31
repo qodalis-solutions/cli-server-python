@@ -1,4 +1,11 @@
 {
+  "order": 80,
+  "capabilities": [
+    "outbound-http",
+    "public-routes",
+    "site-blocks",
+    "visitor-scripts"
+  ],
   "setup": {
     "intro": "Weather shows the current weather and a forecast. Pick the place it uses when a command names none; it needs no account or API key."
   },

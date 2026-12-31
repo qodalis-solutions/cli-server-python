@@ -93,7 +93,7 @@ def test_declare_only_what_was_verified_in_their_code():
     source = {"optional": {"data-explorer": "*"}}
     assert declared == {
         "content": {"optional": {"databases": "*"}},
-        "site": {"optional": {"databases": "*", "jobs": "*"}},
+        "site": {"optional": {"databases": "*", "jobs": "*", "filesystem": "*"}},
         "data-explorer-elasticsearch": source,
         "data-explorer-mongo": source,
         "data-explorer-mssql": source,
@@ -114,6 +114,7 @@ def test_declare_only_what_was_verified_in_their_code():
         "reports-pdf": {"requires": {"reports": "*"}},
         "reports-xlsx": {"requires": {"reports": "*"}},
         "tasks": {"requires": {"databases": "*", "users": "*"}, "optional": {"jobs": "*"}},
+        "weather": {"optional": {"site": "*"}},
     }
 
 

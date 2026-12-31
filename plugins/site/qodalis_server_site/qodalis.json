@@ -88,6 +88,27 @@
           "min": 1,
           "max": 1000
         }
+      },
+      {
+        "key": "themeScripts",
+        "label": "Theme scripts",
+        "description": "Whether the scripts of installed themes run on the sites: allow, official (bundled and Plugin store themes only) or deny",
+        "type": "enum",
+        "default": "allow",
+        "validation": {
+          "options": [
+            "allow",
+            "official",
+            "deny"
+          ]
+        }
+      },
+      {
+        "key": "disabledBlockPacks",
+        "label": "Block packs switched off",
+        "description": "The ids of block packs (blocks that other plugins add to the builder) that are switched off: their blocks are placeholders and their scripts do not run (`site blocks disable <id>`)",
+        "type": "string[]",
+        "default": []
       }
     ]
   }

@@ -435,3 +435,22 @@ def test_admin_plugins_install_with_the_plugins_it_requires_no_deps_remove_and_u
     assert run("admin plugins remove media") == (
         "This command needs an answer (Remove the server plugin media 1.0.0?). Run it in an interactive terminal, or pass --yes"
     )
+
+
+# --------------------------------------------------------------------------- capabilities a plugin declares
+
+
+def test_capabilities_the_plan_the_install_answer_the_installed_list_and_installed_json_carry_the_known_ones_sorted(start):
+    net = FakeServerNet()
+    net.publish_deps("widgets", [{"version": "1.0.0", "capabilities": ["visitor-scripts", "site-blocks", "launch-missiles"]}])
+    net.publish_deps("plain", [{"version": "1.0.0"}])
+    h = start(net=net)
+    widgets = plan(h, action="install", name="widgets").json()
+    assert widgets["plugin"] == {"name": "widgets", "version": "1.0.0", "capabilities": ["site-blocks", "visitor-scripts"]}
+    assert plan(h, action="install", name="plain").json()["plugin"] == {"name": "plain", "version": "1.0.0"}
+    res = h.install({"name": "widgets"})
+    assert res.status_code == 202
+    assert res.json()["capabilities"] == ["site-blocks", "visitor-scripts"]
+    rows = h.client.get(f"{BASE}/installed", headers=h.auth()).json()
+    assert next(p for p in rows if p["name"] == "widgets")["capabilities"] == ["site-blocks", "visitor-scripts"]
+    assert next(r for r in installed_json(h) if r["name"] == "widgets")["capabilities"] == ["site-blocks", "visitor-scripts"]

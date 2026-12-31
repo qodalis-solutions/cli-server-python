@@ -94,6 +94,9 @@ class QdPluginEntryInfo:
     requires_capability: Optional[list[str]] = None
     #: Capabilities it provides (its own id always).
     provides: Optional[list[str]] = None
+    #: What it does beyond its server (``QD_PLUGIN_CAPABILITIES``: ``site-blocks``, ``visitor-scripts``, ``public-routes``, ``outbound-http``), shown to the
+    #: administrator before the install; the host refuses what a plugin uses without declaring it.  An unknown value is ignored.
+    capabilities: Optional[list[str]] = None
 
 
 @dataclass
@@ -245,6 +248,8 @@ class QdServerPluginState:
     #: ``requiresCapability`` in JSON.
     requires_capability: Optional[list[str]] = None
     provides: Optional[list[str]] = None
+    #: What it declared it does beyond its server (``QD_PLUGIN_CAPABILITIES``).
+    capabilities: Optional[list[str]] = None
     #: Its declared dependencies and how each is doing (dicts with the JSON keys; ``needs-dependencies``: some are
     #: not ``ok``).
     dependencies: Optional[list[dict[str, Any]]] = None
@@ -270,6 +275,8 @@ class QdServerPluginState:
             out["requiresCapability"] = list(self.requires_capability)
         if self.provides:
             out["provides"] = list(self.provides)
+        if self.capabilities:
+            out["capabilities"] = list(self.capabilities)
         if self.dependencies:
             out["dependencies"] = [dict(d) for d in self.dependencies]
         if self.dependents:

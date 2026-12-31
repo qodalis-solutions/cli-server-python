@@ -1398,6 +1398,9 @@ def create_qd_server(options: QdServerOptions | None = None) -> QdServerResult:
     builder.plugin_services.set(CACHE_SERVICE, QdCachePluginService(cache))
     # Plugins list what they depend on outside the process in the health list (contract 37): ``register_plugin_health(services, id, name, description)``
     builder.plugin_services.set(HEALTH_SERVICE, builder.service_health)
+    # Plugin service ``server.plugins``: what the loader knows of the plugins it loaded (``capabilities_of(plugin)``: what one declared, ``None`` for one it did not
+    # load, the host's own code); the site plugin checks a block pack against it
+    builder.plugin_services.set("server.plugins", builder.server_plugins)
     # Plugin service ``server.hosts``: which host names the server answers (the site plugin tells an address whose host would be refused)
     builder.plugin_services.set("server.hosts", host_policy)
     # Plugin service ``server.root``: who answers ``GET /``.  The admin plugin sets ``console_redirect`` (true while its setting is on); a plugin

@@ -517,7 +517,8 @@ class QdSiteBuilder:
 
     def capabilities_of(self, read: Callable[[str], Optional[list]]) -> "QdSiteBuilder":
         """The seam of the plugin capabilities: ``read(plugin id)`` gives what a loaded plugin declared (a pack with scripts needs ``visitor-scripts``, any pack
-        ``site-blocks``), or ``None`` for a plugin the server did not load (not checked).  Not set (the default): every plugin may register a pack."""
+        ``site-blocks``), or ``None`` for a plugin the server did not load (not checked).  Not set (the default): the loader's record (the plugin service
+        ``server.plugins``, looked up on every use; without it no plugin is checked)."""
         self._capabilities_of = read
         return self
 
@@ -585,6 +586,11 @@ class QdSiteBuilder:
         files = self._files or (lambda: services.get("filesystem.files") if services is not None and services.has("filesystem.files") else None)
         holder: dict[str, Any] = {}
 
+        def loader_capabilities(plugin: str) -> Optional[list]:
+            loader = services.get("server.plugins") if services is not None and callable(getattr(services, "has", None)) and services.has("server.plugins") else None
+            read = getattr(loader, "capabilities_of", None)
+            return read(plugin) if callable(read) else None
+
         async def publish_event(event_type: str, data: dict, chain: Optional[dict] = None) -> None:
             bus = holder.get("plugin") and holder["plugin"].event_bus
             if bus is not None:
@@ -618,7 +624,7 @@ class QdSiteBuilder:
             tasks=lambda: services.get("tasks") if services is not None and callable(getattr(services, "has", None)) and services.has("tasks") else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
             theme_scripts=self._theme_scripts, bundled_themes_dir=self._bundled_themes_dir,
-            block_packs_disabled=self._block_packs_disabled, block_packs_save=self._block_packs_save, capabilities_of=self._capabilities_of,
+            block_packs_disabled=self._block_packs_disabled, block_packs_save=self._block_packs_save, capabilities_of=self._capabilities_of or loader_capabilities,
         ))
         # The bundled themes are installed once the store is ready; reads of themes wait for it, the server does not
         bundled = self._bundled_themes_dir

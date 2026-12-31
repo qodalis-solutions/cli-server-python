@@ -293,7 +293,7 @@ class FakeServerNet:
 
     def publish_deps(self, name: str, versions: list[dict[str, Any]]) -> None:
         """A plugin of the dependency tests (``qd-deps-<name>``) whose versions declare dependencies as the
-        marketplace lists them (``requires``, ``optional``, ``requiresCapability``, ``provides``); ``tampered``: the
+        marketplace lists them (``requires``, ``optional``, ``requiresCapability``, ``provides``, ``capabilities``); ``tampered``: the
         wheel served is not the one hashed; ``autoInstall: False``: needs the host's code."""
         from packaging.version import Version
 
@@ -310,7 +310,7 @@ class FakeServerNet:
         }
         for v in versions:
             version = v["version"]
-            declared = {k: v[k] for k in ("requires", "optional", "requiresCapability", "provides") if k in v}
+            declared = {k: v[k] for k in ("requires", "optional", "requiresCapability", "provides", "capabilities") if k in v}
             data = make_deps_wheel(name, version)
             filename = f"{DEPS_MODULE_PREFIX}{name.replace('-', '_')}-{version}-py3-none-any.whl"
             url = f"{FILES}/{filename}"

@@ -1,6 +1,6 @@
 """Writes ``qodalis.json`` of every plugin that declares settings (or keeps a ``setup`` block), from the settings its entry (``plugin.py``) asks for: ``config``
 (what the Plugin store shows before install and what the setup wizard reads, ``needsConfiguration`` for a required setting without a
-default) and ``order`` (when the entry exports one).  A hand-written ``setup`` block (the wizard's intro and permissions) stays as it is.
+default) and ``order`` (when the entry exports one) and ``capabilities`` (the entry's ``plugin``).  A hand-written ``setup`` block (the wizard's intro and permissions) stays as it is.
 The file ships inside the wheel, in the plugin's import package.  ``python scripts/sync_plugin_config.py``; ``tests/test_plugin_config_manifest.py``
 fails when a file is behind its entry.  The same as ``scripts/sync-plugin-config.ts`` of the Node server."""
 
@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins")
 FILE = "qodalis.json"
-KEY_ORDER = ["order", "setup", "config"]
+KEY_ORDER = ["order", "capabilities", "setup", "config"]
 
 
 def plugin_packages() -> list[tuple[str, str, str]]:
@@ -33,17 +33,21 @@ def plugin_packages() -> list[tuple[str, str, str]]:
 
 def expected_manifest(current: Optional[dict[str, Any]], entry: Any) -> Optional[dict[str, Any]]:
     """The file a package should have: ``None`` when the entry declares no settings and the file has no hand-written ``setup`` block."""
+    from qodalis_server_abstractions.plugin_dependencies import normalize_plugin_capabilities
     from qodalis_server_abstractions.plugin_setup import qd_plugin_config_manifest
 
     settings = getattr(entry, "settings", None)
     config = qd_plugin_config_manifest(settings() if callable(settings) else [])
-    nxt: dict[str, Any] = {k: v for k, v in (current or {}).items() if k not in ("order", "config")}
+    nxt: dict[str, Any] = {k: v for k, v in (current or {}).items() if k not in ("order", "capabilities", "config")}
     order = getattr(entry, "order", None)
     if isinstance(order, (int, float)) and not isinstance(order, bool):
         nxt["order"] = order
+    capabilities = normalize_plugin_capabilities(getattr(entry, "plugin", None))
+    if capabilities:
+        nxt["capabilities"] = capabilities
     if config["entries"]:
         nxt["config"] = config
-    if "config" not in nxt and "setup" not in nxt:
+    if "config" not in nxt and "setup" not in nxt and "capabilities" not in nxt:
         return None
     return _ordered(nxt)
 
