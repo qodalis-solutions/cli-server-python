@@ -22,7 +22,7 @@ from qodalis_server_abstractions.secrets import redact_secret_values  # noqa: F4
 
 from .approvals import approval_view, args_hash, canonical_json, decide_approval
 from .budget import budget_problem, iso, used_today_by
-from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, pick_guide_topic, rank_tools, run_builtin
+from .builtin_tools import BUILTIN_NAMES, BUILTIN_TOOLS, BUNDLED_GUIDE, merge_loaded, pick_guide_topic, preload_names, run_builtin
 from .errors import AiError
 from .completion import UNKNOWN_CAPABILITIES
 from .guard import OWN_SETTINGS_MESSAGE, targets_own_settings
@@ -104,6 +104,8 @@ class Run:
         self.nudged = False
         #: The next model call is the one after an empty answer: its request ends with the note that asks for the answer.
         self.nudging = False
+        #: The names of the tools the last model call was given (built-ins included): a call of any other tool is answered with ``toolLoaded``.
+        self.listed: Optional[set[str]] = None
         #: The calls of this turn that returned an error (tool name and canonical JSON of the arguments) with the first 500 characters of the error.
         self.failed: dict[str, str] = {}
         #: A graceful shutdown began: no new provider call or tool call starts, the turn is left ``restarting``.
@@ -1110,6 +1112,7 @@ class AiTurnRunner:
         page = (context or {}).get("page")
         visible = await self.visible_tools(run)
         selected = select_tools(visible=visible, builtin=BUILTIN_TOOLS, page_plugin=page["plugin"] if page else None, loaded=conversation["loadedTools"])
+        run.listed = {t["name"] for t in selected}
         last_text = " ".join(p["text"] if p["kind"] == "text" else "" for p in last_user["parts"]).strip() if last_user else ""
         topic = pick_guide_topic(last_text, self.guide) if last_text else None
         areas = tool_areas(visible)
@@ -1196,6 +1199,11 @@ class AiTurnRunner:
             return await refuse(SENTENCES["repeatedCall"].replace("{error}", earlier), call["args"], False)
         if info is None:
             return await refuse(SENTENCES["unknownTool"], call["args"])
+        # A visible tool the model was not given in this step (the provider passed the call through): load it and have the model call it again
+        if not builtin and run.listed is not None and name not in run.listed:
+            if not await self.not_ours(run):
+                await self.load_tools(run.conversation_id, [name])
+            return await refuse(SENTENCES["toolLoaded"].replace("{name}", name), call["args"], False)
         if not is_plain_object(call["args"]):
             return await refuse(SENTENCES["notAnObject"], call["args"])
         args = call["args"]
@@ -1268,8 +1276,8 @@ class AiTurnRunner:
         run.failed[_call_key(name, args)] = raw["text"][:500]
 
     async def preload_tools(self, run: Run) -> None:
-        """Before the first model step of a turn, on a server with more tools than are listed: the tools that fit the person's message best (score 3 or more:
-        a word of the message is a segment of the tool's name or its plugin) are loaded as a ``tools_search`` would.  Nothing is shown and no event is written."""
+        """Before the first model step of a turn, on a server with more tools than are listed: the tools the request needs (the ones the guide topic names, the
+        feature tools of an area the message names, the best ranked matches: ``preload_names``) are loaded as a ``tools_search`` would.  Nothing is shown and no event is written."""
         try:
             visible = await self.visible_tools(run)
             if len(visible) <= MAX_LISTED_TOOLS:
@@ -1278,7 +1286,7 @@ class AiTurnRunner:
             text = " ".join(p["text"] if p["kind"] == "text" else "" for p in last["parts"]).strip() if last else ""
             if not text:
                 return
-            found = [tool["name"] for tool, score in rank_tools(text, 8, visible) if score >= 3]
+            found = preload_names(text, visible, self.guide)
             if found and not await self.not_ours(run):
                 await self.load_tools(run.conversation_id, found)
         except Exception as error:  # noqa: BLE001

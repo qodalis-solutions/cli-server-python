@@ -86,7 +86,7 @@ def matches(actual: Any, expected: Any, path: str = "") -> str | None:
 
 @pytest.mark.parametrize("case", VECTORS["turns"]["cases"], ids=lambda c: c["name"])
 async def test_scripted_turns(case: dict[str, Any], make: Any) -> None:
-    h = make(script=[step_from_vector(s) for s in case["script"]], settings=case.get("settings"))
+    h = make(script=[step_from_vector(s) for s in case["script"]], settings=case.get("settings"), **({"extra_tools": case["extraTools"]} if case.get("extraTools") else {}))
     conv = await h.conversation()
     for action in case["actions"]:
         if "send" in action:
@@ -711,7 +711,7 @@ async def test_an_empty_answer_gets_one_more_step_with_a_note_that_is_not_stored
     conv = await run_turn(h, "go")
     requests = h.provider.requests
     assert len(requests) == 3
-    assert requests[2]["messages"][-1] == {"role": "user", "parts": [{"kind": "text", "text": "Your last step had no answer and no tool call. Call the tool you need now, or write the answer for the person."}]}
+    assert requests[2]["messages"][-1] == {"role": "user", "parts": [{"kind": "text", "text": "Your last step had no answer and no tool call. If the tool you need is not in your list, call tools_search with its name now. Otherwise call the tool, or write the answer for the person."}]}
     assert "Your last step had no answer" not in json.dumps(requests[1]["messages"])
     stored = await h.messages(conv["id"])
     assert "Your last step had no answer" not in json.dumps(stored)
