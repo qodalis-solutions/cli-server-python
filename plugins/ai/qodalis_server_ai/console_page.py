@@ -12,10 +12,11 @@ AI_CONSOLE_PREFIX = f"{CONSOLE_MODULES_PREFIX}/ai"
 #: The page's registration (entry and styles are added when served).
 AI_CONSOLE_MODULE = {
     "id": "ai",
-    "title": "AI assistant",
+    "title": "Assistant activity",
     "titles": {
-        "es": "Asistente de IA", "fr": "Assistant IA", "de": "KI-Assistent", "pt": "Assistente de IA", "it": "Assistente IA",
-        "ja": "AIアシスタント", "ko": "AI 어시스턴트", "zh": "AI 助手", "ru": "ИИ-ассистент", "ro": "Asistent AI",
+        "es": "Actividad del asistente", "fr": "Activité de l’assistant", "de": "Assistent-Aktivität", "pt": "Atividade do assistente",
+        "it": "Attività dell’assistente", "ja": "アシスタントのアクティビティ", "ko": "어시스턴트 활동", "zh": "助手活动", "ru": "Активность ассистента",
+        "ro": "Activitatea asistentului",
     },
     "icon": "✨",
     "group": "operations",

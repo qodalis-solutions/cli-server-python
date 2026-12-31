@@ -177,3 +177,12 @@ def test_a_deleted_account_takes_its_conversations_with_it_through_the_real_even
 
         gone, kept = client.portal.call(scenario)
         assert gone is None and kept is not None
+
+
+def test_the_console_page_is_titled_assistant_activity_with_the_vector_titles() -> None:
+    from qodalis_server_ai.console_page import AI_CONSOLE_MODULE
+
+    with open(os.path.join(ROOT, "tests", "fixtures", "2026-12-30-ai-assistant-vectors.json"), encoding="utf-8") as f:
+        page = json.load(f)["consolePage"]
+    assert AI_CONSOLE_MODULE["title"] == page["title"] == "Assistant activity"
+    assert AI_CONSOLE_MODULE["titles"] == page["titles"]

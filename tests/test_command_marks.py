@@ -82,3 +82,20 @@ async def test_gives_the_result_of_a_command_the_blocks_next_to_the_same_text() 
     assert answer.is_error is False
     assert "1" in answer.text
     assert answer.blocks is not None and len(answer.blocks) == 1 and answer.blocks[0]["type"] == "table"
+
+
+import json
+import os
+
+with open(os.path.join(os.path.dirname(__file__), "fixtures", "2026-12-30-ai-assistant-vectors.json"), encoding="utf-8") as _f:
+    _MARKS = json.load(_f)["commandMarks"]["cases"]
+
+
+def _marks(m: dict[str, Any]) -> dict[str, Any]:
+    return {("read_only" if k == "readOnly" else k): v for k, v in m.items()}
+
+
+@pytest.mark.parametrize("case", _MARKS, ids=lambda c: c["name"])
+async def test_vectors_command_marks(case: dict[str, Any]) -> None:
+    got = await annotations_of(Leaf("mkv", [Leaf("sub", **_marks(case["child"]))], **_marks(case["parent"])))
+    assert got.get("mkv_sub") == case["expected"]

@@ -20,7 +20,7 @@ _FAMILIES: dict[str, dict[str, bool]] = {
     "llama3.3": _T,
     "qwen3": _TR,
     "gpt-oss": _TR,
-    "gemma4": _I,
+    "gemma4": _TIR,
     # tools and thinking in the library filters, with vision where the vision filter lists them
     "bonsai-2": _TIR,
     "deepseek-v4.1-flash": _TIR,
@@ -40,12 +40,12 @@ _FAMILIES: dict[str, dict[str, bool]] = {
     "nemotron-3.5-lightning": _TR,
     "ornith-1.5": _TIR,
     "qwen3.8": _TIR,
+    "qwen3.8-flash-next": _TIR,
     "qwen4": _TIR,
     "ripple-preview": _TR,
     # vision only
     "molmo3": _I,
     "molmoweb2": _I,
-    "qwen3.8-flash-next": _I,
 }
 
 
