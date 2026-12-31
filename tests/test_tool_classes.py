@@ -24,7 +24,7 @@ NODE_ONLY: set[str] = set()
 #: Tools only Python has: parent commands that do real work when called without a sub-command (they list something), so they stay tools of their own
 #: (Node has no such tool).  Their class is the one of their mark: ``read`` where every sub-command reads, else ``change``.
 PYTHON_ONLY = {
-    "cache": "read", "events": "change", "flows": "change", "jobs": "change", "jobs_definitions": "change", "messaging": "change",
+    "cache": "read", "site": "change", "events": "change", "flows": "change", "jobs": "change", "jobs_definitions": "change", "messaging": "change",
     "messaging_suppress": "change", "messaging_templates": "read", "notifications": "change", "reports": "change",
 }
 
@@ -61,6 +61,38 @@ async def test_flows_import_is_classed_by_its_overwrite_argument(server: Any) ->
     assert await tools.classify(ADMINISTRATOR, "flows_import", {"yaml": "x"}) == "change"
     assert await tools.classify(ADMINISTRATOR, "flows_import", {"yaml": "x", "overwrite": False}) == "change"
     assert await tools.classify(ADMINISTRATOR, "flows_import", {"yaml": "x", "overwrite": True}) == "destructive"
+
+
+async def test_site_tools_exist_and_what_makes_a_site_public_or_runs_visitor_code_is_destructive(classes: dict[str, str]) -> None:
+    for name in ("site_sites_list", "site_pages_list", "site_page_get", "site_blocks_catalog", "site_themes_list"):
+        assert classes[name] == "read", name
+    for name in ("site_page_create", "site_page_update", "site_theme_apply", "site_maintenance_set"):
+        assert classes[name] == "change", name
+    for name in ("site_publish", "site_script_set", "site_scripts_add", "site_pages_publish", "site_versions_activate", "site_sites_rm", "site_pages_rm"):
+        assert classes[name] == "destructive", name
+
+
+async def test_fs_move_and_fs_copy_are_classed_by_overwrite(server: Any) -> None:
+    tools = server.builder.plugin_services.get(QD_TOOLS_SERVICE)
+    for name in ("fs_move", "fs_copy"):
+        assert await tools.classify(ADMINISTRATOR, name, {"from": ["/a"], "to": "/b"}) == "change", name
+        assert await tools.classify(ADMINISTRATOR, name, {"from": ["/a"], "to": "/b", "overwrite": False}) == "change", name
+        assert await tools.classify(ADMINISTRATOR, name, {"from": ["/a"], "to": "/b", "overwrite": True}) == "destructive", name
+    assert await tools.classify(ADMINISTRATOR, "fs_rename", {"path": "/a", "name": "b"}) == "change"
+
+
+async def test_a_person_on_the_site_page_gets_the_site_tools_listed_up_front(server: Any) -> None:
+    from qodalis_server_ai.tool_list import MAX_LISTED_TOOLS, select_tools
+
+    tools = server.builder.plugin_services.get(QD_TOOLS_SERVICE)
+    visible = [{"name": t.name, "description": t.description, "inputSchema": t.input_schema, "provider": t.provider} for t in await tools.list(ADMINISTRATOR)]
+    assert len(visible) > MAX_LISTED_TOOLS
+    names = [t["name"] for t in select_tools(visible=visible, builtin=[], page_plugin="site", loaded=[])]
+    site_tools = [t["name"] for t in visible if t["provider"] == "site"]
+    assert len(site_tools) > 10 and "site_publish" in site_tools
+    assert sorted(set(names)) == sorted({*site_tools, "server_info"})
+    # another page does not pull them in
+    assert not any(t["name"].startswith("site_") for t in select_tools(visible=visible, builtin=[], page_plugin="flows", loaded=[]))
 
 
 async def test_keeps_every_effect_out_of_read(classes: dict[str, str]) -> None:

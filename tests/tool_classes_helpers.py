@@ -25,6 +25,7 @@ PLUGINS: list[tuple[str, dict[str, Any]]] = [
     ("flows", {}),
     ("reports", {}),
     ("tasks", {}),
+    ("site", {}),
     ("identity", {}),
     ("docs", {}),
     ("portal", {}),

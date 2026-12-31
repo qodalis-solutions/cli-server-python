@@ -62,7 +62,8 @@ def test_the_sixteen_tools_have_schemas_permissions_and_hints() -> None:
         assert t.required_permissions == [PERMISSIONS[name]]
         assert len(t.description) > 20
         assert is_read_only_tool(t) == (name in READS)
-        assert (t.annotations or None) == ({"readOnlyHint": True} if name in READS else None)
+        # publishing and a script that runs in visitors' browsers are destructive (asked every time); the other changing tools carry no hint
+        assert (t.annotations or None) == ({"readOnlyHint": True} if name in READS else {"destructiveHint": True} if name in ("site_publish", "site_script_set") else None)
     assert tools["site_pages_list"].input_schema["required"] == ["siteId"]
     assert tools["site_page_update"].input_schema["required"] == ["id", "revision"]
     assert tools["site_page_create"].input_schema["properties"]["layout"]["enum"] == ["default", "narrow", "landing"]

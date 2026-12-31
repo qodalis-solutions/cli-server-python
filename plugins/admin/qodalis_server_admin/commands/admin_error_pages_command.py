@@ -94,6 +94,7 @@ class _Base(CliCommandProcessor):
 
 class _MaintenanceStatus(_Base):
     command = "status"
+    read_only = True
     description = "Whether maintenance is on (every site and unmatched address answers 503 while it is)"
     parameters = [_JSON]
     examples = [CliCommandExample("admin maintenance status", "Whether maintenance is on")]
@@ -136,6 +137,7 @@ class _MaintenanceSwitch(_Base):
 
 class _ErrorPagesShow(_Base):
     command = "show"
+    read_only = True
     description = "Shows the pages the server answers itself: which are custom; with a page (404, 403, 500, 503) its HTML (admin error-pages show 404 [--default])"
     parameters = [CliCommandParameterDescriptor("default", "The built-in page, not the custom one", False, "boolean"), _JSON]
     examples = [CliCommandExample("admin error-pages show 404", "The 404 page")]

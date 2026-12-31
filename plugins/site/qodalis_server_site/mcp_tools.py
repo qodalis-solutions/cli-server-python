@@ -13,6 +13,8 @@ from .service import SiteService
 from .service_base import SYSTEM_CALLER, SiteCaller, explorer_caller
 
 READ_ONLY = {"readOnlyHint": True}
+#: Makes the site public or runs code in visitors' browsers once published: asked every time, never granted for a conversation.
+DESTRUCTIVE = {"destructiveHint": True}
 
 Handler = Callable[[dict[str, Any], SiteCaller], Awaitable[McpToolResult]]
 
@@ -287,7 +289,7 @@ class SiteMcpToolProvider:
                     "siteId": {"type": "string", "description": "The site id"},
                     "script": {"type": "object", "description": "The script: { id, name, enabled, kind, preset?, values?, src?, attributes?, code?, placement: head|bodyEnd, pages: all|{only:[ids]}|{except:[ids]}, consent: none|analytics|marketing|preferences }"},
                 }, ["siteId", "script"]),
-                _guarded(script_set), [SitePermissions.SCRIPTS],
+                _guarded(script_set), [SitePermissions.SCRIPTS], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "site_maintenance_set",
@@ -351,7 +353,7 @@ class SiteMcpToolProvider:
                     "unpublish": {"type": "array", "items": {"type": "string"}, "description": "Page ids to take off the site"},
                     "note": {"type": "string", "description": "A note kept with the version"},
                 }, ["siteId"]),
-                _guarded(publish), [SitePermissions.PUBLISH],
+                _guarded(publish), [SitePermissions.PUBLISH], dict(DESTRUCTIVE),
             ),
             McpTool(
                 "site_data_collections",

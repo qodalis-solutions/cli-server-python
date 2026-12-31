@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-ai"
-version = "3.3.0"
+version = "3.4.0"
 description = "The AI assistant for Qodalis CLI servers: the model provider contract, conversations, approvals and the turn that calls the server's tools as the person"
 readme = "README.md"
 license = "MIT"
