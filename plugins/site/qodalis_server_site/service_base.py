@@ -228,6 +228,12 @@ class SiteServiceBase:
         self._routing: Optional[tuple[float, list[Record]]] = None
         #: ``(when, {host: siteId})`` of the sites that keep the Console off their hosts (``isolateHost``); see :meth:`isolated_hosts`.
         self._isolated: Optional[tuple[float, dict[str, str]]] = None
+        #: The last table a read of the store returned (kept when a later read fails, also after ``invalidate_routing``); ``None`` until one was read.
+        self._isolated_good: Optional[dict[str, str]] = None
+        #: Monotonic time before which a failed read is not tried again; whether a read is failing now; the plugin's report of it (``message`` or ``None`` for ok).
+        self._isolated_retry_at = 0.0
+        self._isolated_failing = False
+        self.on_isolation_health: Optional[Any] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
         self._background_events: set = set()
         #: What is behind the work being done: ``{hops, correlationId?, cause: 'flow'}`` for a step of a flow (``with_flow``), or ``None``.
@@ -379,23 +385,44 @@ class SiteServiceBase:
     async def isolated_hosts(self) -> dict[str, str]:
         """``{host: siteId}`` of every site with ``isolateHost`` on (live or not), for the gate in front of the whole app.  Cached like the routing table: at most 5
         seconds old (another copy's change shows within that), forgotten at once by every write of this copy (``invalidate_routing``).  When the store fails the last
-        known set is kept (never an empty one, which would open the Console on those hosts); with none known yet the answer is empty and is not cached."""
+        known set is kept (never an empty one, which would open the Console on those hosts); with none known yet the answer is empty (the gate does nothing) and the plugin's health entry is failing; a failed read is not tried again for 5 seconds."""
         import time
+        now = time.monotonic()
         cached = self._isolated
-        if cached and time.monotonic() - cached[0] < ROUTING_TTL_SECONDS:
+        if cached and now - cached[0] < ROUTING_TTL_SECONDS:
             return cached[1]
+        if now < self._isolated_retry_at:  # a read failed a moment ago: not tried on every request
+            return self._isolated_good or {}
         try:
             sites = await self.store.list_sites()
         except Exception as err:  # noqa: BLE001
-            self._warn(f"site: reading the isolated hosts failed: {err}")
-            return cached[1] if cached else {}
+            self._isolated_retry_at = now + ROUTING_TTL_SECONDS
+            if not self._isolated_failing:  # one line per failure window
+                self._isolated_failing = True
+                self._warn(f"site: reading the isolated hosts failed, the last known table is kept: {err}")
+                self._report_isolation(f"the isolated hosts of the sites could not be read: {err}")
+            return self._isolated_good or {}
+        if self._isolated_failing:
+            self._isolated_failing = False
+            self._warn("site: reading the isolated hosts works again")
+            self._report_isolation(None)
+        self._isolated_retry_at = 0.0
         found: dict[str, str] = {}
         for site in sites:
             if site.get("isolateHost"):
                 for host in site.get("hosts") or []:
                     found.setdefault(host, site["id"])
+        self._isolated_good = found
         self._isolated = (time.monotonic(), found)
         return found
+
+    def _report_isolation(self, message: Optional[str]) -> None:
+        report = self.on_isolation_health
+        if report is not None:
+            try:
+                report(message)
+            except Exception:  # noqa: BLE001
+                pass
 
     async def routing_table(self) -> list[Record]:
         """The sites that have an active version, at most 5 seconds old."""

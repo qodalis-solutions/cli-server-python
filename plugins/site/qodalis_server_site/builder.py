@@ -230,6 +230,17 @@ class QdSitePlugin:
         if self._health is not None and not self._bundled_failure:
             self._health.ok()
 
+    def isolation_problem(self, message: Optional[str]) -> None:
+        """The read of the isolated hosts failed (``message``) or works again (``None``): the health entry ``site`` follows, a bundled theme's failure stays."""
+        if self._health is None:
+            return
+        if message:
+            self._health.failing(message)
+        elif self._bundled_failure:
+            self._health.failing(self._bundled_failure)
+        else:
+            self._health.ok()
+
     @property
     def mcp_providers(self) -> list[Any]:
         """The ``site_*`` MCP tools, served when the server's MCP endpoint is on."""
@@ -269,6 +280,7 @@ class QdSitePlugin:
             self._health.failing(self._bundled_failure)
         elif self._themes_settled:
             self._health.ok()
+        self.service.on_isolation_health = self.isolation_problem
         app = getattr(server, "app", None)
         if app is not None:
             from starlette.middleware import Middleware
