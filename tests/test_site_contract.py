@@ -705,4 +705,4 @@ def test_7_limits_and_constants():
 def test_8_permissions(started):
     _, h = started
     names = [p.name for p in h.cli.builder.permissions.all() if p.group == "Site"]
-    assert names == ["site:read", "site:edit", "site:publish", "site:design", "site:forms", "site:admin"]
+    assert names == ["site:read", "site:edit", "site:publish", "site:design", "site:forms", "site:admin", "site:themes"]

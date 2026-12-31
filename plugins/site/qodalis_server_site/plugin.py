@@ -45,6 +45,8 @@ def _settings() -> list[QdConfigSettingDefinition]:
                                    type="number", default=30, validation=QdConfigValidation(min=0, max=86400)),
         QdConfigSettingDefinition(key="keepVersions", label="Versions kept", description="The versions kept per site, newest first (the live one is never deleted)",
                                    type="number", default=20, validation=QdConfigValidation(min=1, max=1000)),
+        QdConfigSettingDefinition(key="themeScripts", label="Theme scripts", description="Whether the scripts of installed themes run on the sites: allow, official (bundled and Plugin store themes only) or deny",
+                                   type="enum", default="allow", validation=QdConfigValidation(options=["allow", "official", "deny"])),
     ]
 
 
@@ -100,6 +102,7 @@ async def create_plugin(context: Any) -> Any:
         builder.data_max_rows(int(number("dataMaxRows")))
     if number("dataCacheSeconds") is not None:
         builder.data_cache_seconds(number("dataCacheSeconds"))
+    builder.theme_scripts(lambda: text("themeScripts") if text("themeScripts") in ("allow", "official", "deny") else "allow")
     builder.use_services(context.services)
     if context.options.get("background") is False:
         builder.background(False)

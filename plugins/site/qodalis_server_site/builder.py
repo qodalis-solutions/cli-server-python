@@ -24,6 +24,7 @@ from .data import explorer_of, sources_of
 from .flow_steps import create_site_flow_steps
 from .service_base import SiteServiceOptions, change_of
 from .store import SiteStore
+from .themes import default_bundled_themes_dir
 
 PURGE_JOB_ID = "site-purge-submissions"
 SITE_CHANGED_EVENT = "site:changed"
@@ -32,6 +33,8 @@ SITE_FORM_SUBMITTED_EVENT = "site:form-submitted"
 SITE_PAGE_SAVED_EVENT = "site:page-saved"
 SITE_PAGE_PUBLISHED_EVENT = "site:page-published"
 SITE_THEME_APPLIED_EVENT = "site:theme-applied"
+SITE_THEME_INSTALLED_EVENT = "site:theme-installed"
+SITE_THEME_REMOVED_EVENT = "site:theme-removed"
 SITE_ADDRESS_CHANGED_EVENT = "site:address-changed"
 
 
@@ -105,6 +108,18 @@ SITE_EVENTS = [
         SITE_THEME_APPLIED_EVENT, "The look (theme) of a site was changed", "Site", audience={"permission": SitePermissions.READ},
         sample={"siteId": "01H...", "siteName": "Company", "themeId": "base"},
         schema=event_fields({"siteId": "string", "siteName": "string", "themeId": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_THEME_INSTALLED_EVENT, "A theme was installed or updated on the server (an upload, an export of a site, the Plugin store)", "Site",
+        audience={"permission": SitePermissions.THEMES},
+        sample={"themeId": "harbor", "name": "Harbor", "version": "3.1.1", "source": "upload", "updated": False},
+        schema=event_fields({"themeId": "string", "name": "string", "version": "string", "source": {"type": "string", "description": "bundled, store, upload or export"},
+                             "updated": {"type": "boolean", "description": "An earlier version was replaced"}, "previousVersion": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_THEME_REMOVED_EVENT, "A theme was removed from the server", "Site", audience={"permission": SitePermissions.THEMES},
+        sample={"themeId": "harbor", "name": "Harbor", "version": "3.1.1", "source": "upload"},
+        schema=event_fields({"themeId": "string", "name": "string", "version": "string", "source": "string"}),
     ),
     QdEventDeclaration(
         SITE_ADDRESS_CHANGED_EVENT, "The address of a site (its path or hosts) was changed", "Site", audience={"permission": SitePermissions.READ},
@@ -191,7 +206,8 @@ class QdSitePlugin:
         try:
             self._ready_task = asyncio.get_running_loop().create_task(self.service.store.ready())
         except RuntimeError:
-            pass
+            return
+        self.service.themes.ensure_started()
 
     def find_scheduler(self) -> bool:
         if not self._background:
@@ -221,8 +237,14 @@ class QdSitePlugin:
                 self.service._warn(f"site: purging submissions failed: {err}")
 
     async def start(self) -> None:
-        """Prepares the store (creates the schema).  Await it before the server serves requests to fail early."""
+        """Prepares the store (creates the schema).  Await it before the server serves requests to fail early.  The bundled themes are installed in the
+        background (every read of a theme waits for it, the server does not): see :meth:`themes_ready`."""
         await self.service.store.ready()
+        self.service.themes.ensure_started()
+
+    async def themes_ready(self) -> None:
+        """Resolves when the bundled themes are installed (never raises)."""
+        await self.service.themes.when_ready()
 
     def dispose(self) -> None:
         """Stops the timer (the purge fallback) and takes the usage provider out of the filesystem plugin's registry."""
@@ -330,6 +352,8 @@ class QdSiteBuilder:
         self._console_dir: str | bool | None = None
         self._now: Optional[Callable[[], datetime]] = None
         self._log: Optional[logging.Logger] = None
+        self._theme_scripts: str | Callable[[], str] = "allow"
+        self._bundled_themes_dir: str | bool | None = None
 
     # -- store
 
@@ -405,6 +429,19 @@ class QdSiteBuilder:
     def use_services(self, services: Any) -> "QdSiteBuilder":
         """The server's plugin services: where the data sources other plugins share (``site.sources:<id>``) and the data explorer are found, on every use."""
         self._services = services
+        return self
+
+    def theme_scripts(self, mode: str | Callable[[], str]) -> "QdSiteBuilder":
+        """Whether the scripts of installed themes run on the sites: ``allow`` (default), ``official`` (only bundled and Plugin store themes) or ``deny``.
+        Without them the pages are built without the scripts and the install says so.  A function is read on every use."""
+        if not callable(mode) and mode not in ("allow", "official", "deny"):
+            raise ValueError("theme_scripts: allow, official or deny")
+        self._theme_scripts = mode
+        return self
+
+    def set_bundled_themes_dir(self, directory: str | bool) -> "QdSiteBuilder":
+        """Where the packed bundled themes are (``<id>-<version>.zip`` made by ``scripts/pack_themes.py``); by default the folder inside the package.  ``False`` installs none."""
+        self._bundled_themes_dir = directory
         return self
 
     def render(self, mode: str) -> "QdSiteBuilder":
@@ -489,7 +526,11 @@ class QdSiteBuilder:
             explorer=explorer_of(self._services) if self._services is not None else None,
             flows=lambda: services.get("flows") if services is not None and callable(getattr(services, "has", None)) and services.has("flows") else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
+            theme_scripts=self._theme_scripts, bundled_themes_dir=self._bundled_themes_dir,
         ))
+        # The bundled themes are installed once the store is ready; reads of themes wait for it, the server does not
+        bundled = self._bundled_themes_dir
+        service.themes.start_bundled(None if bundled is False else (bundled if isinstance(bundled, str) else default_bundled_themes_dir()), store.ready, service._warn)
         from .commands import CliSiteCommandProcessor
 
         page = site_page(self._console_dir)

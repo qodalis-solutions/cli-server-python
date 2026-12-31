@@ -24,12 +24,17 @@ class SitePermissions:
     DESIGN = "site:design"
     FORMS = "site:forms"
     ADMIN = "site:admin"
+    #: Installing, uploading, removing, downloading and exporting themes (a theme can carry scripts).
+    THEMES = "site:themes"
 
 
 ALL_PERMISSIONS = (
     SitePermissions.READ, SitePermissions.EDIT, SitePermissions.PUBLISH,
-    SitePermissions.DESIGN, SitePermissions.FORMS, SitePermissions.ADMIN,
+    SitePermissions.DESIGN, SitePermissions.FORMS, SitePermissions.ADMIN, SitePermissions.THEMES,
 )
+
+#: Where an installed theme came from: shipped with the plugin (``bundled``), the Plugin store (``store``), an upload, or an export of a site.
+THEME_SOURCES = ("bundled", "store", "upload", "export")
 
 
 class LIMITS:

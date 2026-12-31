@@ -51,6 +51,7 @@ packages = ["qodalis_server_site"]
 include = ["qodalis_server_site/**"]
 
 # catalog.json, engine_data.json and engine_version.txt are committed (scripts/sync-site-engine.py), not git-ignored, so hatch
-# ships them as package data; the Console page (console/) is copied at build time (scripts/copy_console.py) and git-ignored.
+# ships them as package data; the Console page (console/) is copied at build time (scripts/copy_console.py) and the ten bundled themes
+# (bundled_themes/) are packed at build time (scripts/pack_themes.py): both git-ignored, both shipped.
 [tool.hatch.build]
-artifacts = ["qodalis_server_site/console/**"]
+artifacts = ["qodalis_server_site/console/**", "qodalis_server_site/bundled_themes/**"]

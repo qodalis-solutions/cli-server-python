@@ -14,6 +14,7 @@ from qodalis_server.utils.body_limit import RequestBodyTooLarge, read_capped
 from .http import VERSIONS_LIMIT, caller_of, guarded, json_body
 from .model import SiteError, SitePermissions
 from .service import SiteService
+from .themes import MAX_THEME_UPLOAD_BYTES
 
 SITE_PREFIX = "/api/v1/qd/site"
 
@@ -24,6 +25,7 @@ SITE_PERMISSION_ENTRIES = [
     {"name": SitePermissions.DESIGN, "description": "Change a site's name, texts, logo, favicon, header and footer menus and theme", "group": "Site"},
     {"name": SitePermissions.FORMS, "description": "Read, mark, delete and export form submissions", "group": "Site"},
     {"name": SitePermissions.ADMIN, "description": "Create and delete sites, set their address, delete versions, export a version", "group": "Site"},
+    {"name": SitePermissions.THEMES, "description": "Install, upload, update, download and remove themes (a theme can run its own scripts on the pages of a site)", "group": "Site"},
 ]
 
 
@@ -33,15 +35,26 @@ def _revision_number(value: str) -> int:
     return int(value)
 
 
+def _flag(request: Request, name: str) -> bool:
+    """A query flag: ``1`` or ``true`` (any case); a repeated parameter is its values joined with a comma, so it is not a flag."""
+    return ",".join(request.query_params.getlist(name)).lower() in ("1", "true")
+
+
+def _same_tag(header: str, etag: str) -> bool:
+    return any(re.sub(r"^W/", "", t.strip()) == etag for t in header.split(","))
+
+
 def not_found() -> JSONResponse:
     return JSONResponse({"error": "not found", "code": "not_found"}, status_code=404)
 
 
-async def _read_upload(request: Request, service: SiteService) -> tuple[Optional[dict], dict]:
-    """The multipart upload: ``(file, fields)`` with ``file = {buffer, originalname}`` or None (one file, at most 10 fields)."""
+async def _read_upload(request: Request, service: SiteService, max_bytes: Optional[int] = None) -> tuple[Optional[dict], dict]:
+    """The multipart upload: ``(file, fields)`` with ``file = {buffer, originalname}`` or None (one file, at most 10 fields).  ``max_bytes``: the
+    largest file (default: the site plugin's upload limit)."""
     from starlette.requests import Request as StarletteRequest
 
-    limit = service.max_upload_bytes + 1024 * 1024
+    biggest = service.max_upload_bytes if max_bytes is None else max_bytes
+    limit = biggest + 1024 * 1024
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > limit:
         raise SiteError("the file is too large", 413, "file", "too_large")
@@ -71,7 +84,7 @@ async def _read_upload(request: Request, service: SiteService) -> tuple[Optional
             if key != "file" or file is not None:
                 raise SiteError("the upload is not valid: unexpected file", 400, key, "invalid")
             data = await value.read()
-            if len(data) > service.max_upload_bytes:
+            if len(data) > biggest:
                 raise SiteError("the file is too large", 413, "file", "too_large")
             file = {"buffer": data, "originalname": value.filename or ""}
         else:
@@ -457,6 +470,65 @@ def create_site_router(service: SiteService) -> APIRouter:
     @guarded
     async def delete_redirect(redirect_id: str, request: Request) -> Any:
         await service.delete_redirect(redirect_id, caller_of(request))
+        return no_content()
+
+    # Themes: installed packages.  Reads need site:read (the route gate); install, check, download and remove need site:themes, checked before a body is read
+    @router.get("/themes")
+    @guarded
+    async def list_themes(request: Request) -> Any:
+        return ok(await service.list_themes(q(request)))
+
+    @router.post("/themes/check")
+    @guarded
+    async def check_theme(request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.THEMES)
+        file, _fields = await _read_upload(request, service, MAX_THEME_UPLOAD_BYTES)
+        return ok(await service.check_theme(file, caller))
+
+    @router.post("/themes/upload")
+    @guarded
+    async def upload_theme(request: Request) -> Any:
+        caller = caller_of(request)
+        service.require(caller, SitePermissions.THEMES)
+        file, _fields = await _read_upload(request, service, MAX_THEME_UPLOAD_BYTES)
+        theme, created = await service.upload_theme(file, caller, replace=_flag(request, "replace"), downgrade=_flag(request, "downgrade"))
+        return ok(theme, 201 if created else 200)
+
+    @router.get("/themes/{theme_id}/sites")
+    @guarded
+    async def theme_sites(theme_id: str, request: Request) -> Any:
+        return ok(await service.theme_sites(theme_id, q(request)))
+
+    @router.get("/themes/{theme_id}/files/{path:path}")
+    @guarded
+    async def theme_file(theme_id: str, path: str, request: Request) -> Any:
+        found = await service.theme_file(theme_id, path)
+        etag = '"' + found["hash"][:32] + '"'
+        # Every file of a package is sent sandboxed and never sniffed: an SVG opened in a tab runs nothing, also on the Console's origin
+        headers = {"Content-Type": found["contentType"], "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                   "Cache-Control": "private, no-cache", "ETag": etag}
+        if _same_tag(request.headers.get("if-none-match", ""), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=found["bytes"], status_code=200, headers=headers)
+
+    @router.get("/themes/{theme_id}/download")
+    @guarded
+    async def download_theme(theme_id: str, request: Request) -> Any:
+        found = await service.download_theme(theme_id, caller_of(request))
+        data = found["bytes"]
+        return Response(content=data, status_code=200, headers={"Content-Type": "application/zip", "Content-Disposition": f'attachment; filename="{found["fileName"]}"',
+                                                                  "Content-Length": str(len(data))})
+
+    @router.get("/themes/{theme_id}")
+    @guarded
+    async def show_theme(theme_id: str) -> Any:
+        return ok(await service.show_theme(theme_id))
+
+    @router.delete("/themes/{theme_id}")
+    @guarded
+    async def remove_theme(theme_id: str, request: Request) -> Any:
+        await service.remove_theme(theme_id, caller_of(request))
         return no_content()
 
     @router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

@@ -172,7 +172,7 @@ def test_the_package_metadata_follows_its_entry_the_entry_is_load_order_60():
     assert site_entry.plugin.id == "site" and site_entry.plugin.package == "qodalis-server-plugin-site"
     assert site_entry.plugin.optional == {"databases": "*", "jobs": "*", "filesystem": "*"}
     assert site_entry.order == 60
-    assert [s.key for s in site_entry.settings()] == ["database", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions"]
+    assert [s.key for s in site_entry.settings()] == ["database", "maxUploadMb", "cacheSeconds", "submissionsPerHour", "dataMaxRows", "dataCacheSeconds", "keepVersions", "themeScripts"]
     # the installed package metadata registers the entry point
     registered = [e for e in entry_points(group="qodalis_server.plugins") if e.name == "site"]
     assert [e.value for e in registered] == ["qodalis_server_site.plugin:create_plugin"]
@@ -292,6 +292,8 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
         ("site:page-saved", {"permission": "site:read"}),
         ("site:page-published", {"permission": "site:read"}),
         ("site:theme-applied", {"permission": "site:read"}),
+        ("site:theme-installed", {"permission": "site:themes"}),
+        ("site:theme-removed", {"permission": "site:themes"}),
         ("site:address-changed", {"permission": "site:read"}),
     ]
     assert plugin.shared == [("site", plugin.service)]

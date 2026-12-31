@@ -29,6 +29,7 @@ from .model import (
 )
 from .store import SiteStore
 from .theme import validate_theme
+from .themes import SiteThemes, SiteThemesOptions
 from .documents import validate_chrome
 
 Json = dict[str, Any]
@@ -151,6 +152,11 @@ class SiteServiceOptions:
     notifications: Optional[Callable[[], Any]] = None
     now: Optional[Callable[[], datetime]] = None
     logger: Any = None
+    #: Setting ``themeScripts``: whether the scripts of installed themes run on the sites: ``allow`` (default), ``official`` (only bundled and Plugin store
+    #: themes) or ``deny``.  A function is read on every use.
+    theme_scripts: Union[str, Callable[[], str]] = "allow"
+    #: Where the packed bundled themes are (``<id>-<version>.zip``, made by ``scripts/pack_themes.py``); ``None``: the folder inside the package; ``False``: none.
+    bundled_themes_dir: Union[str, bool, None] = None
 
 
 def actor_name(caller: SiteCaller) -> Optional[str]:
@@ -167,11 +173,39 @@ class SiteServiceBase:
             store=options.store, sources=options.sources or sources_of(services), explorer=options.explorer or explorer_of(services),
             max_rows=lambda: self.data_max_rows, cache_seconds=lambda: self.data_cache_seconds,
             now=lambda: self._now().timestamp() * 1000, warn=self._warn))
+        self.themes = SiteThemes(SiteThemesOptions(
+            store=options.store, require=self.require, audit=self.audit, locked=self.locked, now=self.iso, scripts=self.theme_scripts_mode,
+            prefix="/api/v1/qd/site", reserved_segments=self._server_segments, emit=self._emit_theme_event))
         self._routing: Optional[tuple[float, list[Record]]] = None
         self._locks: dict[str, list] = {}  # key -> [lock, holders and waiters]
         self._background_events: set = set()
 
     # -- plumbing
+
+    def theme_scripts_mode(self) -> str:
+        """The server's ``themeScripts`` policy now: ``allow``, ``official`` or ``deny`` (anything else is ``allow``, the default)."""
+        mode = self.options.theme_scripts
+        mode = mode() if callable(mode) else mode
+        return mode if mode in ("allow", "official", "deny") else "allow"
+
+    def _server_segments(self) -> list[str]:
+        """The first path segments the server answers itself (the plugin service ``server.mounts``), looked up on use."""
+        services = self.options.services
+        try:
+            mounts = services.get("server.mounts") if services is not None and callable(getattr(services, "get", None)) else None
+            return [str(x) for x in mounts.segments()] if mounts is not None else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    async def _emit_theme_event(self, event_type: str, data: Json) -> None:
+        """Raises an event that is not about one site (``site:theme-installed``); never raises: a failing bus is logged."""
+        try:
+            if self.options.publish_event:
+                result = self.options.publish_event(event_type, data)
+                if asyncio.iscoroutine(result):
+                    await result
+        except Exception as err:  # noqa: BLE001
+            self._warn(f"site: publishing the event {event_type} failed: {err}")
 
     def iso(self) -> str:
         from .model import to_iso
