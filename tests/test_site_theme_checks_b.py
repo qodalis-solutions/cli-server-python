@@ -45,7 +45,7 @@ def test_vector(case):
 
 
 def test_vector_count():
-    assert len(VECTORS) == 162
+    assert len(VECTORS) == 181
 
 
 # (template, container, code that must be among the errors)

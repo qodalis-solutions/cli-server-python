@@ -523,6 +523,104 @@
     "code": "script_not_allowed"
   },
   {
+    "name": "C1: zero-padded decimal reference (10 digits) to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#0000000106;avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: zero-padded decimal reference (5 digits) to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#00106;avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: zero-padded hex reference to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#x000006A;avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: hex reference with a capital X to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#X6a;avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: decimal reference without ; to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#106avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: hex reference with ; to j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#x6A;avascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: reference to a letter inside the scheme",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"jav&#0000097;script:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: tab reference inside the scheme",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"java&#x0009;script:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: new line reference inside the scheme",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"java&#10;script:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C1: zero-padded reference to j in a form action",
+    "html": "<!doctype html><html><head><title>x</title></head><body><form method=\"post\" action=\"&#0000000106;avascript:alert(1)\"></form></body></html>",
+    "allowed": [],
+    "ok": false,
+    "code": "script_not_allowed"
+  },
+  {
+    "name": "C2: hex digits that run on into the letters: &#x6Aa is U+06AA, not j",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#x6Aavascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "C2: a null reference is U+FFFD, a relative address",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#0;javascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "C2: a reference above 10FFFF and a surrogate are U+FFFD",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#x110000;javascript:alert(1)\">x</a><a href=\"&#xD800;javascript:alert(1)\">x</a></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
+    "name": "C2: zero-padded reference to h, then https",
+    "html": "<!doctype html><html><head><title>x</title></head><body><a href=\"&#0000000104;ttps://example.com/\">x</a></body></html>",
+    "allowed": [],
+    "ok": true,
+    "scripts": []
+  },
+  {
     "name": "M5: a javascript: address after spaces and control characters",
     "html": "<!doctype html><html><head><title>x</title></head><body><a href=\" \u0001javascript:alert(1)\">x</a></body></html>",
     "allowed": [],

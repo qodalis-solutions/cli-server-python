@@ -37,8 +37,8 @@ def test_block_markup_vectors(case):
 
 
 def test_vector_counts():
-    assert len(SCRIPT_FORMS) == 149
-    assert len(BLOCK_MARKUP) == 34
+    assert len(SCRIPT_FORMS) == 163
+    assert len(BLOCK_MARKUP) == 35
 
 
 # ---------------------------------------------------------------- plans

@@ -55,6 +55,11 @@
     "ok": true
   },
   {
+    "name": "C2: zero-padded references in text",
+    "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><p>&#0000000065;&#x00042;</p></div>",
+    "ok": true
+  },
+  {
     "name": "end tags of optional elements left out",
     "html": "<div class=\"qs-b qs-x-shop-outer\" data-block-id=\"b1\"><ul><li>a</ul></div>",
     "ok": true

@@ -35,6 +35,16 @@
     "ok": true
   },
   {
+    "name": "C2: zero-padded and hex references in text",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#0000000065;&#x0000042;</text></svg>",
+    "ok": true
+  },
+  {
+    "name": "C2: a zero-padded reference to # in a use, a same-file address",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><path id=\"p\" d=\"M0 0h5v5z\"/></defs><use href=\"&#0000000035;p\"/></svg>",
+    "ok": true
+  },
+  {
     "name": "H1: a prefixed script",
     "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:x=\"http://www.w3.org/2000/svg\"><x:script>alert(document.domain)</x:script></svg>",
     "ok": false
@@ -177,6 +187,26 @@
   {
     "name": "a reference to 0",
     "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#0;</text></svg>",
+    "ok": false
+  },
+  {
+    "name": "C1: a zero-padded reference to 0 (10 digits)",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#0000000000;</text></svg>",
+    "ok": false
+  },
+  {
+    "name": "C1: a reference of 11 digits (the check reads at most 12 characters)",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&#00000000065;</text></svg>",
+    "ok": false
+  },
+  {
+    "name": "C1: use with a zero-padded reference to j",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><use href=\"&#0000000106;avascript:alert(1)\"/></svg>",
+    "ok": false
+  },
+  {
+    "name": "C1: use with zero-padded references to // (another file)",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><use href=\"&#0000000047;&#0000000047;evil.example/x.svg#a\"/></svg>",
     "ok": false
   },
   {
