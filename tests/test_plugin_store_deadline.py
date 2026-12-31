@@ -228,3 +228,29 @@ def test_one_byte_every_four_seconds_is_cut_off_at_the_overall_deadline_not_the_
     assert max(sock.timeouts) <= 5.0 and api_module._STEP == 5.0
     # the later waits were limited by the time left, not by the cap
     assert min(sock.timeouts) <= 4.0
+
+
+def test_three_slow_hops_share_one_budget_for_the_whole_download(monkeypatch):
+    import asyncio
+
+    from qodalis_server_admin.services.console_marketplace import MarketplaceResponse
+    from qodalis_server_admin.services.plugin_store_api import PluginStoreApi
+
+    clock = FakeClock()
+    monkeypatch.setattr(api_module, "_now", clock)
+    seen: list[float] = []
+
+    async def slow(url: str, headers: Any, timeout: float) -> MarketplaceResponse:
+        seen.append(timeout)
+        clock.now += 30.0  # each hop takes 30 s of its own: fine alone, too long for three together
+        n = len(seen)
+        if n < 3:
+            return MarketplaceResponse(302, b"", {"location": f"https://registry.test/hop{n}.tgz"})
+        return MarketplaceResponse(200, b"x", {})
+
+    api = PluginStoreApi("http://store.test", "verified", "https://registry.test", ("registry.test",), download=slow)
+    with pytest.raises(ConsoleMarketplaceError) as err:
+        asyncio.run(api.download("https://registry.test/a.tgz", 1000))
+    assert err.value.status == 502 and "timeout" in str(err.value)
+    # the second hop got what the first left, not a new 60 s; the third never started: nothing was left
+    assert seen == [60.0, 30.0]

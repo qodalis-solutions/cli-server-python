@@ -449,6 +449,8 @@ class PluginStoreApi:
         (502; ``download refused: ...`` for an address that may not be used, ``tarball too large``, ``download failed: tarball``)."""
         extra = {h.lower() for h in extra_hosts}
         current = url
+        # one budget for the whole download: every redirect hop and the body together
+        deadline = _now() + max(self._timeout, 60.0)
         for hop in range(MAX_REDIRECTS + 1):
             target = parse_download_address(current)
             if target is None:
@@ -457,7 +459,7 @@ class PluginStoreApi:
             if not secure or target.host not in self._hosts | extra or _ip_literal(target.hostname):
                 raise ConsoleMarketplaceError(502, f"download refused: {target.host[:100]} is not a host the plugin store's downloads may come from")
             exempt = target.host == self._store_host
-            res = await self._get(target, max_bytes, exempt)
+            res = await self._get(target, max_bytes, exempt, deadline)
             if 300 <= res.status < 400:
                 location = _header(res.headers, "location")
                 if not location or hop == MAX_REDIRECTS:
@@ -470,14 +472,13 @@ class PluginStoreApi:
             return self._body(res, max_bytes)
         raise ConsoleMarketplaceError(502, "download refused: too many redirects")
 
-    async def _get(self, target: _Target, max_bytes: int, exempt: bool) -> MarketplaceResponse:
-        timeout = max(self._timeout, 60.0)
+    async def _get(self, target: _Target, max_bytes: int, exempt: bool, deadline: float) -> MarketplaceResponse:
         try:
             if self._download is not None:
-                return await self._download(target.url, {}, timeout)
+                return await self._download(target.url, {}, _left(deadline))
             if not exempt and env_proxy_configured(target.scheme, target.hostname):
                 raise ConsoleMarketplaceError(502, "download refused: an environment proxy is configured, so the address cannot be checked")
-            deadline = _now() + timeout
+            _left(deadline)
             return await asyncio.to_thread(_get_blocking, target, {}, deadline, max_bytes, "tarball too large", exempt, self._resolver)
         except ConsoleMarketplaceError:
             raise
