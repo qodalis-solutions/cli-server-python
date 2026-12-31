@@ -32,6 +32,11 @@ def command_annotations(proc: ICliCommandProcessor, inherited: dict[str, Any] | 
         return {"destructiveHint": True}
     if getattr(proc, "read_only", None) is True:
         return {"readOnlyHint": True}
+    # An explicit ``False`` ends the inheritance of the matching mark
+    if inherited and inherited.get("readOnlyHint") and getattr(proc, "read_only", None) is False:
+        return None
+    if inherited and inherited.get("destructiveHint") and getattr(proc, "destructive", None) is False:
+        return None
     return inherited
 
 

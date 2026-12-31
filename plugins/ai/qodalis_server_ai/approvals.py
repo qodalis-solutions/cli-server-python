@@ -18,13 +18,13 @@ SHELL_ASK_TOOLS = ["shell_run", "shell_start", "shell_stop"]
 
 def decide_approval(*, tool: str, cls: str, always_ask: Sequence[str], grants: Sequence[str]) -> dict[str, Any]:
     """The six rules, in order: the shell tools ask; destructive asks; ``alwaysAsk`` asks; read runs; a granted change runs; otherwise ask.
-    ``canGrant``: the person may approve it for the rest of the conversation (only in rules 3 and 6)."""
+    ``canGrant``: the person may approve it for the rest of the conversation (only in rule 6: a grant never applies to a tool in ``alwaysAsk``)."""
     if tool in SHELL_ASK_TOOLS:
         return {"action": "ask", "canGrant": False}
     if cls == "destructive":
         return {"action": "ask", "canGrant": False}
     if matches_list(tool, always_ask):
-        return {"action": "ask", "canGrant": True}
+        return {"action": "ask", "canGrant": False}
     if cls == "read":
         return {"action": "run", "canGrant": False}
     if cls == "change" and tool in grants:
