@@ -563,6 +563,8 @@ class TestServerInfo:
         assert "filesystem" in info["features"] and "commands" in info["features"] and "mcp" in info["features"]
         assert "echo" in info["commands"]
         assert set(info["capabilities"]) >= {"os", "shell", "streaming"}
+        assert isinstance(info["plugins"], list) and info["plugins"] == sorted(set(info["plugins"]))
+        assert "loaded plugins" in tools["server_info"]["description"]
 
 
 class TestFilesystemTools:
@@ -669,6 +671,31 @@ class TestJobsTools:
             history = c.call("jobs_history", {"id": job_id, "limit": 5})["result"]
             assert history["structuredContent"]["items"] == []
             assert c.call("jobs_cancel", {"id": job_id})["result"]["isError"] is True
+
+    def test_jobs_history_without_a_job_lists_the_runs_of_every_job_and_filters_by_status(self):
+        import asyncio
+
+        from qodalis_server_abstractions.jobs import JobExecution
+
+        result, *_, jobs = _server(jobs=True)
+        storage = jobs.scheduler.storage
+        job_id = next(iter(jobs.scheduler.registrations))
+        for exec_id, status in [("a", "completed"), ("b", "failed")]:
+            asyncio.run(storage.save_execution(JobExecution(id=exec_id, job_id=job_id, job_name="noop", status=status)))
+        with TestClient(result.app) as client:
+            c = Client(client)
+            tool = c.tools()["jobs_history"]
+            assert "id" not in tool["inputSchema"].get("required", []) and "failed" in tool["inputSchema"]["properties"]["status"]["enum"]
+            every = c.call("jobs_history", {})["result"]["structuredContent"]
+            assert {i["id"] for i in every["items"]} == {"a", "b"} and every["total"] == 2
+            assert all(i["jobId"] == job_id and i["jobName"] == "noop" for i in every["items"])
+            failed = c.call("jobs_history", {"status": "failed"})["result"]["structuredContent"]
+            assert [i["id"] for i in failed["items"]] == ["b"]
+            one = c.call("jobs_history", {"id": "noop", "status": "completed"})["result"]["structuredContent"]
+            assert [i["id"] for i in one["items"]] == ["a"] and one["jobId"] == job_id
+            # the schema's enum refuses an unknown status before the tool runs
+            assert "error" in c.call("jobs_history", {"status": "bogus"})
+            assert c.call("jobs_history", {"id": "missing"})["result"]["isError"] is True
 
     def test_jobs_delete_runs_tool(self):
         import asyncio
