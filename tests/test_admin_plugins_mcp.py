@@ -371,3 +371,55 @@ async def test_the_restart_callout_of_a_preview(start):
     refused = await tools.preview(ROOT, "plugins_install", {"name": "jobs"})
     assert any(b["type"] == "callout" and b["tone"] == "danger" for b in refused["blocks"])
     assert restart(refused) == []
+
+
+def _callouts(preview: Any) -> list[dict[str, Any]]:
+    return [b for b in (preview or {"blocks": []})["blocks"] if b["type"] == "callout"]
+
+
+def _rows(preview: Any) -> list[str]:
+    table = next((b for b in preview["blocks"] if b["type"] == "table"), None)
+    return [f"{r[0]}:{r[1]}" for r in (table["rows"] if table else [])]
+
+
+@pytest.fixture
+def shop_tools(tmp_path: Any):
+    net = FakeServerNet()
+    net.publish_deps("contacts", [{"version": "1.1.0"}, {"version": "1.3.0"}])
+    net.publish_deps("media", [{"version": "1.0.0"}])
+    net.publish_deps("store", [{"version": "1.0.0", "requires": {"contacts": ">=1.2", "media": "*"}}, {"version": "2.0.0", "requires": {"contacts": ">=1.2"}}])
+    net.publish_deps("site", [{"version": "1.0.0", "requires": {"store": "^1.0"}}])
+    host = Host(str(tmp_path / "data"), net=net, lifespan=True, anonymous_admin=True)
+    yield host.result.builder.plugin_services.get(QD_TOOLS_SERVICE)
+    host.close()
+
+
+async def test_an_install_with_without_dependencies_previews_only_the_plugin_and_says_which_are_left_out(shop_tools):
+    with_them = await shop_tools.preview(ROOT, "plugins_install", {"name": "store", "version": "1.0.0"})
+    assert {"store:install", "contacts:install", "media:install"} <= set(_rows(with_them))
+    alone = await shop_tools.preview(ROOT, "plugins_install", {"name": "store", "version": "1.0.0", "withDependencies": False})
+    assert _rows(alone) == ["store:install"]
+    note = next(c for c in _callouts(alone) if "withDependencies is false" in c["value"])
+    assert "left out: contacts 1.3.0, media 1.0.0" in note["value"]
+    assert not any(c["tone"] == "danger" for c in _callouts(alone))
+
+
+async def test_an_update_that_breaks_a_dependent_is_refused_in_the_preview_and_with_force_it_names_the_plugin_it_breaks(shop_tools):
+    assert (await shop_tools.call(ROOT, "plugins_install", {"name": "site"})).is_error is False
+    plain = await shop_tools.preview(ROOT, "plugins_update", {"name": "store", "version": "2.0.0"})
+    assert any(c["tone"] == "danger" for c in _callouts(plain))
+    forced = await shop_tools.preview(ROOT, "plugins_update", {"name": "store", "version": "2.0.0", "force": True})
+    assert not any(c["tone"] == "danger" for c in _callouts(forced))
+    note = next(c for c in _callouts(forced) if "force is true" in c["value"])["value"]
+    assert "site needs store ^1.0" in note and "updated anyway" in note and "site waits for its dependencies" in note
+    assert any(c.get("title") == "Restart required" for c in _callouts(forced))
+
+
+async def test_a_removal_that_dependents_require_is_refused_in_the_preview_and_with_force_it_names_them(shop_tools):
+    await shop_tools.call(ROOT, "plugins_install", {"name": "store", "version": "1.0.0"})
+    plain = await shop_tools.preview(ROOT, "plugins_remove", {"name": "contacts"})
+    assert any(c["tone"] == "danger" for c in _callouts(plain))
+    forced = await shop_tools.preview(ROOT, "plugins_remove", {"name": "contacts", "force": True})
+    assert not any(c["tone"] == "danger" for c in _callouts(forced))
+    note = next(c for c in _callouts(forced) if "force is true" in c["value"])["value"]
+    assert "store requires contacts" in note and "removed anyway" in note
