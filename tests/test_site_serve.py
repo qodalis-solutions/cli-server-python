@@ -75,7 +75,8 @@ def test_serves_the_stylesheet_under_assets_as_immutable_and_text_css(env):
     assert css.status_code == 200
     assert re.match(r"^text/css", css.headers["content-type"])
     assert css.headers["cache-control"] == "public, max-age=31536000, immutable"
-    assert css.headers["content-security-policy"] == CSP
+    # a file that is not a page is sandboxed with nothing loadable (the page that links it is not affected by the policy of the stylesheet's own response)
+    assert css.headers["content-security-policy"] == "sandbox; default-src 'none'"
 
 
 def test_serves_robots_txt_and_answers_head_without_a_body(env):

@@ -43,6 +43,10 @@ _HASH_IN_NAME = re.compile(r".*\.([0-9a-f]{20})\.[a-z0-9]+", re.A | re.S)
 _BUILT_SCRIPT_FILE = re.compile(r"/assets/(?:theme|pack\.[a-z0-9-]+|site)\.[0-9a-f]+\.js", re.A)
 _ALLOWED_SCRIPT_FILE = re.compile(r"/assets/(?:theme|pack\.[a-z0-9-]+)\.[0-9a-f]+\.js", re.A)
 _BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}", re.A)
+#: The ``.xml`` files the engine builds (``site-engine`` ``site.ts``: ``sitemap.xml``; ``robots.txt``, ``/404``, the pages, ``/assets/site.<hash12>.css``,
+#: ``/assets/site.<hash20>.js``, ``/assets/theme.<hash20>.*`` and ``/assets/pack.<id>.<hash20>.*`` are the rest of its output).  Any other ``.xml`` is a
+#: document type a browser may render as XHTML or SVG: a build never has one.
+ENGINE_XML_FILES = frozenset({"/sitemap.xml"})
 
 
 def script_hash(body: str) -> str:
@@ -559,6 +563,12 @@ class SitePublishMixin:
                     raise bad(f"the file {path} cannot be sent as base64: only the pictures and fonts of a theme are binary")
             elif is_binary_type(expected):
                 raise bad(f"the file {path} holds bytes: send it with encoding base64")
+            if expected != "text/html":
+                # only an HTML page is ever filled or sent with the page policy: a region marker in any other file is an attempt to make it one
+                if f.get("encoding") != "base64" and "<!--qs:" in f["content"]:
+                    raise bad(f"the file {path} holds a region marker, which only a page may have")
+                if path.endswith(".xml") and path not in ENGINE_XML_FILES:
+                    raise bad(f"the file {path} is an XML document, which a site does not have (only {', '.join(sorted(ENGINE_XML_FILES))})")
             if expected == "text/html":
                 problem = unsafe_html(f["content"], built_scripts)
                 if problem:

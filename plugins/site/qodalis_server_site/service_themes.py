@@ -199,9 +199,12 @@ class SiteThemesMixin:
         engine: list[str] = []
         packs: list[str] = []
         themed: dict[str, str] = {}
+        built = await self._version_build(version_id)
         for address in linked:
             if address.startswith("https://"):
-                if address not in own:
+                # an outside script runs only from a host the version recorded (``scriptHosts``: limited at upload to the hosts the site's own scripts name), never
+                # from what a file merely links
+                if https_host(address) in built["hosts"] and address not in own:
                     own.append(address)
             elif address.startswith(base):
                 name = address[len(base):]
@@ -216,7 +219,6 @@ class SiteThemesMixin:
                     m = _THEME_SCRIPT.fullmatch(name)
                     if m:
                         themed[address] = m.group(1)
-        built = await self._version_build(version_id)
         record = await self.store.get_theme(built["themeId"]) if built["themeId"] else None  # type: ignore[attr-defined]
         theme_runs = bool(record) and self.themes.scripts_active(record)  # type: ignore[attr-defined]
         installed: set[str] = set()

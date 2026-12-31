@@ -19,6 +19,7 @@ from .regions import scan_regions
 from .service import SiteService
 from .model import SITE_PUBLIC_PREFIX
 from .service_base import THEME_ASSET
+from .service_publish import expected_content_type
 
 #: Sent on every response of a site: no script, styles and images from the site, frames of two video hosts, forms to itself.
 SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; style-src 'self'; "
@@ -26,6 +27,17 @@ SITE_CSP = ("default-src 'none'; img-src 'self' data: https:; font-src 'self'; s
 
 #: What every file of a theme or a block pack is sent with (spec "How the servers send theme and pack files").
 THEME_FILE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+#: What every file of a version that is not a page is sent with: a sandbox with nothing loadable, whatever the file holds (a stylesheet, a script or a picture the
+#: page loads is not affected by the policy of its own response).
+NON_HTML_CSP = "sandbox; default-src 'none'"
+
+
+def served_type(path: str) -> str:
+    """The Content-Type a file of a version is sent as: the one its path implies (a fixed table: a page, ``.css``, ``.xml``, ``.txt`` and the built assets), never the
+    type the upload or the store holds; a path the table does not know is ``application/octet-stream``."""
+    return expected_content_type(path) or "application/octet-stream"
+
 
 _HOST_HEADER = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?", re.ASCII)
 
@@ -287,15 +299,20 @@ class SiteRootMiddleware:
         if file:
             binary = file.get("encoding") == "base64"
             built = THEME_ASSET.fullmatch(rel) is not None
-            collections = None if binary or built else await region_collections(file)
+            kind = served_type(rel)
+            is_page = kind == "text/html"
+            # only a page (``text/html`` by its path) is ever filled and sent with the page policy
+            collections = None if binary or built or not is_page else await region_collections(file)
             if collections is not None:
                 return await self._send_filled(scope, site, file, collections, None, head, headers)
             out = _base_headers("public, max-age=31536000, immutable" if rel.startswith("/assets/") else max_age)
-            # A file a theme or a plugin brought (an SVG above all) never runs anything, whatever the checks missed: sandboxed, nothing loadable, never sniffed
-            if built:
-                out["Content-Security-Policy"] = THEME_FILE_CSP
-            if re.match(r"text/html", file["contentType"]):
+            if is_page:
                 await apply_page_policy(service, site, site["activeVersionId"], file["content"], request_origin(scope, headers, site), out)
+            else:
+                # A file that is not a page never runs anything, whatever it holds or the upload said: sandboxed, nothing loadable, never sniffed.  A theme or pack
+                # file (an SVG above all) keeps its own policy
+                out["Content-Security-Policy"] = THEME_FILE_CSP if built else NON_HTML_CSP
+            file = {**file, "contentType": kind}
             out["ETag"] = file["etag"]
             # fonts, pictures and scripts of a theme are read by a sandboxed page, which has no origin: they carry no credentials
             if built:
