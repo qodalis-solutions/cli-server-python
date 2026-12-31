@@ -4,6 +4,7 @@ trips, ``--yes``, targets."""
 from __future__ import annotations
 
 import json
+import re
 
 from qodalis_server_site.service_base import SYSTEM_CALLER
 
@@ -116,7 +117,8 @@ def test_forms_create_list_show_set_pairs_round_trip_rm_validation(env: Env):
     assert "whole number" in env.plain("site forms set Demo:Contact retention-days=x")
     assert "fields[0].name" in env.plain('site forms create Demo Broken --json \'[{"name":"A b","label":"x","type":"text"}]\'')
     assert "fields" in env.plain("site forms create Demo NoFields")
-    assert "form not found" in env.plain("site forms show Demo:Nothing")
+    # an unknown form names the forms of the site
+    assert re.search(r"form not found: Nothing; forms of Demo: Contact \([0-9A-Z]{26}\), Newsletter \([0-9A-Z]{26}\)", env.plain("site forms show Demo:Nothing"))
     guard = env.run("site forms rm Demo:Newsletter")
     assert guard.exit_code == 1 and 'Would delete the form "Newsletter" with its 0 submission' in guard.plain
     assert 'Form "Newsletter" deleted' in env.plain("site forms rm Demo:Newsletter --yes")

@@ -142,6 +142,15 @@ def single_statement(query: str) -> str:
 SYSTEM_CALLER = SiteCaller()
 
 
+def not_found_with_list(what: str, given: str, label: str, items: list) -> str:
+    """The message of an unknown site (or form) for a caller who may read them: ``<what> not found: <given>; <label>: name (id), ...`` (sorted by name, at most 10, then ``, …``)."""
+    if not items:
+        return f"{what} not found: {given}; there are no {label}"
+    ordered = sorted(items, key=lambda i: i["name"].lower())
+    shown = ", ".join(f"{i['name']} ({i['id']})" for i in ordered[:10])
+    return f"{what} not found: {given}; {label}: {shown}{', …' if len(items) > 10 else ''}"
+
+
 @dataclass
 class SiteServiceOptions:
     store: SiteStore
@@ -510,6 +519,11 @@ class SiteServiceBase:
         if not site:
             raise SiteError("site not found", 404)
         return site
+
+    async def site_not_found_message(self, given: str, caller: SiteCaller) -> str:
+        """The error text of an unknown site for an MCP tool or a command (never for a visitor): names the sites the caller may read, none without ``site:read``."""
+        sites = await self.store.list_sites() if caller.can("site:read") else []
+        return not_found_with_list("site", given, "sites", sites)
 
     async def find_site(self, ref: str) -> Optional[Record]:
         """A site by its id, else by its exact name (a flow names the site it works on); ``None`` when none."""
