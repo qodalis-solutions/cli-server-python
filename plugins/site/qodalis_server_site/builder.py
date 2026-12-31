@@ -683,7 +683,7 @@ class QdSiteBuilder:
             console_pages=[page] if page else [],
             extra_routers=[(SITE_PUBLIC_PREFIX, create_public_router(service))],
             public_qd_routes=[f"{SITE_PUBLIC_PREFIX}/*"],
-            shared=[("site", service), ("site.blocks", service.blocks)],
+            shared=[("site.blocks", service.blocks)],
             flow_steps={"plugin": "site", "steps": create_site_flow_steps(service, scope_of=scope_of)},
             _scheduler=self._scheduler,
             _background=self._background,

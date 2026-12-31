@@ -220,7 +220,7 @@ def test_context_provide_shares_a_service_and_context_plugin_describes_plugins_a
 
     with caplog.at_level(logging.WARNING, logger="qd.plugin.store"):
         start(tmp_path, lambda b: (
-            b.add_plugin(entry(log, "search", provides=["search.index"], run=lambda c: c.provide("search.index", Index()))),
+            b.add_plugin(entry(log, "search", provides=["search.index"], run=lambda c: c.provide("search.index", Index(), replaceable=True))),
             b.add_plugin(entry(log, "broken", run=boom)),
             b.add_plugin(entry(log, "store", optional={"search": "*", "broken": "*"}, run=store)),
             b.add_plugin(entry(log, "late", order=90)),

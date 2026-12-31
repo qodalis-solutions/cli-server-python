@@ -70,7 +70,7 @@ def test_loads_after_databases_and_jobs_sqlite_tables_the_purge_job_the_shared_s
         assert [(s.name, s.status) for s in loaded] == [("databases", "loaded"), ("jobs", "loaded"), ("site", "loaded")]
         site = states(result)["site"]
         assert site["package"] == "qodalis-server-plugin-site" and site["source"] == "code"
-        assert result.builder.plugin_services.has("site")
+        assert result.builder.plugin_services.has("site.blocks") and not result.builder.plugin_services.has("site")
         migrations = client.get(f"{V1}/databases/main/migrations").json()
         assert "qd-site" in migrations["sources"]
         assert next(m for m in migrations["migrations"] if m["source"] == "qd-site")["id"] == "1"
@@ -302,7 +302,7 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
         ("site:media-added", {"permission": "site:read"}),
         ("site:page-not-found", {"permission": "site:read"}),
     ]
-    assert plugin.shared == [("site", plugin.service), ("site.blocks", plugin.service.blocks)]
+    assert plugin.shared == [("site.blocks", plugin.service.blocks)]
     assert [(r.path, r.read, r.write) for r in plugin.route_permissions] == [("/api/v1/qd/site", "site:read", "site:read")]
     assert plugin.public_qd_routes == ["/api/qd/site/public/*"]
     assert [prefix for prefix, _ in plugin.extra_routers] == ["/api/qd/site/public"]

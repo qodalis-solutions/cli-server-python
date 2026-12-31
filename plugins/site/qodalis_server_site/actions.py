@@ -9,7 +9,6 @@ and answers one generic body.  Limits are per process, in memory, bounded, and f
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import secrets
@@ -25,6 +24,7 @@ from .action_recipes import (
 )
 from .model import LIMITS, RevisionConflictError, SITE_PUBLIC_PREFIX, SiteError, SitePermissions, Record, new_id, to_iso
 from .site_actions import validate_site_actions
+from .tree import tree_has
 from .site_texts import UNSET, js_trim, utf16_length
 
 Json = dict[str, Any]
@@ -181,10 +181,6 @@ def _blocks_of(blocks: Any):
         if isinstance(b, dict):
             yield {"id": b.get("id"), "settings": b.get("settings")}
             yield from _blocks_of(b.get("children"))
-
-
-def _dumps(value: Any) -> str:
-    return json.dumps(value if value is not None else {}, ensure_ascii=False, separators=(",", ":"))
 
 
 def _split_host(host: str) -> Optional[tuple]:
@@ -677,15 +673,14 @@ class SiteActions:
         return {"items": await self._used_by(site, action_id)}
 
     async def _used_by(self, site: Record, action_id: str) -> list[Json]:
-        needle = '"actionId":' + json.dumps(action_id, ensure_ascii=False)
         out: list[Json] = []
         for p in await self.store.list_pages(site["id"]):
             for b in _blocks_of(p["document"].get("blocks")):
-                if needle in _dumps(b["settings"]):
+                if tree_has(b["settings"] or {}, lambda o: o.get("actionId") == action_id):
                     out.append({"pageId": p["id"], "pageTitle": p["title"], "blockId": b["id"]})
         for part in await self.store.list_parts(site["id"]):
             for b in _blocks_of(part["document"].get("blocks")):
-                if needle in _dumps(b["settings"]):
+                if tree_has(b["settings"] or {}, lambda o: o.get("actionId") == action_id):
                     out.append({"pageId": None, "pageTitle": None, "partId": part["id"], "partName": part["name"], "blockId": b["id"]})
         return out
 

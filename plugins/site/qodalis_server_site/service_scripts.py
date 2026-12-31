@@ -13,6 +13,7 @@ from .site_scripts import (
     enabled_script_ids, engine_script_addresses, script_hosts_of, script_identity, site_script_bodies, site_script_presets, validate_site_scripts,
 )
 from .site_texts import has_lone_surrogate, js_keys
+from .tree import block_types_of  # noqa: F401 - re-exported
 
 Json = dict[str, Any]
 
@@ -20,29 +21,6 @@ _SITE_SCRIPT_FILE = re.compile(r"/assets/site\.[0-9a-f]{20}\.js", re.A)
 _CONSENT_KEYS = ("text", "accept", "reject")
 _CONTROL = re.compile("[\x00-\x1f]")
 
-
-
-def block_types_of(documents: Any) -> set[str]:
-    """The types of the blocks in documents (any depth: the ``blocks`` and ``children`` lists of the trees); a text that merely contains ``"type":"x"`` is not a block
-    (Node: ``blockTypesOf``)."""
-    out: set[str] = set()
-
-    def walk(node: Any, depth: int) -> None:
-        if depth > 200 or not isinstance(node, (dict, list)):
-            return
-        if isinstance(node, list):
-            for item in node:
-                walk(item, depth + 1)
-            return
-        for key, value in node.items():
-            if key in ("blocks", "children") and isinstance(value, list):
-                for block in value:
-                    if isinstance(block, dict) and isinstance(block.get("type"), str):
-                        out.add(block["type"])
-            walk(value, depth + 1)
-
-    walk(documents, 0)
-    return out
 
 
 class SiteScriptsMixin:

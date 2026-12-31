@@ -190,8 +190,14 @@ class QdServerPlugins:
         self._host_packages: list[dict[str, Any]] = []
         #: Which plugin shared a service (``context.provide``).
         self._providers: dict[str, str] = {}
+        #: The services whose provider said another plugin may replace them (``context.provide(name, value, replaceable=True)``).
+        self._replaceable: set[str] = set()
         #: The setup wizard's answers for plugins that have not loaded yet: applied inside ``context.settings(...)``.
         self.setup_answers = QdSetupAnswers(self.dir)
+
+    def note_provider(self, name: str, plugin: str) -> None:
+        """A service the host mounted for a plugin (``shared`` of its result) belongs to that plugin: another plugin cannot replace it."""
+        self._providers.setdefault(name, plugin)
 
     @staticmethod
     def is_early_order(order: int) -> bool:
@@ -674,12 +680,25 @@ class QdServerPlugins:
 
         plugin_logger = logging.getLogger(f"qd.plugin.{candidate.name}")
 
-        def provide(name: str, value: Any) -> None:
-            previous = self._providers.get(name)
-            if previous is not None and previous != candidate.name:
-                plugin_logger.warning("replaces the service %s provided by %s", name, previous)
+        # A service already shared (by the host or by another plugin) is not replaced: the plugin fails to load, naming both.  A plugin may replace its own, and a
+        # service whose provider declared it replaceable (an override point it designed) may be replaced by any plugin.  One rule for ``provide`` and ``services.set``.
+        def claim(name: str, value: Any, replaceable: bool = False) -> None:
+            if self._services.has(name):
+                previous = self._providers.get(name)
+                if previous != candidate.name and not (previous is not None and name in self._replaceable):
+                    holder = "the host" if previous is None else f'the plugin "{previous}"'
+                    raise RuntimeError(f'the plugin "{candidate.name}" cannot provide the service "{name}": it is already provided by {holder}')
+                if previous is not None and previous != candidate.name:
+                    plugin_logger.warning("replaces the service %s provided by %s", name, previous)
             self._services.set(name, value)
             self._providers[name] = candidate.name
+            if replaceable:
+                self._replaceable.add(name)
+            else:
+                self._replaceable.discard(name)
+
+        def provide(name: str, value: Any, replaceable: bool = False) -> None:
+            claim(name, value, replaceable is True)
 
         async def audit(entry: Any) -> None:
             try:
@@ -707,7 +726,7 @@ class QdServerPlugins:
             event_bus=qd_event_bus_with_source(host.event_bus, candidate.package) if host.event_bus is not None else None,
             event_subscribers=host.event_subscribers.for_source(candidate.package) if host.event_subscribers is not None else None,
             needs_configuration=needs_configuration, options=dict(options), source=candidate.source,
-            services=self._services.bound(candidate.name), settings_file=self.settings_file(),
+            services=self._services.bound(candidate.name, claim), settings_file=self.settings_file(),
             notifications=getattr(host.builder, "notifications", None),
             secrets=host.builder.secrets.scoped(candidate.name) if getattr(host.builder, "secrets", None) is not None else None,
             connections=(
@@ -787,32 +806,48 @@ class QdPluginServices:
         """The names of the shared services that start with ``prefix`` (the flows plugin lists ``flows.steps:<pluginId>``)."""
         return [name for name in self._values if name.startswith(prefix)]
 
-    def bound(self, owner: str) -> "QdBoundServices":
+    def bound(self, owner: str, claim: Optional[Callable[[str, Any], None]] = None) -> "QdBoundServices":
         """These services as the plugin ``owner`` sees them (Node: ``boundPluginServices``): a service that has a ``bound_to(owner)`` (``site.blocks``) is handed as the
-        view bound to that plugin, so what the plugin does through it is done as that plugin and no other (the owner is the loader's word, not an argument the plugin
-        passes).  Everything else is the shared registry as it is."""
-        return QdBoundServices(self, owner)
+        closed view bound to that plugin, so what the plugin does through it is done as that plugin and no other (the owner is the loader's word, not an argument the
+        plugin passes), and ``set`` shares a service by the loader's rule (``claim``): one that exists is not replaced.  Everything else is the shared registry."""
+        return QdBoundServices(self, owner, claim)
 
 
 class QdBoundServices:
-    """:class:`QdPluginServices` as one plugin sees it: ``get`` hands a service that offers ``bound_to(owner)`` as its view bound to the plugin."""
+    """:class:`QdPluginServices` as one plugin sees it: ``get`` hands a service that offers ``bound_to(owner)`` as its view bound to the plugin; ``set`` never replaces a
+    service of the host or of another plugin.  Only ``get``, ``set``, ``has``, ``names`` and ``bound`` exist (no way to the registry's storage)."""
 
-    __slots__ = ("_services", "_owner")
+    __slots__ = ("_services", "_owner", "_claim")
 
-    def __init__(self, services: "QdPluginServices", owner: str) -> None:
+    def __init__(self, services: "QdPluginServices", owner: str, claim: Optional[Callable[[str, Any], None]] = None) -> None:
         object.__setattr__(self, "_services", services)
         object.__setattr__(self, "_owner", owner)
+        object.__setattr__(self, "_claim", claim)
 
     def get(self, name: str) -> Any:
         value = self._services.get(name)
         bind = getattr(value, "bound_to", None) if value is not None else None
         return bind(self._owner) if callable(bind) else value
 
+    def set(self, name: str, value: Any) -> None:
+        if self._claim is not None:
+            self._claim(name, value)
+            return
+        if self._services.has(name):
+            raise RuntimeError(f'the service "{name}" is already shared: a plugin cannot replace it')
+        self._services.set(name, value)
+
+    def has(self, name: str) -> bool:
+        return self._services.has(name)
+
+    def names(self, prefix: str = "") -> list[str]:
+        return self._services.names(prefix)
+
     def bound(self, owner: str) -> "QdBoundServices":
         return self._services.bound(owner)
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._services, name)
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("the services a plugin gets cannot be changed")
 
 
 @dataclass

@@ -216,14 +216,14 @@ def test_the_services_a_plugin_gets_in_its_entry_context_are_bound_too(tmp_path)
 
     def create_plugin(context: Any) -> Any:
         seen["register"] = context.services.get("site.blocks").register(pack("gamma-x", False), "site")
-        seen["other"] = context.services.get("site")
+        seen["other"] = context.services.get("site")  # the whole service is not shared
         return None
 
     create_plugin.plugin = QdPluginEntryInfo(id="gamma", package="acme-server-plugin-gamma", version="1.0.0", title="gamma", capabilities=["site-blocks"])
     create_plugin.order = 80
     boot(tmp_path, lambda b: (b.add_plugin(site_entry), b.add_plugin(create_plugin)))
     assert seen["register"]["ok"] is True  # owner gamma from the binding, not "site" from the argument
-    assert seen["other"] is not None
+    assert seen["other"] is None
 
 
 def test_the_capabilities_of_a_plugin_waiting_for_its_dependencies_are_recorded_at_discovery_shown_and_checked_on_a_later_register(tmp_path):

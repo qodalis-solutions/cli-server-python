@@ -798,3 +798,16 @@ def test_rule_5_a_positive_answer_for_an_untrusted_record_is_granted_without_wit
     env.check()
     assert "given back" in trust_events(env)[-1]["details"] and "withdrawnAt" not in env.theme()["trust"]
     assert "withdrawnAt" not in env.call(env.service.themes.all_records)[0]["trust"]
+
+
+def test_an_administrators_yes_then_an_update_with_the_same_scripts_where_the_stores_review_flipped_keeps_the_decision_and_takes_the_fresh_store_facts(envs):
+    env, net = start_unverified(envs, [("1.0.0", harbor("1.0.0"))], reviewed=False)
+    assert env.post("/themes/store/install", {"name": NAME}).json()["trusted"] is False
+    assert env.theme()["trust"]["storeReviewed"] is False
+    assert env.trust(True).json()["trusted"] is True
+    publish(net, [("1.0.0", harbor("1.0.0")), ("1.0.1", harbor("1.0.1"))], reviewed=True)
+    done = env.post("/themes/harbor/update").json()
+    assert done["version"] == "1.0.1" and done["trusted"] is True
+    trust = env.theme()["trust"]
+    assert trust["givenBy"] == "admin" and trust["storeReviewed"] is True
+    assert "unconfirmedSince" not in trust and "withdrawnAt" not in trust and not any(x is None for x in trust.values())

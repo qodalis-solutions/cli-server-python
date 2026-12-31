@@ -127,8 +127,8 @@ async def create_plugin(context: Any) -> Any:
     if callable(configure):
         configure(builder)
     result = builder.build()
-    context.services.set("site", result.service)
-    # Other plugins add blocks to the builder through this (``services.get("site.blocks").register(pack, "plugin-id")``); optional for them
+    # The whole service is not shared: it holds the themes, actions and every owner argument of the plugin.  Other plugins add blocks through ``site.blocks`` only
+    # (``services.get("site.blocks").register(pack)``; optional for them): a plugin the loader initialised gets a facade bound to its own identity.
     context.services.set("site.blocks", result.service.blocks)
     await result.start()
     return result

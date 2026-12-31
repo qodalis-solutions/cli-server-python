@@ -282,23 +282,25 @@ class SiteBlockPacks:
 
 
 class BoundBlockPacks:
-    """``site.blocks`` bound to one plugin (Node: ``boundPluginServices``): ``register(pack)`` takes the owner from the binding and ignores any owner the caller passes,
-    ``unregister(id)`` removes only the packs of the owner.  Every other attribute is the service's."""
+    """``site.blocks`` as a loaded plugin sees it (Node: ``bindBlocks``): a closed, frozen facade.  ``register(pack)`` and ``unregister(id)`` act as the plugin the loader
+    bound (an owner argument is ignored); ``has``, ``registered``, ``pack`` and ``get`` read.  There is nothing else on it (no ``originAllowed``, ``set_enabled``,
+    files, listing, no way to the registry behind it) and it cannot be changed."""
 
-    __slots__ = ("_packs", "_owner")
+    __slots__ = ("register", "unregister", "has", "registered", "pack", "get")
 
     def __init__(self, packs: SiteBlockPacks, owner: str) -> None:
-        object.__setattr__(self, "_packs", packs)
-        object.__setattr__(self, "_owner", owner)
+        def register(pack: Any, plugin: Optional[str] = None) -> Json:  # noqa: ARG001 - the argument is ignored on purpose
+            return packs.register(pack, owner)
 
-    def register(self, pack: Any, plugin: Optional[str] = None) -> Json:  # noqa: ARG002 - the argument is ignored on purpose
-        return self._packs.register(pack, self._owner)
+        def unregister(pack_id: str, plugin: Optional[str] = None) -> bool:  # noqa: ARG001
+            return packs.unregister(pack_id, owner)
 
-    def unregister(self, pack_id: str, plugin: Optional[str] = None) -> bool:  # noqa: ARG002
-        return self._packs.unregister(pack_id, self._owner)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._packs, name)
+        for name, fn in (("register", register), ("unregister", unregister), ("has", packs.has), ("registered", packs.registered),
+                         ("pack", packs.pack), ("get", packs.get)):
+            object.__setattr__(self, name, fn)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        setattr(self._packs, name, value)
+        raise AttributeError("the block registry a plugin gets cannot be changed")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("the block registry a plugin gets cannot be changed")

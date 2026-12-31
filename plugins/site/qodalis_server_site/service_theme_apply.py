@@ -11,7 +11,6 @@ from __future__ import annotations
 import base64
 import copy
 import dataclasses
-import json
 import re
 import unicodedata
 from typing import Any, Optional
@@ -31,6 +30,7 @@ from .theme_apply import (
     has_open_form, keep_site_own, map_menus, package_paths_of, remap_document, tokens_of, walk, warning,
 )
 from .theme_blocks import catalog_for
+from .tree import for_each_block
 from .theme_export import build_export, unique_ids, _js_truthy
 from .themes import BASE_THEME_ID, THEME_ID_PATTERN, InstallFlags
 
@@ -63,6 +63,12 @@ def _without_slash(text: str) -> str:
 def _everyone(caller: SiteCaller) -> SiteCaller:
     """The caller for what the server does as a part of a request the person was already allowed to make (the pictures and form of a theme)."""
     return dataclasses.replace(caller, can=lambda permission: True)
+
+
+def _blocks_in(document: Any) -> list[dict]:
+    found: list[dict] = []
+    for_each_block(document, found.append)
+    return found
 
 
 class SiteThemeApplyMixin:
@@ -337,8 +343,9 @@ class SiteThemeApplyMixin:
                     count = 0
                     for d in await self._documents_of(site["id"]):  # type: ignore[attr-defined]
                         for doc in d["documents"]:
-                            text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
-                            count += sum(1 for t in text.split('"type":"') if any(t.startswith(f'{o}"') for o in own))
+                            for block in _blocks_in(doc):
+                                if block["type"] in own:
+                                    count += 1
                     if count:
                         warnings.append(warning("blocks_unavailable", f'{count} block(s) of the earlier theme "{site["themeId"]}" are not in "{theme_id}"; they show a placeholder and are left out of the built pages',
                                                 {"count": count, "from": site["themeId"], "to": theme_id}))

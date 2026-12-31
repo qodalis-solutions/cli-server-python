@@ -689,6 +689,8 @@ class QdServerResult:
         for name, value in getattr(plugin, "shared", None) or []:
             if not services.has(name):
                 services.set(name, value)
+                if owner:
+                    self.builder.server_plugins.note_provider(name, owner)
         # Choice providers the plugin brings (``choices``: ``QdChoiceRegistration`` or mappings with ``id``, ``provider``, ``permission``); they replace a provider of the same id
         for choice in getattr(plugin, "choices", None) or []:
             registration = choice if isinstance(choice, dict) else {"id": choice.id, "provider": choice.provider, "permission": choice.permission}
