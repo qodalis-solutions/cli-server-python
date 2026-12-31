@@ -85,6 +85,7 @@ from qodalis_server_abstractions import (
     DataExplorerTemplate,
 )
 from jobs import SampleHealthCheckJob
+from demo_shell import shell_token_from_env
 from demo_flows import CREATE_ACCOUNT_ACTION, demo_user_id, GREET_ACTION, HELLO_FROM_CODE_FLOW, ROLL_DICE_STEP, seed_demo_flow, seed_demo_people, seed_demo_tasks
 
 # The demo folder: the example flow and job files live in ``flows/`` and ``jobs/`` next to this file
@@ -404,9 +405,11 @@ def create_demo_server():  # noqa: ANN201
             # shell runs in "users" mode: a WebSocket ticket of a session with
             # the shell:execute permission (root has '*').  Without the users
             # plugin, set shell=QdShellOptions(token=os.environ["QD_SHELL_TOKEN"])
-            # instead; with neither, the shell would stay locked (4401).
+            # instead; with neither, the shell would stay locked (4401).  The demo
+            # reads QD_SHELL_TOKEN itself: when set, the token must be presented
+            # besides the session ticket (the token of the users mode is a second check).
             enable_shell=True,
-            shell=QdShellOptions(idle_timeout=15 * 60, max_sessions_per_user=3),
+            shell=QdShellOptions(token=shell_token_from_env(), idle_timeout=15 * 60, max_sessions_per_user=3),
             # MCP endpoint (POST /api/qd/mcp): commands, files, data explorer
             # and jobs as MCP tools.  The users plugin authenticates it — use an
             # API token (`token create mcp` in the CLI, or POST /api/v1/qd/tokens):
