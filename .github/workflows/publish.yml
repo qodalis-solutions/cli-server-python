@@ -95,7 +95,7 @@ jobs:
         run: |
           for pair in jobs:jobs:qodalis_server_jobs audit:audit:qodalis_server_audit weather:weather:qodalis_server_weather \
                       docker:docker:qodalis_server_docker filesystem:filesystem:qodalis_server_filesystem data-explorer:data-explorer:qodalis_server_data_explorer \
-                      flows:flows:qodalis_server_flows tasks:tasks:qodalis_server_tasks; do
+                      flows:flows:qodalis_server_flows tasks:tasks:qodalis_server_tasks ai:ai:qodalis_server_ai; do
             IFS=: read -r plugin module package <<< "$pair"
             npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$module
             python plugins/$plugin/scripts/copy_console.py
@@ -504,7 +504,9 @@ jobs:
           attestations: false
 
       - name: Build ai plugin
-        run: python -m build plugins/ai/ --outdir dist-plugin-ai/
+        run: |
+          python -m build plugins/ai/ --outdir dist-plugin-ai/
+          python -m zipfile -l dist-plugin-ai/*.whl | grep -q "qodalis_server_ai/console/extension.js"
 
       - name: Publish ai plugin to PyPI
         id: publish-ai

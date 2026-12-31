@@ -29,7 +29,7 @@ RUN cd plugins/admin && npm init -y && npm install @qodalis/console \
 # The Console's pages of the plugins (the Site page and the others, as the wheels of publish.yml embed them) from the npm packages of the Console
 # modules (@qodalis/console-module-*): copied into each plugin before it is installed
 RUN set -e; \
-    for plugin in jobs audit weather docker filesystem data-explorer flows tasks site databases content messaging; do \
+    for plugin in jobs audit weather docker filesystem data-explorer flows tasks ai site databases content messaging; do \
         npm install --no-save --no-package-lock --ignore-scripts --prefix plugins/$plugin @qodalis/console-module-$plugin; \
         python3 plugins/$plugin/scripts/copy_console.py; \
         rm -rf plugins/$plugin/node_modules; \
@@ -63,7 +63,7 @@ RUN pip install --no-cache-dir ./plugins/filesystem \
     && pip install --no-cache-dir ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf \
     && pip install --no-cache-dir httpx \
     && pip install --no-cache-dir ./plugins/messaging ./plugins/messaging-smtp ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram \
-    && pip install --no-cache-dir ./plugins/flows ./plugins/tasks ./plugins/ai \
+    && pip install --no-cache-dir ./plugins/flows ./plugins/tasks ./plugins/ai ./plugins/ai-ollama ./plugins/ai-openai ./plugins/ai-anthropic \
     && pip install --no-cache-dir ./plugins/audit \
     && pip install --no-cache-dir ./plugins/users ./plugins/identity ./plugins/identity-github \
     && pip install --no-cache-dir ./plugins/secrets-hashicorp ./plugins/secrets-aws ./plugins/secrets-azure \
