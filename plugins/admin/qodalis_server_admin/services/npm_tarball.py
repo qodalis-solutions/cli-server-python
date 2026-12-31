@@ -1,27 +1,34 @@
 """The one reader of an npm tarball (gzip of a tar, every path under ``package/``) of Qodalis: a port of the Plugin store's and the Node
-server's ``npm-tarball.ts`` (``plugins-store/server/src/marketplace/npm-tarball.ts``), checked by the shared corpus
+server's ``npm-tarball.ts`` (``plugins-store/server/src/marketplace/npm-tarball.ts``, commit 60b5a80), checked by the shared corpus
 ``site-engine/vectors/npm-tarballs.json``.  A package that two readers could read differently is the attack (tar smuggling), so this
 reader refuses everything that is open to interpretation instead of choosing one reading.  The standard library's ``tarfile`` is not
-used on purpose: it is lenient (GNU extensions, pax paths, links, sparse files), which is what this reader exists to refuse.
+used on purpose.
 
-- any magic but POSIX ``ustar\\0`` with version ``00`` (old GNU ``ustar  \\0`` reads bytes 345+ as times, not as a prefix: tools differ);
-- GNU ``L``/``K`` entries at all; pax keys other than ``mtime``, ``atime``, ``ctime``, ``uid``, ``gid``, ``uname`` and ``gname`` (those are
-  read for their form and ignored; ``path``, ``linkpath``, ``size``, ``GNU.sparse.*``, ``hdrcharset``, ``SCHILY.*``, ``LIBARCHIVE.*`` change
-  what tools read); a repeated pax key;
-- names that are not Unicode NFC (file systems fold them; duplicates are compared after NFC and case folding);
-- links, devices, fifos, type ``7``, the old NUL type: only regular files (``0``) and directories (``5``);
-- a number that is not octal digits followed by NUL or spaces, a bad header checksum, a truncated body, a name with anything after its NUL,
-  padding that is not zero, data after the two end blocks other than zeros, a missing end;
-- a root other than ``package/``, ``.``, ``..``, empty segments, a leading ``/``, backslashes, NUL and control characters in a name, names
-  equal when compared without case, a file that is also a folder;
-- more than the limits: inflated size (checked while inflating), files, one file, a name.
+The rules of the canonical reader, which a port must copy (everything works on BYTES, never on decoded text):
+
+1. Gzip: all members back to back are one stream.  After the last member only zero bytes may follow, at most ``maxTrailingZeros``
+   (1024); more, or a first zero byte followed by anything that is not zero: ``trailing_data``.  A first byte after a member that is not
+   zero must start another valid member, else ``bad_gzip``.  CRC and size of every member are checked; a cut member is ``bad_gzip``.  The
+   inflated tar is at most ``maxInflatedBytes`` (exactly that many is fine, one more is ``too_large``), checked while inflating.
+2. Names are ASCII: every byte of the name and prefix fields is 0x20..0x7e and not a backslash, else ``bad_path``.
+3. Case folding is ASCII only (``A``..``Z``).
+4. After folding: the same path twice is ``duplicate`` (file/file, folder/folder) or ``conflict`` (file against folder); an entry below a
+   file, or a file that has entries below it, is ``conflict`` in either order; a folder entry above existing files is fine.
+5. A header is POSIX ustar (``ustar\\0`` + ``00``) for every entry, pax ones too; bytes 265..328 and 500..511 are not read.  Types: ``0``
+   and ``5`` are entries, ``x``/``g`` pax, ``L``/``K`` ``gnu_long_name``, ``1``/``2`` ``link``, any other ``bad_type``.
+6. Number fields are octal digits then only NUL or spaces; only the checksum and the size need digits.
+7. Name and prefix end at the first NUL and nothing but NUL follows; the link name of an entry is all zero.
+8. Pax headers (at most 64 KiB): well formed records, only mtime, atime, ctime, uid, gid, uname and gname, no repeated key.
+9. Padding after a body is zero; the end is two zero blocks and then only zeros.  An archive with no entries is valid.
+10. A root other than ``package/``, ``.``, ``..``, empty segments, a leading ``/``, a file named ``package``: refused.
+11. Limits (a number equal to the limit is fine); ``options`` can only lower them.
 
 ``read_npm_tarball`` returns the files by their path inside the package and raises ``TarballError`` with a stable ``code``."""
 
 from __future__ import annotations
 
 import re
-import unicodedata
+import struct
 import zlib
 from typing import Mapping, Optional
 
@@ -34,6 +41,8 @@ TARBALL_LIMITS: dict[str, int] = {
     "maxFileBytes": 5 * 1024 * 1024,
     #: A path inside the package, in bytes.
     "maxNameBytes": 200,
+    #: Zero bytes allowed after the last gzip member.
+    "maxTrailingZeros": 1024,
 }
 
 
@@ -54,11 +63,12 @@ _PAX_KEYS_FORBIDDEN_FIRST = frozenset(("path", "linkpath", "size"))
 _PAX_KEYS_ALLOWED = frozenset(("mtime", "atime", "ctime", "uid", "gid", "uname", "gname"))
 _MAX_PAX_BYTES = 64 * 1024
 _OCTAL = re.compile(rb"([0-7]*)[\x00 ]*")
-_PAX_LENGTH = re.compile(r"[1-9][0-9]{0,6}")
-_BAD_NAME_CHARS = re.compile("[\\\\\u0000-\u001f\u007f-\u009f]")
+_PAX_LENGTH = re.compile(rb"[1-9][0-9]{0,6}")
 _NUMBER_FIELDS = (
     (100, 108, "mode"), (108, 116, "uid"), (116, 124, "gid"), (136, 148, "mtime"), (329, 337, "devmajor"), (337, 345, "devminor"),
 )
+_LOWER = {c: c + 32 for c in range(0x41, 0x5B)}
+_CHUNK = 1024 * 1024
 
 
 def _octal(header: bytes, start: int, end: int, what: str, empty: bool) -> int:
@@ -78,16 +88,16 @@ def _is_zero(buf: bytes, start: int, end: int) -> bool:
 
 
 def _text(header: bytes, start: int, end: int, what: str) -> str:
-    """A header text field (NUL terminated, nothing but NUL after the terminator) as UTF-8."""
+    """A header text field (NUL terminated, nothing but NUL after the terminator): printable ASCII bytes only, as a string."""
     stop = header.find(0, start, end)
     if stop < 0:
         stop = end
     if not _is_zero(header, stop, end):
         raise _fail("bad_header", f"the {what} field has data after its end")
-    try:
-        return header[start:stop].decode("utf-8")
-    except UnicodeDecodeError:
-        raise _fail("bad_path", f"the {what} field is not valid UTF-8") from None
+    for b in header[start:stop]:
+        if b < 0x20 or b > 0x7E:
+            raise _fail("bad_path", f"the {what} field has a byte that is not printable ASCII")
+    return header[start:stop].decode("latin-1")
 
 
 def _pax_keys(data: bytes) -> list[str]:
@@ -96,13 +106,12 @@ def _pax_keys(data: bytes) -> list[str]:
     at = 0
     while at < len(data):
         space = data.find(b" ", at)
-        length_text = "" if space < 0 else data[at:space].decode("latin-1")
-        if _PAX_LENGTH.fullmatch(length_text) is None:
+        if space < 0 or _PAX_LENGTH.fullmatch(data[at:space]) is None:
             raise _fail("bad_pax", "a pax record has no valid length")
-        length = int(length_text)
+        length = int(data[at:space])
         if at + length > len(data) or length < space - at + 4 or data[at + length - 1] != 0x0A:
             raise _fail("bad_pax", "a pax record is cut or its length is wrong")
-        record = data[space + 1:at + length - 1].decode("utf-8", "replace")
+        record = data[space + 1:at + length - 1].decode("latin-1")
         eq = record.find("=")
         if eq < 1:
             raise _fail("bad_pax", "a pax record has no key")
@@ -119,19 +128,17 @@ def _pax_keys(data: bytes) -> list[str]:
 
 
 def _folded(path: str) -> str:
-    """The key names are compared by: NFC, then case folded."""
-    return unicodedata.normalize("NFC", path).lower()
+    """The key paths are compared by: ``A``..``Z`` to ``a``..``z`` and nothing else (names are ASCII)."""
+    return path.translate(_LOWER)
 
 
 def _path_of(raw: str, directory: bool, limits: Mapping[str, int]) -> str:
     """The path of a ustar header (``prefix/name``), checked: under ``package/`` and made of plain segments; returns it without ``package/``."""
     name = raw[:-1] if directory and raw.endswith("/") else raw
-    if len(name.encode("utf-8")) > limits["maxNameBytes"]:
+    if len(name) > limits["maxNameBytes"]:
         raise _fail("name_too_long", "a name is longer than 200 bytes")
-    if _BAD_NAME_CHARS.search(name):
-        raise _fail("bad_path", "a name has a backslash, NUL or a control character")
-    if name != unicodedata.normalize("NFC", name):
-        raise _fail("bad_path", "a name is not Unicode NFC")
+    if "\\" in name:
+        raise _fail("bad_path", "a name has a backslash")
     if name.startswith("/"):
         raise _fail("bad_path", "a name is absolute")
     segments = name.split("/")
@@ -142,36 +149,75 @@ def _path_of(raw: str, directory: bool, limits: Mapping[str, int]) -> str:
     return "/".join(segments[1:])
 
 
-def _inflate(data: bytes, limit: int) -> bytes:
-    """The gunzipped bytes (every member, as Node's ``gunzipSync``), at most ``limit``: ``too_large`` is raised while inflating, not after."""
+def _member_header_end(data: bytes) -> int:
+    """The offset after the header of the gzip member at the start of ``data`` (magic, method 8, flags, extra, name, comment, header CRC)."""
+    bad = _fail("bad_gzip", "the package is not valid gzip")
+    if len(data) < 10 or data[0] != 0x1F or data[1] != 0x8B or data[2] != 8:
+        raise bad
+    flags = data[3]
+    if flags & 0xE0:
+        raise bad
+    at = 10
+    if flags & 4:
+        if at + 2 > len(data):
+            raise bad
+        at += 2 + data[at] + (data[at + 1] << 8)
+        if at > len(data):
+            raise bad
+    for bit in (8, 16):
+        if flags & bit:
+            stop = data.find(0, at)
+            if stop < 0:
+                raise bad
+            at = stop + 1
+    if flags & 2:
+        if at + 2 > len(data) or struct.unpack("<H", data[at:at + 2])[0] != (zlib.crc32(data[:at]) & 0xFFFF):
+            raise bad
+        at += 2
+    return at
+
+
+def _inflate(data: bytes, limits: Mapping[str, int]) -> bytes:
+    """The gunzipped bytes (every member is one stream), at most ``maxInflatedBytes``: ``too_large`` is raised while inflating."""
+    limit = limits["maxInflatedBytes"]
+    bad = _fail("bad_gzip", "the package is not valid gzip")
     out: list[bytes] = []
     total = 0
     rest = bytes(data)
     members = 0
     while True:
-        if members and (not rest or rest[0] == 0):
-            # trailing zero bytes are padding some tools add; nothing but zeros may follow
-            if not _is_zero(rest, 0, len(rest)):
-                raise _fail("bad_gzip", "the package is not valid gzip")
+        if members and not rest:
             break
-        if not rest:
-            raise _fail("bad_gzip", "the package is not valid gzip")
-        decompressor = zlib.decompressobj(31)
-        pending = rest
+        if members and rest[0] == 0:
+            if len(rest) > limits["maxTrailingZeros"] or not _is_zero(rest, 0, len(rest)):
+                raise _fail("trailing_data", "bytes after the gzip stream are not a few zero bytes")
+            break
+        pending = rest[_member_header_end(rest):]
+        decompressor = zlib.decompressobj(-15)
+        crc = 0
+        size = 0
         try:
-            while pending and not decompressor.eof:
-                chunk = decompressor.decompress(pending, 1024 * 1024)
+            while not decompressor.eof:
+                chunk = decompressor.decompress(pending, min(_CHUNK, limit - total + 1))
                 total += len(chunk)
                 if total > limit:
                     raise _fail("too_large", "the package is too large unpacked")
+                crc = zlib.crc32(chunk, crc)
+                size += len(chunk)
                 out.append(chunk)
                 pending = decompressor.unconsumed_tail
+                if not chunk and not pending and not decompressor.eof:
+                    raise bad
         except zlib.error:
-            raise _fail("bad_gzip", "the package is not valid gzip") from None
-        if not decompressor.eof:
-            raise _fail("bad_gzip", "the package is not valid gzip")
+            raise bad from None
+        trailer = decompressor.unused_data
+        if len(trailer) < 8:
+            raise bad
+        want_crc, want_size = struct.unpack("<II", trailer[:8])
+        if want_crc != (crc & 0xFFFFFFFF) or want_size != (size & 0xFFFFFFFF):
+            raise bad
         members += 1
-        rest = decompressor.unused_data
+        rest = trailer[8:]
     return b"".join(out)
 
 
@@ -183,7 +229,7 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -
         value = (options or {}).get(key)
         if isinstance(value, int) and not isinstance(value, bool) and 0 < value < limits[key]:
             limits[key] = value
-    tar = _inflate(data, limits["maxInflatedBytes"])
+    tar = _inflate(data, limits)
 
     files: dict[str, bytes] = {}
     seen: dict[str, str] = {}
@@ -195,15 +241,19 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -
     ended = False
     size_of_tar = len(tar)
 
-    def remember(key: str, kind: str) -> None:
-        seen[key] = kind
+    def claim(key: str, kind: str) -> None:
+        same = seen.get(key)
+        if same is not None:
+            raise _fail("duplicate" if same == kind else "conflict", f"{key} appears twice")
         parts = key.split("/")
         for i in range(1, len(parts)):
+            if seen.get("/".join(parts[:i])) == "file":
+                raise _fail("conflict", f"{key} is inside a file")
+        if kind == "file" and key in parents:
+            raise _fail("conflict", f"{key} is also a folder")
+        seen[key] = kind
+        for i in range(1, len(parts)):
             parents.add("/".join(parts[:i]))
-
-    def inside_a_file(key: str) -> bool:
-        parts = key.split("/")
-        return any(seen.get("/".join(parts[:i])) == "file" for i in range(1, len(parts)))
 
     while at < size_of_tar:
         if at + _BLOCK > size_of_tar:
@@ -232,6 +282,9 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -
         if not _is_zero(tar, data_start + size, data_start + padded):
             raise _fail("bad_padding", "the padding after a body is not zero")
 
+        if header[257:265] != b"ustar\x0000":
+            raise _fail("bad_header", "a header is not POSIX ustar (magic ustar NUL, version 00)")
+
         if type_ in ("L", "K"):
             raise _fail("gnu_long_name", "GNU long names and links are not allowed")
         if type_ in ("x", "g"):
@@ -250,8 +303,6 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -
         if not _is_zero(header, 157, 257):
             raise _fail("bad_header", "a file or folder has a link name")
 
-        if header[257:265] != b"ustar\x0000":
-            raise _fail("bad_header", "a header is not POSIX ustar (magic ustar NUL, version 00)")
         prefix = _text(header, 345, 500, "prefix")
         raw = (prefix + "/" if prefix else "") + _text(header, 0, 100, "name")
         path = _path_of(raw, type_ == "5", limits)
@@ -259,25 +310,12 @@ def read_npm_tarball(data: bytes, options: Optional[Mapping[str, int]] = None) -
             if size != 0:
                 raise _fail("bad_header", "a folder has a body")
             if path != "":
-                key = _folded(path)
-                if key in seen:
-                    raise _fail("duplicate" if seen[key] == "dir" else "conflict", "a folder repeats a name")
-                if inside_a_file(key):
-                    raise _fail("conflict", f"{path} is inside a file")
-                remember(key, "dir")
+                claim(_folded(path), "dir")
             at = data_start + padded
             continue
         if path == "":
             raise _fail("bad_path", "a file is named package")
-        key = _folded(path)
-        if key in seen:
-            raise _fail("duplicate" if seen[key] == "file" else "conflict", f"{path} appears twice")
-        # a file may not be a folder of another file
-        if inside_a_file(key):
-            raise _fail("conflict", f"{path} is inside a file")
-        if key in parents:
-            raise _fail("conflict", f"{path} is also a folder")
-        remember(key, "file")
+        claim(_folded(path), "file")
         if len(files) + 1 > limits["maxFiles"]:
             raise _fail("too_many_files", "the package has too many files")
         if size > limits["maxFileBytes"]:
