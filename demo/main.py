@@ -476,8 +476,8 @@ def create_demo_server():  # noqa: ANN201
     result.mount_plugin(content_plugin)
 
     # Site plugin: a site builder (the Console's Site page, `site` commands, MCP tools); published sites are served by the server
-    # itself.  One site, Harbor, is seeded and published at /site (the Node demo's, see demo_site.py): a blog (the content plugin's articles, at
-    # /site/blog/<slug>), a Customers page (a data set on the demo-sqlite source), forms (Contact, Newsletter, Guestbook, Quote), the callback and
+    # itself.  One site, Harbor, is seeded and published at / (the Node demo's, see demo_site.py): a blog (the content plugin's articles, at
+    # /blog/<slug>), a Customers page (a data set on the demo-sqlite source), forms (Contact, Newsletter, Guestbook, Quote), the callback and
     # notify buttons, the theme harbor and the flows they start (demo_site_flows.py).  Its version 1 is a build of the real site engine, committed in
     # demo_site_build.json (Python does not render; run make_demo_site_build.py again when the pages change).  The sites live in the demo
     # SQLite database (tables QdSite*, migration source qd-site), so they survive a restart.
@@ -728,6 +728,7 @@ def main() -> None:
     logger.info("  Admin API: http://%s:%d/api/v1/qd/admin", host, port)
     if admin_plugin.console_app:
         logger.info("  Console: http://%s:%d/qd/admin/", host, port)
+    logger.info("  Site (Harbor): http://%s:%d/", host, port)
     logger.info("  MCP: http://%s:%d/api/qd/mcp", host, port)
     logger.info("  Public API: http://%s:%d/qd/api/swagger", host, port)
     if result.demo_portal_plugin.site_dir:  # type: ignore[attr-defined]

@@ -1,4 +1,4 @@
-"""The demo's site: "Harbor", a made-up shared inbox for small support teams, served at /site (the Node demo's site, ``demo-site.ts`` and
+"""The demo's site: "Harbor", a made-up shared inbox for small support teams, served at the root / (the Node demo's site, ``demo-site.ts`` and
 ``demo-site-interactions.ts``).  The Python server does not render pages (the Console builds them with the site engine and uploads the
 files), so the seed makes the pages, forms, actions and theme as ordinary records and uploads a build the real engine made from the same
 pages (``demo_site_build.json``, made by ``make_demo_site_build.py``: run it again when the pages, blocks, forms, actions or theme change).
@@ -23,7 +23,7 @@ SITE = {
     "name": "Harbor",
     "title": "Harbor \u00b7 Shared inbox for small teams",
     "description": "Harbor puts your team\u2019s email, chat and contact forms in one calm shared inbox, so everyone sees who is answering what and nobody replies twice.",
-    "pathPrefix": "/site",
+    "pathPrefix": "",
 }
 CALLBACK_NAME = "Request a callback"
 NOTIFY_NAME = "Notify me about posts like this"
@@ -128,7 +128,7 @@ async def _seed_parts(service: SiteService, site_id: str, chrome: bool) -> None:
 
 async def create_demo_pages(service: SiteService, actions: Optional[DemoActions] = None) -> tuple[dict, dict[str, dict], dict[str, Any]]:
     """The site with all its records, as drafts (nothing is published): the pages Home, Landing, About, Blog (a paged list of the content plugin's
-    articles, with its item page served at ``/site/blog/<slug>``), Contact, Newsletter, Guestbook, Quote and Callback; Customers when the data explorer is
+    articles, with its item page served at ``/blog/<slug>``), Contact, Newsletter, Guestbook, Quote and Callback; Customers when the data explorer is
     there; the forms, the data set, the actions (``actions``: none makes no callback and no row button), the menu Main, the theme ``harbor`` and the
     site text ``announcement``.  Returns the site, its pages by name and ``{"forms": {name: id}, "callback": id, "callbackFlow": id}``."""
     C = SYSTEM_CALLER
