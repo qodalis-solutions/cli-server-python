@@ -154,9 +154,20 @@ class SiteMcpToolProvider:
             result = await s.list_submissions(str(args.get("formId") or ""), query, caller)
             return _json(result, "\n".join(f"{x['id']} {x['status']} {x['createdAt']} {json.dumps(x['data'])}" for x in result["items"]) or "No submissions")
 
+        async def actions_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = await s.actions.list(str(args.get("siteId") or ""), _paging(args), caller)
+            text = "\n".join("{} {} ({}, flow {}, {} presses)".format(a["id"], a["name"], "on" if a["enabled"] else "off", a["flow"]["name"] or a["flow"]["state"], a["stats"]["total"])
+                             for a in result["items"]) or "No actions"
+            return _json(result, text)
+
         async def scripts_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
             result = await s.list_scripts(str(args.get("siteId") or ""), caller)
             text = "\n".join("{} {} ({}, {})".format(x["id"], x["name"], x["kind"], "on" if x["enabled"] else "off") for x in result["scripts"]) or "No scripts"
+            return _json(result, text)
+
+        async def script_presets_list(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            result = s.script_presets()
+            text = "\n".join("{} {}".format(x["id"], x.get("name", "")) for x in result["items"]) or "No presets"
             return _json(result, text)
 
         async def script_set(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
@@ -232,6 +243,12 @@ class SiteMcpToolProvider:
                 "The owner's own scripts of a site (analytics presets, external scripts, own code), the consent banner texts and whether the theme's script runs. Nothing runs until the site is published",
                 object_schema({"siteId": {"type": "string", "description": "The site id"}}, ["siteId"]),
                 _guarded(scripts_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_script_presets_list",
+                "The script presets the engine knows (analytics, tag managers and the like) with the values each one takes: what GET /script-presets answers. Use a preset's id and values in site_script_set",
+                object_schema({}),
+                _guarded(script_presets_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_script_set",
@@ -310,6 +327,12 @@ class SiteMcpToolProvider:
                 "The data sets: collections made of a query of the data explorer (id, name, source, key field, fields). A site uses one as datasets/<id> once its data collections allow it",
                 object_schema({**PAGING}),
                 _guarded(datasets_list), [SitePermissions.ADMIN], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_actions_list",
+                "The actions of a site (what its buttons start): the flow each runs, whether it is on, how often it was pressed and the last refusal",
+                object_schema({"siteId": {"type": "string", "description": "The site id"}, **PAGING}, ["siteId"]),
+                _guarded(actions_list), [SitePermissions.READ], dict(READ_ONLY),
             ),
             McpTool(
                 "site_form_submissions_list",

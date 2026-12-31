@@ -23,6 +23,7 @@ from qodalis_server_abstractions import (
     IQdEventBus,
     qd_event_bus_with_source,
     has_qd_permission,
+    host_allowed,
 )
 from qodalis_server_abstractions.cache import QdCacheOptions
 from qodalis_server_abstractions.events import QdEventAudience
@@ -1414,6 +1415,24 @@ class FlowsService:
         """The problem of an expression's text, or ``None`` when it parses."""
         err = check_expression_text(expression)
         return err.message if err else None
+
+    def check_http_target(self, url: str) -> Optional[str]:
+        """Whether the HTTP step may call this address now: ``None``, or why not (an ``https`` literal whose host passes ``httpAllowedHosts``).  The step checks again
+        when it runs.  What a plugin that makes flows from a recipe asks before it keeps an address."""
+        from urllib.parse import urlsplit
+
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+            parts.port  # noqa: B018 - a bad port is an invalid address, as for a URL parser
+        except ValueError:
+            return "the address is not valid"
+        if not parts.scheme or not host:
+            return "the address is not valid"
+        if parts.scheme.lower() != "https":
+            return "the address must start with https://"
+        allowed = list(self.settings.get("httpAllowedHosts") or [])
+        return f"the host {host} is not one this server may call" if allowed and not host_allowed(host, allowed) else None
 
     def step_kind(self, step_type: str) -> Optional[dict[str, Any]]:
         """A step type of the registry as a job sees it: ``None`` for an unknown type."""

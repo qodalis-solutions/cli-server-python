@@ -439,6 +439,84 @@ def create_site_router(service: SiteService) -> APIRouter:
     async def set_submissions_status(site_id: str, form_id: str, request: Request) -> Any:
         return ok(await service.set_submissions_status(site_id, form_id, await json_body(request), caller_of(request)))
 
+    # Buttons that start a flow: recipes, actions, what the site does
+    @router.get("/action-recipes")
+    @guarded
+    async def action_recipes(request: Request) -> Any:
+        return ok(service.actions.recipes(caller_of(request)))
+
+    @router.get("/sites/{site_id}/actions")
+    @guarded
+    async def list_actions(site_id: str, request: Request) -> Any:
+        return ok(await service.actions.list(site_id, q(request), caller_of(request)))
+
+    @router.post("/sites/{site_id}/actions")
+    @guarded
+    async def create_action(site_id: str, request: Request) -> Any:
+        return ok(await service.actions.create(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.post("/sites/{site_id}/actions/from-recipe")
+    @guarded
+    async def action_from_recipe(site_id: str, request: Request) -> Any:
+        return ok(await service.actions.from_recipe(site_id, await json_body(request), caller_of(request)), 201)
+
+    @router.get("/sites/{site_id}/actions/{action_id}")
+    @guarded
+    async def get_action(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.get(site_id, action_id, caller_of(request)))
+
+    @router.put("/sites/{site_id}/actions/{action_id}")
+    @guarded
+    async def put_action(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.put(site_id, action_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/sites/{site_id}/actions/{action_id}")
+    @guarded
+    async def delete_action(site_id: str, action_id: str, request: Request) -> Any:
+        await service.actions.remove(site_id, action_id, q(request), caller_of(request))
+        return no_content()
+
+    @router.put("/sites/{site_id}/actions/{action_id}/enabled")
+    @guarded
+    async def set_action_enabled(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.set_enabled(site_id, action_id, await json_body(request), caller_of(request)))
+
+    @router.put("/sites/{site_id}/actions/{action_id}/recipe")
+    @guarded
+    async def edit_action_recipe(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.edit_recipe(site_id, action_id, await json_body(request), caller_of(request)))
+
+    @router.post("/sites/{site_id}/actions/{action_id}/test")
+    @guarded
+    async def test_action(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.test(site_id, action_id, caller_of(request)))
+
+    @router.get("/sites/{site_id}/actions/{action_id}/usage")
+    @guarded
+    async def action_usage(site_id: str, action_id: str, request: Request) -> Any:
+        return ok(await service.actions.usage(site_id, action_id, caller_of(request)))
+
+    @router.get("/sites/{site_id}/automations")
+    @guarded
+    async def list_automations(site_id: str, request: Request) -> Any:
+        return ok(await service.actions.automations(site_id, q(request), caller_of(request)))
+
+    @router.put("/sites/{site_id}/automations/{automation_id}/recipe")
+    @guarded
+    async def edit_automation_recipe(site_id: str, automation_id: str, request: Request) -> Any:
+        return ok(await service.actions.edit_automation_recipe(site_id, automation_id, await json_body(request), caller_of(request)))
+
+    @router.delete("/sites/{site_id}/automations/{automation_id}")
+    @guarded
+    async def delete_automation(site_id: str, automation_id: str, request: Request) -> Any:
+        await service.actions.remove_automation(site_id, automation_id, caller_of(request))
+        return no_content()
+
+    @router.post("/sites/{site_id}/forms/{form_id}/flows/{flow_id}/test")
+    @guarded
+    async def test_form_flow(site_id: str, form_id: str, flow_id: str, request: Request) -> Any:
+        return ok(await service.actions.test_form_flow(site_id, form_id, flow_id, await json_body(request), caller_of(request)))
+
     @router.put("/submissions/{submission_id}/values")
     @guarded
     async def update_submission_values(submission_id: str, request: Request) -> Any:

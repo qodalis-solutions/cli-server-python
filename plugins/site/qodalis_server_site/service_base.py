@@ -167,6 +167,11 @@ class SiteServiceOptions:
     publish_event: Optional[Callable[..., Union[None, Awaitable[None]]]] = None
     #: The flows plugin's service when it is mounted (``disable_scope``): flows scoped to a site are disabled when the site is deleted.
     flows: Optional[Callable[[], Any]] = None
+    #: The tasks plugin's service when it is mounted (``get_members``, ``set_members``): a recipe that makes tasks adds its flow to the project's members.
+    tasks: Optional[Callable[[], Any]] = None
+    #: Presses of an action per visitor address per hour when the action sets none (default 10) and per site (default 1,000).
+    actions_per_visitor_per_hour: Optional[int] = None
+    actions_per_site_per_hour: Optional[int] = None
     #: ``() -> notifications service or None`` (holders of site:forms are told about new submissions).
     notifications: Optional[Callable[[], Any]] = None
     now: Optional[Callable[[], datetime]] = None
@@ -202,6 +207,10 @@ class SiteServiceBase:
         self._cause: "contextvars.ContextVar[Optional[Json]]" = contextvars.ContextVar("site_cause", default=None)
         #: ``site:page-not-found`` sampling: ``"<siteId>\n<path>"`` -> when it was last reported (monotonic seconds).
         self._not_found_seen: dict[str, float] = {}
+        from .actions import SiteActions
+
+        #: Buttons that start a flow: the actions, their recipes, the public press and its counters.
+        self.actions = SiteActions(self)
 
     # -- plumbing
 

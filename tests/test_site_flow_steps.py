@@ -460,7 +460,8 @@ def test_page_saved_says_duplicate_for_a_copy_and_every_site_event_in_the_catalo
     assert {"mediaId", "path", "name", "contentType", "how"} <= set(declared["site:media-added"].schema["properties"])
     assert {"path", "referrer"} <= set(declared["site:page-not-found"].schema["properties"])
     assert {"error", "code"} <= set(declared["site:publish-failed"].schema["properties"])
-    assert "site:action-pressed" not in declared and "site:site-published" not in declared
+    assert declared["site:action-pressed"].audience == {"permission": "site:edit"} and {"siteId", "siteName", "actionId", "fields", "visitor"} <= set(declared["site:action-pressed"].schema["properties"])
+    assert "site:site-published" not in declared
 
 
 # ------------------------------------------------------------------------------------------------------------------------------------------------------ loops

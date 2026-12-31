@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import re
+from urllib.parse import quote
 from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, Request, Response
@@ -13,10 +14,12 @@ from qodalis_server.filesystem.http_helpers import etag_matches, parse_range
 
 from .media_files import etag_prefix
 
-from .http import client_ip, form_body, guarded
+from .http import client_ip, error_response, form_body, guarded
 from .model import LIMITS, SiteError
 from .service import SiteService
 
+#: What ``encodeURIComponent`` leaves as it is.
+_URI_SAFE = "-_.!~*'()"
 _BLOCK = re.compile(r"[A-Za-z0-9_-]{1,32}", re.ASCII)
 
 
@@ -36,6 +39,17 @@ def anonymous(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]
         return result
 
     return wrapper
+
+
+def _trusts_proxy(request: Request) -> bool:
+    return bool(getattr(getattr(request.app, "state", None), "qd_trust_proxy_hops", False))
+
+
+def _is_secure(request: Request) -> bool:
+    """Whether the visitor came over https (``X-Forwarded-Proto`` counts only behind a trusted proxy)."""
+    if request.url.scheme == "https":
+        return True
+    return _trusts_proxy(request) and request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
 
 
 def _accepts_json(request: Request) -> bool:
@@ -109,6 +123,39 @@ def create_public_router(service: SiteService) -> APIRouter:
             return JSONResponse({"ok": True}, status_code=201, headers=no_store)
         target = await service.redirect_after_form(outcome["site"], outcome["pagePath"], outcome["blockId"], True)
         return RedirectResponse(target, status_code=303, headers=no_store)
+
+    # A press of a button that starts a flow (see "Buttons that start a flow"): a browser form gets 303 back (the message in a short-lived cookie), a script gets JSON
+    @router.post("/sites/{site_id}/actions/{action_id}")
+    @anonymous
+    @guarded
+    async def press_action(site_id: str, action_id: str, request: Request) -> Any:
+        no_store = {"Cache-Control": "no-store"}
+        # a site in maintenance answers 503 with Retry-After whatever the client accepts (a browser form is not sent back to the page): nothing stored, no flow started
+        pressing = await service.actions.in_maintenance(site_id)
+        if pressing:
+            return JSONResponse({"error": "the site is in maintenance; try again later", "code": "maintenance"}, status_code=503, headers={**no_store, "Retry-After": str(pressing["retryAfter"])})
+        body = await form_body(request, LIMITS.MAX_FORM_BODY_BYTES)
+        try:
+            outcome = await service.actions.press(site_id, action_id, body, {
+                "ip": client_ip(request), "origin": request.headers.get("origin"), "referer": request.headers.get("referer"), "host": request.headers.get("host"),
+                "userAgent": request.headers.get("user-agent"), "language": request.headers.get("accept-language"),
+                "forwardedUntrusted": bool(request.headers.get("x-forwarded-for")) and not _trusts_proxy(request)})
+        except SiteError as err:
+            response = error_response(err)
+            response.headers["Cache-Control"] = "no-store"
+            if err.status == 503 and err.code == "maintenance":
+                response.headers["Retry-After"] = str((err.extra or {}).get("retryAfter") or 300)
+            return response
+        if _accepts_json(request):
+            content = {"ok": outcome["ok"], "message": outcome["message"], "redirect": outcome["redirect"], **({} if outcome["ok"] else {"code": outcome["code"]})}
+            return JSONResponse(content, status_code=outcome["status"], headers=no_store)
+        # without a script the message travels in a cookie the page may show (30 seconds, the site's own path)
+        cookie = (f"qs_action={'ok' if outcome['ok'] else 'fail'}:{quote(outcome['message'], safe=_URI_SAFE)}; Path={outcome['site'].get('pathPrefix') or '/'}; Max-Age=30; SameSite=Lax"
+                  + ("; Secure" if _is_secure(request) else ""))
+        target = outcome["redirect"] if outcome["ok"] and outcome["redirect"] else service.actions.back_to(outcome)
+        response = RedirectResponse(target, status_code=303, headers=no_store)
+        response.headers.append("Set-Cookie", cookie)
+        return response
 
     @router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], include_in_schema=False)
     @anonymous

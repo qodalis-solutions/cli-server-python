@@ -343,6 +343,26 @@ a site**, so the three steps that build a version look up the site and the page,
 answers 409); `site.submission.mark` works as on Node.  A flow made for a site has `scope: { plugin: "site", id }`; deleting a site disables its enabled flows and
 `DELETE /sites/{id}` answers `200 { "disabledFlows": n }` when some were disabled, else `204`.
 
+## Site actions: buttons that start a flow (with the flows plugin)
+
+A site keeps up to 50 actions (`site.actions`, the engine's `SiteAction`, column `Actions`; the site JSON does not carry them). A page links a button to one with `{ "type": "action", "actionId" }`;
+the bundle carries `site.actions` and `site.flows` (true when the flows plugin is there: without it the engine leaves the buttons out). **Python does not render**: the engine's build of the buttons
+is the client's job, the server stores and validates the actions, makes their flows and answers the press. Pinned by `tests/test_site_actions.py` and `tests/test_site_actions_press.py`.
+
+- **Admin routes** (`/api/v1/qd/site`): `GET /action-recipes`; `GET|POST /sites/{id}/actions` (the id is random and never reused: `act-<12 hex>`, a POST cannot choose it); `POST /sites/{id}/actions/from-recipe`;
+  `GET|PUT|DELETE /sites/{id}/actions/{id}` (PUT replaces an action that exists; DELETE is 409 `in_use` while a button uses it, removes the flow a recipe made, switches off any other flow that filters on the
+  action, and answers 403 before anything changes when the person may not do that); `PUT .../enabled`, `PUT .../recipe`, `POST .../test`, `GET .../usage`; `GET /sites/{id}/automations` (filters
+  `formId`, `actionId`, `kind`); `PUT /sites/{id}/automations/{flow:<id>|action:<id>}/recipe`; `DELETE /sites/{id}/automations/{id}`; `POST /sites/{id}/forms/{formId}/flows/{flowId}/test`.
+  Commands `site actions list|recipes|add|set|enable|disable|remove|stats|test`; MCP tool `site_actions_list`.
+- **Recipes**: `email-me`, `notify-me`, `create-task`, `call-url`, `run-flow`, `add-row` (never available), and the event recipes `entry-approved`, `page-not-found`, `publish-failed` (field `do`:
+  `email-me`, `notify-me` or `create-task`). `to`, `url`, `flow` and `project` are literals (no `{{ }}`); `url` is `https` and a host the HTTP step may call (`FlowsService.check_http_target`); a recipe
+  that makes tasks adds its flow to the project's members as the person (409 `recipe_needs` when they may not). The flows plugin keeps the marker `{recipe, params, hash}`; the flows HTTP API cannot set it.
+- **The press** `POST /api/qd/site/public/sites/{siteId}/actions/{actionId}` (anonymous, urlencoded or JSON, 64 KB). Unknown, switched-off or unbound: 404. A site in maintenance: 503 with `Retry-After`;
+  never published: a refusal. Every other refusal is counted (in memory, written to the action's counter row at most once a second) and answers one body
+  `{ ok: false, message, redirect: null, code: "refused" }`: `origin` (the site's own addresses), `too_fast` (`_t` under 600 ms), `invalid_field`, `limit_visitor` / `limit_site` (per hour, in memory, bounded; an IPv6
+  visitor counts by its /56 and a second bucket by its /48), `flow_unavailable`. A filled honeypot (`website`) is told it worked and starts nothing. A good press is a row kept 90 days (the purge job removes it)
+  and the event `site:action-pressed` (audience `site:edit`; the page comes from `_page` or the `Referer` and may be forged). A browser form gets 303 and the cookie `qs_action`.
+
 ## Maintenance and the root site's 404
 
 With the server's `server.errorPages` service (the core publishes it), a site answers the server's 503 page (`Retry-After: 120`) while Maintenance is on, and a live site at the root without hosts hands an unmatched address on first (a route of another plugin may serve it) and then answers **its own** 404 page for every address except `/api`, `/ws` and `/qd` (those get the server's page for a browser). A site under a path or host answers its own 404 as before. Without the service the root site answers its 404 directly. Pinned by `tests/test_site_root_not_found.py`.

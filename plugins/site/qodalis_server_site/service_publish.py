@@ -254,7 +254,8 @@ class SitePublishMixin:
         item_pages = {p["id"]: p["itemCollection"] for p in pages if p["kind"] == "item" and p["itemCollection"]}
         palette = (site["theme"] or {}).get("palette") if isinstance(site["theme"], dict) else None
         refs = {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus], "parts": part_kinds,
+                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus],
+                "actionIds": [a["id"] for a in site.get("actions") or []], "parts": part_kinds,
                 "paletteIds": [c["id"] for c in palette if isinstance(c, dict) and "id" in c] if isinstance(palette, list) else [],
                 "collections": collections, "itemPages": item_pages}
         errors: list[Json] = []
@@ -346,7 +347,10 @@ class SitePublishMixin:
                 "header": site["header"], "footer": site["footer"],
                 **({"texts": site["texts"]} if site.get("texts") else {}),
                 **({"scripts": site["scripts"]} if site.get("scripts") else {}),
-                **({"consent": site["consent"]} if site.get("consent") else {})},
+                **({"consent": site["consent"]} if site.get("consent") else {}),
+                **({"actions": site["actions"]} if site.get("actions") else {}),
+                # whether this server can start a flow (without it the engine leaves the buttons out)
+                "flows": self.actions.available},  # type: ignore[attr-defined]
             "pages": bundle_pages,
             "menus": [{"id": m["id"], "name": m["name"], "items": keep(m["items"])} for m in menus],
             "parts": bundle_parts,

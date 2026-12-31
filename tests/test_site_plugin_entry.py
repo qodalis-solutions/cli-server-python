@@ -288,6 +288,7 @@ def test_declares_its_events_and_the_shared_service_the_event_bus_carries_site_c
         ("site:changed", "internal"),
         ("site:data-changed", "internal"),
         ("site:published", {"permission": "site:read"}),
+        ("site:action-pressed", {"permission": "site:edit"}),
         ("site:form-submitted", {"permission": "site:forms"}),
         ("site:page-saved", {"permission": "site:read"}),
         ("site:page-published", {"permission": "site:read"}),

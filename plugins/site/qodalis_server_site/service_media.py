@@ -674,6 +674,9 @@ class SiteMediaMixin:
         """The job ``site-purge-submissions``: removes the submissions older than their form's retention."""
         removed = 0
         now = self._now()
+        from .actions import PRESS_KEEP_DAYS
+
+        await self.store.purge_presses(to_iso(now - timedelta(days=PRESS_KEEP_DAYS)))
         for site in await self.store.list_sites():
             for form in await self.store.list_forms(site["id"]):
                 if form["retentionDays"] > 0:

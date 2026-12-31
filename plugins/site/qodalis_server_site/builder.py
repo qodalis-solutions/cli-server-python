@@ -13,6 +13,7 @@ from fastapi import APIRouter
 
 from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
 
+from .actions import SITE_ACTION_PRESSED_EVENT
 from .console_page import site_page
 from .controller import SITE_PERMISSION_ENTRIES, SITE_PREFIX, create_site_router
 from .memory_store import MemorySiteStore
@@ -95,6 +96,18 @@ SITE_EVENTS = [
         schema=event_fields({"siteId": "string", "siteName": "string",
                              "cause": {"type": "string", "description": "person, flow (a step of a flow caused it) or auto (the server built the site again, after a text change)"},
                              "versionId": "string", "number": "integer", "note": "string"}),
+    ),
+    QdEventDeclaration(
+        SITE_ACTION_PRESSED_EVENT, "A visitor pressed a button of a site that starts a flow (a flow starts from it with the site and the action as filters). The page (pageId, pagePath, "
+        "pageTitle) comes from the request of the visitor and may be forged: a flow must not trust it for anything that matters", "Site", audience={"permission": SitePermissions.EDIT},
+        sample={"siteId": "01H...", "siteName": "Company", "actionId": "callback", "actionName": "Request a callback", "pageId": "01H...", "pagePath": "/pricing", "input": {},
+                "fields": {"plan": "pro"}, "visitor": {"addressHash": "a1b2...", "userAgent": "Mozilla/5.0", "language": "en"}},
+        schema=event_fields({"siteId": "string", "siteName": "string", "actionId": "string", "actionName": "string",
+                             "pageId": {"type": "string", "description": "The page the button was on (empty when unknown)"}, "pagePath": "string", "pageTitle": "string",
+                             "input": {"type": "object", "description": "The fixed values the action hands to the flow"},
+                             "fields": {"type": "object", "description": "The values the visitor sent, by field name, checked against the action's field list"},
+                             "visitor": {"type": "object", "description": "addressHash (a salted hash, never the address), userAgent, language"},
+                             "test": {"type": "boolean", "description": "A test run started from the Console"}}),
     ),
     QdEventDeclaration(
         SITE_FORM_SUBMITTED_EVENT, "A visitor submitted a form of a site (spam is not reported)", "Site", audience={"permission": SitePermissions.FORMS},
@@ -295,6 +308,19 @@ class QdSitePlugin:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
+        # the refusals counted in the last second are written (best effort; the store may be closed already)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self._flush_refusals())
+        self._flush_task = task
+
+    async def _flush_refusals(self) -> None:
+        try:
+            await self.service.actions.flush_refusals()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _job_base() -> Any:
@@ -573,6 +599,7 @@ class QdSiteBuilder:
             sources=sources_of(self._services) if self._services is not None else None,
             explorer=explorer_of(self._services) if self._services is not None else None,
             flows=lambda: services.get("flows") if services is not None and callable(getattr(services, "has", None)) and services.has("flows") else None,
+            tasks=lambda: services.get("tasks") if services is not None and callable(getattr(services, "has", None)) and services.has("tasks") else None,
             audit=self._audit, changed=changed, publish_event=publish_event, notifications=self._notifications, now=self._now, logger=self._log,
             theme_scripts=self._theme_scripts, bundled_themes_dir=self._bundled_themes_dir,
         ))

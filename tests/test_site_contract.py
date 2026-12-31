@@ -184,7 +184,7 @@ def test_4_the_stamp_and_both_paths(a):
     assert isinstance(stamp, str) and stamp
     assert a.post(f"/sites/{sid}/bundle", {"publish": [home, page["id"]]}).json()["stamp"] == stamp
     assert sorted(bundle.keys()) == ["collections", "engine", "forms", "media", "menus", "pages", "parts", "site"]
-    assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
+    assert sorted(bundle["site"].keys()) == sorted(["baseUrl", "basePath", "description", "faviconMediaId", "flows", "footer", "footerMenuId", "footerText", "header", "headerMenuId", "homePageId", "id", "indexable", "language", "logoMediaId", "name", "theme", "title"])
     assert sorted(bundle["pages"][0].keys()) == ["document", "footer", "header", "id", "inSitemap", "itemCollection", "kind", "layout", "path", "seo", "title", "updatedAt"]
     built = fake_build_site(bundle)
     stale = a.post(f"/sites/{sid}/versions", {"stamp": "f" * 64, "publish": [home, page["id"]], "files": built["files"], "routes": built["routes"]})

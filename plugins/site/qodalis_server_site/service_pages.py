@@ -211,7 +211,8 @@ class SitePagesMixin:
         palette = ((site or {}).get("theme") or {}).get("palette")
         palette_ids = [c["id"] for c in palette if isinstance(c, dict) and "id" in c] if isinstance(palette, list) else []
         return {"mediaIds": [m["id"] for m in media], "formIds": [f["id"] for f in forms],
-                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus], "parts": parts,
+                "pageIds": [p["id"] for p in pages], "menuIds": [m["id"] for m in menus],
+                "actionIds": [a["id"] for a in (site or {}).get("actions") or []], "parts": parts,
                 "paletteIds": palette_ids, "collections": collections, "itemPages": item_pages}
 
     async def _read_page_chrome(self, site_id: str, body: Json, current: Json) -> Json:
