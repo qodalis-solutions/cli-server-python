@@ -25,11 +25,14 @@ import asyncio
 import base64
 import hashlib
 import http.client
+import io
 import ipaddress
 import os
 import re
+import select
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Optional
@@ -173,40 +176,144 @@ def _default_resolver(host: str, port: int) -> list[str]:
     return [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
 
 
-def _connect(addresses: list[str], port: int, timeout: float) -> socket.socket:
-    last: Optional[OSError] = None
-    for address in addresses:
+#: the longest one socket operation may wait; the deadline of the whole download is checked after every one of them
+_STEP = 5.0
+_TIMEOUT = "download failed: timeout"
+
+
+def _left(deadline: float) -> float:
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise ConsoleMarketplaceError(502, _TIMEOUT)
+    return left
+
+
+def _resolve(resolver: Callable[[str, int], list[str]], host: str, port: int, deadline: float) -> list[str]:
+    """The addresses of ``host``, waiting at most until ``deadline``: the lookup runs in a daemon thread, which may linger, the request does not."""
+    box: list[Any] = []
+
+    def run() -> None:
         try:
-            return socket.create_connection((address, port), timeout=timeout)
+            box.append(resolver(host, port))
+        except BaseException as exc:  # noqa: BLE001
+            box.append(exc)
+
+    worker = threading.Thread(target=run, name="plugin-store-resolve", daemon=True)
+    worker.start()
+    worker.join(_left(deadline))
+    if not box:
+        raise ConsoleMarketplaceError(502, _TIMEOUT)
+    if isinstance(box[0], BaseException):
+        raise box[0]
+    return box[0]
+
+
+def _connect(addresses: list[str], port: int, deadline: float) -> socket.socket:
+    """Connects to the first address that answers; every address gets an equal share of the time that is left."""
+    last: Optional[OSError] = None
+    for index, address in enumerate(addresses):
+        share = _left(deadline) / (len(addresses) - index)
+        try:
+            return socket.create_connection((address, port), timeout=share)
         except OSError as exc:
             last = exc
     raise last if last is not None else OSError("no address")
 
 
+class _DeadlineReader(io.RawIOBase):
+    """The read side of the connection: every ``recv`` waits at most ``_STEP`` seconds and the deadline is checked after each one, so a server that
+    sends a byte every few seconds is cut off at the deadline."""
+
+    def __init__(self, sock: socket.socket, deadline: float) -> None:
+        super().__init__()
+        self._sock = sock
+        self._deadline = deadline
+        #: the socket's own file object keeps the socket open until it is closed (the socket counts its file objects)
+        self._inner = sock.makefile("rb", buffering=0)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        self._sock.settimeout(min(_left(self._deadline), _STEP))
+        got = self._inner.readinto(buffer) or 0
+        if got:
+            _left(self._deadline)
+        return got
+
+    def close(self) -> None:
+        try:
+            self._inner.close()
+        finally:
+            super().close()
+
+
+class _DeadlineSocket:
+    """A socket whose ``makefile`` reads through :class:`_DeadlineReader`; everything else is the socket's."""
+
+    def __init__(self, sock: socket.socket, deadline: float) -> None:
+        self._sock = sock
+        self._deadline = deadline
+
+    def makefile(self, mode: str = "rb", buffering: Optional[int] = None, **_: Any) -> Any:
+        return io.BufferedReader(_DeadlineReader(self._sock, self._deadline), 16 * 1024)
+
+    def sendall(self, data: Any) -> None:
+        self._sock.settimeout(min(_left(self._deadline), _STEP))
+        self._sock.sendall(data)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
+
+
+def _handshake(tls: ssl.SSLContext, raw: socket.socket, server_name: str, deadline: float) -> ssl.SSLSocket:
+    """A TLS handshake that is checked against ``deadline`` after every step (a server may answer it one byte at a time)."""
+    wrapped = tls.wrap_socket(raw, server_hostname=server_name, do_handshake_on_connect=False)
+    try:
+        wrapped.setblocking(False)
+        while True:
+            left = _left(deadline)
+            try:
+                wrapped.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                select.select([wrapped], [], [], min(left, 1.0))
+            except ssl.SSLWantWriteError:
+                select.select([], [wrapped], [], min(left, 1.0))
+        wrapped.settimeout(min(_left(deadline), _STEP))
+    except BaseException:
+        wrapped.close()
+        raise
+    return wrapped
+
+
 class _PinnedHTTP(http.client.HTTPConnection):
     """Connects to the addresses that were checked, not to a name that is resolved again."""
 
-    def __init__(self, hostname: str, port: int, addresses: list[str], timeout: float) -> None:
-        super().__init__(hostname, port, timeout=timeout)
+    def __init__(self, hostname: str, port: int, addresses: list[str], deadline: float) -> None:
+        super().__init__(hostname, port, timeout=max(_left(deadline), 0.001))
         self._addresses = addresses
+        self._deadline = deadline
 
     def connect(self) -> None:
-        self.sock = _connect(self._addresses, self.port, self.timeout or 15.0)
+        raw = _connect(self._addresses, self.port, self._deadline)
+        self.sock = _DeadlineSocket(raw, self._deadline)  # type: ignore[assignment]
 
 
 class _PinnedHTTPS(http.client.HTTPSConnection):
     """As :class:`_PinnedHTTP`, with TLS verified against the host's name."""
 
-    def __init__(self, hostname: str, port: int, addresses: list[str], timeout: float) -> None:
+    def __init__(self, hostname: str, port: int, addresses: list[str], deadline: float) -> None:
         tls = ssl.create_default_context()
-        super().__init__(hostname, port, timeout=timeout, context=tls)
+        super().__init__(hostname, port, timeout=max(_left(deadline), 0.001), context=tls)
         self._addresses = addresses
         self._tls = tls
+        self._deadline = deadline
 
     def connect(self) -> None:
-        raw = _connect(self._addresses, self.port, self.timeout or 15.0)
+        raw = _connect(self._addresses, self.port, self._deadline)
         try:
-            self.sock = self._tls.wrap_socket(raw, server_hostname=self.host)
+            self.sock = _DeadlineSocket(_handshake(self._tls, raw, self.host, self._deadline), self._deadline)  # type: ignore[assignment]
         except BaseException:
             raw.close()
             raise
@@ -218,17 +325,15 @@ def _get_blocking(
 ) -> MarketplaceResponse:
     """One GET without redirects.  Refuses an address that is private (unless ``allow_private``) before connecting, a ``Content-Length`` over
     ``max_bytes`` before reading, and stops reading at ``max_bytes``.  A 3xx answer comes back with its headers and no body."""
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise ConsoleMarketplaceError(502, "download failed: timeout")
+    _left(deadline)
     try:
-        addresses = list(dict.fromkeys(resolver(target.hostname, target.port)))
+        addresses = list(dict.fromkeys(_resolve(resolver, target.hostname, target.port, deadline)))
     except OSError:
         raise ConsoleMarketplaceError(502, "download failed: the host cannot be resolved") from None
     if not addresses or (not allow_private and any(is_private_address(a) for a in addresses)):
         raise ConsoleMarketplaceError(502, "download refused: the host resolves to a private address")
     connection_type = _PinnedHTTPS if target.scheme == "https" else _PinnedHTTP
-    connection = connection_type(target.hostname, target.port, addresses, remaining)
+    connection = connection_type(target.hostname, target.port, addresses, deadline)
     try:
         connection.request(
             "GET", target.request,
@@ -247,11 +352,7 @@ def _get_blocking(
         chunks: list[bytes] = []
         total = 0
         while True:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise ConsoleMarketplaceError(502, "download failed: timeout")
-            if connection.sock is not None:
-                connection.sock.settimeout(left)
+            _left(deadline)
             chunk = response.read(64 * 1024)
             if not chunk:
                 break
