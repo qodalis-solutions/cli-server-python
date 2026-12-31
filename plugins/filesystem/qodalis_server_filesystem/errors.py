@@ -51,3 +51,11 @@ class FileStorageConflictError(Exception):
         self.path = path
         #: The current etag, ``None`` when the file is gone.
         self.etag = etag
+
+
+class FileStorageNameTooLongError(Exception):
+    """Raised when the storage cannot hold a name or path this long (``ENAMETOOLONG``): the Files API answers 400 ``invalid_name``."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(f"The storage does not take a name this long: {path}")
+        self.path = path

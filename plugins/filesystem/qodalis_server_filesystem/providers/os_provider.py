@@ -9,6 +9,7 @@ import os
 import secrets
 import shutil
 import stat as stat_mod
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import AsyncIterator
@@ -17,6 +18,7 @@ from ..errors import (
     FileStorageConflictError,
     FileStorageExistsError,
     FileStorageIsADirectoryError,
+    FileStorageNameTooLongError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     FileStoragePermissionError,
@@ -42,6 +44,47 @@ class OsProviderOptions:
     """
 
     allowed_paths: list[str] = field(default_factory=list)
+
+
+@contextmanager
+def _names_held(path: str):
+    """An ``ENAMETOOLONG`` of the operating system (a name over its limit, which counts bytes on Linux; a path over ``PATH_MAX``) is
+    :class:`FileStorageNameTooLongError`, the Files API's 400 ``invalid_name``, never a 500."""
+    try:
+        yield
+    except OSError as err:
+        if err.errno == errno.ENAMETOOLONG:
+            raise FileStorageNameTooLongError(path) from None
+        raise
+
+
+def _makedirs_undoing(resolved: str) -> None:
+    """``os.makedirs(exist_ok=True)``; when a folder is refused, the folders this call made are removed again."""
+    missing: list[str] = []
+    probe = resolved
+    while probe and not os.path.isdir(probe) and probe != os.path.dirname(probe):
+        missing.append(probe)
+        probe = os.path.dirname(probe)
+    try:
+        os.makedirs(resolved, exist_ok=True)
+    except OSError:
+        for folder in missing:  # deepest first
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
+        raise
+
+
+def _remove_partial(dest: str) -> None:
+    """What a failed copy or move left at a destination that did not exist before."""
+    try:
+        if os.path.isdir(dest) and not os.path.islink(dest):
+            shutil.rmtree(dest, ignore_errors=True)
+        elif os.path.lexists(dest):
+            os.remove(dest)
+    except OSError:
+        pass
 
 
 async def _aclose(stream: object) -> None:
@@ -136,7 +179,8 @@ class OsFileStorageProvider(IFileStorageProvider):
                 fh.truncate(0)  # only now that the opened file is known to be inside the roots
                 fh.write(data)
 
-        await asyncio.to_thread(_write)
+        with _names_held(path):
+            await asyncio.to_thread(_write)
 
     async def stat(self, path: str) -> FileStat:
         resolved = self._validate(path)
@@ -227,20 +271,23 @@ class OsFileStorageProvider(IFileStorageProvider):
             return await self.etag(path)
 
     async def write_stream(self, path: str, content: AsyncIterator[bytes], size: int) -> None:
-        """Streams into ``<name>.<random>.qdtmp`` beside the target and renames it onto the target; a failing stream leaves
+        """Streams into ``.<random>.qdtmp`` beside the target and renames it onto the target; a failing stream leaves
         the old file and no temporary file."""
         resolved = self._validate(path)
-        os.makedirs(os.path.dirname(resolved), exist_ok=True)
+        with _names_held(path):
+            _makedirs_undoing(os.path.dirname(resolved))
         if os.path.isdir(resolved):
             await _aclose(content)
             raise FileStorageIsADirectoryError(path)
-        temp = f"{resolved}.{secrets.token_hex(6)}.qdtmp"
+        # a short name of its own: ``<name>.<random>`` would push a name near the limit over it
+        temp = os.path.join(os.path.dirname(resolved), f".{secrets.token_hex(8)}.qdtmp")
         try:
             fd = await asyncio.to_thread(self._open_checked, temp, path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
             with os.fdopen(fd, "wb") as fh:
                 async for chunk in content:
                     await asyncio.to_thread(fh.write, chunk)
-            os.replace(temp, resolved)
+            with _names_held(path):
+                os.replace(temp, resolved)
         except BaseException:
             try:
                 os.remove(temp)
@@ -253,14 +300,16 @@ class OsFileStorageProvider(IFileStorageProvider):
         resolved = self._validate(path)
 
         if recursive:
-            os.makedirs(resolved, exist_ok=True)
+            with _names_held(path):
+                _makedirs_undoing(resolved)
         else:
             parent = os.path.dirname(resolved)
             if not os.path.isdir(parent):
                 raise FileStorageNotFoundError(os.path.dirname(path))
             if os.path.exists(resolved):
                 return  # already exists
-            os.mkdir(resolved)
+            with _names_held(path):
+                os.mkdir(resolved)
 
     async def remove(self, path: str, recursive: bool = False) -> None:
         resolved = self._validate(path)
@@ -284,10 +333,24 @@ class OsFileStorageProvider(IFileStorageProvider):
         if not os.path.exists(resolved_src):
             raise FileStorageNotFoundError(src)
 
-        if os.path.isdir(resolved_src):
-            shutil.copytree(resolved_src, resolved_dest)
-        else:
-            shutil.copy2(resolved_src, resolved_dest)
+        existed = os.path.lexists(resolved_dest)
+        try:
+            if os.path.isdir(resolved_src):
+                shutil.copytree(resolved_src, resolved_dest)
+            else:
+                shutil.copy2(resolved_src, resolved_dest)
+        except OSError as err:
+            if err.errno != errno.ENAMETOOLONG:
+                raise
+            if not existed:
+                _remove_partial(resolved_dest)
+            raise FileStorageNameTooLongError(dest) from None
+        except shutil.Error as err:  # copytree gathers the errors of its files
+            if any("File name too long" in str(why[2]) for why in err.args[0] if len(why) > 2):
+                if not existed:
+                    _remove_partial(resolved_dest)
+                raise FileStorageNameTooLongError(dest) from None
+            raise
 
     async def move(self, src: str, dest: str) -> None:
         resolved_src = self._validate(src)
@@ -298,7 +361,15 @@ class OsFileStorageProvider(IFileStorageProvider):
         if not os.path.exists(resolved_src):
             raise FileStorageNotFoundError(src)
 
-        shutil.move(resolved_src, resolved_dest)
+        existed = os.path.lexists(resolved_dest)
+        try:
+            shutil.move(resolved_src, resolved_dest)
+        except OSError as err:
+            if err.errno != errno.ENAMETOOLONG:
+                raise
+            if not existed:
+                _remove_partial(resolved_dest)
+            raise FileStorageNameTooLongError(dest) from None
 
     async def exists(self, path: str) -> bool:
         resolved = self._validate(path)
@@ -406,6 +477,8 @@ class OsFileStorageProvider(IFileStorageProvider):
         except FileNotFoundError:
             raise FileStorageNotFoundError(path) from None
         except OSError as err:
+            if err.errno == errno.ENAMETOOLONG:
+                raise FileStorageNameTooLongError(path) from None
             if err.errno in (errno.ELOOP, errno.EACCES, errno.EPERM):
                 raise FileStoragePermissionError(path) from None
             raise

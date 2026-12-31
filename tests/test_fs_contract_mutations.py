@@ -78,7 +78,13 @@ async def test_rename_3_the_name_rules(h, c):
     assert missing.status_code == 400
     assert missing.json()["code"] == "invalid_request"
     for name in ["x" * 255, "😀" * 100, "with space.txt", ".dotfile", "ünï.txt"]:
-        assert (await c.post("/fs/rename", json={"path": h.p("a.txt"), "name": name})).status_code == 200, name
+        res = await c.post("/fs/rename", json={"path": h.p("a.txt"), "name": name})
+        if h.kind == "os" and name == "😀" * 100 and res.status_code == 400:
+            # Linux holds 255 BYTES per name (400 here); macOS accepts it: the source stays either way
+            assert res.json()["code"] == "invalid_name"
+            assert await h.provider.exists(h.p("a.txt"))
+            continue
+        assert res.status_code == 200, name
         back = await c.post("/fs/rename", json={"path": f"{h.p()}/{name}".replace("//", "/"), "name": "a.txt"})
         assert back.status_code == 200, name
 

@@ -9,6 +9,7 @@ from qodalis_server_filesystem import (
     FileStorageConflictError,
     FileStorageExistsError,
     FileStorageIsADirectoryError,
+    FileStorageNameTooLongError,
     FileStorageNotADirectoryError,
     FileStorageNotFoundError,
     FileStoragePermissionError,
@@ -43,6 +44,8 @@ def describe_error(err: BaseException) -> tuple[int, str, str, dict[str, Any]]:
         return 400, "not_a_directory", message, {}
     if isinstance(err, FileStorageIsADirectoryError):
         return 400, "is_a_directory", message, {}
+    if isinstance(err, FileStorageNameTooLongError):
+        return 400, "invalid_name", "Invalid name: the storage does not take a name this long", {}
     if isinstance(err, FileStorageExistsError):
         return 409, "exists", message, {}
     if isinstance(err, FileStorageConflictError):
