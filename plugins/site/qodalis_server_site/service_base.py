@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Sequence, Union
 
 from . import inputs as v
-from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT
+from ._compat import SITE_DATA_CHANGED_EVENT
 
 from .block_packs import SiteBlockPacks
 from .bundle import canonical_json

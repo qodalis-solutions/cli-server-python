@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from qodalis_server_abstractions import SITE_FIELD_NAME_PATTERN
+from ._compat import SITE_FIELD_NAME_PATTERN
 
 from . import inputs as v
 from .data import DATASETS_SOURCE, SourceUnavailableError

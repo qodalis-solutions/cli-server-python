@@ -17,15 +17,9 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable, Optional
 
-from qodalis_server_abstractions import (
-    DATA_EXPLORER_SERVICE,
-    SITE_COLLECTION_ID_PATTERN,
-    SITE_FIELD_NAME_PATTERN,
-    SITE_KEY_PATTERN,
-    SITE_SOURCE_ID_PATTERN,
-    SITE_SOURCES_PREFIX,
-    QdDataExplorerRequest,
-)
+from qodalis_server_abstractions import DATA_EXPLORER_SERVICE, QdDataExplorerRequest
+
+from ._compat import SITE_COLLECTION_ID_PATTERN, SITE_FIELD_NAME_PATTERN, SITE_KEY_PATTERN, SITE_SOURCE_ID_PATTERN, SITE_SOURCES_PREFIX
 
 Record = dict[str, Any]
 

@@ -11,7 +11,8 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from fastapi import APIRouter
 
-from qodalis_server_abstractions import SITE_DATA_CHANGED_EVENT, register_plugin_health, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
+from ._compat import SITE_DATA_CHANGED_EVENT, FILES_API_MEMBERS, get_file_usage_registry, has_files_api
+from qodalis_server_abstractions import register_plugin_health, CliModule, ICliCommandProcessor, QdEventDeclaration, QdEventPublishOptions, QdRoutePermission, event_fields
 
 from .actions import SITE_ACTION_PRESSED_EVENT
 from .console_page import site_page
@@ -427,10 +428,11 @@ class _SiteUsageProvider:
 def _register_usage(service: SiteService, services: Any) -> Callable[[], None]:
     """Registers the provider with the usage registry of the server (``filesystem.usage``), else with the one of the process."""
     registry = services.get("filesystem.usage") if services is not None and services.has("filesystem.usage") else None
-    if registry is None:
-        from qodalis_server_filesystem import get_file_usage_registry
-
+    if registry is None and get_file_usage_registry is not None:
         registry = get_file_usage_registry()
+    if registry is None:  # a filesystem plugin of an older release has no usage registry: the media are not reported as in use there
+        service._warn("site: this filesystem plugin has no file usage registry: the files of the media are not shown as in use (update the filesystem plugin)")
+        return lambda: None
     return registry.register(_SiteUsageProvider(service))
 
 
@@ -635,8 +637,22 @@ class QdSiteBuilder:
     def build(self) -> QdSitePlugin:
         store = self._store or MemorySiteStore()
         services = self._services
-        files = self._files or (lambda: services.get("filesystem.files") if services is not None and services.has("filesystem.files") else None)
+        files_raw = self._files or (lambda: services.get("filesystem.files") if services is not None and services.has("filesystem.files") else None)
         holder: dict[str, Any] = {}
+        old_files = {"warned": False}
+
+        def files() -> Any:
+            """The file service when it can do what the media need; an older filesystem plugin has not: the media are then off, with one log line."""
+            found = files_raw()
+            if found is not None and not has_files_api(found):
+                if not old_files["warned"]:
+                    old_files["warned"] = True
+                    plugin = holder.get("plugin")
+                    warn = plugin.service._warn if plugin is not None else (lambda m: None)
+                    warn(f"site: this filesystem plugin has no {', '.join(m for m in FILES_API_MEMBERS if not callable(getattr(found, m, None)))} (an older release): the media of the sites are off (update the filesystem plugin)")
+                return None
+            return found
+
 
         def loader_capabilities(plugin: str) -> Optional[list]:
             loader = services.get("server.plugins") if services is not None and callable(getattr(services, "has", None)) and services.has("server.plugins") else None
