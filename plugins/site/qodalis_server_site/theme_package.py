@@ -143,6 +143,34 @@ def image_size(b: bytes) -> Optional[dict]:
     return None
 
 
+def _fold(p: str) -> str:
+    """ASCII case folding only (``A``..``Z`` to ``a``..``z``): package paths are ASCII."""
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in p)
+
+
+def tree_problems(paths: list) -> list:
+    """``[(path, code, message)]`` for paths that name one file for a reader that folds ASCII case (``duplicate_path``, on the later path) or that sit
+    below a path that is a file (``path_conflict``).  The whole list is checked, so the order does not matter (the engine's ``treeProblems``)."""
+    out: list = []
+    by_fold: dict = {}
+    unique: list = []
+    for p in paths:
+        key = _fold(p)
+        if key in by_fold:
+            out.append((p, "duplicate_path", f"{p} and {by_fold[key]} are the same name when case is ignored."))
+        else:
+            by_fold[key] = p
+            unique.append(p)
+    for p in unique:
+        parts = _fold(p).split("/")
+        for i in range(1, len(parts)):
+            head = "/".join(parts[:i])
+            if head in by_fold:
+                out.append((p, "path_conflict", f"{p} is inside {by_fold[head]}, which is a file."))
+                break
+    return out
+
+
 class _Report:
     def __init__(self) -> None:
         self.errors: list = []
@@ -391,6 +419,9 @@ def read_theme_package(input_: Any, packed_size: Optional[int] = None) -> dict:
         files[path] = {"content": content, "kind": kind, "size": size}
     if total > UNPACKED_BYTES:
         r.err("", "package_too_large", "A package is at most 40 MB unpacked.")
+    for path, code, message in tree_problems(list(files)):
+        r.err(path, code, message)
+        del files[path]
 
     def kinds(k: str) -> list:
         return sorted(p for p, v in files.items() if v["kind"] == k)
@@ -786,6 +817,8 @@ def check_block_pack(pack: Any) -> dict:
                 r.err(path, "file_too_large", "A stylesheet or script is at most 512 KB." if kind in ("css", "js") else "A file is at most 5 MB.")
             else:
                 _check_file_content(r, path, kind, f["content"])
+    for path, code, message in tree_problems(list(files)):
+        r.err(path, code, message)
     if len(files) > MAX_FILES or total > UNPACKED_BYTES:
         r.err("", "package_too_large", "A pack has at most 400 files and 40 MB.")
 

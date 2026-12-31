@@ -88,10 +88,11 @@ def read_zip(data: bytes) -> Dict[str, Any]:
         name_at = p + 46
         if name_at + name_len > size:
             raise ZipError("invalid_archive", "The zip directory is damaged.")
-        try:
-            name = buf[name_at:name_at + name_len].decode("utf-8")
-        except UnicodeDecodeError:
-            raise ZipError("invalid_path", "A file name in the zip is not valid UTF-8.")
+        # the bytes are checked before any decoding (a decoder may drop a leading byte-order mark): plain ASCII, no backslash
+        raw_name = buf[name_at:name_at + name_len]
+        if any(b < 0x20 or b > 0x7E or b == 0x5C for b in raw_name):
+            raise ZipError("invalid_path", "File names must be plain ASCII, without a backslash.")
+        name = raw_name.decode("ascii")
         p += 46 + name_len + extra_len + comment_len
         if name.endswith("/"):
             continue

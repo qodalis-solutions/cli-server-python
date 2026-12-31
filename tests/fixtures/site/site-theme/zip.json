@@ -92,6 +92,21 @@
     "code": "invalid_path"
   },
   {
+    "name": "a non-ASCII file name (e with acute, UTF-8)",
+    "zip": "UEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAAGAAAAw6kudHh0eFBLAQIeAxQAAAgAAAAAIQCDFtyMAQAAAAEAAAAGAAAAAAAAAAAAAACkgQAAAADDqS50eHRQSwUGAAAAAAEAAQA0AAAAJQAAAAAA",
+    "code": "invalid_path"
+  },
+  {
+    "name": "a backslash in a file name",
+    "zip": "UEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAAHAAAAYVxiLnR4dHhQSwECHgMUAAAIAAAAACEAgxbcjAEAAAABAAAABwAAAAAAAAAAAAAApIEAAAAAYVxiLnR4dFBLBQYAAAAAAQABADUAAAAmAAAAAAA=",
+    "code": "invalid_path"
+  },
+  {
+    "name": "a file name that starts with a byte-order mark (EF BB BF)",
+    "zip": "UEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAAPAAAA77u/c3R5bGVzL3guY3NzeFBLAQIeAxQAAAgAAAAAIQCDFtyMAQAAAAEAAAAPAAAAAAAAAAAAAACkgQAAAADvu79zdHlsZXMveC5jc3NQSwUGAAAAAAEAAQA9AAAALgAAAAAA",
+    "code": "invalid_path"
+  },
+  {
     "name": "R9: a local header with another name than the directory",
     "zip": "UEsDBBQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAQkJ0eHRoZWxsbyB3b3JsZFBLAQIeAxQAAAgAAAAAIQCFEUoNCwAAAAsAAAAFAAAAAAAAAAAAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=",
     "code": "invalid_archive"

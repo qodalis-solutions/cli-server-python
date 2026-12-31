@@ -489,6 +489,101 @@
       ]
     },
     {
+      "name": "a non-ASCII path (NFC e with acute)",
+      "changes": [
+        {
+          "path": "assets/é.svg",
+          "text": "<svg/>",
+          "append": true
+        }
+      ],
+      "errors": [
+        {
+          "path": "assets/é.svg",
+          "code": "invalid_path"
+        }
+      ]
+    },
+    {
+      "name": "a path with a byte-order mark",
+      "changes": [
+        {
+          "path": "assets/﻿x.svg",
+          "text": "<svg/>",
+          "append": true
+        }
+      ],
+      "errors": [
+        {
+          "path": "assets/﻿x.svg",
+          "code": "invalid_path"
+        }
+      ]
+    },
+    {
+      "name": "two licence texts equal when case is ignored",
+      "changes": [
+        {
+          "path": "licenses/Geist.txt",
+          "text": "a",
+          "append": true
+        },
+        {
+          "path": "licenses/geist.txt",
+          "text": "b",
+          "append": true
+        }
+      ],
+      "errors": [
+        {
+          "path": "licenses/geist.txt",
+          "code": "duplicate_path"
+        }
+      ]
+    },
+    {
+      "name": "a file below a file",
+      "changes": [
+        {
+          "path": "assets/q.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+          "append": true
+        },
+        {
+          "path": "assets/q.svg/r.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+          "append": true
+        }
+      ],
+      "errors": [
+        {
+          "path": "assets/q.svg/r.svg",
+          "code": "path_conflict"
+        }
+      ]
+    },
+    {
+      "name": "a file below a file, the file listed last",
+      "changes": [
+        {
+          "path": "assets/q.svg/r.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+          "append": true
+        },
+        {
+          "path": "assets/q.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+          "append": true
+        }
+      ],
+      "errors": [
+        {
+          "path": "assets/q.svg/r.svg",
+          "code": "path_conflict"
+        }
+      ]
+    },
+    {
       "name": "the same path twice",
       "changes": [
         {

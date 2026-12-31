@@ -47,6 +47,112 @@
     "errors": []
   },
   {
+    "name": "a pack with a non-ASCII path",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/é.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "invalid_path"
+    ]
+  },
+  {
+    "name": "a pack with a file below a file",
+    "pack": {
+      "id": "shop",
+      "name": "Shop",
+      "blocks": [
+        {
+          "type": "shop:grid",
+          "name": "Grid",
+          "category": "Shop",
+          "template": "blocks/grid.html",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "css": [
+        "css/shop.css"
+      ],
+      "js": [
+        "js/shop.js"
+      ],
+      "files": [
+        {
+          "path": "blocks/grid.html",
+          "content": "<h2>{{title}}</h2>"
+        },
+        {
+          "path": "css/shop.css",
+          "content": ".shop-x{color:red}"
+        },
+        {
+          "path": "js/shop.js",
+          "content": "void 0;"
+        },
+        {
+          "path": "assets/a.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        },
+        {
+          "path": "assets/a.svg/b.svg",
+          "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>"
+        }
+      ]
+    },
+    "errors": [
+      "path_conflict"
+    ]
+  },
+  {
     "name": "a pack with a script svg",
     "pack": {
       "id": "shop",
