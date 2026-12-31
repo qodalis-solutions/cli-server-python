@@ -190,7 +190,7 @@ def test_vectors_capabilities_from_show(case: dict[str, Any]) -> None:
     assert model.info == {"id": case["tag"]["name"], "title": case["tag"]["name"], "listed": case["listed"], "capabilities": case["capabilities"]}
     assert "prices" not in model.info["capabilities"]
     assert model.thinking == case["thinking"]
-    for effort in ("low", "medium", "high"):
+    for effort in ("off", "low", "medium", "high"):
         assert think_for(effort, model) == case["think"][effort]
     assert think_for(None, model) is None
 

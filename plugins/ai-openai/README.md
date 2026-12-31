@@ -48,7 +48,7 @@ Behind an endpoint without a listing the table is offered.
 ## What is sent
 
 - Streaming with `stream_options.include_usage`; a model the table flags without streaming is called without `stream` and gives one text event.
-- `max_completion_tokens` (the deprecated `max_tokens` is refused by reasoning models), `reasoning_effort` with an effort, tools as function tools (not strict),
+- `max_completion_tokens` (the deprecated `max_tokens` is refused by reasoning models), `reasoning_effort` with an effort (`off` is `none` on the models that take it, else `low`), tools as function tools (not strict),
   a response schema as `response_format` `json_schema` (strict when the schema is closed and fully required).
 - The system prompt as a `system` message. Images as `image_url` data URLs, PDFs as `file` parts, text files as text.
 - The API caches a stable prefix by itself; cached tokens and, for GPT-5.6 and later, the tokens written to the cache are read from the usage

@@ -53,7 +53,7 @@ request is checked again before every model call and tool call; when the session
 | `connection` | none | The model provider (connection kind `ai`). Required. |
 | `model` | none | The assistant's model. Required; it must support tools (the form names the missing capability). |
 | `smallModel` | the model | The model for titles, summaries and short completions. |
-| `effort` | `medium` | `low`, `medium` or `high`, for a model that reasons. |
+| `effort` | `medium` | `off` (no reasoning, fastest), `low`, `medium` or `high`, for a model that reasons. |
 | `models` | `[]` | Models added or corrected by hand (id and capabilities). They win over the provider's table. |
 | `database` | the default SQL connection, when the databases plugin is loaded; else memory | The SQL connection that keeps conversations and usage. `None (in memory)` keeps them in memory. A connection that is unknown, or named without the databases plugin, fails the plugin. Needs a restart. |
 | `instructions` | empty | Text added to the end of the assistant's instructions (at most 8000 characters). |
