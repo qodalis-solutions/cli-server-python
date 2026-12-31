@@ -42,7 +42,8 @@ def site(id_="S1", **kw):
         "id": id_, "name": "Site " + id_, "pathPrefix": "/" + id_.lower(), "hosts": ["a.example.com"], "baseUrl": "https://a.example.com",
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
         "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
-        "header": None, "footer": None, "mediaFolder": "", "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "header": None, "footer": None, "mediaFolder": "", "themeId": None, "themeVersion": None, "themeScheme": None, "maintenance": None, "texts": {},
+        "scripts": [], "consent": {}, "actions": [], "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)
     return base
@@ -86,7 +87,7 @@ def redirect(id_, site_id="S1", from_path="/old", to="/new"):
 
 def form(id_="F1", site_id="S1", name="Contact"):
     return {"id": id_, "siteId": site_id, "name": name, "fields": [{"name": "email", "type": "email"}], "submitLabel": "Send",
-            "successMessage": "ok", "errorMessage": "err", "consentLabel": None, "notify": True, "retentionDays": 30, "publicFields": [], "updatedAt": t(1)}
+            "successMessage": "ok", "errorMessage": "err", "consentLabel": None, "notify": True, "retentionDays": 30, "publicFields": [], "moderation": True, "updatedAt": t(1)}
 
 
 def submission(id_, form_id="F1", created=1, status="new", ip="ip1", site_id="S1"):
@@ -96,7 +97,7 @@ def submission(id_, form_id="F1", created=1, status="new", ip="ip1", site_id="S1
 
 def media(id_, site_id="S1", file_name="photo.png", alt="", created=1, path=None):
     return {"id": id_, "siteId": site_id, "path": path or f"/files/{id_}/{file_name}", "fileName": file_name, "contentType": "image/png", "etag": "e1",
-            "size": 10, "width": 4, "height": None, "alt": alt, "createdAt": t(created), "createdBy": None}
+            "size": 10, "width": 4, "height": None, "alt": alt, "decorative": False, "createdAt": t(created), "createdBy": None}
 
 
 # -- sites -------------------------------------------------------------------------------------------------------------
@@ -658,7 +659,7 @@ async def test_migration_step_2_adds_columns_once_reruns_and_goes_down():
 
     names = table_names()
     steps = {m.id: m for m in await site_migrations(names).load()}
-    assert list(steps) == ["1", "2", "3", "4", "5", "6"]
+    assert list(steps) == ["1", "2", "3", "4", "5", "6", "7"]
 
     def columns(raw, base):
         return {r[1] for r in raw.execute(f'PRAGMA table_info("{names[base]}")')}

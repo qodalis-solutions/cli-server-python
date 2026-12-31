@@ -24,7 +24,7 @@ class _Session:
 async def test_16b_every_free_text_column_is_2x_its_limit_wide_on_sql_server_and_step_3_alters_existing_tables_only_there_and_can_run_again():
     names = table_names()
     steps = await site_migrations(names).load()
-    assert [s.id for s in steps] == ["1", "2", "3", "4", "5", "6"]
+    assert [s.id for s in steps] == ["1", "2", "3", "4", "5", "6", "7"]
     assert steps[2].name == "sql server text columns hold the validated length in UTF-16 units"
     db = _Session("mssql", False)
     for step in steps:

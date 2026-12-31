@@ -104,7 +104,12 @@ def _site_values(s: Record) -> list[tuple[str, Any]]:
         ("Title", s["title"]), ("Description", s["description"]), ("LogoMediaId", s["logoMediaId"]), ("FaviconMediaId", s["faviconMediaId"]),
         ("HeaderMenuId", s["headerMenuId"]), ("FooterMenuId", s["footerMenuId"]), ("FooterText", s["footerText"]),
         ("Indexable", 1 if s["indexable"] else 0), ("Theme", _dump(s["theme"])), ("HomePageId", s["homePageId"]),
-        ("DataCollections", _dump(s["dataCollections"])), ("Header", s["header"]), ("Footer", s["footer"]), ("MediaFolder", s.get("mediaFolder") or None), ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
+        ("DataCollections", _dump(s["dataCollections"])), ("Header", s["header"]), ("Footer", s["footer"]), ("MediaFolder", s.get("mediaFolder") or None),
+        ("ThemeId", s.get("themeId")), ("ThemeVersion", s.get("themeVersion")), ("ThemeScheme", s.get("themeScheme")),
+        ("Maintenance", _dump(s["maintenance"]) if s.get("maintenance") else None),
+        ("Texts", _dump(s["texts"]) if s.get("texts") else None), ("Scripts", _dump(s["scripts"]) if s.get("scripts") else None),
+        ("Consent", _dump(s["consent"]) if s.get("consent") else None), ("Actions", _dump(s["actions"]) if s.get("actions") else None),
+        ("ActiveVersionId", s["activeVersionId"]), ("Revision", s["revision"]), ("CreatedAt", s["createdAt"]), ("UpdatedAt", s["updatedAt"]),
     ]
 
 
@@ -114,7 +119,12 @@ def _site_from(r: Record) -> Record:
         "language": str(r["Language"]), "title": str(r["Title"]), "description": str(r["Description"]), "logoMediaId": _s(r["LogoMediaId"]),
         "faviconMediaId": _s(r["FaviconMediaId"]), "headerMenuId": _s(r["HeaderMenuId"]), "footerMenuId": _s(r["FooterMenuId"]),
         "footerText": str(r["FooterText"] or ""), "indexable": _flag(r["Indexable"]), "theme": _json(r["Theme"], {}), "homePageId": str(r["HomePageId"]),
-        "dataCollections": _json(r.get("DataCollections"), []), "header": _s(r.get("Header")), "footer": _s(r.get("Footer")), "mediaFolder": str(r.get("MediaFolder") or ""), "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
+        "dataCollections": _json(r.get("DataCollections"), []), "header": _s(r.get("Header")), "footer": _s(r.get("Footer")), "mediaFolder": str(r.get("MediaFolder") or ""),
+        "themeId": _s(r.get("ThemeId")), "themeVersion": _s(r.get("ThemeVersion")), "themeScheme": _s(r.get("ThemeScheme")),
+        "maintenance": _json(r.get("Maintenance"), {"message": ""}) if r.get("Maintenance") else None,
+        "texts": _json(r.get("Texts"), {}) if r.get("Texts") else {}, "scripts": _json(r.get("Scripts"), []) if r.get("Scripts") else [],
+        "consent": _json(r.get("Consent"), {}) if r.get("Consent") else {}, "actions": _json(r.get("Actions"), []) if r.get("Actions") else [],
+        "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
         "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
@@ -165,7 +175,7 @@ def _form_values(f: Record) -> list[tuple[str, Any]]:
         ("SiteId", f["siteId"]), ("Name", f["name"]), ("Fields", _dump(f["fields"])), ("SubmitLabel", f["submitLabel"]),
         ("SuccessMessage", f["successMessage"]), ("ErrorMessage", f["errorMessage"]), ("ConsentLabel", f["consentLabel"]),
         ("Notify", 1 if f["notify"] else 0), ("RetentionDays", f["retentionDays"]), ("PublicFields", _dump(f["publicFields"])),
-        ("UpdatedAt", f["updatedAt"]),
+        ("Moderation", 0 if f.get("moderation") is False else 1), ("UpdatedAt", f["updatedAt"]),
     ]
 
 
@@ -173,7 +183,8 @@ def _form_from(r: Record) -> Record:
     return {
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "name": str(r["Name"]), "fields": _json(r["Fields"], []), "submitLabel": str(r["SubmitLabel"]),
         "successMessage": str(r["SuccessMessage"]), "errorMessage": str(r["ErrorMessage"]), "consentLabel": _s(r["ConsentLabel"]),
-        "notify": _flag(r["Notify"]), "retentionDays": _n(r["RetentionDays"]), "publicFields": _json(r.get("PublicFields"), []), "updatedAt": to_iso(r["UpdatedAt"]) or "",
+        "notify": _flag(r["Notify"]), "retentionDays": _n(r["RetentionDays"]), "publicFields": _json(r.get("PublicFields"), []),
+        "moderation": True if r.get("Moderation") is None else _flag(r["Moderation"]), "updatedAt": to_iso(r["UpdatedAt"]) or "",
     }
 
 
@@ -187,7 +198,7 @@ def _submission_from(r: Record) -> Record:
 def _media_values(m: Record) -> list[tuple[str, Any]]:
     return [
         ("SiteId", m["siteId"]), ("Path", m["path"]), ("FileName", m["fileName"]), ("ContentType", m["contentType"]), ("Etag", m["etag"]), ("Size", m["size"]), ("Width", m["width"]),
-        ("Height", m["height"]), ("Alt", m["alt"]), ("CreatedAt", m["createdAt"]), ("CreatedBy", m["createdBy"]),
+        ("Height", m["height"]), ("Alt", m["alt"]), ("Decorative", 1 if m.get("decorative") else 0), ("CreatedAt", m["createdAt"]), ("CreatedBy", m["createdBy"]),
     ]
 
 
@@ -195,7 +206,7 @@ def _media_from(r: Record) -> Record:
     return {
         "id": str(r["Id"]), "siteId": str(r["SiteId"]), "path": str(r["Path"]), "fileName": str(r["FileName"]), "contentType": str(r["ContentType"]),
         "etag": str(r["Etag"] or ""), "size": _n(r["Size"]),
-        "width": _n_or_none(r["Width"]), "height": _n_or_none(r["Height"]), "alt": str(r["Alt"] or ""), "createdAt": to_iso(r["CreatedAt"]) or "",
+        "width": _n_or_none(r["Width"]), "height": _n_or_none(r["Height"]), "alt": str(r["Alt"] or ""), "decorative": _flag(r.get("Decorative")), "createdAt": to_iso(r["CreatedAt"]) or "",
         "createdBy": _s(r["CreatedBy"]),
     }
 
@@ -207,11 +218,14 @@ def _version_from(r: Record) -> Record:
         "warnings": _json(r.get("Warnings"), []),
         # A version made before step 5 has none: the key is left out, nothing is invented
         **({"siteRevision": _n(r["SiteRevision"])} if r.get("SiteRevision") is not None else {}),
+        **({"themeId": str(r["ThemeId"]), "themeVersion": str(r.get("ThemeVersion") or "")} if r.get("ThemeId") is not None else {}),
+        **({"scriptHosts": _json(r["ScriptHosts"], [])} if r.get("ScriptHosts") else {}),
     }
 
 
 def _file_from(r: Record) -> Record:
-    return {"path": str(r["Path"]), "contentType": str(r["ContentType"]), "status": _n(r["Status"]), "content": str(r["Content"] or ""), "etag": str(r["ETag"])}
+    return {"path": str(r["Path"]), "contentType": str(r["ContentType"]), "status": _n(r["Status"]), "content": str(r["Content"] or ""), "etag": str(r["ETag"]),
+            **({"encoding": "base64"} if r.get("Encoding") == "base64" else {})}
 
 
 def _redirect_values(r: Record) -> list[tuple[str, Any]]:
@@ -231,6 +245,21 @@ def _dataset_values(d: Record) -> list[tuple[str, Any]]:
 def _dataset_from(r: Record) -> Record:
     return {"id": str(r["Id"]), "name": str(r["Name"]), "source": str(r["Source"]), "query": str(r["Query"]), "keyField": _s(r["KeyField"]),
             "fields": _json(r["Fields"], []), "createdAt": to_iso(r["CreatedAt"]) or "", "updatedAt": to_iso(r["UpdatedAt"]) or ""}
+
+
+_THEME_COLUMNS = ("Id", "Version", "Name", "Author", "Description", "Source", "Package", "Integrity", "Manifest", "HasScripts", "Size", "InstalledAt", "InstalledBy")
+
+
+def _theme_from(r: Record) -> Record:
+    return {
+        "id": str(r["Id"]), "version": str(r["Version"]), "name": str(r["Name"]), "author": str(r["Author"] or ""), "description": str(r["Description"] or ""),
+        "source": str(r["Source"]), "package": _s(r["Package"]), "integrity": str(r["Integrity"] or ""), "manifest": _json(r["Manifest"], {}),
+        "hasScripts": _flag(r["HasScripts"]), "size": _n(r["Size"]), "installedAt": to_iso(r["InstalledAt"]) or "", "installedBy": _s(r["InstalledBy"]),
+    }
+
+
+def _theme_file_from(r: Record) -> Record:
+    return {"path": str(r["Path"]), "contentType": str(r["ContentType"]), "size": _n(r["Size"]), "hash": str(r["Hash"]), "content": str(r["Content"] or "")}
 
 
 class SqlSiteStore(SiteStore):
@@ -397,7 +426,8 @@ class SqlSiteStore(SiteStore):
             version_ids = f"SELECT {q('Id')} FROM {t('SiteVersions')} WHERE {q('SiteId')} = ?"
             await db.query(f"DELETE FROM {t('SiteRevisions')} WHERE {q('PageId')} IN ({page_ids})", [site_id])
             await db.query(f"DELETE FROM {t('SiteVersionFiles')} WHERE {q('VersionId')} IN ({version_ids})", [site_id])
-            for base in ("SiteSubmissions", "SiteRedirects", "SiteVersions", "SiteMedia", "SiteForms", "SiteMenus", "SiteParts", "SitePages"):
+            await db.query(f"DELETE FROM {t('SiteVersionSources')} WHERE {q('VersionId')} IN ({version_ids})", [site_id])
+            for base in ("SiteActionCounters", "SiteActionPresses", "SiteSubmissions", "SiteRedirects", "SiteVersions", "SiteMedia", "SiteForms", "SiteMenus", "SiteParts", "SitePages"):
                 await db.query(f"DELETE FROM {t(base)} WHERE {q('SiteId')} = ?", [site_id])
             await db.query(f"DELETE FROM {t('SiteSites')} WHERE {q('Id')} = ?", [site_id])
 
@@ -630,11 +660,16 @@ class SqlSiteStore(SiteStore):
     async def delete_submission(self, submission_id: str) -> None:
         await self._tx(lambda c: self._remove(c, "SiteSubmissions", [("Id", submission_id)]))
 
-    async def list_submissions(self, form_id: str, status: Optional[str], skip: int, take: int) -> dict:
-        def where(c: _Ctx) -> str:
-            return f"{c.q('FormId')} = ?" + (f" AND {c.q('Status')} = ?" if status else "")
+    async def set_submission_data(self, submission_id: str, data: Record) -> None:
+        await self._tx(lambda c: self._update(c, "SiteSubmissions", [("Data", _dump(data))], [("Id", submission_id)]))
 
-        return await self._paged("SiteSubmissions", where, [form_id, status] if status else [form_id],
+    async def list_submissions(self, form_id: str, status: Any, skip: int, take: int) -> dict:
+        wanted = [] if not status else ([status] if isinstance(status, str) else list(status))
+
+        def where(c: _Ctx) -> str:
+            return f"{c.q('FormId')} = ?" + (f" AND {c.q('Status')} IN ({_marks(len(wanted))})" if wanted else "")
+
+        return await self._paged("SiteSubmissions", where, [form_id, *wanted],
                                  lambda c: f"{c.q('CreatedAt')} DESC, {c.q('Id')} DESC", skip, take, _submission_from)
 
     async def all_submissions(self, form_id: str) -> list[Record]:
@@ -761,8 +796,16 @@ class SqlSiteStore(SiteStore):
     async def list_version_files(self, version_id: str) -> list[Record]:
         return await self._many("SiteVersionFiles", [("VersionId", version_id)], ["Path"], _file_from)
 
+    async def get_version_source(self, version_id: str) -> Optional[str]:
+        async def run(c: _Ctx) -> Optional[str]:
+            rows = await c.db.query(f"SELECT {c.q('Source')} FROM {c.t('SiteVersionSources')} WHERE {c.q('VersionId')} = ?", [version_id])
+            return _s(rows[0]["Source"]) if rows else None
+
+        return await self._session(run)
+
     async def delete_version(self, version_id: str) -> None:
         async def run(c: _Ctx) -> None:
+            await self._remove(c, "SiteVersionSources", [("VersionId", version_id)])
             await self._remove(c, "SiteVersionFiles", [("VersionId", version_id)])
             await self._remove(c, "SiteVersions", [("Id", version_id)])
 
@@ -778,14 +821,18 @@ class SqlSiteStore(SiteStore):
             await self._insert(c, "SiteVersions", [
                 ("Id", v["id"]), ("SiteId", v["siteId"]), ("Number", v["number"]), ("CreatedAt", v["createdAt"]), ("CreatedBy", v["createdBy"]),
                 ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
-                ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision"))])
+                ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision")),
+                ("ThemeId", v.get("themeId")), ("ThemeVersion", (v.get("themeVersion") or "") if v.get("themeId") else None),
+                ("ScriptHosts", _dump(v["scriptHosts"]) if v.get("scriptHosts") else None)])
+            if commit.get("source") is not None:
+                await self._insert(c, "SiteVersionSources", [("VersionId", v["id"]), ("Source", commit["source"])])
             files = commit["files"]
             for i in range(0, len(files), _ROWS_PER_INSERT):
                 part = files[i:i + _ROWS_PER_INSERT]
-                columns = ", ".join(q(n) for n in ("VersionId", "Path", "ContentType", "Status", "Content", "ETag"))
+                columns = ", ".join(q(n) for n in ("VersionId", "Path", "ContentType", "Status", "Content", "ETag", "Encoding"))
                 await db.query(
-                    f"INSERT INTO {t('SiteVersionFiles')} ({columns}) VALUES {', '.join(f'({_marks(6)})' for _ in part)}",
-                    [x for f in part for x in (v["id"], f["path"], f["contentType"], f["status"], f["content"], f["etag"])])
+                    f"INSERT INTO {t('SiteVersionFiles')} ({columns}) VALUES {', '.join(f'({_marks(7)})' for _ in part)}",
+                    [x for f in part for x in (v["id"], f["path"], f["contentType"], f["status"], f["content"], f["etag"], f.get("encoding"))])
             for p in commit["publish"]:
                 await self._update(c, "SitePages", [("Status", "published"), ("PublishedRevision", p["revision"]), ("PublishedAt", p["at"])], [("Id", p["pageId"])])
             for page_id in commit["unpublish"]:
@@ -803,6 +850,7 @@ class SqlSiteStore(SiteStore):
             old = await db.query(f"SELECT {q('Id')} FROM {t('SiteVersions')} WHERE {q('SiteId')} = ? ORDER BY {q('Number')} DESC{sql}", [commit["siteId"], *extra])
             pruned = [str(r["Id"]) for r in old if str(r["Id"]) != v["id"]]
             for vid in pruned:
+                await self._remove(c, "SiteVersionSources", [("VersionId", vid)])
                 await self._remove(c, "SiteVersionFiles", [("VersionId", vid)])
                 await self._remove(c, "SiteVersions", [("Id", vid)])
             return pruned
@@ -814,6 +862,181 @@ class SqlSiteStore(SiteStore):
                 taken = await self._one("SiteVersions", [("SiteId", commit["siteId"]), ("Number", commit["version"]["number"])], lambda r: r)
                 raise StoreConflictError("version number" if taken else "version file") from exc
             raise
+
+    # -- themes (installed packages: global, not per site) ----------------------------------------------------------
+
+    async def get_theme(self, theme_id: str) -> Optional[Record]:
+        async def run(c: _Ctx) -> Optional[Record]:
+            cols = ", ".join(c.q(n) for n in _THEME_COLUMNS)
+            rows = await c.db.query(f"SELECT {cols} FROM {c.t('SiteThemes')} WHERE {c.q('Id')} = ?", [theme_id])
+            return _theme_from(rows[0]) if rows else None
+
+        return await self._session(run)
+
+    async def list_themes(self, q: Optional[str], skip: int, take: int) -> dict:
+        needle = (q or "").strip().lower()
+        like = f"%{_like_escape(needle)}%" if needle else None
+
+        async def run(c: _Ctx) -> dict:
+            cols = ", ".join(c.q(n) for n in _THEME_COLUMNS)
+            where = "(" + " OR ".join(f"LOWER({c.q(n)}) LIKE ? ESCAPE '!'" for n in ("Id", "Name", "Author", "Description")) + ")" if like else "1 = 1"
+            params = [like] * 4 if like else []
+            total = _n((await c.db.query(f"SELECT COUNT(*) AS {c.q('N')} FROM {c.t('SiteThemes')} WHERE {where}", params))[0]["N"])
+            sql, extra = _page_sql(c.db.dialect, skip, take)
+            rows = await c.db.query(f"SELECT {cols} FROM {c.t('SiteThemes')} WHERE {where} ORDER BY {c.q('Name')}, {c.q('Id')}{sql}", params + extra)
+            return {"items": [_theme_from(r) for r in rows], "total": total}
+
+        return await self._session(run)
+
+    async def all_themes(self) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            cols = ", ".join(c.q(n) for n in _THEME_COLUMNS)
+            return [_theme_from(r) for r in await c.db.query(f"SELECT {cols} FROM {c.t('SiteThemes')} ORDER BY {c.q('Name')}, {c.q('Id')}")]
+
+        return await self._session(run)
+
+    async def list_theme_files(self, theme_id: str) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            cols = ", ".join(c.q(n) for n in ("Path", "ContentType", "Size", "Hash"))
+            rows = await c.db.query(f"SELECT {cols} FROM {c.t('SiteThemeFiles')} WHERE {c.q('ThemeId')} = ? ORDER BY {c.q('Path')}", [theme_id])
+            return [{"path": str(r["Path"]), "contentType": str(r["ContentType"]), "size": _n(r["Size"]), "hash": str(r["Hash"])} for r in rows]
+
+        return await self._session(run)
+
+    async def get_theme_file(self, theme_id: str, path: str) -> Optional[Record]:
+        return await self._one("SiteThemeFiles", [("ThemeId", theme_id), ("Path", path)], _theme_file_from)
+
+    async def read_theme_files(self, theme_id: str) -> list[Record]:
+        return await self._many("SiteThemeFiles", [("ThemeId", theme_id)], ["Path"], _theme_file_from)
+
+    async def save_theme(self, theme: Record, files: list[Record], *, replace: bool = False) -> None:
+        async def run(c: _Ctx) -> None:
+            rows = await c.db.query(f"SELECT 1 AS {c.q('X')} FROM {c.t('SiteThemes')} WHERE {c.q('Id')} = ?", [theme["id"]])
+            if rows and not replace:
+                raise StoreConflictError("theme")
+            if rows:
+                await self._remove(c, "SiteThemeFiles", [("ThemeId", theme["id"])])
+                await self._remove(c, "SiteThemes", [("Id", theme["id"])])
+            await self._insert(c, "SiteThemes", [
+                ("Id", theme["id"]), ("Version", theme["version"]), ("Name", theme["name"]), ("Author", theme["author"]), ("Description", theme["description"]),
+                ("Source", theme["source"]), ("Package", theme.get("package")), ("Integrity", theme["integrity"]), ("Manifest", _dump(theme["manifest"])),
+                ("HasScripts", 1 if theme.get("hasScripts") else 0), ("Size", theme["size"]), ("InstalledAt", theme["installedAt"]),
+                ("InstalledBy", theme.get("installedBy"))])
+            # One file per insert: a file is up to 5 MB of text, never batch them
+            for f in files:
+                await self._insert(c, "SiteThemeFiles", [("ThemeId", theme["id"]), ("Path", f["path"]), ("ContentType", f["contentType"]), ("Size", f["size"]),
+                                                         ("Hash", f["hash"]), ("Content", f["content"])])
+
+        try:
+            await self._tx(run)
+        except StoreConflictError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if is_unique_violation(exc):
+                raise StoreConflictError("theme") from exc
+            raise
+
+    async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
+        removed = True
+
+        async def run(c: _Ctx) -> None:
+            nonlocal removed
+            if unless_used:
+                used = await c.db.query(f"SELECT COUNT(*) AS {c.q('N')} FROM {c.t('SiteSites')} WHERE {c.q('ThemeId')} = ?", [theme_id])
+                if _n(used[0]["N"]) > 0:
+                    removed = False
+                    return
+            await self._remove(c, "SiteThemeFiles", [("ThemeId", theme_id)])
+            await self._remove(c, "SiteThemes", [("Id", theme_id)])
+
+        await self._tx(run)
+        return removed
+
+    async def sites_using_theme(self, theme_id: str) -> list[Record]:
+        async def run(c: _Ctx) -> list[Record]:
+            rows = await c.db.query(
+                f"SELECT {c.q('Id')}, {c.q('Name')} FROM {c.t('SiteSites')} WHERE {c.q('ThemeId')} = ? ORDER BY {c.q('Name')}, {c.q('Id')}", [theme_id])
+            return [{"id": str(r["Id"]), "name": str(r["Name"])} for r in rows]
+
+        return await self._session(run)
+
+    async def theme_usage(self) -> dict[str, int]:
+        async def run(c: _Ctx) -> dict[str, int]:
+            rows = await c.db.query(
+                f"SELECT {c.q('ThemeId')}, COUNT(*) AS {c.q('N')} FROM {c.t('SiteSites')} WHERE {c.q('ThemeId')} IS NOT NULL GROUP BY {c.q('ThemeId')}")
+            return {str(r["ThemeId"]): _n(r["N"]) for r in rows}
+
+        return await self._session(run)
+
+    # -- action presses (accepted ones are rows, refusals only move a counter row of the action) --------------------
+
+    async def add_press(self, press: Record) -> None:
+        await self._tx(lambda c: self._insert(c, "SiteActionPresses", [
+            ("Id", press["id"]), ("SiteId", press["siteId"]), ("ActionId", press["actionId"]), ("At", press["at"]), ("IpHash", press.get("ipHash"))]))
+        await self._bump(press["siteId"], press["actionId"], pressed=1, last_pressed_at=press["at"])
+
+    async def add_refusals(self, site_id: str, action_id: str, count: int, at: str, reason: str) -> None:
+        await self._bump(site_id, action_id, refused=count, last_refused_at=at, reason=reason)
+
+    async def _bump(self, site_id: str, action_id: str, *, pressed: int = 0, refused: int = 0, last_pressed_at: Optional[str] = None,
+                    last_refused_at: Optional[str] = None, reason: Optional[str] = None) -> None:
+        """The counter row of an action moved in place (made when it is not there: a second writer that made it first is retried as an update)."""
+        async def write(create: bool) -> None:
+            async def run(c: _Ctx) -> None:
+                q, t = c.q, c.t
+                found = await c.db.query(f"SELECT {q('Pressed')} FROM {t('SiteActionCounters')} WHERE {q('SiteId')} = ? AND {q('ActionId')} = ?", [site_id, action_id])
+                if not found:
+                    if not create:
+                        raise StoreConflictError("counter")
+                    await self._insert(c, "SiteActionCounters", [
+                        ("SiteId", site_id), ("ActionId", action_id), ("Pressed", pressed), ("Refused", refused), ("LastPressedAt", last_pressed_at),
+                        ("LastRefusedAt", last_refused_at), ("LastRefusedReason", (reason or "refused") if last_refused_at else None)])
+                    return
+                sets = [f"{q('Pressed')} = {q('Pressed')} + ?", f"{q('Refused')} = {q('Refused')} + ?"]
+                params: list[Any] = [pressed, refused]
+                if last_pressed_at:
+                    sets.append(f"{q('LastPressedAt')} = ?")
+                    params.append(last_pressed_at)
+                if last_refused_at:
+                    sets += [f"{q('LastRefusedAt')} = ?", f"{q('LastRefusedReason')} = ?"]
+                    params += [last_refused_at, reason or "refused"]
+                await c.db.query(f"UPDATE {t('SiteActionCounters')} SET {', '.join(sets)} WHERE {q('SiteId')} = ? AND {q('ActionId')} = ?", params + [site_id, action_id])
+
+            await self._tx(run)
+
+        try:
+            await write(True)
+        except Exception as exc:  # noqa: BLE001
+            # two writers made the first row at once: the loser adds to it
+            if not is_unique_violation(exc):
+                raise
+            await write(False)
+
+    async def press_stats(self, site_id: str, action_id: str, since_7_days: str) -> Record:
+        async def run(c: _Ctx) -> Record:
+            q, t = c.q, c.t
+            cols = ", ".join(q(n) for n in ("Pressed", "Refused", "LastPressedAt", "LastRefusedAt", "LastRefusedReason"))
+            rows = await c.db.query(f"SELECT {cols} FROM {t('SiteActionCounters')} WHERE {q('SiteId')} = ? AND {q('ActionId')} = ?", [site_id, action_id])
+            row = rows[0] if rows else None
+            recent = _n((await c.db.query(
+                f"SELECT COUNT(*) AS {q('N')} FROM {t('SiteActionPresses')} WHERE {q('SiteId')} = ? AND {q('ActionId')} = ? AND {q('At')} >= ?",
+                [site_id, action_id, since_7_days]))[0]["N"])
+            return {"total": _n(row["Pressed"]) if row else 0, "last7Days": recent, "lastAt": _s(row["LastPressedAt"]) if row else None,
+                    "refused": _n(row["Refused"]) if row else 0,
+                    "lastRefused": {"at": str(row["LastRefusedAt"]), "reason": _s(row["LastRefusedReason"]) or "refused"} if row and row["LastRefusedAt"] else None}
+
+        return await self._session(run)
+
+    async def delete_presses(self, site_id: str, action_id: Optional[str] = None) -> None:
+        async def run(c: _Ctx) -> None:
+            for base in ("SiteActionPresses", "SiteActionCounters"):
+                extra = "" if action_id is None else f" AND {c.q('ActionId')} = ?"
+                await c.db.query(f"DELETE FROM {c.t(base)} WHERE {c.q('SiteId')} = ?{extra}", [site_id] if action_id is None else [site_id, action_id])
+
+        await self._tx(run)
+
+    async def purge_presses(self, before: str) -> None:
+        await self._tx(lambda c: c.db.query(f"DELETE FROM {c.t('SiteActionPresses')} WHERE {c.q('At')} < ?", [before]))
 
     # -- redirects --------------------------------------------------------------------------------------------------
 

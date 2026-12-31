@@ -30,6 +30,11 @@ class MemorySiteStore(SiteStore):
         self._version_files: dict[str, dict[str, Record]] = {}
         self._redirects: dict[str, Record] = {}
         self._datasets: dict[str, Record] = {}
+        self._themes: dict[str, Record] = {}
+        self._theme_files: dict[str, dict[str, Record]] = {}
+        self._version_sources: dict[str, str] = {}
+        self._presses: list[Record] = []
+        self._counters: dict[tuple[str, str], Record] = {}
 
     # -- sites
     async def get_site(self, site_id: str) -> Optional[Record]:
@@ -63,6 +68,7 @@ class MemorySiteStore(SiteStore):
             await self.delete_version(v["id"])
         for r in [r for r in self._redirects.values() if r["siteId"] == site_id]:
             del self._redirects[r["id"]]
+        await self.delete_presses(site_id)
         self._sites.pop(site_id, None)
 
     async def routing_table(self) -> list[Record]:
@@ -232,8 +238,14 @@ class MemorySiteStore(SiteStore):
     async def delete_submission(self, submission_id: str) -> None:
         self._submissions.pop(submission_id, None)
 
-    async def list_submissions(self, form_id: str, status: Optional[str], skip: int, take: int) -> dict:
-        all_ = [s for s in self._submissions.values() if s["formId"] == form_id and (not status or s["status"] == status)]
+    async def set_submission_data(self, submission_id: str, data: Record) -> None:
+        s = self._submissions.get(submission_id)
+        if s:
+            s["data"] = _copy(data)
+
+    async def list_submissions(self, form_id: str, status: Any, skip: int, take: int) -> dict:
+        wanted = None if not status else ([status] if isinstance(status, str) else list(status))
+        all_ = [s for s in self._submissions.values() if s["formId"] == form_id and (wanted is None or s["status"] in wanted)]
         all_.sort(key=lambda s: (s["createdAt"], s["id"]), reverse=True)
         return {"items": [_copy(s) for s in all_[skip:skip + take]], "total": len(all_)}
 
@@ -311,7 +323,94 @@ class MemorySiteStore(SiteStore):
     async def delete_dataset(self, dataset_id: str) -> None:
         self._datasets.pop(dataset_id, None)
 
+    # -- themes
+    async def get_theme(self, theme_id: str) -> Optional[Record]:
+        t = self._themes.get(theme_id)
+        return _copy(t) if t else None
+
+    async def list_themes(self, q: Optional[str], skip: int, take: int) -> dict:
+        needle = (q or "").strip().lower()
+        all_ = [t for t in self._themes.values()
+                if not needle or any(needle in str(t[k]).lower() for k in ("id", "name", "author", "description"))]
+        all_.sort(key=lambda t: (t["name"], t["id"]))
+        return {"items": [_copy(t) for t in all_[skip:skip + take]], "total": len(all_)}
+
+    async def all_themes(self) -> list[Record]:
+        return [_copy(t) for t in sorted(self._themes.values(), key=lambda t: (t["name"], t["id"]))]
+
+    async def list_theme_files(self, theme_id: str) -> list[Record]:
+        files = sorted(self._theme_files.get(theme_id, {}).values(), key=lambda f: f["path"])
+        return [{k: v for k, v in f.items() if k != "content"} for f in files]
+
+    async def get_theme_file(self, theme_id: str, path: str) -> Optional[Record]:
+        f = self._theme_files.get(theme_id, {}).get(path)
+        return _copy(f) if f else None
+
+    async def read_theme_files(self, theme_id: str) -> list[Record]:
+        return [_copy(f) for f in sorted(self._theme_files.get(theme_id, {}).values(), key=lambda f: f["path"])]
+
+    async def save_theme(self, theme: Record, files: list[Record], *, replace: bool = False) -> None:
+        if not replace and theme["id"] in self._themes:
+            raise StoreConflictError("theme")
+        if len({f["path"] for f in files}) != len(files):
+            raise StoreConflictError("theme file")
+        self._themes[theme["id"]] = _copy(theme)
+        self._theme_files[theme["id"]] = {f["path"]: _copy(f) for f in files}
+
+    async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
+        if unless_used and any(s.get("themeId") == theme_id for s in self._sites.values()):
+            return False
+        self._themes.pop(theme_id, None)
+        self._theme_files.pop(theme_id, None)
+        return True
+
+    async def sites_using_theme(self, theme_id: str) -> list[Record]:
+        return [{"id": s["id"], "name": s["name"]} for s in sorted((s for s in self._sites.values() if s.get("themeId") == theme_id), key=lambda s: (s["name"], s["id"]))]
+
+    async def theme_usage(self) -> dict[str, int]:
+        usage: dict[str, int] = {}
+        for s in self._sites.values():
+            if s.get("themeId"):
+                usage[s["themeId"]] = usage.get(s["themeId"], 0) + 1
+        return usage
+
+    # -- presses of action buttons
+    def _counter_of(self, site_id: str, action_id: str) -> Record:
+        return self._counters.setdefault((site_id, action_id), {"pressed": 0, "refused": 0, "lastPressedAt": None, "lastRefusedAt": None, "reason": None})
+
+    async def add_press(self, press: Record) -> None:
+        self._presses.append(_copy(press))
+        c = self._counter_of(press["siteId"], press["actionId"])
+        c["pressed"] += 1
+        c["lastPressedAt"] = press["at"]
+
+    async def add_refusals(self, site_id: str, action_id: str, count: int, at: str, reason: str) -> None:
+        c = self._counter_of(site_id, action_id)
+        c["refused"] += count
+        c["lastRefusedAt"] = at
+        c["reason"] = reason
+
+    async def press_stats(self, site_id: str, action_id: str, since_7_days: str) -> Record:
+        c = self._counters.get((site_id, action_id))
+        return {
+            "total": c["pressed"] if c else 0,
+            "last7Days": sum(1 for p in self._presses if p["siteId"] == site_id and p["actionId"] == action_id and p["at"] >= since_7_days),
+            "lastAt": c["lastPressedAt"] if c else None, "refused": c["refused"] if c else 0,
+            "lastRefused": {"at": c["lastRefusedAt"], "reason": c["reason"] or "refused"} if c and c["lastRefusedAt"] else None,
+        }
+
+    async def delete_presses(self, site_id: str, action_id: Optional[str] = None) -> None:
+        self._presses = [p for p in self._presses if not (p["siteId"] == site_id and (action_id is None or p["actionId"] == action_id))]
+        for key in [k for k in self._counters if k[0] == site_id and (action_id is None or k[1] == action_id)]:
+            del self._counters[key]
+
+    async def purge_presses(self, before: str) -> None:
+        self._presses = [p for p in self._presses if p["at"] >= before]
+
     # -- versions
+    async def get_version_source(self, version_id: str) -> Optional[str]:
+        return self._version_sources.get(version_id)
+
     async def get_version(self, version_id: str) -> Optional[Record]:
         v = self._versions.get(version_id)
         return _copy(v) if v else None
@@ -333,6 +432,7 @@ class MemorySiteStore(SiteStore):
     async def delete_version(self, version_id: str) -> None:
         self._versions.pop(version_id, None)
         self._version_files.pop(version_id, None)
+        self._version_sources.pop(version_id, None)
 
     async def set_active_version(self, site_id: str, version_id: Optional[str], updated_at: str) -> None:
         s = self._sites.get(site_id)
@@ -361,6 +461,8 @@ class MemorySiteStore(SiteStore):
                 page.update({"status": "draft", "publishedRevision": None, "publishedAt": None})
         self._versions[version["id"]] = _copy(version)
         self._version_files[version["id"]] = {f["path"]: _copy(f) for f in commit["files"]}
+        if commit.get("source") is not None:
+            self._version_sources[version["id"]] = commit["source"]
         site["activeVersionId"] = version["id"]
         site["updatedAt"] = version["createdAt"]
         for rid in commit["redirectIdsToDelete"]:
@@ -377,6 +479,7 @@ class MemorySiteStore(SiteStore):
                 continue
             del self._versions[v["id"]]
             self._version_files.pop(v["id"], None)
+            self._version_sources.pop(v["id"], None)
             pruned.append(v["id"])
         return pruned
 

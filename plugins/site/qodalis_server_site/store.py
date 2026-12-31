@@ -4,7 +4,7 @@ times are ISO text, every method is async.  :class:`MemorySiteStore` and :class:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Any, Optional
 
 from .model import Record
 
@@ -143,8 +143,12 @@ class SiteStore(ABC):
     async def delete_submission(self, submission_id: str) -> None: ...
 
     @abstractmethod
-    async def list_submissions(self, form_id: str, status: Optional[str], skip: int, take: int) -> dict:
-        """``{items, total}``, newest first."""
+    async def set_submission_data(self, submission_id: str, data: Record) -> None:
+        """Replaces the values of a submission (the fields a flow sets)."""
+
+    @abstractmethod
+    async def list_submissions(self, form_id: str, status: Any, skip: int, take: int) -> dict:
+        """``{items, total}``, newest first; ``status`` may be a list: the submissions in any of them."""
 
     @abstractmethod
     async def all_submissions(self, form_id: str) -> list[Record]:
@@ -207,7 +211,71 @@ class SiteStore(ABC):
     @abstractmethod
     async def delete_dataset(self, dataset_id: str) -> None: ...
 
+    # -- themes (installed packages: global, not per site)
+    @abstractmethod
+    async def get_theme(self, theme_id: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def list_themes(self, q: Optional[str], skip: int, take: int) -> dict:
+        """Installed themes ordered by name then id; ``q`` matches id, name, author or description (case-insensitive)."""
+
+    @abstractmethod
+    async def all_themes(self) -> list[Record]:
+        """Every installed theme (the bundled-theme sync, the usage of themes); a few dozen at most."""
+
+    @abstractmethod
+    async def list_theme_files(self, theme_id: str) -> list[Record]:
+        """The files of a theme without their bytes, ordered by path."""
+
+    @abstractmethod
+    async def get_theme_file(self, theme_id: str, path: str) -> Optional[Record]: ...
+
+    @abstractmethod
+    async def read_theme_files(self, theme_id: str) -> list[Record]:
+        """Every file of the theme with its bytes (a build, an export, a check)."""
+
+    @abstractmethod
+    async def save_theme(self, theme: Record, files: list[Record], *, replace: bool = False) -> None:
+        """Installs or replaces (the old files go in the same transaction).  Without ``replace``, an id that exists raises StoreConflictError('theme')."""
+
+    @abstractmethod
+    async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
+        """Removes the theme and its files.  With ``unless_used`` nothing is removed (False) when a site uses it, decided in the same transaction."""
+
+    @abstractmethod
+    async def sites_using_theme(self, theme_id: str) -> list[Record]:
+        """The sites that have this theme (``{id, name}``), by name."""
+
+    @abstractmethod
+    async def theme_usage(self) -> dict[str, int]:
+        """How many sites use each theme id."""
+
+    # -- presses of action buttons: accepted ones are rows, refusals only move a counter row of the action
+    @abstractmethod
+    async def add_press(self, press: Record) -> None:
+        """Stores an accepted press (``{id, siteId, actionId, at, ipHash}``) and counts it in the action's counters."""
+
+    @abstractmethod
+    async def add_refusals(self, site_id: str, action_id: str, count: int, at: str, reason: str) -> None:
+        """Adds ``count`` refused presses to the action's counters (the last refusal is ``at`` and ``reason``)."""
+
+    @abstractmethod
+    async def press_stats(self, site_id: str, action_id: str, since_7_days: str) -> Record:
+        """``{total, last7Days, lastAt, refused, lastRefused: {at, reason} | None}``."""
+
+    @abstractmethod
+    async def delete_presses(self, site_id: str, action_id: Optional[str] = None) -> None:
+        """Removes the counters and the presses of an action, or of the whole site."""
+
+    @abstractmethod
+    async def purge_presses(self, before: str) -> None:
+        """Removes the accepted presses older than ``before`` (the counters stay)."""
+
     # -- versions
+    @abstractmethod
+    async def get_version_source(self, version_id: str) -> Optional[str]:
+        """The source (JSON) the version was built from, when it was stored (a version made before it was: None)."""
+
     @abstractmethod
     async def get_version(self, version_id: str) -> Optional[Record]: ...
 
@@ -232,7 +300,7 @@ class SiteStore(ABC):
     @abstractmethod
     async def commit_publish(self, commit: Record) -> list[str]:
         """The publish transaction.  ``commit``: ``{siteId, version, files, publish: [{pageId, revision, at}],
-        unpublish: [pageId], redirectsToSave, redirectIdsToDelete, keepVersions}``.  A version number taken meanwhile
+        unpublish: [pageId], redirectsToSave, redirectIdsToDelete, keepVersions, source?}`` (``source``: the bundle the version was built from, JSON without the theme's files).  A version number taken meanwhile
         raises StoreConflictError('version number'), a path twice in ``files`` StoreConflictError('version file').  Returns the ids of the versions it pruned."""
 
     # -- redirects
