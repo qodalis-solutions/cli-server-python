@@ -87,6 +87,11 @@ def guarded(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
 MAX_YAML_BODY_BYTES = 256 * 1024
 
 
+def _without_recipe(body: dict[str, Any]) -> dict[str, Any]:
+    """The recipe marker is set by the plugin that made the flow, in this process, never by a request: whatever a body says about it is dropped."""
+    return {k: v for k, v in body.items() if k != "recipe"}
+
+
 async def _body(request: Request, limit: int = 2 * 1024 * 1024) -> dict[str, Any]:
     """The body of a request: ``{}`` when empty, the JSON object, 400 for invalid JSON, 413 over ``limit`` (2 MB; 256 KB on the YAML
     routes); anything else than an object is ``{}``."""
@@ -340,7 +345,7 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
     @guarded
     async def create(request: Request) -> Any:
         await started()
-        return ok(await service.create(caller_of(request), await _body(request)), 201)
+        return ok(await service.create(caller_of(request), _without_recipe(await _body(request))), 201)
 
     if webhooks is not None:
         # The token of the flow's webhook trigger: only for who may edit the flow (it is the credential)
@@ -380,7 +385,7 @@ def create_flows_router(service: FlowsService, registry: Any, ready: Optional[Ca
     @guarded
     async def save(flow_id: str, request: Request) -> Any:
         await started()
-        return ok(await service.save_draft(caller_of(request), flow_id, await _body(request)))
+        return ok(await service.save_draft(caller_of(request), flow_id, _without_recipe(await _body(request))))
 
     @router.delete("/{flow_id}")
     @guarded

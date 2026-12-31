@@ -50,7 +50,7 @@ _EPOCH = "1970-01-01T00:00:00.000Z"
 #: The columns of a flow row that are not documents (a list reads these).
 _FLOW_LIST_COLUMNS = (
     "Id", "Name", "Title", "Description", "Enabled", "PublishedVersion", "DraftChanged", "TriggerType", "TriggerEvent", "TriggerCron", "TriggerTimeZone",
-    "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "RunnersJson", "ScopePlugin", "ScopeId", "Origin", "OriginSource", "OriginDetail", "ContentHash", "Missing", "EnabledBySource",
+    "TriggerFilter", "MaxConcurrentRuns", "Overlap", "MaxQueued", "RunnersJson", "ScopePlugin", "ScopeId", "Origin", "OriginSource", "OriginDetail", "RecipeJson", "ContentHash", "Missing", "EnabledBySource",
     "LastTriggerErrorJson", "LastRunId", "LastRunStatus", "LastRunAt", "CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy",
 )
 #: The columns of a run row that are not documents (``ErrorJson`` is small and shown).
@@ -292,6 +292,13 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         await db.exec(f"DROP INDEX {scope_index}{on}")
         await drop_columns(db, [("Flows", "ScopeId"), ("Flows", "ScopePlugin")])
 
+    # Migration 13 is the one the Node server has under this id
+    async def up_recipe(db: QdSqlSession) -> None:
+        await add_columns(db, [("Flows", "RecipeJson", _TYPES[db.dialect]["long"])])
+
+    async def down_recipe(db: QdSqlSession) -> None:
+        await drop_columns(db, [("Flows", "RecipeJson")])
+
     return code_source(FLOWS_MIGRATION_SOURCE, [
         QdMigration(id="1", name="flows tables", up=up, down=down), QdMigration(id="2", name="custom actions", up=up_actions, down=down_actions),
         QdMigration(id="3", name="tasks for people", up=up_tasks, down=down_tasks), QdMigration(id="4", name="who may start a flow", up=up_runners, down=down_runners),
@@ -302,7 +309,8 @@ def flows_migrations(names: dict[str, str], schema: Optional[str] = None) -> Cod
         QdMigration(id="9", name="runs waiting for an event", up=up_event_waits, down=down_event_waits),
         QdMigration(id="10", name="the facts of a wait as data", up=up_wait_data, down=down_wait_data),
         QdMigration(id="11", name="the last trigger error of a flow", up=up_trigger_error, down=down_trigger_error),
-        QdMigration(id="12", name="the scope of a flow (what it belongs to)", up=up_scope, down=down_scope)]).owning(names.values(), _upgrade_names(names, schema))
+        QdMigration(id="12", name="the scope of a flow (what it belongs to)", up=up_scope, down=down_scope),
+        QdMigration(id="13", name="what a plugin made a flow from (recipe)", up=up_recipe, down=down_recipe)]).owning(names.values(), _upgrade_names(names, schema))
 
 
 # -- value helpers ---------------------------------------------------------------------------------------------------------
@@ -777,8 +785,10 @@ class SqlFlowsStore(FlowsStore):
 
     async def action_stamp(self) -> dict[str, Any]:
         async def go(db: QdSqlSession, t: Table, qi: Quote) -> dict[str, Any]:
-            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, MAX({qi('UpdatedAt')}) AS {qi('Latest')} FROM {t('FlowActions')}"))[0]
-            return {"count": _num(row["N"]), "latest": _str(row["Latest"])}
+            row = (await db.query(f"SELECT COUNT(*) AS {qi('N')}, MAX({qi('UpdatedAt')}) AS {qi('Latest')}, SUM({qi('Revision')}) AS {qi('Revisions')} FROM {t('FlowActions')}"))[0]
+            # The sum of the revisions is part of the stamp: two writes within one timestamp tick (same count, same latest) still change it
+            latest = _str(row["Latest"])
+            return {"count": _num(row["N"]), "latest": None if latest is None else f"{latest}#{_num(row['Revisions'])}"}
 
         return await self._run(go)
 
@@ -806,6 +816,7 @@ class SqlFlowsStore(FlowsStore):
             "runners": _json(r.get("RunnersJson"), None),
             "scope": {"plugin": str(r["ScopePlugin"]), "id": str(r["ScopeId"])} if r.get("ScopePlugin") and r.get("ScopeId") else None,
             "origin": "code" if str(r["Origin"]) == "code" else "ui", "originSource": _str(r.get("OriginSource")), "originDetail": _str(r.get("OriginDetail")),
+            **({"recipe": _json(r.get("RecipeJson"), None)} if _str(r.get("RecipeJson")) else {}),
             "contentHash": _str(r.get("ContentHash")), "missing": _flag(r["Missing"]), "enabledBySource": _flag(r["EnabledBySource"]),
             **({"lastTriggerError": _json(r.get("LastTriggerErrorJson"), None)} if _json(r.get("LastTriggerErrorJson"), None) else {}),
             "lastRun": {"id": last, "status": str(r.get("LastRunStatus")), "startedAt": _iso(r.get("LastRunAt")) or ""} if last else None,
@@ -824,7 +835,7 @@ class SqlFlowsStore(FlowsStore):
             ("PublishedVersion", f["publishedVersion"]), ("DraftChanged", _bit(f["hasDraftChanges"])), ("TriggerType", trigger["type"]), ("TriggerEvent", trigger.get("event")),
             ("TriggerFilter", trigger.get("filter")), ("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"]),
             ("RunnersJson", _dump_or_none(f.get("runners"))), ("ScopePlugin", (f.get("scope") or {}).get("plugin")), ("ScopeId", (f.get("scope") or {}).get("id")), ("TriggerCron", trigger.get("cron")), ("TriggerTimeZone", trigger.get("timeZone")), ("Origin", f["origin"]), ("OriginSource", f["originSource"]),
-            ("OriginDetail", f["originDetail"]), ("ContentHash", f["contentHash"]), ("Missing", _bit(f["missing"])), ("EnabledBySource", _bit(f["enabledBySource"])),
+            ("OriginDetail", f["originDetail"]), ("RecipeJson", _dump(f["recipe"]) if f.get("recipe") else None), ("ContentHash", f["contentHash"]), ("Missing", _bit(f["missing"])), ("EnabledBySource", _bit(f["enabledBySource"])),
             ("UpdatedAt", f["updatedAt"]), ("UpdatedBy", f["updatedBy"]),
         ]
 
@@ -954,6 +965,8 @@ class SqlFlowsStore(FlowsStore):
             sets += [("MaxConcurrentRuns", limits["maxConcurrentRuns"]), ("Overlap", limits["overlap"]), ("MaxQueued", limits["maxQueued"])]
         if "runners" in patch:
             sets.append(("RunnersJson", _dump_or_none(patch["runners"] or None)))
+        if "recipe" in patch:
+            sets.append(("RecipeJson", _dump(patch["recipe"]) if patch["recipe"] else None))
         if "scope" in patch:
             sets += [("ScopePlugin", (patch["scope"] or {}).get("plugin")), ("ScopeId", (patch["scope"] or {}).get("id"))]
         sets.append(("UpdatedAt", updated_at))

@@ -335,6 +335,11 @@ class MemoryFlowsStore(FlowsStore):
             flow["runners"] = copy.deepcopy(patch["runners"]) if patch["runners"] else None
         if "scope" in patch:
             flow["scope"] = dict(patch["scope"]) if patch["scope"] else None
+        if "recipe" in patch:
+            if patch["recipe"]:
+                flow["recipe"] = copy.deepcopy(patch["recipe"])
+            else:
+                flow.pop("recipe", None)
         flow["updatedAt"] = updated_at
         if updated_by is not ...:
             flow["updatedBy"] = updated_by

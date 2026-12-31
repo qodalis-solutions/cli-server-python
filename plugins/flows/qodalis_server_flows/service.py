@@ -4,6 +4,7 @@ permission first, validates, writes through the store and then audits and announ
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -171,6 +172,33 @@ def _dedupe_issues(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
             seen.add(key)
             out.append(issue)
     return out
+
+
+def _draft_hash(draft: dict[str, Any]) -> str:
+    """The hash a recipe marker holds: of the draft as the plugin made it (key order is not part of a definition)."""
+    return hashlib.sha256(stable(draft).encode("utf-8")).hexdigest()
+
+
+def _recipe_of(given: Any, draft: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The marker of a flow a plugin makes from a recipe (``{recipe, params}``), bound to the draft it made; None when nothing valid is given."""
+    if not isinstance(given, dict) or not isinstance(given.get("recipe"), str):
+        return None
+    params = given.get("params")
+    return {"recipe": given["recipe"], "params": copy.deepcopy(params) if isinstance(params, dict) else {}, "hash": _draft_hash(draft)}
+
+
+def _recipe_kept(flow: dict[str, Any], draft: dict[str, Any], given: Any = None) -> Optional[dict[str, Any]]:
+    """The marker after a save: the one given, else the old one while the draft is still what the recipe made, else none."""
+    if given:
+        return _recipe_of(given, draft)
+    old = flow.get("recipe")
+    return old if old and old.get("hash") == _draft_hash(draft) else None
+
+
+def _with_recipe(flow: dict[str, Any], recipe: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The flow with ``recipe`` set, or without the key when there is none."""
+    rest = {k: v for k, v in flow.items() if k != "recipe"}
+    return {**rest, "recipe": recipe} if recipe else rest
 
 
 def _row(flow: Record) -> Record:
@@ -523,6 +551,7 @@ class FlowsService:
             "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller), "updatedAt": now,
             "updatedBy": self._actor(caller), "draft": draft, "draftRevision": 1,
         }
+        flow = _with_recipe(flow, _recipe_of(body.get("recipe"), draft))
         await self._insert(flow)
         if audit:
             await self._audit("flows.create", caller, f"flow:{name}", f"Created flow {name}", {"flowId": flow["id"]})
@@ -558,6 +587,7 @@ class FlowsService:
             "trigger": trigger_of(draft) if unpublished else flow["trigger"], "limits": limits_of(draft) if unpublished else flow["limits"],
             "runners": runners_of(draft) if unpublished else flow.get("runners"), "scope": scope_of(draft), "updatedAt": self._now(), "updatedBy": self._actor(caller),
         }
+        nxt = _with_recipe(nxt, _recipe_kept(flow, draft, body.get("recipe")))
         try:
             saved = await self.store.update_flow(nxt, revision)
         except FlowNameTakenError as err:
@@ -611,6 +641,8 @@ class FlowsService:
             "contentHash": None, "missing": False, "enabledBySource": False, "lastRun": None, "createdAt": now, "createdBy": self._actor(caller),
             "updatedAt": now, "updatedBy": self._actor(caller), "draftRevision": 1,
         }
+        # A copy is not made by the recipe: it has no marker
+        flow = _with_recipe(flow, None)
         await self._insert(flow)
         await self._audit("flows.create", caller, f"flow:{name}", f"Duplicated flow {source['name']} as {name}", {"flowId": flow["id"], "from": source["id"]})
         await self._emit("flow:created", flow)
@@ -729,6 +761,7 @@ class FlowsService:
         nxt = {**flow, "draft": draft, "hasDraftChanges": await self._changed_from_published(flow, draft), "trigger": trigger_of(draft) if unpublished else flow["trigger"],
                "limits": limits_of(draft) if unpublished else flow["limits"], "runners": runners_of(draft) if unpublished else flow.get("runners"), "scope": scope_of(draft),
                "updatedAt": self._now(), "updatedBy": self._actor(caller)}
+        nxt = _with_recipe(nxt, _recipe_kept(flow, draft))
         if not await self.store.update_flow(nxt, flow["draftRevision"]):
             current = await self.store.get_flow(flow["id"])
             raise FlowsError.conflict(current["draftRevision"] if current else flow["draftRevision"])
@@ -821,7 +854,10 @@ class FlowsService:
         # The published version's limits are columns of the flow; another version or the draft brings its own
         limits = flow["limits"] if requested is None else limits_of(definition)
         unfinished = await self.store.unfinished_run_count(flow["id"])
-        if limits["overlap"] == "skip" and unfinished >= limits["maxConcurrentRuns"]:
+        if body.get("test") is True:
+            # A test run does not count against ``overlap`` (``maxQueued`` still holds: a test really does the work) and says so in its payload
+            run_input = {**(run_input if _is_object(run_input) else {}), "test": True}
+        elif limits["overlap"] == "skip" and unfinished >= limits["maxConcurrentRuns"]:
             raise FlowsError.flow_busy(f"the flow already has {unfinished} unfinished run(s) (overlap: skip)")
         if await self.store.queued_run_count(flow["id"]) >= limits["maxQueued"]:
             raise FlowsError.flow_busy(f"the flow has {limits['maxQueued']} queued runs (maxQueued)")

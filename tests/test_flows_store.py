@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -1045,7 +1046,8 @@ async def test_actions_insert_get_list_update_with_the_revision_guard_delete_and
     assert [x["name"] for x in (await store.list_actions("BEE"))["items"]] == ["b"]
     assert [x["name"] for x in (await store.list_actions("100%"))["items"]] == ["a"]  # the percent sign is not a wildcard
     assert (await store.list_actions("%"))["total"] == 1 and (await store.list_actions("_"))["total"] == 1
-    assert await store.action_stamp() == {"count": 2, "latest": "2026-12-24T11:00:00.000Z"}
+    stamp = await store.action_stamp()
+    assert stamp["count"] == 2 and re.fullmatch(r"2026-12-24T11:00:00\.000Z(#\d+)?", stamp["latest"])
     changed = {**_action("b", "Bee 2", "2026-12-24T12:00:00.000Z"), "createdBy": "mallory"}
     assert await store.update_action(changed, 2) is False
     assert await store.update_action(changed, 1) is True
@@ -1412,7 +1414,7 @@ async def test_migration_12_adds_the_scope_columns_and_the_index_and_goes_down_a
     conn = sqlite_adapter(raw)
     names = table_names()
     steps = {m.id: m for m in await flows_migrations(names).load()}
-    assert list(steps) == [str(i) for i in range(1, 13)]
+    assert list(steps) == [str(i) for i in range(1, 14)]
     async with conn.session() as db:
         for i in range(1, 12):
             await steps[str(i)].up(db)

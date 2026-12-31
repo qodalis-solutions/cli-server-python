@@ -4,7 +4,7 @@ fixed width, so they sort and compare as text):
 
 * flow list row: ``id, name, title, description, enabled, publishedVersion (None while nothing is published), hasDraftChanges,
   trigger {type, event?, filter?, cron?, timeZone?}, limits {maxConcurrentRuns, overlap, maxQueued}, origin ('ui'|'code'),
-  originSource, originDetail, contentHash, missing, enabledBySource, lastRun ({id, status, startedAt}|None), createdAt, createdBy,
+  originSource, originDetail, recipe? ({recipe, params, hash}), contentHash, missing, enabledBySource, lastRun ({id, status, startedAt}|None), createdAt, createdBy,
   updatedAt, updatedBy``; a flow record adds ``draft`` (the definition) and ``draftRevision`` (starts at 1);
 * trigger row: ``id, name, publishedVersion, trigger, limits``;
 * version: ``flowId, version, note, publishedAt, publishedBy`` (+ ``definition``);
@@ -142,7 +142,7 @@ class FlowsStore(ABC):
     @abstractmethod
     async def set_flow_state(self, flow_id: str, patch: Record, updated_at: str, updated_by: Any = ...) -> bool:
         """Changes state columns (``enabled, missing, enabledBySource, publishedVersion, draftChanged, trigger, limits,
-        contentHash, origin, originSource, originDetail, runners, scope``) without touching the draft or its revision; ``updated_at`` moves the
+        contentHash, origin, originSource, originDetail, runners, scope, recipe``) without touching the draft or its revision; ``updated_at`` moves the
         change stamp.  False when there is no such flow.  ``updated_by`` left out keeps the column."""
 
     @abstractmethod
