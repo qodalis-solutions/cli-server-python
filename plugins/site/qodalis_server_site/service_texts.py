@@ -11,6 +11,7 @@ from . import inputs as v
 from .model import RevisionConflictError, SiteError, SitePermissions, snapshot_of
 from .service_base import SiteCaller, actor_name
 from .site_texts import validate_site_texts
+from .tree import has_text_binding, parse_source
 
 Json = dict[str, Any]
 
@@ -118,8 +119,12 @@ class SiteTextsMixin:
                 done, changed = site, False
             else:
                 done = {**site, "texts": texts, "revision": site["revision"] + 1, "updatedAt": self.iso()}  # type: ignore[attr-defined]
+                # a text the live pages do not show changes nothing there: it does not make them out of date (the source the live version was published from says what it shows;
+                # a live version without a stored source is taken to show it).  This server does not rebuild by itself, so no rebuild bookkeeping follows.
+                live_source = await self.store.get_version_source(site["activeVersionId"]) if site.get("activeVersionId") else None  # type: ignore[attr-defined]
+                shown = bool(site.get("activeVersionId")) and (not live_source or has_text_binding(parse_source(live_source), name))
                 try:
-                    await self.store.save_site(done, create=False, expected_revision=site["revision"])  # type: ignore[attr-defined]
+                    await self.store.save_site(done, create=False, expected_revision=site["revision"], built=not shown)  # type: ignore[attr-defined]
                 except RevisionConflictError:
                     raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None
                 await self.audit(f"site.text.{action}", caller, f"site:{site_id}",  # type: ignore[attr-defined]

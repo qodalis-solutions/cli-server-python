@@ -10,7 +10,6 @@ from .model import SiteError
 
 Json = dict[str, Any]
 #: What the build bakes into its files (every link, the canonical and sitemap addresses): changing it needs a new build.
-BAKED_FIELDS = ("pathPrefix", "baseUrl")
 
 
 class SiteAdminMixin:
@@ -94,7 +93,7 @@ class SiteAdminMixin:
 
     async def update_site(self, site_id: str, body: Any, caller: Any, info: Optional[Json] = None) -> Json:
         """Moving a live site: this server does not render, so a change this request makes to what the build bakes in (path prefix,
-        base URL) of a site that has an active version is saved and answered ``rebuildNeeded: true`` (the old version stays served;
+        base URL) of a site that has an active version is saved and answered ``rebuildNeeded: true`` (like every change that feeds the pages; the old version stays served;
         the Console builds again and uploads a version with the note ``Address changed``).  Decided from what the base read inside
         the per-site lock."""
         seen: Json = {}
@@ -103,7 +102,6 @@ class SiteAdminMixin:
             info.update(seen)
         if not seen.get("touched"):
             return result
+        # ``rebuildNeeded`` is in every site answer (the counter of changes that feed the pages against the live version)
         result["rebuilt"] = False
-        if seen.get("active") and any(key in seen["touched"] for key in BAKED_FIELDS):
-            result["rebuildNeeded"] = True
         return result

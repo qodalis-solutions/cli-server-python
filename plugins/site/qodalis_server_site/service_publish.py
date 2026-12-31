@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 from . import inputs as v
 from .built_plan import site_built_plan
-from .bundle import collect_refs, sha256_hex, stamp_of, wire_bundle
+from .bundle import canonical_json, collect_refs, server_stamp_of, sha256_hex, wire_bundle
 from .documents import load_catalog, normalize_document, validate_chrome, validate_document
 from .engine import ENGINE, engine_version
 from .regions import scan_regions
@@ -383,9 +383,11 @@ class SitePublishMixin:
             made = await self._make_bundle(site, publish=[], unpublish=[], draft=True)
             return {"bundle": wire_bundle(made["bundle"])}
         self.require(caller, SitePermissions.PUBLISH)
+        # the counter is read before the bundle is made, and goes into the stamp: a change that feeds the pages after this, whatever it is, makes the stamp stale
+        source_revision = ((await self.store.get_site(site_id)) or site).get("sourceRevision") or 0
         made = await self._make_bundle(site, publish=self._read_id_list(b, "publish"),
                                        unpublish=self._read_id_list(b, "unpublish"), draft=False)
-        return {"bundle": wire_bundle(made["bundle"]), "stamp": stamp_of(made["bundle"])}
+        return {"bundle": wire_bundle(made["bundle"]), "stamp": server_stamp_of(made["bundle"], source_revision)}
 
     async def publish(self, site_id: str, body: Any, caller: SiteCaller) -> Json:
         """``POST /sites/{id}/publish``: this server does not render, so always 409 ``render_on_client``."""
@@ -403,8 +405,10 @@ class SitePublishMixin:
         self.require(caller, SitePermissions.PUBLISH)
         stamp = v.text(body, "stamp", 100, required=True)
 
-        def produce(bundle: Json) -> tuple[list[Json], list[Json], list[str], list[str]]:
-            if stamp_of(bundle) != stamp:
+        def produce(bundle: Json, source_revision: int) -> tuple[list[Json], list[Json], list[str], list[str]]:
+            # the stamp covers the counter of the changes that feed the pages (read again before the bundle is made again): a change after the client's bundle, even one that
+            # leaves its bytes equal, is stale, so the version never records a value the build did not come from
+            if server_stamp_of(bundle, source_revision) != stamp:
                 raise SiteError("the site changed since the bundle was made; make the bundle again", 409, "stamp", "stale")
             return (self._read_uploaded_files(body.get("files")), self._read_uploaded_routes(body.get("routes")),
                     self._read_uploaded_warnings(body.get("warnings")), self._read_uploaded_hosts(body.get("scriptHosts"), bundle))
@@ -634,9 +638,11 @@ class SitePublishMixin:
     async def _publish_locked(self, site_id: str, caller: SiteCaller, publish: list[str], unpublish: list[str], note: str, produce) -> tuple:
         async with self.locked(f"publish:{site_id}"):
             site = await self.require_site(site_id)
+            # read before anything the bundle is made of: a change made while the build runs raises the counter above this value, so it still counts
+            source_revision = site.get("sourceRevision") or 0
             made = await self._make_bundle(site, publish=publish, unpublish=unpublish, draft=False)
             bundle, page_ids = made["bundle"], made["pageIds"]
-            files, routes, warnings, script_hosts = produce(bundle)
+            files, routes, warnings, script_hosts = produce(bundle, source_revision)
             self._check_build(files, routes, bundle)
             pages = made["pages"]  # the read the bundle was made from: what is published is what was bundled
             now = self.iso()
@@ -676,6 +682,8 @@ class SitePublishMixin:
                        "createdBy": actor_name(caller), "engineVersion": engine_version(),
                        "routes": sorted(routes, key=lambda r: r["path"]), "fileCount": len(files), "note": note,
                        "warnings": clean_warnings([*warnings, *await self._pack_origin_texts(bundle)]), "siteRevision": site["revision"],
+                       # the counter the live pages were built from (the stamp matched it): ``rebuildNeeded`` compares it with the site's
+                       "sourceRevision": source_revision,
                        # the theme and version the version was built with (kept when the theme is removed later)
                        **({"themeId": bundle["theme"]["id"], "themeVersion": bundle["theme"]["version"]} if bundle.get("theme") else {}),
                        **({"scriptHosts": script_hosts} if script_hosts else {}),
@@ -699,6 +707,8 @@ class SitePublishMixin:
                     "redirectsToSave": list(to_save.values()),
                     "redirectIdsToDelete": [i for i in to_delete if i not in saved_ids],
                     "keepVersions": max(1, self.options.keep_versions or 20),
+                    # the source the version was published from (the theme's and packs' files left out): what a text or a pack change is checked against later
+                    "source": canonical_json({k: val for k, val in bundle.items() if k not in ("theme", "packs")}),
                 })
             except StoreConflictError as err:
                 if err.what == "version number":

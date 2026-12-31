@@ -14,7 +14,7 @@ from qodalis_server_databases.dialects import TRANSACTION
 from qodalis_server_databases.runner import QdMigrationDatabaseOptions, QdMigrationRunner, QdMigrationRunOptions
 
 from .migrations import site_migrations, table_names
-from .model import Record, RevisionConflictError, StoreConflictError, to_iso
+from .model import BUNDLE_PART_KINDS, Record, RevisionConflictError, StoreConflictError, media_patch_feeds, site_feeds_differ, to_iso
 from .store import SiteStore
 
 _CHUNK = 400
@@ -126,6 +126,8 @@ def _site_from(r: Record) -> Record:
         "consent": _json(r.get("Consent"), {}) if r.get("Consent") else {}, "actions": _json(r.get("Actions"), []) if r.get("Actions") else [],
         "activeVersionId": _s(r["ActiveVersionId"]), "revision": _n(r["Revision"]), "createdAt": to_iso(r["CreatedAt"]) or "",
         "updatedAt": to_iso(r["UpdatedAt"]) or "",
+        # null (a site of before the counter) reads 0
+        "sourceRevision": _n(r.get("SourceRevision")),
     }
 
 
@@ -245,6 +247,8 @@ def _version_from(r: Record) -> Record:
         "warnings": _json(r.get("Warnings"), []),
         # A version made before step 5 has none: the key is left out, nothing is invented
         **({"siteRevision": _n(r["SiteRevision"])} if r.get("SiteRevision") is not None else {}),
+        # null (a version of before the counter): the key is left out and counts as 0
+        **({"sourceRevision": _n(r["SourceRevision"])} if r.get("SourceRevision") is not None else {}),
         **({"themeId": str(r["ThemeId"]), "themeVersion": str(r.get("ThemeVersion") or "")} if r.get("ThemeId") is not None else {}),
         **({"scriptHosts": _json(r["ScriptHosts"], [])} if r.get("ScriptHosts") else {}),
         # what the build was made of (the theme's source and script hashes, the identity of each owner script), kept apart from the columns
@@ -414,12 +418,32 @@ class SqlSiteStore(SiteStore):
         if not rows or _n(rows[0]["Revision"]) != expected:
             raise RevisionConflictError()
 
-    async def _create_or_update(self, base: str, record_id: str, values: Sequence[tuple[str, Any]], create: bool, what: str) -> None:
+    async def _raise_site(self, c: _Ctx, site_id: str) -> None:
+        """Raises the ``sourceRevision`` of one site (a change that feeds its live pages), in the transaction of the change."""
+        await c.db.query(f"UPDATE {c.t('SiteSites')} SET {c.q('SourceRevision')} = COALESCE({c.q('SourceRevision')}, 0) + 1 WHERE {c.q('Id')} = ?", [site_id])
+
+    async def _raise_theme_users(self, c: _Ctx, theme_id: str) -> None:
+        """The same for every site that uses a theme (a theme is global)."""
+        await c.db.query(f"UPDATE {c.t('SiteSites')} SET {c.q('SourceRevision')} = COALESCE({c.q('SourceRevision')}, 0) + 1 WHERE {c.q('ThemeId')} = ?", [theme_id])
+
+    async def bump_source(self, site_ids: list[str]) -> None:
+        if not site_ids:
+            return
+
+        async def run(c: _Ctx) -> None:
+            for i in site_ids:
+                await self._raise_site(c, i)
+
+        await self._tx(run)
+
+    async def _create_or_update(self, base: str, record_id: str, values: Sequence[tuple[str, Any]], create: bool, what: str, raise_site: Optional[str] = None) -> None:
         async def run(c: _Ctx) -> None:
             if create:
                 await self._insert(c, base, [("Id", record_id), *values])
             else:
                 await self._update(c, base, values, [("Id", record_id)])
+            if raise_site:
+                await self._raise_site(c, raise_site)
 
         try:
             await self._tx(run)
@@ -439,15 +463,19 @@ class SqlSiteStore(SiteStore):
 
         return await self._session(run)
 
-    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None, built: bool = False) -> None:
         async def run(c: _Ctx) -> None:
             if create:
-                await self._insert(c, "SiteSites", [("Id", site["id"]), *_site_values(site)])
+                await self._insert(c, "SiteSites", [("Id", site["id"]), *_site_values(site), ("SourceRevision", 0)])
                 return
             if expected_revision is not None:
                 await self._check_revision(c, "SiteSites", site["id"], expected_revision)
-            # An ordinary save never writes the publish state (the active version): publish and activate own it
+            # An ordinary save never writes the publish state (the active version): publish and activate own it.  Nor the source revision: it is raised here, in this
+            # transaction, when the save changes what feeds the live pages
+            rows = await c.db.query(f"SELECT * FROM {c.t('SiteSites')} WHERE {c.q('Id')} = ?", [site["id"]])
             await self._update(c, "SiteSites", [kv for kv in _site_values(site) if kv[0] != "ActiveVersionId"], [("Id", site["id"])])
+            if rows and not built and site_feeds_differ(_site_from(rows[0]), site):
+                await self._raise_site(c, site["id"])
 
         try:
             await self._tx(run)
@@ -600,10 +628,16 @@ class SqlSiteStore(SiteStore):
 
     async def save_menu(self, menu: Record, *, create: bool) -> None:
         values = [("SiteId", menu["siteId"]), ("Name", menu["name"]), ("Items", _dump(menu["items"])), ("UpdatedAt", menu["updatedAt"])]
-        await self._create_or_update("SiteMenus", menu["id"], values, create, "menu")
+        await self._create_or_update("SiteMenus", menu["id"], values, create, "menu", raise_site=menu["siteId"])
 
     async def delete_menu(self, menu_id: str) -> None:
-        await self._tx(lambda c: self._remove(c, "SiteMenus", [("Id", menu_id)]))
+        async def run(c: _Ctx) -> None:
+            rows = await c.db.query(f"SELECT {c.q('SiteId')} FROM {c.t('SiteMenus')} WHERE {c.q('Id')} = ?", [menu_id])
+            await self._remove(c, "SiteMenus", [("Id", menu_id)])
+            if rows:
+                await self._raise_site(c, str(rows[0]["SiteId"]))
+
+        await self._tx(run)
 
     # -- parts ------------------------------------------------------------------------------------------------------
 
@@ -622,10 +656,13 @@ class SqlSiteStore(SiteStore):
         async def run(c: _Ctx) -> None:
             if create:
                 await self._insert(c, "SiteParts", [("Id", part["id"]), *values])
-                return
-            if expected_revision is not None:
-                await self._check_revision(c, "SiteParts", part["id"], expected_revision)
-            await self._update(c, "SiteParts", values, [("Id", part["id"])])
+            else:
+                if expected_revision is not None:
+                    await self._check_revision(c, "SiteParts", part["id"], expected_revision)
+                await self._update(c, "SiteParts", values, [("Id", part["id"])])
+            # only the kinds the engine renders feed pages; snippet and template are library items for the editor
+            if part["kind"] in BUNDLE_PART_KINDS:
+                await self._raise_site(c, part["siteId"])
 
         try:
             await self._tx(run)
@@ -635,7 +672,13 @@ class SqlSiteStore(SiteStore):
             raise
 
     async def delete_part(self, part_id: str) -> None:
-        await self._tx(lambda c: self._remove(c, "SiteParts", [("Id", part_id)]))
+        async def run(c: _Ctx) -> None:
+            rows = await c.db.query(f"SELECT {c.q('SiteId')}, {c.q('Kind')} FROM {c.t('SiteParts')} WHERE {c.q('Id')} = ?", [part_id])
+            await self._remove(c, "SiteParts", [("Id", part_id)])
+            if rows and str(rows[0]["Kind"]) in BUNDLE_PART_KINDS:
+                await self._raise_site(c, str(rows[0]["SiteId"]))
+
+        await self._tx(run)
 
     # -- forms and submissions --------------------------------------------------------------------------------------
 
@@ -775,7 +818,23 @@ class SqlSiteStore(SiteStore):
         return await self._many("SiteMedia", [("SiteId", site_id)], ["Id"], _media_from)
 
     async def save_media(self, media: Record, *, create: bool) -> None:
-        await self._create_or_update("SiteMedia", media["id"], _media_values(media), create, "media")
+        values = _media_values(media)
+
+        async def run(c: _Ctx) -> None:
+            if create:
+                await self._insert(c, "SiteMedia", [("Id", media["id"]), *values])
+                return
+            rows = await c.db.query(f"SELECT * FROM {c.t('SiteMedia')} WHERE {c.q('Id')} = ?", [media["id"]])
+            await self._update(c, "SiteMedia", values, [("Id", media["id"])])
+            if rows and media_patch_feeds(_media_from(rows[0]), media):
+                await self._raise_site(c, media["siteId"])
+
+        try:
+            await self._tx(run)
+        except Exception as exc:  # noqa: BLE001
+            if create and is_unique_violation(exc):
+                raise StoreConflictError("media") from exc
+            raise
 
     async def delete_media(self, media_id: str) -> None:
         await self._tx(lambda c: self._remove(c, "SiteMedia", [("Id", media_id)]))
@@ -811,7 +870,14 @@ class SqlSiteStore(SiteStore):
         columns = {"path": "Path", "fileName": "FileName", "contentType": "ContentType", "etag": "Etag", "size": "Size", "width": "Width", "height": "Height"}
         values = [(columns[k], v) for k, v in patch.items() if k in columns]
         if values:
-            await self._tx(lambda c: self._update(c, "SiteMedia", values, [("Id", media_id)]))
+            async def run(c: _Ctx) -> None:
+                rows = await c.db.query(f"SELECT * FROM {c.t('SiteMedia')} WHERE {c.q('Id')} = ?", [media_id])
+                await self._update(c, "SiteMedia", values, [("Id", media_id)])
+                # a replaced file (other bytes) or a moved one (other address) changes the pages that show it; a new alt text or a display name does not
+                if rows and media_patch_feeds(_media_from(rows[0]), patch):
+                    await self._raise_site(c, str(rows[0]["SiteId"]))
+
+            await self._tx(run)
 
     # -- versions ---------------------------------------------------------------------------------------------------
 
@@ -859,7 +925,7 @@ class SqlSiteStore(SiteStore):
             await self._insert(c, "SiteVersions", [
                 ("Id", v["id"]), ("SiteId", v["siteId"]), ("Number", v["number"]), ("CreatedAt", v["createdAt"]), ("CreatedBy", v["createdBy"]),
                 ("EngineVersion", v["engineVersion"]), ("Routes", _dump(v["routes"])), ("FileCount", v["fileCount"]), ("Note", v["note"]),
-                ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision")),
+                ("Warnings", _dump(v.get("warnings") or [])), ("SiteRevision", v.get("siteRevision")), ("SourceRevision", v.get("sourceRevision")),
                 ("ThemeId", v.get("themeId")), ("ThemeVersion", (v.get("themeVersion") or "") if v.get("themeId") else None),
                 ("ScriptHosts", _dump(v["scriptHosts"]) if v.get("scriptHosts") else None), ("Meta", _meta_of(v))])
             if commit.get("source") is not None:
@@ -955,6 +1021,8 @@ class SqlSiteStore(SiteStore):
             if rows:
                 await self._remove(c, "SiteThemeFiles", [("ThemeId", theme["id"])])
                 await self._remove(c, "SiteThemes", [("Id", theme["id"])])
+                # a theme is global: the sites that use it (read here, in this transaction) get other files
+                await self._raise_theme_users(c, theme["id"])
             await self._insert(c, "SiteThemes", [
                 ("Id", theme["id"]), ("Version", theme["version"]), ("Name", theme["name"]), ("Author", theme["author"]), ("Description", theme["description"]),
                 ("Source", theme["source"]), ("Package", theme.get("package")), ("Integrity", theme["integrity"]), ("Manifest", _dump(theme["manifest"])),
@@ -976,10 +1044,14 @@ class SqlSiteStore(SiteStore):
 
     async def set_theme_trust(self, theme_id: str, trust: Record) -> bool:
         async def run(c: _Ctx) -> bool:
-            rows = await c.db.query(f"SELECT 1 AS {c.q('X')} FROM {c.t('SiteThemes')} WHERE {c.q('Id')} = ?", [theme_id])
+            rows = await c.db.query(f"SELECT * FROM {c.t('SiteThemes')} WHERE {c.q('Id')} = ?", [theme_id])
             if not rows:
                 return False
+            was = _json(rows[0].get("Trust"), None)
             await self._update(c, "SiteThemes", [("Trust", _dump(trust))], [("Id", theme_id)])
+            # trusting or not changes whether the theme's scripts run, so the pages of the sites that use it
+            if ((was or {}).get("trusted") is True) != (trust.get("trusted") is True) and _flag(rows[0].get("HasScripts")):
+                await self._raise_theme_users(c, theme_id)
             return True
 
         return await self._tx(run)

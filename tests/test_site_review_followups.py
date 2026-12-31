@@ -237,14 +237,15 @@ def test_t5_rebuild_needed_comes_from_the_request_that_moves_the_site(env):
     s = h.plugin.service
     # A request that changes nothing is answered as it is
     same = a.put(f"/sites/{site['id']}", {"name": site["name"]}).json()
-    assert "rebuilt" not in same and "rebuildNeeded" not in same
+    assert "rebuilt" not in same and same["rebuildNeeded"] is False
     # A name-only request that waits for a move of the prefix is not a rebuild
     move, rename = raced(h, s.store, "save_site",
                          lambda: status_of(lambda: s.update_site(site["id"], {"pathPrefix": "/moved"}, SYSTEM_CALLER)),
                          lambda: status_of(lambda: s.update_site(site["id"], {"name": "Renamed"}, SYSTEM_CALLER)))
     assert move[0] == 200 and rename[0] == 200
     assert move[1].get("rebuildNeeded") is True
-    assert rename[1]["rebuilt"] is False and "rebuildNeeded" not in rename[1]
+    # a rename feeds the pages as well: the flag is the site's state (the live version is older than the site), not the request's
+    assert rename[1]["rebuilt"] is False and rename[1]["rebuildNeeded"] is True
 
 
 # ------------------------------------------------------------------------------------------------------------------------- T6

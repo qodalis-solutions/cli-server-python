@@ -115,14 +115,17 @@ def test_moving_a_live_site_is_saved_and_answers_rebuild_needed_and_keeps_the_ol
     assert base["rebuildNeeded"] is True
 
 
-def test_a_site_never_published_and_a_change_not_baked_into_the_files_need_no_rebuild(env):
+def test_a_site_never_published_and_a_change_that_does_not_feed_the_pages_need_no_rebuild(env):
     _, a = env
     fresh = a.site(name="Fresh", pathPrefix="/fresh")
     body = a.put(f"/sites/{fresh['id']}", {"pathPrefix": "/other"}).json()
-    assert body["rebuilt"] is False and "rebuildNeeded" not in body
+    assert body["rebuilt"] is False and body["rebuildNeeded"] is False
     live = _live_site(a)
-    other = a.put(f"/sites/{live['id']}", {"name": "Renamed", "hosts": ["site.example.com"]}).json()
-    assert other["rebuilt"] is False and "rebuildNeeded" not in other
+    # only the hosts decide who is served; the name is in the bundle, so a rename of a live site needs a rebuild
+    hosts = a.put(f"/sites/{live['id']}", {"hosts": ["site.example.com"]}).json()
+    assert hosts["rebuilt"] is False and hosts["rebuildNeeded"] is False
+    other = a.put(f"/sites/{live['id']}", {"name": "Renamed"}).json()
+    assert other["rebuilt"] is False and other["rebuildNeeded"] is True
 
 
 def _root_setup(order: str, root_site: bool):

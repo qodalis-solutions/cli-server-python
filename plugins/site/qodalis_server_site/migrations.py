@@ -234,6 +234,9 @@ STEP7_COLUMNS: list[tuple[str, tuple[str, str, bool, bool]]] = [
     ("SiteVersions", _c("Meta", "long", True)),
     # the actions buttons start (JSON list); null: none
     ("SiteSites", _c("Actions", "long", True)),
+    # the counter of changes that feed the live pages, and the value the live pages were built from (null: a site of before counts 0, a version of before counts as current)
+    ("SiteSites", _c("SourceRevision", "int", True)),
+    ("SiteVersions", _c("SourceRevision", "int", True)),
 ]
 #: ``(table, name, columns, unique)``: which sites use a theme, and the presses of an action by time.
 STEP7_INDEXES = [

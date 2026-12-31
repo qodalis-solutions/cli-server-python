@@ -24,13 +24,18 @@ class SiteStore(ABC):
     async def list_sites(self) -> list[Record]: ...
 
     @abstractmethod
-    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None, built: bool = False) -> None:
         """Inserts (``create``) or updates; an update with ``expected_revision`` only applies when the stored revision
-        is that one, else raises RevisionConflictError."""
+        is that one, else raises RevisionConflictError.  The record's ``sourceRevision`` is never written: the store keeps its own and raises it in the same transaction when
+        the update changes a field of ``SITE_FEED_FIELDS``, unless ``built`` says the change is already in the version being published."""
 
     @abstractmethod
     async def delete_site(self, site_id: str) -> None:
         """Removes the site and every row it owns."""
+
+    @abstractmethod
+    async def bump_source(self, site_ids: list[str]) -> None:
+        """Raises the ``sourceRevision`` of the sites (a change the store cannot see: a block pack switched on or off)."""
 
     @abstractmethod
     async def routing_table(self) -> list[Record]:
@@ -88,7 +93,9 @@ class SiteStore(ABC):
     async def get_menu(self, menu_id: str) -> Optional[Record]: ...
 
     @abstractmethod
-    async def save_menu(self, menu: Record, *, create: bool) -> None: ...
+    async def save_menu(self, menu: Record, *, create: bool) -> None:
+        """Creating, changing or deleting a menu raises the site's ``sourceRevision`` in the same transaction (so do the parts of kind header, footer and shared, a media link
+        whose bytes or address change, and the replace of a theme or a change of its trust: every site that uses it)."""
 
     @abstractmethod
     async def delete_menu(self, menu_id: str) -> None: ...
@@ -240,7 +247,8 @@ class SiteStore(ABC):
 
     @abstractmethod
     async def save_theme(self, theme: Record, files: list[Record], *, replace: bool = False) -> None:
-        """Installs or replaces (the old files go in the same transaction).  Without ``replace``, an id that exists raises StoreConflictError('theme')."""
+        """Installs or replaces (the old files go in the same transaction).  Without ``replace``, an id that exists raises StoreConflictError('theme').
+        Replacing an installed theme raises the ``sourceRevision`` of every site that has it, read inside the same transaction."""
 
     @abstractmethod
     async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:

@@ -101,3 +101,10 @@ def stamp_of(bundle: Any) -> str:
     """The stamp of a bundle: SHA-256 of its canonical serialization in its wire form (what the server made, so a client's build can be checked against it).
     Opaque to clients: the same stored state gives the same stamp and any change to what the bundle holds changes it."""
     return sha256_hex(canonical_json(wire_bundle(bundle)))
+
+
+def server_stamp_of(bundle: Any, source_revision: int) -> str:
+    """The stamp the server gives a bundle: ``sha256(stamp_of(bundle) + ":" + sourceRevision)`` (UTF-8, lowercase hex, the counter in decimal), the counter read before the bundle
+    was made.  A client sends it back with its build and never supplies the value a version records: the stamp only matches while nothing that feeds the pages changed in
+    between (the content of the bundle, or a feed it does not carry: the counter says)."""
+    return sha256_hex(f"{stamp_of(bundle)}:{source_revision}")

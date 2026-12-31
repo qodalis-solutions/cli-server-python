@@ -78,6 +78,28 @@ class LIMITS:
 PART_KINDS = ("header", "footer", "shared", "snippet", "template")
 #: The kinds the engine renders (in the bundle); ``snippet`` and ``template`` are library items for the editor.
 BUNDLE_PART_KINDS = ("header", "footer", "shared")
+
+#: The fields of a site record that reach the live pages (the bundle's site fields and the theme choice): when a save changes one of them the store raises ``sourceRevision``.
+#: Not feeds: ``hosts`` (routing), ``mediaFolder``, ``maintenance``, ``activeVersionId``, ``revision`` and the timestamps.
+SITE_FEED_FIELDS = ("name", "language", "baseUrl", "pathPrefix", "title", "description", "logoMediaId", "faviconMediaId", "headerMenuId", "footerMenuId", "footerText", "indexable",
+                    "theme", "homePageId", "header", "footer", "dataCollections", "themeId", "themeVersion", "themeScheme", "texts", "scripts", "consent", "actions")
+
+
+def _feed_norm(value: Any) -> str:
+    import json
+    if value is None or (isinstance(value, (list, dict)) and not value):
+        return "null"
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def site_feeds_differ(prev: dict, nxt: dict) -> bool:
+    """Whether a save from ``prev`` to ``nxt`` changes anything that feeds the live pages (an absent list or object is the same as an empty one)."""
+    return any(_feed_norm(prev.get(f)) != _feed_norm(nxt.get(f)) for f in SITE_FEED_FIELDS)
+
+
+def media_patch_feeds(was: dict, patch: dict) -> bool:
+    """Whether a media change alters what a page shows: other bytes (``etag``, ``size``, ``contentType``) or another address (``path``)."""
+    return any(patch.get(k) is not None and patch[k] != was.get(k) for k in ("path", "etag", "size", "contentType"))
 #: A part id never starts with this: the engine's own built-in header and footer use ``builtin-header`` and ``builtin-footer``.
 BUILTIN_PART_PREFIX = "builtin-"
 PAGE_CHROME = ("default", "none")

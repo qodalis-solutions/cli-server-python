@@ -26,6 +26,15 @@ def for_each_block(documents: Any, visit: Callable[[dict], None]) -> None:
     walk(documents, 0)
 
 
+def parse_source(source: str) -> Any:
+    """The source a version was published from, parsed; ``None`` when it is not JSON."""
+    import json
+    try:
+        return json.loads(source)
+    except ValueError:
+        return None
+
+
 def block_types_of(documents: Any) -> set[str]:
     """The types of the blocks in documents."""
     out: set[str] = set()

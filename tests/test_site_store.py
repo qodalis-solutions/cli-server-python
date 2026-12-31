@@ -43,7 +43,7 @@ def site(id_="S1", **kw):
         "language": "en", "title": "T", "description": "D", "logoMediaId": None, "faviconMediaId": None, "headerMenuId": None,
         "footerMenuId": None, "footerText": "", "indexable": True, "theme": {"colors": {"primary": "#fff"}}, "homePageId": "", "dataCollections": [],
         "header": None, "footer": None, "mediaFolder": "", "themeId": None, "themeVersion": None, "themeScheme": None, "maintenance": None, "texts": {},
-        "scripts": [], "consent": {}, "actions": [], "activeVersionId": None, "revision": 1, "createdAt": t(1), "updatedAt": t(1),
+        "scripts": [], "consent": {}, "actions": [], "activeVersionId": None, "revision": 1, "sourceRevision": 0, "createdAt": t(1), "updatedAt": t(1),
     }
     base.update(kw)
     return base

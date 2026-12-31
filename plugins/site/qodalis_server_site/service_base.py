@@ -32,6 +32,7 @@ from .model import (
     new_id, snapshot_of,
 )
 from .site_scripts import script_summary
+from .tree import block_types_of, parse_source
 from .store import SiteStore
 from .theme import validate_theme
 from .theme_apply import keep_site_own, tokens_of
@@ -523,7 +524,11 @@ class SiteServiceBase:
         self.require(caller, SitePermissions.ADMIN)
         if not _PACK_ID.fullmatch(pack_id) or not self.blocks.registered(pack_id):
             raise SiteError("block pack not found", 404, None, "not_found")
+        was = self.blocks.is_disabled(pack_id)
         await self.blocks.set_disabled(pack_id, bool(disabled))
+        # the live pages of a site that shows blocks of the pack are out of date: they have the placeholders (or the blocks) the other way round
+        if was != bool(disabled):
+            await self.store.bump_source(await self._sites_showing_pack(pack_id))
         await self.audit("site.blockpack.disable" if disabled else "site.blockpack.enable", caller, f"blockpack:{pack_id}",
                          f'Block pack "{pack_id}" {"switched off" if disabled else "switched on"}', {"packId": pack_id})
         return self.blocks.get(pack_id)
@@ -534,6 +539,27 @@ class SiteServiceBase:
         return {"sites": sites, "pages": pages, "newSubmissions": new_submissions}
 
     # -- sites
+
+    async def _sites_showing_pack(self, pack_id: str) -> list[str]:
+        """The ids of the sites whose live version has a block of the pack in its pages (read from the source it was published from)."""
+        out: list[str] = []
+        for site in await self.store.list_sites():
+            source = await self.store.get_version_source(site["activeVersionId"]) if site.get("activeVersionId") else None
+            if not source:
+                continue
+            if any(t.startswith(f"{pack_id}:") for t in block_types_of(parse_source(source))):
+                out.append(site["id"])
+        return out
+
+    async def _rebuild_needed(self, s: Record) -> bool:
+        """Whether something that feeds the live pages changed after they were built: the site has a live version and its ``sourceRevision`` is above the one
+        the live version was built from (null reads 0 on both sides, which is what every site and version had when the counter was added; a rollback compares
+        with the version it activated)."""
+        if not s.get("activeVersionId"):
+            return False
+        live = await self.store.get_version(s["activeVersionId"])
+        fresh = ((await self.store.get_site(s["id"])) or s).get("sourceRevision") or 0
+        return live is not None and fresh > (live.get("sourceRevision") or 0)
 
     async def _site_json(self, s: Record) -> Json:
         return {
@@ -549,6 +575,7 @@ class SiteServiceBase:
             "revision": s["revision"], "createdAt": s["createdAt"], "updatedAt": s["updatedAt"],
             "themeId": s.get("themeId") or "base", "themeVersion": s.get("themeVersion"), "themeScheme": s.get("themeScheme"),
             "pageCount": await self.store.count_pages(s["id"]), "url": s["baseUrl"] or s["pathPrefix"] or "/",
+            "rebuildNeeded": await self._rebuild_needed(s),
         }
 
     async def list_sites(self, query: Any) -> Json:
@@ -833,6 +860,7 @@ class SiteServiceBase:
                 if "pathPrefix" in touched or "hosts" in touched:
                     await self._check_address(site["id"], nxt["pathPrefix"], nxt["hosts"])
                 try:
+                    # the store raises the source revision here when a field that feeds the pages changed (this server does not rebuild with an address change)
                     await self.store.save_site(nxt, create=False, expected_revision=site["revision"])
                 except RevisionConflictError:
                     raise SiteError("the site was changed by someone else", 409, "revision", "conflict") from None

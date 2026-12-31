@@ -50,7 +50,7 @@ def show_site(c: Ctx, s: Json) -> None:
         return print_json(c, s)
     c.out.key_value({
         "Id": s["id"], "Name": s["name"], "Title": s["title"], "Language": s["language"], "Address": address(s), "Base URL": s["baseUrl"] or "-", "Indexable": _js(s["indexable"]),
-        "Pages": s["pageCount"], "Revision": s["revision"], "State": f"live (version {s['activeVersionId']})" if s["activeVersionId"] else "not published",
+        "Pages": s["pageCount"], "Revision": s["revision"], "State": (f"live (version {s['activeVersionId']}){', out of date: publish or rebuild' if s.get('rebuildNeeded') else ''}" if s["activeVersionId"] else "not published"),
         "Header part": s["header"] or "-", "Footer part": s["footer"] or "-", "Header menu": s["headerMenuId"] or "-", "Footer menu": s["footerMenuId"] or "-",
         "Media folder": s["mediaFolder"] or "(default)", "Data collections": ", ".join(s["dataCollections"]) or "-",
     })

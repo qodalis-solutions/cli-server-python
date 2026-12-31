@@ -6,7 +6,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Optional
 
-from .model import Record, RevisionConflictError, StoreConflictError
+from .model import BUNDLE_PART_KINDS, Record, RevisionConflictError, StoreConflictError, media_patch_feeds, site_feeds_differ
 from .store import SiteStore
 
 
@@ -44,14 +44,33 @@ class MemorySiteStore(SiteStore):
     async def list_sites(self) -> list[Record]:
         return [_copy(s) for s in sorted(self._sites.values(), key=lambda s: (s["createdAt"], s["id"]))]
 
-    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None) -> None:
+    def _raise(self, site_id: str) -> None:
+        """Raises the ``sourceRevision`` of a site (a change that feeds its live pages)."""
+        site = self._sites.get(site_id)
+        if site is not None:
+            site["sourceRevision"] = (site.get("sourceRevision") or 0) + 1
+
+    def _raise_theme_users(self, theme_id: str) -> None:
+        for s in self._sites.values():
+            if s.get("themeId") == theme_id:
+                self._raise(s["id"])
+
+    async def bump_source(self, site_ids: list[str]) -> None:
+        for i in site_ids:
+            self._raise(i)
+
+    async def save_site(self, site: Record, *, create: bool, expected_revision: Optional[int] = None, built: bool = False) -> None:
         current = self._sites.get(site["id"])
         if create and current:
             raise StoreConflictError("site")
         if not create and expected_revision is not None and (current is None or current["revision"] != expected_revision):
             raise RevisionConflictError()
-        # an ordinary save never writes the publish state: publish and activate own it
-        self._sites[site["id"]] = _copy({**site, "activeVersionId": current["activeVersionId"]} if current and not create else site)
+        # an ordinary save never writes the publish state (publish and activate own it) nor the source revision (the store raises it)
+        if not current or create:
+            self._sites[site["id"]] = _copy({**site, "sourceRevision": 0})
+            return
+        feeds = not built and site_feeds_differ(current, site)
+        self._sites[site["id"]] = _copy({**site, "activeVersionId": current["activeVersionId"], "sourceRevision": (current.get("sourceRevision") or 0) + (1 if feeds else 0)})
 
     async def delete_site(self, site_id: str) -> None:
         for p in [p for p in self._pages.values() if p["siteId"] == site_id]:
@@ -169,9 +188,12 @@ class MemorySiteStore(SiteStore):
         if create and menu["id"] in self._menus:
             raise StoreConflictError("menu")
         self._menus[menu["id"]] = _copy(menu)
+        self._raise(menu["siteId"])
 
     async def delete_menu(self, menu_id: str) -> None:
-        self._menus.pop(menu_id, None)
+        menu = self._menus.pop(menu_id, None)
+        if menu:
+            self._raise(menu["siteId"])
 
     # -- parts
     async def list_parts(self, site_id: str) -> list[Record]:
@@ -189,9 +211,14 @@ class MemorySiteStore(SiteStore):
         if not create and expected_revision is not None and (current is None or current["revision"] != expected_revision):
             raise RevisionConflictError()
         self._parts[part["id"]] = _copy(part)
+        # only the kinds the engine renders feed pages; snippet and template are library items for the editor
+        if part["kind"] in BUNDLE_PART_KINDS:
+            self._raise(part["siteId"])
 
     async def delete_part(self, part_id: str) -> None:
-        self._parts.pop(part_id, None)
+        part = self._parts.pop(part_id, None)
+        if part and part["kind"] in BUNDLE_PART_KINDS:
+            self._raise(part["siteId"])
 
     # -- forms and submissions
     async def list_forms(self, site_id: str) -> list[Record]:
@@ -283,7 +310,10 @@ class MemorySiteStore(SiteStore):
             raise StoreConflictError("media")
         if any(m["id"] != media["id"] and m["siteId"] == media["siteId"] and m["path"] == media["path"] for m in self._media.values()):
             raise StoreConflictError("media path")
+        was = self._media.get(media["id"])
         self._media[media["id"]] = _copy(media)
+        if was and media_patch_feeds(was, media):
+            self._raise(media["siteId"])
 
     async def get_media_by_path(self, site_id: str, path: str) -> Optional[Record]:
         m = next((m for m in self._media.values() if m["siteId"] == site_id and m["path"] == path), None)
@@ -300,7 +330,11 @@ class MemorySiteStore(SiteStore):
     async def patch_media(self, media_id: str, patch: Record) -> None:
         m = self._media.get(media_id)
         if m:
-            self._media[media_id] = {**m, **{k: v for k, v in patch.items() if k in ("path", "fileName", "contentType", "etag", "size", "width", "height")}}
+            clean = {k: v for k, v in patch.items() if k in ("path", "fileName", "contentType", "etag", "size", "width", "height")}
+            self._media[media_id] = {**m, **clean}
+            # a replaced file (other bytes) or a moved one (other address) changes the pages that show it; a new alt text or a rename of the display name does not
+            if media_patch_feeds(m, clean):
+                self._raise(m["siteId"])
 
     async def delete_media(self, media_id: str) -> None:
         self._media.pop(media_id, None)
@@ -356,14 +390,22 @@ class MemorySiteStore(SiteStore):
             raise StoreConflictError("theme")
         if len({f["path"] for f in files}) != len(files):
             raise StoreConflictError("theme file")
+        replaced = theme["id"] in self._themes
         self._themes[theme["id"]] = _copy(theme)
         self._theme_files[theme["id"]] = {f["path"]: _copy(f) for f in files}
+        # a theme is global: the sites that use it get other files
+        if replaced:
+            self._raise_theme_users(theme["id"])
 
     async def set_theme_trust(self, theme_id: str, trust: Record) -> bool:
         found = self._themes.get(theme_id)
         if not found:
             return False
+        changed = ((found.get("trust") or {}).get("trusted") is True) != (trust.get("trusted") is True)
         found["trust"] = _copy(trust)
+        # whether the theme's scripts run changes the pages
+        if changed and found.get("hasScripts"):
+            self._raise_theme_users(theme_id)
         return True
 
     async def delete_theme(self, theme_id: str, *, unless_used: bool = False) -> bool:
