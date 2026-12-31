@@ -161,12 +161,17 @@ def model_from_show(tag: Json, show: Any, settings: Optional[Json] = None) -> Ol
 
 
 def think_for(effort: Optional[str], model: Optional[OllamaModel]) -> Any:
-    """The ``think`` value for an effort: the level of that name when the model's levels have it, else ``True`` for a model with an on/off control (or one that
+    """The ``think`` value for an effort (``off`` is ``False``, or the level ``off``, or nothing when the model has neither): the level of that name when the model's levels have it, else ``True`` for a model with an on/off control (or one that
     says nothing about its controls), else nothing.  A model without the thinking capability never gets ``think`` (Ollama refuses it), and no effort leaves the
     model's default."""
     if not effort or model is None or not model.info["capabilities"]["reasoning"]:
         return None
     values = (model.thinking or {}).get("values")
+    # ``off``: thinking off where the model has a way to say it (no levels known, a boolean, or a level named off), else nothing
+    if effort == "off":
+        if values is None or any(v is False for v in values):
+            return False
+        return "off" if "off" in values else None
     if values is None:
         return True
     if effort in values:

@@ -84,8 +84,8 @@ def settings() -> list[QdConfigSettingDefinition]:
         QdConfigSettingDefinition(key="model", label="Model", type="string", required=True, description="The model of the assistant; it must support tools", validation=QdConfigValidation(max=200)),
         QdConfigSettingDefinition(key="smallModel", label="Small model", type="string", validation=QdConfigValidation(max=200),
                                   description="The model for titles, summaries and short completions; empty: the model of the assistant"),
-        QdConfigSettingDefinition(key="effort", label="Effort", type="enum", default="medium", description="How much a model that reasons thinks: low, medium or high",
-                                  validation=QdConfigValidation(options=["low", "medium", "high"])),
+        QdConfigSettingDefinition(key="effort", label="Effort", type="enum", default="medium", description="How much a model that reasons thinks: off (no reasoning, fastest), low, medium or high",
+                                  validation=QdConfigValidation(options=["off", "low", "medium", "high"])),
         QdConfigSettingDefinition(key="models", label="Manual models", type="json", default=[],
                                   description="Models added or corrected by hand: a list of { id, title?, capabilities }; they win over the ones the provider and the built-in table give"),
         QdConfigSettingDefinition(key="database", label="Database", type="connection", requires_restart=True,
@@ -214,7 +214,7 @@ async def create_plugin(context: Any) -> Any:
             known = await known_model(model.strip(), dict(changes))
             if known is not None and known["capabilities"].get("tools") is False:
                 errors["model"] = f"{model.strip()} cannot be the assistant model: it has no tools capability (tools is false)"
-        if "effort" in changes and "effort" not in errors and isinstance(model, str) and model.strip():
+        if "effort" in changes and changes["effort"] != "off" and "effort" not in errors and isinstance(model, str) and model.strip():
             known = await known_model(model.strip(), dict(changes))
             if known is not None and known["capabilities"].get("reasoning") is False:
                 errors["effort"] = f"{model.strip()} has no reasoning capability: it takes no effort level"
@@ -297,7 +297,7 @@ async def create_plugin(context: Any) -> Any:
             "exclude": listed("exclude"), "alwaysAsk": listed("alwaysAsk"), "shell": provider.value("settings", "shell") is True, "maxSteps": int(number("maxSteps")) or 25,
             "dailyTokensPerUser": number("dailyTokensPerUser"), "monthlyTokens": number("monthlyTokens"),
         }
-        if text("effort") in ("low", "medium", "high"):
+        if text("effort") in ("off", "low", "medium", "high"):
             out["effort"] = text("effort")
         return out
 

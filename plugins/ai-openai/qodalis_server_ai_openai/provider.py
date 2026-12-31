@@ -172,6 +172,9 @@ def to_openai_body(request: AiChatRequest, stream: bool = True) -> dict[str, Any
     # GPT-6 Sol and Luna take function calling in Chat Completions only with the reasoning off
     if has_tools and capabilities and capabilities.get("toolsNeedNoReasoning"):
         body["reasoning_effort"] = "none"
+    elif request.get("effort") == "off":
+        # ``none`` on the models that take it (the rows with toolsNeedNoReasoning), else the lowest level, ``low``
+        body["reasoning_effort"] = "none" if capabilities and capabilities.get("toolsNeedNoReasoning") else "low"
     elif request.get("effort"):
         body["reasoning_effort"] = request["effort"]
     if request.get("responseSchema"):

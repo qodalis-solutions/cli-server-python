@@ -178,11 +178,12 @@ def to_anthropic_body(request: AiChatRequest, drop_thinking: bool = False) -> di
     body: dict[str, Any] = {"model": request["model"], "max_tokens": request["maxOutputTokens"], "stream": True}
     if request.get("system"):
         body["system"] = request["system"]
-    if request.get("effort"):
+    effort = request.get("effort")
+    if effort and effort != "off":
         body["thinking"] = {"type": "adaptive", "display": "summarized"}
     output: dict[str, Any] = {}
-    if request.get("effort"):
-        output["effort"] = request["effort"]
+    if effort and effort != "off":
+        output["effort"] = effort
     if request.get("responseSchema"):
         output["format"] = {"type": "json_schema", "schema": request["responseSchema"]}
     if output:
