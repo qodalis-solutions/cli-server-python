@@ -76,7 +76,12 @@ def world(request: Any):
 
 
 def is_site_404(res: Any) -> bool:
-    return res.status_code == 404 and res.headers["content-type"].startswith("text/html") and "Not found" in res.text
+    """The not-found answer of an isolated host: the site's HTML page for GET and HEAD, a plain JSON for every other method."""
+    if res.status_code != 404:
+        return False
+    if res.request.method in ("GET", "HEAD"):
+        return res.headers["content-type"].startswith("text/html") and ("Not found" in res.text or res.request.method == "HEAD")
+    return res.headers["content-type"].startswith("application/json") and res.json() == {"error": "not found", "code": "not_found"}
 
 
 # ---------------------------------------------------------------------------------------------------------------- the gate
@@ -95,7 +100,9 @@ def test_an_isolated_host_answers_the_site_its_files_and_its_own_public_routes_o
     posted = w.client.post(f"{PUBLIC}/forms/{w.form['id']}", data={"a": "x"}, headers={"Host": SHOP, "Accept": "application/json"})
     assert posted.status_code == 201
     pressed = w.client.post(f"{PUBLIC}/sites/{w.site['id']}/actions/{w.action['id']}", data={}, headers={"Host": SHOP, "Accept": "application/json"})
-    assert not is_site_404(pressed) and pressed.headers["content-type"].startswith("application/json")
+    # the route itself answered: the same answer as on a host that is not isolated
+    plain = w.client.post(f"{PUBLIC}/sites/{w.site['id']}/actions/{w.action['id']}", data={}, headers={"Host": "testserver", "Accept": "application/json"})
+    assert (pressed.status_code, pressed.json()) == (plain.status_code, plain.json())
     # a pack's public route (a prefix, as the weather plugin declares it) is served by its plugin
     assert w.get(SHOP, "/api/qd/shop/public/ping").json() == {"pong": True}
 
@@ -141,7 +148,9 @@ def test_a_site_host_never_serves_the_public_routes_of_the_other_site_both_isola
     assert w.client.post(f"{PUBLIC}/forms/{w.other_form['id']}", data={"a": "1"}, headers={"Host": BLOG, **body}).status_code == 201
     assert is_site_404(w.client.post(f"{PUBLIC}/forms/{w.form['id']}", data={"a": "1"}, headers={"Host": BLOG, **body}))
     assert is_site_404(w.client.post(f"{PUBLIC}/forms/{w.other_form['id']}", data={"a": "1"}, headers={"Host": SHOP, **body}))
-    assert not is_site_404(w.client.post(f"{PUBLIC}/sites/{w.other['id']}/actions/{w.other_action['id']}", data={}, headers={"Host": BLOG, **body}))
+    own = w.client.post(f"{PUBLIC}/sites/{w.other['id']}/actions/{w.other_action['id']}", data={}, headers={"Host": BLOG, **body})
+    plain = w.client.post(f"{PUBLIC}/sites/{w.other['id']}/actions/{w.other_action['id']}", data={}, headers={"Host": "testserver", **body})
+    assert (own.status_code, own.json()) == (plain.status_code, plain.json())
     assert is_site_404(w.client.post(f"{PUBLIC}/sites/{w.other['id']}/actions/{w.other_action['id']}", data={}, headers={"Host": SHOP, **body}))
     # each host shows its own site
     assert "Shop" in w.get(SHOP, "/").text and "Blog" in w.get(BLOG, "/").text

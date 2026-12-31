@@ -11,7 +11,7 @@ import re
 from typing import Any, Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from .data import SourceUnavailableError, is_site_key
 from .inputs import whatwg_href
@@ -526,6 +526,9 @@ class SiteHostGate:
         service = self.service
         path: str = scope["path"]
         method = scope.get("method")
+        if method not in ("GET", "HEAD"):
+            # a script or an API client gets something it can parse, and no page is rendered for a POST
+            return JSONResponse({"error": "not found", "code": "not_found"}, status_code=404, headers=_base_headers("no-store"))
         table = await service.routing_table()
         if method in ("GET", "HEAD") and not _RESERVED.match(path):
             raw_path = scope.get("raw_path")
