@@ -276,6 +276,9 @@ def test_terminal_commands_carry_the_permissions_of_their_actions(prot):
     assert perms("redirects") == {"list": ["site:read"], "add": ["site:publish"], "rm": ["site:publish"]}
     forms = perms("forms")
     assert forms["list"] == ["site:read"] and forms["submissions"] == forms["export"] == ["site:forms"] and forms["rm"] == ["site:edit"]
+    themes = perms("themes")
+    assert themes["list"] == themes["show"] == themes["apply"] == themes["add"] == themes["preview"] == themes["export"] == ["site:read"]
+    assert themes["install"] == themes["download"] == themes["rm"] == ["site:themes"]
     media = perms("media")
     assert media["list"] == ["site:read"] and media["link"] == media["rm"] == ["site:edit"]
     sub = sub_permissions(cli, "site")

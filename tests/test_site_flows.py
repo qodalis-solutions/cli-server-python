@@ -118,10 +118,12 @@ def test_without_the_flows_plugin_the_site_plugin_works_and_a_delete_is_204(bare
 
 def test_the_steps_are_listed_with_their_group_permission_and_settings(rig):
     steps = {s["type"]: s for s in rig.h.client.get(f"{F}/steps").json()}
-    for kind in ("site.publish", "site.page.unpublish", "site.rebuild", "site.submission.mark"):
+    for kind in ("site.publish", "site.page.unpublish", "site.rebuild", "site.theme.apply", "site.submission.mark"):
         assert steps[kind]["group"] == "Site" and steps[kind]["available"], kind
     assert steps["site.publish"]["requiredPermissions"] == ["site:publish"]
     assert steps["site.submission.mark"]["requiredPermissions"] == ["site:forms"]
+    assert steps["site.theme.apply"]["requiredPermissions"] == ["site:design"]
+    assert steps["site.theme.apply"]["configSchema"]["required"] == ["site", "theme"]
     assert steps["site.publish"]["configSchema"]["required"] == ["site"]
 
 
@@ -132,6 +134,17 @@ def test_the_steps_that_build_a_version_fail_because_this_server_does_not_render
     assert (run["status"], run["error"]["code"]) == ("failed", "step_error")
     assert "render" in run["error"]["message"].lower() or "client" in run["error"]["message"].lower()
     assert rig.a.get(f"/sites/{site['id']}/versions").json()["total"] == 0
+
+
+def test_site_theme_apply_puts_a_bundled_theme_on_a_site_and_publishes_nothing(rig):
+    site = rig.a.site(name="Shop", pathPrefix="/shop")
+    first = rig.run("theme", flow_of([("t", "site.theme.apply", {"site": "Shop", "theme": "base", "chrome": "keep"})], ["site:design"]))
+    assert first["status"] == "completed"
+    bad = rig.run("theme-bad", flow_of([("t", "site.theme.apply", {"site": site["id"], "theme": "nope"})], ["site:design"]))
+    assert bad["status"] != "completed"
+    missing = rig.run("theme-missing", flow_of([("t", "site.theme.apply", {"site": site["id"], "theme": " "})], ["site:design"]))
+    assert (missing["status"], missing["error"]["code"]) == ("failed", "config_error")
+    assert rig.a.get(f"/sites/{site['id']}/versions").json()["items"] == []
 
 
 def test_a_wrong_site_or_page_is_a_config_error_and_a_flow_without_the_permission_cannot_be_published(rig):

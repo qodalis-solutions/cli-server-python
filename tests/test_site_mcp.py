@@ -17,12 +17,13 @@ from qodalis_server_site.service import SiteService
 from qodalis_server_site.service_base import SYSTEM_CALLER, SiteServiceOptions
 
 NAMES = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_page_create", "site_page_update", "site_publish",
-         "site_data_collections", "site_datasets_list", "site_form_submissions_list"]
-READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list"]
+         "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list", "site_theme_apply"]
+READS = ["site_sites_list", "site_pages_list", "site_page_get", "site_parts_list", "site_part_get", "site_blocks_catalog", "site_data_collections", "site_datasets_list", "site_form_submissions_list", "site_themes_list"]
 PERMISSIONS = {"site_sites_list": "site:read", "site_pages_list": "site:read", "site_page_get": "site:read", "site_parts_list": "site:read",
                "site_part_get": "site:read", "site_blocks_catalog": "site:read",
                "site_page_create": "site:edit", "site_page_update": "site:edit", "site_publish": "site:publish", "site_data_collections": "site:read",
-               "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms"}
+               "site_datasets_list": "site:admin", "site_form_submissions_list": "site:forms",
+               "site_themes_list": "site:read", "site_theme_apply": "site:design"}
 
 
 def doc(*blocks: tuple[str, str]) -> dict[str, Any]:
@@ -53,7 +54,7 @@ async def rig():
     return r
 
 
-def test_the_twelve_tools_have_schemas_permissions_and_hints() -> None:
+def test_the_fourteen_tools_have_schemas_permissions_and_hints() -> None:
     tools = Rig().tools
     assert sorted(tools) == sorted(NAMES)
     for name, t in tools.items():
@@ -142,3 +143,19 @@ async def test_a_caller_needs_the_permissions(rig: Rig) -> None:
     form = await rig.service.create_form(rig.site["id"], {"name": "F", "fields": [{"name": "a", "label": "A", "type": "text"}]}, SYSTEM_CALLER)
     assert (await rig.call("site_form_submissions_list", {"formId": form["id"]}, ["site:read"])).is_error
     assert not (await rig.call("site_form_submissions_list", {"formId": form["id"]}, ["site:forms"])).is_error
+
+
+async def test_site_themes_list_pages_and_filters_and_site_theme_apply_puts_a_theme_and_undoes_it(rig: Rig) -> None:
+    listed = await rig.call("site_themes_list", {"q": "nothing", "page": 1, "size": 5})
+    assert not listed.is_error and listed.text == "No themes" and listed.structured["total"] == 0
+    applied = await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "base", "chrome": "keep"})
+    assert not applied.is_error and applied.text == "Theme base is on the site (not published)"
+    assert applied.structured["unpublished"] is True and "undo" in applied.structured
+    undone = await rig.call("site_theme_apply", {"siteId": rig.site["id"], "restore": applied.structured["undo"]})
+    assert not undone.is_error
+    assert (await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "nope"})).is_error
+    assert (await rig.call("site_theme_apply", {"siteId": "NOPE", "themeId": "base"})).is_error
+    refused = await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "base"}, ["site:read", "site:edit"])
+    assert refused.is_error and "site:design" in refused.text
+    assert not (await rig.call("site_theme_apply", {"siteId": rig.site["id"], "themeId": "base"}, ["site:read", "site:design"])).is_error
+    assert not (await rig.call("site_themes_list", {}, ["site:read"])).is_error

@@ -241,6 +241,12 @@ wins). On a server that does not render, the publishing commands end with 1 and 
 | `site data sets list`, `show <id>`, `create <id> name= source= query= key= --json fields`, `set`, `rm --yes`, `test source= query=` | data sets (need the data explorer) | `site:admin` |
 | `site theme show <site>`, `presets` | the theme as JSON; the ready-made themes | `site:read` |
 | `site theme set <site> --json/--file`, `apply-preset <site> <preset>` | replaces the theme | `site:design` |
+| `site themes list [--q]`, `show <theme>` | installed themes; one theme (what it brings, who uses it) | `site:read` |
+| `site themes install <file in Files> [--replace] [--downgrade]`, `download <theme>`, `rm <theme> --yes` | installs a zip (needs `files:read`, at most 20 MB); prints the address of the zip; removes | `site:themes` |
+| `site themes apply <site> <theme> [--scheme] [--keep-tokens] [--keep-chrome] [--header-menu] [--footer-menu] [--pages a,b] [--sections a,b]` | puts a theme on a site (nothing is published) | `site:design` |
+| `site themes add <site> <theme> [--pages a,b] [--sections a,b]`, `apply ... --pages --sections` | adds ready pages and sections of a theme (drafts) | `site:edit` |
+| `site themes preview <site> <page> [<theme>] [--scheme]` | always `render_on_client` here (this server does not render; the Console shows the preview) | `site:read` |
+| `site themes export <site> <id> --name [--version --author --description --pages --sections --replace]` | saves a site as a theme | `site:design` + `site:themes` |
 | `site publish <site> [--pages] [--unpublish --yes] [--all] [--note]` | a new version (the pages named, every draft with `--all`) | `site:publish` |
 | `site versions list <site>`, `show <version>` | versions, newest first | `site:read` |
 | `site versions activate <version> --yes`, `site redirects add <site> <from> <to>`, `site redirects rm <id> --yes` | rollback; redirects | `site:publish` |
@@ -253,7 +259,34 @@ The themes of `site theme presets` are the engine's (`engine_data.json`, from `t
 ## MCP tools
 
 `site_sites_list`, `site_pages_list`, `site_page_get`, `site_parts_list`, `site_part_get`, `site_blocks_catalog`, `site_form_submissions_list`, `site_data_collections`, `site_datasets_list` (read-only) and
+`site_themes_list` (read-only), `site_theme_apply` and
 `site_page_create`, `site_page_update`, `site_publish` (not on a read-only server; `site_publish` is always an error here).
+
+## Themes
+
+A theme is a **package** (a zip, one version per server) that gives a site a look: colours and fonts, a header and footer, pages and shared sections to start
+from, own blocks, styles and scripts. The built-in look is the theme `base` (no files, cannot be removed; stored as `themeId` null, shown as `"base"`). The
+format and the checks belong to the engine (`readThemePackage`); the plugin stores, serves and applies packages. Every rule is in the Node plugin's `CHOICES.md`,
+"Themes rules".
+
+| Route | What it does | Permission |
+|---|---|---|
+| `GET /themes?q&page&size` | `{ items, total }`: `id, name, version, author, description, source, builtin, hasScripts, scriptsActive, cover, usedBy, size, installedAt` | `site:read` |
+| `GET /themes/{id}` | the item plus `license, homepage, demo, engine, integrity, contents { pages, sections, parts, blocks, schemes }, screenshots, manifest, files, sites` | `site:read` |
+| `GET /themes/{id}/files/{path}` | a file of the package that a browser may be sent: `screenshots/`, `assets/`, `fonts/`, `css/`, `js/`; any other path is 404 | `site:read` |
+| `GET /themes/{id}/download` | the zip as installed (the same bytes) | `site:themes` |
+| `POST /themes/check` (multipart `file`) | `{ ok, manifest, errors[], warnings[], replaces? }`; installs nothing | `site:themes` |
+| `POST /themes/upload?replace=1&downgrade=1` (multipart `file`) | installs: 201 new, 200 replaced. 400 `invalid_package`, 409 `theme_exists`, `theme_newer`, `theme_builtin` | `site:themes` |
+| `DELETE /themes/{id}` | 204; 409 `theme_builtin` (bundled), `theme_in_use` (with the sites) | `site:themes` |
+| `POST /sites/{id}/theme` `{ themeId, scheme?, tokens: theme\|keep, chrome: theme\|keep, headerMenuId?, footerMenuId?, revision? }` or `{ restore, revision? }` | applies a theme (never publishes): `{ site, changes { theme, tokens, chrome }, addedParts, warnings, unpublished: true, undo }` | `site:design` |
+| `POST /sites/{id}/theme/add` `{ themeId?, pages?, sections? }` | adds ready pages (drafts) and sections (shared parts) of an installed theme | `site:edit` |
+| `POST /sites/{id}/theme/export` `{ id, name, version, author, description?, licence?, pages[], sections[], replace? }` | the site as a package, installed with source `export` | `site:design` + `site:themes` |
+| `POST /sites/{id}/preview`, `POST /themes/{id}/preview` | **409 `render_on_client`** here: Python does not render, the Console shows the preview (`site themes preview` prints that error) | `site:read` |
+
+Limits: 20 MB packed, 40 MB unpacked, 400 files, 5 MB a file. The ten bundled themes are installed at start when missing or older (`source: bundled`).
+Events: `site:theme-applied` (`{ siteId, siteName, themeId, themeVersion, scheme, change: apply|restore|create|tokens }`), `site:theme-installed`,
+`site:theme-removed`. Audit: `site.theme.install|update|remove|apply|export`. Flow step `site.theme.apply` (needs `site:design`; config `site`, `theme`, `scheme?`,
+`tokens?`, `chrome?`; output `themeId`, `themeVersion`, `tokens`, `chrome`). Not ported yet: themes of the Plugin store and `site themes trust`.
 
 ## Data
 
@@ -286,7 +319,7 @@ services.set("site.sources:inventory", inventory_source)  # an object with id, l
 Every event carries `siteId` and `siteName`: `site:published` (`versionId`, `number`, `note`), `site:page-published` (once per page, `pageId`, `title`, `path`, `revision`, `versionId`),
 `site:page-saved` (`pageId`, `title`, `slug`, `revision`, `action`: `create`, `update` or `restore`), `site:form-submitted` (`formId`, `formName`, `submissionId`, `data`, `pagePath`;
 never for spam), `site:theme-applied` (`themeId`) and `site:address-changed` (`pathPrefix`, `hosts`, `previousPathPrefix`, `previousHosts`, `rebuilt`: always `false` here, this server
-does not build).  The steps (group `Site`, shared as `flows.steps:site`) are `site.publish`, `site.page.unpublish`, `site.rebuild` and `site.submission.mark`.  **Python does not render
+does not build).  The steps (group `Site`, shared as `flows.steps:site`) are `site.publish`, `site.page.unpublish`, `site.rebuild`, `site.theme.apply` and `site.submission.mark`.  **Python does not render
 a site**, so the three steps that build a version look up the site and the page, check `site:publish` and then fail with a `step_error` (`render_on_client`, as the publish route
 answers 409); `site.submission.mark` works as on Node.  A flow made for a site has `scope: { plugin: "site", id }`; deleting a site disables its enabled flows and
 `DELETE /sites/{id}` answers `200 { "disabledFlows": n }` when some were disabled, else `204`.

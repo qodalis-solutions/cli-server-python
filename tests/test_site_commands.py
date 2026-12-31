@@ -19,7 +19,7 @@ def test_info_and_stats_print_the_engine_and_the_counts_as_json_too(env: Env):
 
 def test_the_bare_site_command_lists_the_groups(env: Env):
     plain = env.plain("site")
-    for g in ["sites", "pages", "parts", "menus", "media", "forms", "data", "theme", "publish", "versions", "redirects", "export", "flows"]:
+    for g in ["sites", "pages", "parts", "menus", "media", "forms", "data", "theme", "themes", "publish", "versions", "redirects", "export", "flows"]:
         assert g in plain
 
 

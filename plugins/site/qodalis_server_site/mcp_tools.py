@@ -72,9 +72,9 @@ def _ids(value: Any) -> list[str]:
 
 
 class SiteMcpToolProvider:
-    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog`` (``site:read``) and
+    """``site_sites_list``, ``site_pages_list``, ``site_page_get``, ``site_blocks_catalog``, ``site_themes_list`` (``site:read``) and
     ``site_form_submissions_list`` (``site:forms``) are read-only; ``site_page_create`` and ``site_page_update``
-    (``site:edit``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
+    (``site:edit``), ``site_theme_apply`` (``site:design``) and ``site_publish`` (``site:publish``, an error where the server cannot render: always here)
     change data and are left out of a read-only server."""
 
     name = "site"
@@ -119,6 +119,15 @@ class SiteMcpToolProvider:
         async def part_get(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             part_id = str(args.get("id") or "")
             return _json({**await s.get_part(part_id), "usage": await s.part_usage(part_id)})
+
+        async def themes_list(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
+            result = await s.list_themes({**_paging(args), **_str_filters(args, "q")})
+            return _json(result, "\n".join(f"{x['id']} {x['name']} {x['version']} ({x['source']}, used by {x['usedBy']})" for x in result["items"]) or "No themes")
+
+        async def theme_apply(args: dict[str, Any], caller: SiteCaller) -> McpToolResult:
+            body = {k: v for k, v in args.items() if k != "siteId"}
+            done = await s.apply_theme(str(args.get("siteId") or ""), body, caller)
+            return _json(done, f"Theme {done['site']['themeId']} is on the site (not published)")
 
         async def blocks_catalog(args: dict[str, Any], _: SiteCaller) -> McpToolResult:
             return _json(s.catalog())
@@ -180,6 +189,25 @@ class SiteMcpToolProvider:
                 "One part with its block document and revision, and where it is used (the site header or footer, pages, other parts)",
                 object_schema({"id": {"type": "string", "description": "The part id"}}, ["id"]),
                 _guarded(part_get), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_themes_list",
+                "Lists the installed themes (the looks a site can have): id, name, version, source, whether it brings scripts, and how many sites use it. `base` is the built-in look",
+                object_schema({"q": {"type": "string", "description": "Text to search in the id, name, author and description"}, **PAGING}),
+                _guarded(themes_list), [SitePermissions.READ], dict(READ_ONLY),
+            ),
+            McpTool(
+                "site_theme_apply",
+                "Puts an installed theme on a site: its colours and fonts and its header and footer (each can be kept as it is). Nothing is published: publish the site afterwards. The answer has `undo`, which restores the earlier look when sent as `restore`",
+                object_schema({
+                    "siteId": {"type": "string", "description": "The site id"},
+                    "themeId": {"type": "string", "description": "The id of an installed theme (base: the built-in look)"},
+                    "scheme": {"type": "string", "description": "A colour scheme of the theme"},
+                    "tokens": {"type": "string", "description": "theme (default) or keep", "enum": ["theme", "keep"]},
+                    "chrome": {"type": "string", "description": "theme (default) or keep", "enum": ["theme", "keep"]},
+                    "restore": {"type": "object", "description": "The `undo` of an earlier answer: puts that look back instead of applying a theme"},
+                }, ["siteId"]),
+                _guarded(theme_apply), [SitePermissions.DESIGN],
             ),
             McpTool(
                 "site_blocks_catalog",

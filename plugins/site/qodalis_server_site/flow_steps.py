@@ -1,5 +1,5 @@
 """The flow steps of the site plugin, shared with the flows plugin as the service ``flows.steps:site`` (nothing reads it without the flows plugin):
-``site.publish``, ``site.page.unpublish``, ``site.rebuild`` and ``site.submission.mark``.  Each runs as the flow: the flow must grant the permission the
+``site.publish``, ``site.page.unpublish``, ``site.rebuild``, ``site.theme.apply`` and ``site.submission.mark``.  Each runs as the flow: the flow must grant the permission the
 step lists, and the service checks it again for the run's identity.
 
 This server never renders a site (``render="client"``), so the three steps that build a version (``site.publish``, ``site.page.unpublish`` and
@@ -84,6 +84,23 @@ def create_site_flow_steps(service: Any) -> list[FlowStepType]:
 
         return await run(work)
 
+    async def theme_apply(ctx: Any) -> Any:
+        site = await site_of(ctx)
+        theme = str(ctx.config.get("theme") or "").strip()
+        if not theme:
+            raise FlowStepError("config_error", "the theme is required")
+
+        async def work() -> Any:
+            body: dict[str, Any] = {"themeId": theme}
+            for key in ("scheme", "tokens", "chrome"):
+                if isinstance(ctx.config.get(key), str) and ctx.config[key]:
+                    body[key] = ctx.config[key]
+            done = await service.apply_theme(site["id"], body, _caller_of(ctx))
+            return FlowStepPort(port="out", output={"themeId": str(done["site"]["themeId"]), "themeVersion": str(done["site"].get("themeVersion") or ""),
+                                                    "tokens": done["changes"]["tokens"], "chrome": done["changes"]["chrome"]})
+
+        return await run(work)
+
     async def rebuild(ctx: Any) -> Any:
         site = await site_of(ctx)
 
@@ -127,6 +144,19 @@ def create_site_flow_steps(service: Any) -> list[FlowStepType]:
                 "site": _SITE_PROPERTY, "page": {"type": "string", "title": "Page", "description": "The page (its id or path such as /about)"}}, "required": ["site", "page"]},
             output_schema={"type": "object", "properties": {"versionId": {"type": "string"}, "number": {"type": "integer"}, "pageId": {"type": "string"}}},
             execute=unpublish),
+        FlowStepType(
+            type="site.theme.apply", title="Apply a theme to a site", group="Site", icon="🎨",
+            description="Puts an installed theme on a site (its colours and fonts, and its header and footer unless you keep them). Nothing is published: add a Publish step to make it live.",
+            ports=["out"], required_permissions=[SitePermissions.DESIGN],
+            config_schema={"type": "object", "properties": {
+                "site": _SITE_PROPERTY,
+                "theme": {"type": "string", "title": "Theme", "description": "The id of an installed theme (base is the built-in look)"},
+                "scheme": {"type": "string", "title": "Colour scheme", "description": "A colour scheme of the theme; empty: the theme's own colours"},
+                "tokens": {"type": "string", "title": "Colours and fonts", "description": "theme (default) takes the theme's, keep leaves the site's own", "enum": ["theme", "keep"]},
+                "chrome": {"type": "string", "title": "Header and footer", "description": "theme (default) adds the theme's, keep leaves the site's own", "enum": ["theme", "keep"]}},
+                "required": ["site", "theme"]},
+            output_schema={"type": "object", "properties": {"themeId": {"type": "string"}, "themeVersion": {"type": "string"}, "tokens": {"type": "boolean"}, "chrome": {"type": "boolean"}}},
+            execute=theme_apply),
         FlowStepType(
             type="site.rebuild", title="Rebuild a site", group="Site", icon="🌐",
             description="Builds the live site again from the pages as they were published (to pick up a new look, menu or data) and makes the new version live. No draft goes live.",
