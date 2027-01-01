@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import weakref
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -358,13 +359,23 @@ class _RingBufferHandler(logging.Handler):
 
     def __init__(self, ring: LogRingBuffer) -> None:
         super().__init__()
-        self._ring = ring
+        # Weak: the handler sits on the root logger, so a strong reference would keep the buffer of a server that was never shut
+        # down alive and make every later log record more expensive
+        self._ring_ref = weakref.ref(ring)
+
+    @property
+    def _ring(self) -> LogRingBuffer | None:
+        return self._ring_ref()
 
     def emit(self, record: logging.LogRecord) -> None:
         """Convert a log record to a LogEntry and append it to the ring buffer.
 
         Records flagged ``qd_sensitive`` are skipped and tokens/passwords
-        are redacted."""
+        are redacted.  A handler whose buffer is gone takes itself off the root logger."""
+        ring = self._ring
+        if ring is None:
+            logging.getLogger().removeHandler(self)
+            return
         if getattr(record, "qd_sensitive", False):
             return
         entry = LogEntry(
@@ -373,4 +384,4 @@ class _RingBufferHandler(logging.Handler):
             message=redact(self.format(record)),
             logger_name=record.name,
         )
-        self._ring.add(entry)
+        ring.add(entry)

@@ -171,6 +171,8 @@ class CommandsMcpToolProvider:
         self.executor = executor
         #: Root commands left out (served by dedicated tools, e.g. ``config`` by ``config_*``).
         self.skip = skip
+        #: Collisions already logged: the same ones come back with every listing, and a lookup by name lists every tool
+        self._logged_collisions: set[str] = set()
 
     def get_tools(self, context: McpCallContext) -> list[McpTool]:
         tools: list[McpTool] = []
@@ -184,7 +186,10 @@ class CommandsMcpToolProvider:
             if not subs or proc.parameters or takes_value(proc):
                 name = command_tool_name(path)
                 if name in seen:
-                    logger.warning("MCP command tool name collision: '%s' (%s) ignored", name, " ".join(path))
+                    key = f"{name}\0{' '.join(path)}"
+                    if key not in self._logged_collisions:
+                        self._logged_collisions.add(key)
+                        logger.warning("MCP command tool name collision: '%s' (%s) ignored", name, " ".join(path))
                 else:
                     seen.add(name)
                     tools.append(self._tool(proc, path, perms, name, annotations))
