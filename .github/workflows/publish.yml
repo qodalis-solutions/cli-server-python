@@ -23,48 +23,9 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install build and test tools
-        run: pip install build pytest pytest-asyncio httpx
-
-      - name: Install packages for testing
-        run: |
-          pip install ./packages/abstractions
-          pip install ./plugins/filesystem
-          pip install ./plugins/filesystem-json
-          pip install ./plugins/databases
-          pip install ./plugins/filesystem-sqlite
-          pip install ./plugins/filesystem-s3
-          pip install ./plugins/weather
-          pip install ./plugins/docker
-          pip install ./plugins/jobs
-          pip install ./plugins/content
-          pip install ./plugins/site
-          pip install ./plugins/reports ./plugins/reports-xlsx ./plugins/reports-pdf
-          pip install ./plugins/messaging "./plugins/messaging-smtp[test]" ./plugins/messaging-resend ./plugins/messaging-fcm ./plugins/messaging-telegram
-          pip install ./plugins/flows
-          pip install ./plugins/tasks
-          pip install ./plugins/ai
-          pip install ./plugins/ai-ollama
-          pip install ./plugins/ai-openai
-          pip install ./plugins/ai-anthropic
-          pip install ./plugins/audit
-          pip install ./plugins/users
-          pip install ./plugins/identity ./plugins/identity-github
-          pip install ./plugins/secrets-hashicorp ./plugins/secrets-aws ./plugins/secrets-azure
-          pip install ./plugins/admin
-          pip install ./plugins/public-api
-          pip install ./plugins/docs
-          # Editable: the portal's wheel needs the portal site, bundled further down.
-          pip install -e ./plugins/portal
-          pip install ./plugins/aws
-          pip install ./plugins/config-redis ./plugins/events-database ./plugins/events-rabbitmq ./plugins/cache-redis ./plugins/logs-seq
-          # The demo (tests/test_demo_process.py starts it) imports the data explorer plugin and its providers
-          pip install ./plugins/data-explorer ./plugins/data-explorer-sql ./plugins/data-explorer-postgres ./plugins/data-explorer-mongo ./plugins/data-explorer-mysql \
-            ./plugins/data-explorer-mssql ./plugins/data-explorer-redis ./plugins/data-explorer-elasticsearch
-          pip install -e ".[test]"
-
-      - name: Run tests
-        run: python -m pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -v
+      # The tests ran on this commit in "Build & Test" (pull requests into develop and pushes to develop); main only builds and publishes.
+      - name: Install the build tool
+        run: pip install build
 
       - name: Build abstractions package
         run: python -m build packages/abstractions/ --outdir dist-abstractions/
