@@ -17,7 +17,7 @@ from pathlib import Path
 WEIGHTS_FILE = Path(__file__).with_name("shard_weights.json")
 #: Seconds a file without an entry is assumed to take: a base and a share per test.
 DEFAULT_BASE = 0.5
-DEFAULT_PER_TEST = 0.01
+DEFAULT_PER_TEST = 0.05
 
 
 def parse_shard(value: str | None) -> tuple[int, int] | None:

@@ -10,9 +10,20 @@ from __future__ import annotations
 import os
 from collections import Counter
 
+from typing import Any
+
 import pytest
 
 from tests import shard_plan
+
+
+_LOADS = pytest.StashKey[list]()
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
+    loads = config.stash.get(_LOADS, None)
+    if loads:
+        terminalreporter.write_line("qd test shards, estimated seconds: " + ", ".join(f"{i + 1}/{len(loads)} = {load:.0f}" for i, load in enumerate(loads)))
 
 
 def _relative(config: pytest.Config, item: pytest.Item) -> str:
@@ -44,6 +55,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         index, count = shard
         files = Counter(_relative(config, item) for item in items)
         plan = shard_plan.assign(dict(files), count)
+        config.stash[_LOADS] = shard_plan.shard_loads(dict(files), count)
         kept = []
         for item in items:
             (kept if plan[_relative(config, item)] == index else deselected).append(item)

@@ -1991,6 +1991,10 @@ pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/   # the suite CI ru
 # The data explorer's wall-clock ratio tests run locally; where CI is set they only check that each input completes (under 60 s): DX_TIMING=1 asserts the ratios there too.
 ```
 
+**Heavy tests.** A test whose purpose is scale or timing (hostile inputs of hundreds of thousands of characters, tens of thousands of rows, performance bounds) carries the marker `heavy`. A plain `pytest` and CI's Build & Test leave them out (a small run of the same check stays in the normal suite); run them with `pytest -m heavy` (any `-m` expression you give wins, `QD_RUN_HEAVY=1` adds them to a normal run) or from the "Heavy tests" workflow (Actions, run by hand). Run them before a release.
+
+**Shards.** Build & Test runs four parallel jobs; `QD_TEST_SHARD=2/4 pytest ...` runs the second quarter of the test files, balanced by the approximate seconds in `tests/shard_weights.json` (a file without an entry is assigned by its number of tests; see `tests/shard_plan.py`).
+
 Run the demo server (port 8048, `root` / `admin`):
 
 ```bash

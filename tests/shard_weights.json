@@ -1,0 +1,16 @@
+{
+  "_comment": "Approximate seconds per test file on a CI runner, used only to balance the shards (QD_TEST_SHARD, tests/shard_plan.py). A file without an entry weighs 0.5 s + 0.05 s per test. Tune from the '--durations=30' of the Build & Test jobs.",
+  "tests/test_upgrade_keeps_installs.py": 40,
+  "tests/test_docker_expected.py": 35,
+  "tests/test_users_security.py": 20,
+  "tests/test_users_api.py": 16,
+  "tests/test_data_explorer_grammar.py": 12,
+  "tests/test_site_media.py": 12,
+  "tests/test_secrets_restore_malformed.py": 15,
+  "tests/test_demo_process.py": 15,
+  "tests/test_tool_classes.py": 10,
+  "tests/test_data_explorer_policy_limits.py": 8,
+  "tests/test_flows_plugin_trigger_review.py": 8,
+  "tests/test_events_queues_vectors.py": 5,
+  "tests/test_events_review3.py": 5
+}
