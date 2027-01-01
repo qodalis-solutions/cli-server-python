@@ -8,6 +8,7 @@ PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI an
 
 ### Changed
 
+- **Console API 2:** the server offers Console modules API 2 (the Console's shared runtime, Console 3.7.0 and later); modules declaring `consoleApi: 1` (their own React and kit) still install, a record needing 3 or more is refused.
 - **Console files:** the Console's files, the Console modules' `extension.js` / `extension.css` and the portal's assets are sent compressed (gzip, and brotli when the `brotli` module is installed) when the request accepts it, so the entry script travels as about a quarter of its size. Files of 1 KB or more with a text-like extension only; a `Range` request and every API response are untouched; the compressed bytes are cached in memory (64 MB) and the `ETag` carries the encoding. Plugins that serve files use `qodalis_server_abstractions.static_compression` (`QdCompressedStaticFiles`, `qd_static_file_response`).
 
 ### Fixed

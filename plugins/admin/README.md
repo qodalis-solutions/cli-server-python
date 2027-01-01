@@ -252,7 +252,7 @@ admin = (
 plugins install` print it as `Error: ...`. Only the folder and the error code are named.
 
 **Installing** reads the plugin (`GET /plugins/{name}` of the plugin store) and takes the newest listed version this
-Console runs (`consoleApi`, 1 or less) unless one is given, checks the trust policy, downloads each file of the
+Console runs (`consoleApi`, 2 or less) unless one is given, checks the trust policy, downloads each file of the
 version record (`files: [{ path, integrity, size }]`, read from `/plugins/{name}/versions/{version}` when the details
 leave them out) from jsDelivr, then unpkg (5 MB at most each), and checks its bytes against the plugin store's `sha384-`
 integrity before anything is written: a mismatch on every CDN is a 502 and stores nothing. The files are stored as
@@ -399,12 +399,12 @@ are `{ "error": "..." }` (with `errors`, per key, when settings are refused).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/` | `{ "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 1 }` |
-| GET | `/plugins?query=&page=&pageSize=` | The plugin store's Console plugins (asked as `kind=dashboard&dashboardApi=1`, which every plugin store answers; items of kind `dashboard` or `console`) (`{ items, total, page, pageSize }`); items of another kind are dropped (an older plugin store ignores `kind`; `total` is then the number of Console items), each item annotated (below); 502 `{ "error": "plugin store unreachable" }` |
+| GET | `/` | `{ "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 2 }` |
+| GET | `/plugins?query=&page=&pageSize=` | The plugin store's Console plugins (asked as `kind=dashboard&dashboardApi=2`, which every plugin store answers; items of kind `dashboard` or `console`) (`{ items, total, page, pageSize }`); items of another kind are dropped (an older plugin store ignores `kind`; `total` is then the number of Console items), each item annotated (below); 502 `{ "error": "plugin store unreachable" }` |
 | GET | `/plugins/{name}` | One plugin with its `versions`, annotated; each version also `allowed` and `blockedReason`; 404 when not listed |
 | GET | `/installed` | The installed plugins (below); `updateAvailable` when the plugin store answers |
 | GET | `/installed/{name}/config` | `{ values, version }`: the values of its settings (stored over defaults) and the section's version; `{ values: {}, version: null }` without settings |
-| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs Console API 2`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `plugin store unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
+| POST | `/installed` | `{ name, version?, config? }`: 201 with the installed plugin (`warnings` when its settings were ignored); 400 invalid name or version, `needs Console API 3`, `validation failed` with `errors`; 403 `publisher not verified`, `install disabled`; 404 unknown plugin or version; 409 already installed, id taken; 502 `plugin store unreachable`, `integrity mismatch: <path>`, `download failed: <path>` |
 | PUT | `/installed/{name}` | `{ version?, config? }`: updates (default: the newest fitting version), same checks; the plugin with `configDropped`; 404 when not installed |
 | DELETE | `/installed/{name}` | Removes the plugin and its settings; 404 when not installed |
 
