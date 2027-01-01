@@ -2013,6 +2013,8 @@ python main.py
 
 Branches: work on `feature/*`, open pull requests into `develop`; pushes to `main` publish to PyPI and ghcr.io.
 
+**Publishing to PyPI.** A push to `main` runs `scripts/publish_packages.py`: it asks PyPI what is missing at the version, builds and uploads only that, dependencies first (`python scripts/publish_packages.py --plan --check-pypi` shows the order and what PyPI has; `--dry-run --only <name>` builds without uploading). PyPI refuses more than about four *new* projects per account within 24 hours (`429 Too many new projects created`); uploads to projects that exist are not limited. A package that hits the limit is reported as *waiting*: the release run stays green and lists the waiting packages in its summary and as a warning. The workflow *Publish backfill* (every three hours, or started by hand from the Actions tab) runs the same script on `main` and uploads what is still missing; with nothing missing it only asks PyPI. Once every package exists on PyPI, disable *Publish backfill* in the Actions tab. A new plugin with a `scripts/copy_console.py`, `copy_portal.py` or `pack_themes.py` needs an entry in `PREP` of the script (the `--plan` check in Build & Test fails otherwise).
+
 ## License
 
 [MIT](LICENSE)

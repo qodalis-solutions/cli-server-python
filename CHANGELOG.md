@@ -4,6 +4,13 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## Unreleased
+
+### Fixed
+
+- **Logging:** a log handler whose owner is gone (the socket manager's and the admin ring buffer's) no longer hides the record from the handler after it when it takes itself off the root logger.
+- **Publishing:** `scripts/publish_packages.py` replaces the per-package workflow steps: it orders the packages dependencies first, skips what PyPI has, and treats PyPI's limit on new projects (429) as "waiting", so a release run stays green; the new workflow `Publish backfill` uploads the waiting packages every three hours.
+
 ## 3.6.1
 
 ### Fixed
