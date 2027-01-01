@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from fastapi import WebSocket
 
 from ..security import is_sensitive_record, redact
+from .log_handler_removal import remove_handler_copy_on_write
 from .session_bound_sockets import SessionBoundSockets
 
 logger = logging.getLogger(__name__)
@@ -173,7 +174,7 @@ class WebSocketLogHandler(logging.Handler):
         dropped without its lifespan ending) takes itself off the root logger."""
         manager = self._manager()
         if manager is None:
-            logging.getLogger().removeHandler(self)
+            remove_handler_copy_on_write(self)
             return
         if is_sensitive_record(record):
             return
