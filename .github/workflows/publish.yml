@@ -14,6 +14,8 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      core_published: ${{ steps.core.outputs.published }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,6 +70,7 @@ jobs:
         run: python -m build packages/abstractions/ --outdir dist-abstractions/
 
       - name: Publish abstractions to PyPI
+        id: publish-abstractions
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -80,6 +83,7 @@ jobs:
         run: python -m build
 
       - name: Publish server to PyPI
+        id: publish-server
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -91,6 +95,11 @@ jobs:
 
       # The wheels embed the Console's pages of their APIs (console/), from the npm packages of the Console modules
       # (@qodalis/console-module-*; copy_console.py also takes the old names).
+      # Both core packages are on PyPI (or were already): the demo image installs from the repository, so it needs only this.
+      - name: Mark the core packages as published
+        id: core
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
       - name: Embed the Console pages
         run: |
           for pair in jobs:jobs:qodalis_server_jobs audit:audit:qodalis_server_audit weather:weather:qodalis_server_weather \
@@ -113,6 +122,8 @@ jobs:
           python -m zipfile -l dist-plugin-filesystem/*.whl | grep -q "qodalis_server_filesystem/console/extension.js"
 
       - name: Publish filesystem plugin to PyPI
+        id: publish-filesystem
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -125,6 +136,8 @@ jobs:
         run: python -m build plugins/filesystem-json/ --outdir dist-plugin-filesystem-json/
 
       - name: Publish filesystem-json plugin to PyPI
+        id: publish-filesystem-json
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -143,6 +156,8 @@ jobs:
           python -m zipfile -l dist-plugin-databases/*.whl | grep -q "qodalis_server_databases/console/extension.js"
 
       - name: Publish databases plugin to PyPI
+        id: publish-databases
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -161,6 +176,8 @@ jobs:
           python -m zipfile -l dist-plugin-content/*.whl | grep -q "qodalis_server_content/console/extension.js"
 
       - name: Publish content plugin to PyPI
+        id: publish-content
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -187,6 +204,8 @@ jobs:
           done
 
       - name: Publish site plugin to PyPI
+        id: publish-site
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -205,6 +224,8 @@ jobs:
           python -m zipfile -l dist-plugin-reports/*.whl | grep -q "qodalis_server_reports/console/extension.js"
 
       - name: Publish reports plugin to PyPI
+        id: publish-reports
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -217,6 +238,8 @@ jobs:
         run: python -m build plugins/reports-xlsx/ --outdir dist-plugin-reports-xlsx/
 
       - name: Publish reports-xlsx plugin to PyPI
+        id: publish-reports-xlsx
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -229,6 +252,8 @@ jobs:
         run: python -m build plugins/reports-pdf/ --outdir dist-plugin-reports-pdf/
 
       - name: Publish reports-pdf plugin to PyPI
+        id: publish-reports-pdf
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -247,6 +272,8 @@ jobs:
           python -m zipfile -l dist-plugin-messaging/*.whl | grep -q "qodalis_server_messaging/console/extension.js"
 
       - name: Publish messaging plugin to PyPI
+        id: publish-messaging
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -259,6 +286,8 @@ jobs:
         run: python -m build plugins/messaging-smtp/ --outdir dist-plugin-messaging-smtp/
 
       - name: Publish messaging-smtp plugin to PyPI
+        id: publish-messaging-smtp
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -271,6 +300,8 @@ jobs:
         run: python -m build plugins/messaging-resend/ --outdir dist-plugin-messaging-resend/
 
       - name: Publish messaging-resend plugin to PyPI
+        id: publish-messaging-resend
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -315,6 +346,8 @@ jobs:
         run: python -m build plugins/filesystem-sqlite/ --outdir dist-plugin-filesystem-sqlite/
 
       - name: Publish filesystem-sqlite plugin to PyPI
+        id: publish-filesystem-sqlite
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -327,6 +360,8 @@ jobs:
         run: python -m build plugins/filesystem-s3/ --outdir dist-plugin-filesystem-s3/
 
       - name: Publish filesystem-s3 plugin to PyPI
+        id: publish-filesystem-s3
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -341,6 +376,8 @@ jobs:
           python -m zipfile -l dist-plugin-weather/*.whl | grep -q "qodalis_server_weather/console/extension.js"
 
       - name: Publish weather plugin to PyPI
+        id: publish-weather
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -355,6 +392,8 @@ jobs:
           python -m zipfile -l dist-plugin-docker/*.whl | grep -q "qodalis_server_docker/console/extension.js"
 
       - name: Publish docker plugin to PyPI
+        id: publish-docker
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -369,6 +408,8 @@ jobs:
           python -m zipfile -l dist-plugin-jobs/*.whl | grep -q "qodalis_server_jobs/console/extension.js"
 
       - name: Publish jobs plugin to PyPI
+        id: publish-jobs
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -384,6 +425,8 @@ jobs:
           python -m zipfile -l dist-plugin-audit/*.whl | grep -q "qodalis_server_audit/console/extension.js"
 
       - name: Publish audit plugin to PyPI
+        id: publish-audit
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -399,6 +442,8 @@ jobs:
           python -m zipfile -l dist-plugin-users/*.whl | grep -q "qodalis_server_users/console_users/extension.js"
 
       - name: Publish users plugin to PyPI
+        id: publish-users
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -411,6 +456,8 @@ jobs:
         run: python -m build plugins/identity/ --outdir dist-plugin-identity/
 
       - name: Publish identity plugin to PyPI
+        id: publish-identity
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -423,6 +470,8 @@ jobs:
         run: python -m build plugins/identity-github/ --outdir dist-plugin-identity-github/
 
       - name: Publish identity-github plugin to PyPI
+        id: publish-identity-github
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -435,6 +484,8 @@ jobs:
         run: python -m build plugins/secrets-hashicorp/ --outdir dist-plugin-secrets-hashicorp/
 
       - name: Publish secrets-hashicorp plugin to PyPI
+        id: publish-secrets-hashicorp
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -447,6 +498,8 @@ jobs:
         run: python -m build plugins/secrets-aws/ --outdir dist-plugin-secrets-aws/
 
       - name: Publish secrets-aws plugin to PyPI
+        id: publish-secrets-aws
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -459,6 +512,8 @@ jobs:
         run: python -m build plugins/secrets-azure/ --outdir dist-plugin-secrets-azure/
 
       - name: Publish secrets-azure plugin to PyPI
+        id: publish-secrets-azure
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -574,6 +629,8 @@ jobs:
           python -m zipfile -l dist-plugins/qodalis_server_plugin_data_explorer-*.whl | grep -q "qodalis_server_data_explorer/console/extension.js"
 
       - name: Publish aws, public API, docs, config-redis and data explorer plugins to PyPI
+        id: publish-aws-public-api-docs-config-redis-and-data-explorer
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -613,6 +670,8 @@ jobs:
           python -m zipfile -l dist-plugin-admin/*.whl | grep -q "qodalis_server_admin/console/index.html"
 
       - name: Publish admin plugin to PyPI
+        id: publish-admin
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -634,6 +693,8 @@ jobs:
           python -m zipfile -l dist-plugin-portal/*.whl | grep -q "qodalis_server_portal/site/index.html"
 
       - name: Publish portal plugin to PyPI
+        id: publish-portal
+        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
@@ -642,14 +703,20 @@ jobs:
           verbose: true
           attestations: false
 
-      - name: Fail if PyPI refused a new package
-        if: steps.publish-fcm.outcome == 'failure' || steps.publish-telegram.outcome == 'failure' || steps.publish-flows.outcome == 'failure' || steps.publish-tasks.outcome == 'failure' || steps.publish-ai.outcome == 'failure' || steps.publish-ai-ollama.outcome == 'failure' || steps.publish-ai-openai.outcome == 'failure' || steps.publish-ai-anthropic.outcome == 'failure' || steps.publish-plugins.outcome == 'failure'
+      # A plugin step that failed is usually PyPI refusing a new project (429: too many new projects); the others were still published.
+      - name: Fail if PyPI refused a plugin package
+        if: always() && contains(toJSON(steps.*.outcome), 'failure')
+        env:
+          STEPS: ${{ toJSON(steps) }}
         run: |
-          echo "::error::PyPI refused a new package (messaging-fcm, messaging-telegram, flows, tasks, ai, events-database, events-rabbitmq, cache-redis or logs-seq; often 429: too many new projects); re-run the failed job later"
+          failed=$(python3 -c "import json,os; s=json.loads(os.environ['STEPS']); print(', '.join(k.removeprefix('publish-') for k,v in s.items() if k.startswith('publish-') and v.get('outcome')=='failure'))")
+          echo "::error::PyPI publish failed for: ${failed} (often 429, too many new projects); re-run the failed jobs later"
           exit 1
 
   docker:
     needs: publish
+    # The image installs every plugin from this repository, not from PyPI; it needs only the core packages published.
+    if: always() && needs.publish.outputs.core_published == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
