@@ -354,6 +354,18 @@ class LogRingBuffer:
         self._handler = None
 
 
+def _remove_from_root(handler: logging.Handler) -> None:
+    """Take *handler* off the root logger without mutating the list ``Logger.callHandlers`` is iterating (Python 3.10 to 3.12
+    change it in place, which hides the record from the next handler).  Same as the server's ``log_handler_removal``; the admin
+    package must not import private server modules."""
+    root = logging.getLogger()
+    with logging._lock:  # type: ignore[attr-defined]
+        if handler in root.handlers:
+            handlers = list(root.handlers)
+            handlers.remove(handler)
+            root.handlers = handlers
+
+
 class _RingBufferHandler(logging.Handler):
     """Logging handler that pushes records into a :class:`LogRingBuffer`."""
 
@@ -374,7 +386,7 @@ class _RingBufferHandler(logging.Handler):
         are redacted.  A handler whose buffer is gone takes itself off the root logger."""
         ring = self._ring
         if ring is None:
-            logging.getLogger().removeHandler(self)
+            _remove_from_root(self)
             return
         if getattr(record, "qd_sensitive", False):
             return

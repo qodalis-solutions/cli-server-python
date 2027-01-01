@@ -97,3 +97,68 @@ def test_servers_that_were_dropped_without_their_lifespan_leave_no_log_handler_b
     for _ in range(10):  # logging walks the handler list while they remove themselves, so one record may leave a neighbour for the next
         logging.getLogger("qodalis_server.test").warning("a record makes the orphans take themselves off")
     assert len([h for h in root.handlers if isinstance(h, WebSocketLogHandler)]) <= before
+
+
+def _legacy_remove_handler(self: logging.Logger, hdlr: logging.Handler) -> None:
+    """``Logger.removeHandler`` of Python before gh-79366: it removes from the list ``callHandlers`` is iterating."""
+    with logging._lock:  # type: ignore[attr-defined]
+        if hdlr in self.handlers:
+            self.handlers.remove(hdlr)
+
+
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_a_handler_whose_owner_is_gone_does_not_hide_the_record_from_the_next_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qodalis_server.services.qd_log_socket_manager import QdLogSocketManager
+
+    monkeypatch.setattr(logging.Logger, "removeHandler", _legacy_remove_handler)  # what Python 3.10 to 3.12 do
+    root = logging.getLogger()
+    manager = QdLogSocketManager()
+    dead = WebSocketLogHandler(manager)
+    del manager
+    gc.collect()
+    assert dead.manager is None
+    after = _Collect()
+    root.addHandler(dead)
+    root.addHandler(after)
+    previous_level = root.level
+    root.setLevel(logging.INFO)
+    try:
+        logging.getLogger("qodalis_server.test").warning("the handler after the dead one must see this")
+    finally:
+        root.setLevel(previous_level)
+        root.removeHandler(after)
+        root.removeHandler(dead)
+    assert dead not in root.handlers
+    assert [r.getMessage() for r in after.records] == ["the handler after the dead one must see this"]
+
+
+def test_a_ring_buffer_handler_whose_buffer_is_gone_does_not_hide_the_record_from_the_next_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qodalis_server_admin.services.log_ring_buffer import LogRingBuffer, _RingBufferHandler
+
+    monkeypatch.setattr(logging.Logger, "removeHandler", _legacy_remove_handler)
+    root = logging.getLogger()
+    ring = LogRingBuffer()
+    dead = _RingBufferHandler(ring)
+    del ring
+    gc.collect()
+    after = _Collect()
+    root.addHandler(dead)
+    root.addHandler(after)
+    previous_level = root.level
+    root.setLevel(logging.INFO)
+    try:
+        logging.getLogger("qodalis_server.test").warning("seen by the next handler")
+    finally:
+        root.setLevel(previous_level)
+        root.removeHandler(after)
+        root.removeHandler(dead)
+    assert dead not in root.handlers
+    assert len(after.records) == 1
