@@ -189,6 +189,7 @@ class McpToolRegistry:
     def __init__(self, options: QdMcpOptions | None = None) -> None:
         self.options = options
         self._providers: list[tuple[int, int, IMcpToolProvider]] = []
+        self._logged_collisions: set[str] = set()
 
     @property
     def enabled(self) -> bool:
@@ -226,7 +227,10 @@ class McpToolRegistry:
                     logger.warning("MCP tool with an invalid name ignored: %r", tool.name)
                     continue
                 if tool.name in out:
-                    logger.warning("MCP tool name collision: '%s' from %s ignored", tool.name, type(provider).__name__)
+                    key = f"{tool.name}\0{provider_name}"
+                    if key not in self._logged_collisions:  # a lookup by name lists every tool: log each collision once
+                        self._logged_collisions.add(key)
+                        logger.warning("MCP tool name collision: '%s' from %s ignored", tool.name, type(provider).__name__)
                     continue
                 out[tool.name] = (tool, provider_name)
         return list(out.values())

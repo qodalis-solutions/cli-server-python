@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import weakref
 from datetime import datetime, timezone
 
 from fastapi import WebSocket
@@ -157,18 +158,29 @@ class WebSocketLogHandler(logging.Handler):
 
     def __init__(self, manager: QdLogSocketManager) -> None:
         super().__init__()
-        self.manager = manager
+        # Weak: the handler sits on the root logger, so a strong reference would keep the manager of a server that was never shut down
+        # alive, and every such server would make every later log record more expensive (a test suite builds thousands of servers)
+        self._manager = weakref.ref(manager)
+
+    @property
+    def manager(self) -> QdLogSocketManager | None:
+        return self._manager()
 
     def emit(self, record: logging.LogRecord) -> None:
         """Format a log record and broadcast it via the socket manager.
 
-        Records flagged sensitive are dropped; tokens/passwords are redacted."""
+        Records flagged sensitive are dropped; tokens/passwords are redacted.  A handler whose manager is gone (its server was
+        dropped without its lifespan ending) takes itself off the root logger."""
+        manager = self._manager()
+        if manager is None:
+            logging.getLogger().removeHandler(self)
+            return
         if is_sensitive_record(record):
             return
         level = self.map_log_level(record.levelno)
         category = record.name
         message = redact(self.format(record) if self.formatter else record.getMessage())
-        self.manager.broadcast_log(level, message, category)
+        manager.broadcast_log(level, message, category)
 
     @staticmethod
     def map_log_level(levelno: int) -> str:
