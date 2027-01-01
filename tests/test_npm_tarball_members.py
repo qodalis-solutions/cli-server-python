@@ -27,15 +27,17 @@ def _member(raw: bytes) -> bytes:
     return gzip.compress(raw, mtime=0)
 
 
-def test_many_members_are_refused_early():
+@pytest.mark.parametrize("members", [pytest.param(50, id="small"), pytest.param(30000, id="full", marks=pytest.mark.heavy)])
+def test_many_members_are_refused_early(members):
     empty = _member(b"")
     tar = _tar({"index.html": b"<p>hi</p>", "a/b.txt": b"x" * 1000})
-    data = empty * 30000 + _member(tar)
+    data = empty * members + _member(tar)
     started = time.monotonic()
     with pytest.raises(TarballError) as err:
         read_npm_tarball(data)
     assert err.value.code == "too_many_members"
-    assert time.monotonic() - started < 2.0
+    if members >= 30000:
+        assert time.monotonic() - started < 2.0
 
 
 def test_members_up_to_the_limit_are_read():
@@ -62,10 +64,11 @@ def _dir_header(name: str) -> bytes:
     return bytes(h)
 
 
-def test_many_folders_are_refused_fast_and_small():
+@pytest.mark.parametrize("folders", [pytest.param(2000, id="small"), pytest.param(80000, id="full", marks=pytest.mark.heavy)])
+def test_many_folders_are_refused_fast_and_small(folders):
     import tracemalloc
 
-    tar = b"".join(_dir_header(f"package/d{i}/") for i in range(80000)) + b"\0" * 1024
+    tar = b"".join(_dir_header(f"package/d{i}/") for i in range(folders)) + b"\0" * 1024
     data = gzip.compress(tar, mtime=0)
     del tar
     tracemalloc.start()
@@ -76,7 +79,8 @@ def test_many_folders_are_refused_fast_and_small():
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert err.value.code == "too_many_entries"
-    assert elapsed < 2.0
+    if folders >= 80000:
+        assert elapsed < 2.0
     assert peak < 50 * 1024 * 1024
 
 

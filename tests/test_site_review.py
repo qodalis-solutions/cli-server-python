@@ -25,15 +25,23 @@ def fixture(name):
 # ------------------------------------------------------------------ build checks
 
 
+def _scales(small, full):
+    """``small``: the same checks on a small input, no clock (every PR); ``full`` (heavy): the input at the size that is measured."""
+    return [pytest.param(small, id="small"), pytest.param(full, id="full", marks=pytest.mark.heavy)]
+
+
 @pytest.mark.parametrize("unit", ["a-", "<meta ", "<iframe ", "javascript: ", "a=javascript:x", "<", "= ", "<script", "<base", "src="])
-def test_the_html_checks_take_linear_time(unit):
-    page = unit * (2_000_000 // len(unit))
+@pytest.mark.parametrize("size", _scales(20_000, 2_000_000))
+def test_the_html_checks_take_linear_time(unit, size):
+    page = unit * (size // len(unit))
     started = time.monotonic()
     unsafe_html(page)
-    assert time.monotonic() - started < 1.5
+    if size > 100_000:
+        assert time.monotonic() - started < 1.5
     started = time.monotonic()
     unsafe_html(page + " ")
-    assert time.monotonic() - started < 1.5
+    if size > 100_000:
+        assert time.monotonic() - started < 1.5
 
 
 def test_the_html_checks_give_the_verdicts_of_node():
@@ -230,8 +238,8 @@ def _reference_unsafe_html(html):
     return None
 
 
-def test_11a_a_2_mb_adversarial_page_is_judged_quickly_and_the_verdicts_are_the_first_implementations():
-    big = 2 * 1024 * 1024
+@pytest.mark.parametrize("big", _scales(20 * 1024, 2 * 1024 * 1024))
+def test_11a_a_2_mb_adversarial_page_is_judged_quickly_and_the_verdicts_are_the_first_implementations(big):
     pages = {
         "a-a-a-": "a-" * (big // 2), "a:a:a: =": "a:" * (big // 2) + " =", "words and spaces then =": "a " * (big // 2) + "=",
         "<meta without >": "<meta " * (big // 6), "<meta http-equiv without >": "<meta http-equiv" * (big // 16),
@@ -242,7 +250,7 @@ def test_11a_a_2_mb_adversarial_page_is_judged_quickly_and_the_verdicts_are_the_
     for label, html in pages.items():
         started = time.monotonic()
         unsafe_html(html)
-        assert (label, time.monotonic() - started < 1.5) == (label, True)
+        assert (label, big < 100_000 or time.monotonic() - started < 1.5) == (label, True)
     import random
 
     pieces = ["<meta ", "http-equiv", "=", "\"", "'", " ", ">", "<base", "<base ", "<script", "<iframe ", "src=", "https://player.vimeo.com/v",

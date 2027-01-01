@@ -131,29 +131,44 @@ def test_vector_counts():
 
 N = 1_000_000
 NAMED = ["[", "![", "[a](", "a, spaces, b", "`", "*"]
-INPUTS = {
-    "[": "[" * N, "![": "![" * (N // 2), "[a](": "[a](" * (N // 4), "[a](x ": "[a](x " * (N // 6),
-    "[a]": "[a]" * (N // 3), "a, spaces, b": "a" + " " * N + "b", "tabs and spaces": " \t" * (N // 2) + "x",
-    "`": "`" * N, "`a ": "`a " * (N // 3), "*": "*" * N, "*a ": "*a " * (N // 3), "**a ": "**a " * (N // 4),
-    "\\": "\\" * N, "# lines": "# a\n" * (N // 4), "- lines": "- a\n" * (N // 4), "> lines": "> a\n" * (N // 4),
-    "blank lines": " \n" * (N // 2), "<": "<" * N,
-}
+
+
+def _inputs(n: int) -> dict[str, str]:
+    return {
+        "[": "[" * n, "![": "![" * (n // 2), "[a](": "[a](" * (n // 4), "[a](x ": "[a](x " * (n // 6),
+        "[a]": "[a]" * (n // 3), "a, spaces, b": "a" + " " * n + "b", "tabs and spaces": " \t" * (n // 2) + "x",
+        "`": "`" * n, "`a ": "`a " * (n // 3), "*": "*" * n, "*a ": "*a " * (n // 3), "**a ": "**a " * (n // 4),
+        "\\": "\\" * n, "# lines": "# a\n" * (n // 4), "- lines": "- a\n" * (n // 4), "> lines": "> a\n" * (n // 4),
+        "blank lines": " \n" * (n // 2), "<": "<" * n,
+    }
+
+
+INPUTS = _inputs(N)
+
+def _scales(small, full):
+    """``small``: the same checks on a small input, no clock (every PR); ``full`` (heavy): the input at the size that is measured."""
+    return [pytest.param(small, id="small"), pytest.param(full, id="full", marks=pytest.mark.heavy)]
+
 LIST = ('<!--qs:list {"collection":"c/a","filters":[],"sort":null,"size":1,"paged":false}-->'
         "<!--qs:each-->{{v|%s}}<!--/qs:each--><!--/qs:list-->")
 
 
 @pytest.mark.parametrize("mod", ["md", "text"])
 @pytest.mark.parametrize("name", list(INPUTS))
-def test_linear_time(name, mod):
+@pytest.mark.parametrize("n", _scales(1_000, N))
+def test_linear_time(name, mod, n):
     # The engine's budget is 200/600 ms; the port gets a safety factor (CPython is slower than V8).
-    cols = {"c/a": {"fields": ["v"], "rows": [{"v": INPUTS[name]}]}}
+    cols = {"c/a": {"fields": ["v"], "rows": [{"v": _inputs(n)[name]}]}}
     started = time.perf_counter()
     out = fill_template(LIST % mod, {"collections": cols})
-    assert time.perf_counter() - started < 1.5
+    if n == N:
+        assert time.perf_counter() - started < 1.5
     assert isinstance(out, str)
 
 
-def test_markdown_lite_alone_is_linear():
+@pytest.mark.parametrize("n", _scales(1_000, 1_000_000))
+def test_markdown_lite_alone_is_linear(n):
     started = time.perf_counter()
-    render_markdown_lite("[a](" * 1_000_000)
-    assert time.perf_counter() - started < 4.0
+    render_markdown_lite("[a](" * n)
+    if n == 1_000_000:
+        assert time.perf_counter() - started < 4.0

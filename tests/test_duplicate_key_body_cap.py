@@ -122,12 +122,14 @@ def test_a_get_and_a_delete_are_not_read():
     assert status == 204 and probe.body == b'{"a":1,"a":2}'
 
 
-def test_parsing_a_1mb_body_with_many_keys_is_fast_enough():
-    body = json.dumps({"settings": {f"k{i}": "v" * 20 for i in range(30000)}}).encode()
+@pytest.mark.parametrize("keys", [pytest.param(300, id="small"), pytest.param(30000, id="full", marks=pytest.mark.heavy)])
+def test_parsing_a_1mb_body_with_many_keys_is_fast_enough(keys):
+    body = json.dumps({"settings": {f"k{i}": "v" * 20 for i in range(keys)}}).encode()
     assert len(body) <= CAP
     start = time.perf_counter()
     assert find_duplicate_key(body) is None
-    assert time.perf_counter() - start < 0.5
+    if keys >= 30000:
+        assert time.perf_counter() - start < 0.5
 
 
 class TestTheRoutesOwnBodyReads:
