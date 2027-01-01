@@ -28,12 +28,14 @@ def started(request):
         h.dispose()
 
 
-def test_16a_a_2_mb_page_of_unclosed_or_repeated_markers_is_judged_in_well_under_a_second_well_formed_regions_are_found_and_every_malformed_marker_has_an_error():
-    big = 2 * 1024 * 1024
+def _scan_adversarial_pages(size: int, *, timed: bool) -> None:
+    """Pages of *size* characters of unclosed or repeated markers are scanned (at most 1.5 s when *timed*), well-formed regions are found
+    and every malformed marker has an error."""
     started_at = time.time()
-    for page in ["<!--qs:list {" * (big // 13), "<!--qs:" * (big // 7), '<!--qs:list {"a":1}-->' * (big // 22), "x<!--qs:item {" * (big // 14)]:
+    for page in ["<!--qs:list {" * (size // 13), "<!--qs:" * (size // 7), '<!--qs:list {"a":1}-->' * (size // 22), "x<!--qs:item {" * (size // 14)]:
         scan_regions(page)
-    assert time.time() - started_at < 1.5
+    if timed:
+        assert time.time() - started_at < 1.5
     ok = scan_regions('a<!--qs:list {"collection":"c/d"}-->b<!--qs:item {"collection":"e/f"}-->')
     assert ok.error is None
     assert [[r.kind, r.json] for r in ok.regions] == [["list", '{"collection":"c/d"}'], ["item", '{"collection":"e/f"}']]
@@ -41,6 +43,15 @@ def test_16a_a_2_mb_page_of_unclosed_or_repeated_markers_is_judged_in_well_under
         assert [bad, bool(scan_regions(bad).error)] == [bad, True]
     assert scan_regions("<!-- a comment --> <!--qs ... --><!--qs:each--><!--/qs:each--><!--qs:if x--><!--qs:pager--><!--qs:empty-->").regions == []
     assert scan_regions("<!--qs:each--><!--qs:grid {}-->").error is None
+
+
+def test_16a_a_page_of_unclosed_or_repeated_markers_is_scanned_well_formed_regions_are_found_and_every_malformed_marker_has_an_error():
+    _scan_adversarial_pages(64 * 1024, timed=False)
+
+
+@pytest.mark.heavy
+def test_16a_a_2_mb_page_of_unclosed_or_repeated_markers_is_judged_in_well_under_a_second_well_formed_regions_are_found_and_every_malformed_marker_has_an_error():
+    _scan_adversarial_pages(2 * 1024 * 1024, timed=True)
 
 
 def test_16a_an_uploaded_build_whose_page_has_an_unclosed_or_malformed_region_marker_is_400_invalid_build(started):

@@ -164,7 +164,16 @@ def test_14e_duplicating_an_item_page_is_refused_409_item_page_exists(started):
     assert a.post(f"/pages/{blog['id']}/duplicate").status_code == 201
 
 
-def test_14d_data_src_is_not_src_the_first_real_src_counts_a_tag_without_one_is_refused_and_it_is_linear():
+def test_14d_data_src_is_not_src_the_first_real_src_counts_a_tag_without_one_is_refused():
+    _check_14d_data_src(1_000, 1_000, 10, timed=False)
+
+
+@pytest.mark.heavy
+def test_14d_data_src_is_not_src_and_the_checks_are_linear_on_a_large_page():
+    _check_14d_data_src(700_000, 150_000, 100_000, timed=True)
+
+
+def _check_14d_data_src(quotes: int, repeats: int, tags: int, *, timed: bool) -> None:
     yt = "https://www.youtube-nocookie.com/embed/x"
     evil = "https://evil.example/"
     assert unsafe_html(f'<iframe src="{yt}"></iframe>') is None
@@ -177,10 +186,11 @@ def test_14d_data_src_is_not_src_the_first_real_src_counts_a_tag_without_one_is_
     assert unsafe_html(f'<iframe src="{yt}" src="{evil}"></iframe>') is None
     assert unsafe_html(f'<iframe title="src={yt}" src="{evil}"></iframe>') == NOT_VIDEO
     started = time.monotonic()
-    unsafe_html("<iframe " + 'a="' * 700_000 + ">")
-    unsafe_html("<iframe a=b" * 150_000)
-    unsafe_html(("<iframe " + "x " * 10) * 100_000)
-    assert time.monotonic() - started < 1.5
+    unsafe_html("<iframe " + 'a="' * quotes + ">")
+    unsafe_html("<iframe a=b" * repeats)
+    unsafe_html(("<iframe " + "x " * 10) * tags)
+    if timed:
+        assert time.monotonic() - started < 1.5
 
 
 def test_15a_the_responses_the_site_serves_carry_no_x_powered_by_header(started):
