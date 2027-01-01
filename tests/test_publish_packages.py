@@ -15,6 +15,11 @@ sys.modules["publish_packages"] = pp
 _spec.loader.exec_module(pp)  # type: ignore[union-attr]
 
 
+@pytest.fixture(autouse=True)
+def _no_real_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pp, "_sleep", lambda seconds: None)
+
+
 def pkg(name: str, *requires: str, directory: str | None = None) -> "pp.Package":
     return pp.Package(name, "1.0.0", directory or f"plugins/{name}", tuple(requires))
 
