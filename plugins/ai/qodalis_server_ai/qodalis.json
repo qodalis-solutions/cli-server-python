@@ -48,11 +48,12 @@
       {
         "key": "effort",
         "label": "Effort",
-        "description": "How much a model that reasons thinks: low, medium or high",
+        "description": "How much a model that reasons thinks: off (no reasoning, fastest), low, medium or high",
         "type": "enum",
         "default": "medium",
         "validation": {
           "options": [
+            "off",
             "low",
             "medium",
             "high"
