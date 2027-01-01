@@ -38,4 +38,4 @@ def test_every_package_declares_3_1_0() -> None:
         m = re.search(r'^version = "([^"]+)"', f.read_text(encoding="utf-8"), re.M)
         assert m, f
         versions[str(f.relative_to(root))] = m.group(1)
-    assert set(versions.values()) == {"3.5.0"}, versions
+    assert set(versions.values()) == {"3.6.0"}, versions

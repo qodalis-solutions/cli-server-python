@@ -141,7 +141,7 @@ def test_at_the_repository_version_every_declared_range_accepts_every_official_p
     nodes = official_set()
     with open(os.path.join(os.path.dirname(PLUGINS), "pyproject.toml"), "rb") as f:
         root_version = tomllib.load(f)["project"]["version"]
-    assert root_version == "3.5.0"
+    assert root_version == "3.6.0"
     for n in nodes:
         assert n["version"] == root_version, n["id"]
 

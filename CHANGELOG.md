@@ -4,7 +4,7 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
-## Unreleased
+## 3.6.0
 
 ### Added
 
@@ -25,6 +25,12 @@ PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI an
 - **Read-only and destructive marks:** a tool that changes something no longer carries `readOnlyHint`, and one that deletes or cannot be undone carries `destructiveHint`. For example `fs_write` (it overwrites a file), `docker_stop` and `docker_restart` are now `destructiveHint`. The endpoint's `readOnly` option still lists only `readOnlyHint` tools.
 - **Eight tools are gone from the MCP endpoint.** A parent command that only prints its sub-commands (`value_required = None`) is no longer a tool of its own, as on the Node server: `content`, `content_articles`, `content_comments`, `content_sources`, `reports_blocks`, `reports_datasets`, `reports_params` and `reports_schedule`. Their sub-commands are still tools. The ten parent commands that do real work alone (`cache`, `events`, `flows`, `jobs`, `jobs_definitions`, `messaging`, `messaging_suppress`, `messaging_templates`, `notifications`, `reports`) stay.
 - **A server with the users plugin and `protectServer` off is no longer treated as protected by the tool service and the anonymous-administration check.** Before, loading the users plugin was enough to count as protected, even with `protectServer: false`: the tool service (what the assistant and in-process callers use) listed no tools for a call made without a person, and an anonymous caller was let through the admin actions that otherwise need `allow_anonymous_admin` or a sign-in (restart, configuration writes, plugin installs). Now both follow `protectServer`, as on the Node server: on such a server an anonymous HTTP caller gets 403 from those admin actions unless `allow_anonymous_admin` is set, and the tool service lists and calls tools without a caller. To keep the old behaviour of anonymous admin access, set `allow_anonymous_admin=True` (only on a server nobody untrusted can reach) or turn `protectServer` back on. The restart route follows the same rule: an anonymous restart is refused unless anonymous administration is allowed.
+
+### Upgrade notes
+
+- Nothing to do. The assistant is off until the `ai` plugin and a provider plugin are added and set up.
+- The MCP endpoint lists tools differently (see Changed): check a client that names tools by hand.
+- The admin plugin embeds Qodalis Console 3.6.0.
 
 ## 3.5.0
 

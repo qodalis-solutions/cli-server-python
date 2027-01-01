@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-users"
-version = "3.5.0"
+version = "3.6.0"
 description = "User management plugin for Qodalis CLI servers — authentication, sessions, groups and API tokens, recorded in the audit plugin's log"
 readme = "README.md"
 license = "MIT"

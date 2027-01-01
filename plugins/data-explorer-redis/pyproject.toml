@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-data-explorer-redis"
-version = "3.5.0"
+version = "3.6.0"
 description = "Redis Data Explorer provider plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"

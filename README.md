@@ -1977,7 +1977,7 @@ The image runs the demo server (all plugins, users plugin with `root` / `admin`)
 
 ## Versioning
 
-Every package in this repository (`qodalis-server`, `qodalis-server-abstractions` and every `qodalis-server-plugin-*`) has the same version, and so do the .NET and Node servers' packages: `3.5.0` today (the same in PEP 440 and semver; the version line follows Qodalis CLI 3 and the Qodalis Console, and before 3.0.0 it was `1.0.0b59`, PEP 440 for `1.0.0-beta.59`). A release bumps all of them together, even packages that did not change, so one version number describes a whole server release. Install the same version of every `qodalis-server*` package you use.
+Every package in this repository (`qodalis-server`, `qodalis-server-abstractions` and every `qodalis-server-plugin-*`) has the same version, and so do the .NET and Node servers' packages: `3.6.0` today (the same in PEP 440 and semver; the version line follows Qodalis CLI 3 and the Qodalis Console, and before 3.0.0 it was `1.0.0b59`, PEP 440 for `1.0.0-beta.59`). A release bumps all of them together, even packages that did not change, so one version number describes a whole server release. Install the same version of every `qodalis-server*` package you use.
 
 ## Development
 

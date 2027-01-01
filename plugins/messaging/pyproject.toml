@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-messaging"
-version = "3.5.0"
+version = "3.6.0"
 description = "Messaging for Qodalis CLI servers — email, push and chat through provider plugins: queued, retried delivery with failover, templates, suppression, a delivery log, webhooks, terminal, MCP and the Console"
 readme = "README.md"
 license = "MIT"

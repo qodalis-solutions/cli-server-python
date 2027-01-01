@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-secrets-hashicorp"
-version = "3.5.0"
+version = "3.6.0"
 description = "HashiCorp Vault as an external backend of the Qodalis CLI server secrets vault: a KV engine (version 2 or 1) mounted at a folder, token or AppRole"
 readme = "README.md"
 license = "MIT"
