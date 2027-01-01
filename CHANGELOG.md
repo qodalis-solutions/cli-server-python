@@ -4,6 +4,24 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
+## 3.6.1
+
+### Fixed
+
+- **Data explorer, SQL:** a query cancel that arrived before a fast statement started is no longer lost: the work does not start, and a fast statement no longer wins the race with the cancel signal.
+- **Bundled demo:** it reads `QD_SHELL_TOKEN` as the shell's token, as the Node and .NET demo hosts do. The library itself does not read it (the README says so).
+- **Publishing:** the publish workflow no longer skips the remaining plugins and the Docker image when PyPI refuses one new package; the image needs only the core packages.
+- Two timing-dependent tests (the events queues' delayed events and the failed-release log) are deterministic.
+
+### Changed
+
+- **Site engine and themes 3.6.1:** the site plugin, the CI and the demo image use `@qodalis/site-engine` 3.6.1 and the ten `@qodalis/site-theme-*` themes at 3.6.1; the demo's pre-built site files are made with them.
+- **The admin plugin embeds Qodalis Console 3.6.1:** different words in several languages for Jobs, Tasks and other terms, and Reports is in the Data section of the menu.
+
+### Upgrade notes
+
+- Nothing to do.
+
 ## 3.6.0
 
 ### Added

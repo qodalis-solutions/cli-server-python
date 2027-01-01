@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-data-explorer-sql"
-version = "3.6.0"
+version = "3.6.1"
 description = "SQLite Data Explorer provider plugin for Qodalis CLI servers"
 readme = "README.md"
 license = "MIT"
