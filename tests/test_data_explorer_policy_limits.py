@@ -5,7 +5,8 @@ text, and the rules that need a returned value rather than an allowed / refused 
 Timing is judged by linearity (see ``data_explorer_timing``): every check runs on an input of n characters and on one of 4 n, each
 time is the fastest of several runs, the second may be at most 9 times the first (a linear scan takes 4 times as long, a quadratic
 one 16 times), a failing comparison is measured once more, and one generous absolute bound (10 s) guards against a hang.  The file
-is marked ``slow`` (``pytest -m "not slow"`` skips it; the repository's CI runs everything).
+The timing checks run twice: once at a small size that only shows the call returns (every PR), and once at the bound with the linearity rule
+(marked ``heavy``: ``pytest -m heavy``, not run by CI's Build & Test).  The rules that need a returned value are in the normal run.
 
 Set ``DATA_EXPLORER_FULL_SWEEP=1`` to run every call of the policy on every shape ; by default every shape
 runs the calls that take distinct paths, and the slowest shapes run all of them.
@@ -44,8 +45,6 @@ from qodalis_server_data_explorer.data_explorer_policy import (
 from qodalis_server_data_explorer.policy.patterns import PatternSet, wildcard_match
 from qodalis_server_data_explorer.policy.sql_lexer import SQL_READINGS
 
-pytestmark = pytest.mark.slow
-
 L = DataExplorerLanguage
 N = MAX_QUERY_LENGTH
 FULL = os.environ.get("DATA_EXPLORER_FULL_SWEEP") == "1"
@@ -61,9 +60,26 @@ def opts(**extra: Any) -> DataExplorerProviderOptions:
 MAX_N = 32_000
 
 
+#: The size of the small run of a timing check (characters): the same call on the same shape, only shown to return.
+SMALL_N = 1_500
+_at_the_bound = False
+
+
+@pytest.fixture(params=["small", pytest.param("bound", marks=pytest.mark.heavy)])
+def scale(request: pytest.FixtureRequest) -> Any:
+    """``small``: every timing check of the test calls once on a short text (no clock); ``bound`` (heavy): the linearity rule at the bound."""
+    global _at_the_bound
+    _at_the_bound = request.param == "bound"
+    yield request.param
+    _at_the_bound = False
+
+
 def assert_linear(build: Callable[[int], Callable[[], Any]], label: str) -> None:
     """``build(n)`` makes the call on an input of ``n`` characters; see :mod:`.data_explorer_timing` for the rule."""
-    timing.assert_linear(label, build, MAX_N)
+    if _at_the_bound:
+        timing.assert_linear(label, build, MAX_N)
+    else:
+        build(SMALL_N)()
 
 
 def repeat(unit: str, length: int = N) -> str:
@@ -159,6 +175,7 @@ UNITS = [
 SLOWEST = ["\U0001f600", "a.", "(", "SELECT ", "FROM (", "EXEC ", "$a$ ", '"', "BEGIN SELECT 1; ", "IF 1=1 BEGIN ", "a AS (SELECT 1), ", "FROM (SELECT * "]
 
 
+@pytest.mark.usefixtures("scale")
 @pytest.mark.parametrize("prefix", ["", "SELECT 1 "], ids=["bare", "after SELECT 1"])
 @pytest.mark.parametrize("unit", UNITS, ids=lambda u: repr(u))
 def test_the_sql_sweep_at_the_bound_is_linear(unit: str, prefix: str) -> None:
@@ -167,6 +184,7 @@ def test_the_sql_sweep_at_the_bound_is_linear(unit: str, prefix: str) -> None:
         assert_linear(lambda n: (lambda text=(prefix + repeat(unit, n))[:n]: fn(text)), f"{name}: {prefix}{unit!r}")
 
 
+@pytest.mark.usefixtures("scale")
 @pytest.mark.parametrize("unit", ["\U0001f600", "END\n", "END.", "END, ", "ON\n", "IF ", "WHERE ", "(a = 1) AND ", "open = 1 AND ", "a = ') ' AND "], ids=repr)
 def test_a_write_whose_condition_is_made_of_the_words_is_estimated_in_linear_time(unit: str) -> None:
     heads = ("UPDATE t SET a=1 WHERE ", "DELETE FROM t WHERE ")
@@ -176,6 +194,7 @@ def test_a_write_whose_condition_is_made_of_the_words_is_estimated_in_linear_tim
             assert_linear(lambda n: (lambda text=head + repeat(unit, n - len(head)): fn(text)), f"{name}: {head!r}")
 
 
+@pytest.mark.usefixtures("scale")
 def test_a_run_of_emoji_is_read_in_linear_time_and_is_one_token_per_emoji() -> None:
     for reading in SQL_READINGS:
         assert_linear(lambda n: (lambda emoji="\U0001f600" * (n // 2): tokenize_sql(emoji, reading)), "tokenize emoji")
@@ -183,6 +202,7 @@ def test_a_run_of_emoji_is_read_in_linear_time_and_is_one_token_per_emoji() -> N
     assert [t.raw for t in tokens] == ["SELECT", "\U0001f600", "\U0001f600", "FROM", "t"]
 
 
+@pytest.mark.usefixtures("scale")
 def test_stars_in_a_field_in_every_place_a_request_names_one_on_a_source_with_masks() -> None:
     def requests_of(stars: str) -> list[str]:
         return [
@@ -215,6 +235,7 @@ def test_stars_in_a_field_in_every_place_a_request_names_one_on_a_source_with_ma
             assert_linear(build, f"request {index}")
 
 
+@pytest.mark.usefixtures("scale")
 def test_the_matcher_takes_the_star_runs_a_regular_expression_made_exponential_in_linear_time() -> None:
     text = "a" * N
     assert_linear(lambda n: (lambda: wildcard_match("*a*a*a*a*a*a*a*a*a*b", "a" * n)), "wildcard_match")
@@ -226,6 +247,7 @@ def test_the_matcher_takes_the_star_runs_a_regular_expression_made_exponential_i
     assert_linear(lambda n: (lambda: is_object_allowed("a" * n, ["*a*a*a*a*a*a*b"], L.REDIS)), "is_object_allowed redis")
 
 
+@pytest.mark.usefixtures("scale")
 def test_dotted_runs_in_mongo_elasticsearch_and_scripts_on_sources_with_masks_and_drops() -> None:
     masks = [opts(language=L.JSON, mask_columns=["email", "*.ssn"]), opts(language=L.SHELL, drop_columns=["email", "x.*.y"])]
 
@@ -256,6 +278,7 @@ def test_dotted_runs_in_mongo_elasticsearch_and_scripts_on_sources_with_masks_an
         assert_linear(lambda n, index=index: (lambda text=es_texts(repeat("a.", n - 80))[index]: masked_column_error(es, text)), f"es {index}")
 
 
+@pytest.mark.usefixtures("scale")
 def test_mongo_elasticsearch_and_redis_on_hostile_bodies() -> None:
     def documents(n: int) -> list[tuple[str, str, DataExplorerLanguage]]:
         return [

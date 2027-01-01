@@ -61,8 +61,13 @@ def demo_steps(seen: dict[str, Any]) -> list[FlowStepType]:
 
 
 @contextmanager
-def start(settings: Optional[dict[str, Any]] = None, clock: Any = None) -> Iterator[World]:
+def start(settings: Optional[dict[str, Any]] = None, clock: Any = None, retry_delay_ms: Optional[int] = None) -> Iterator[World]:
     cli = create_qd_server(QdServerOptions(allow_anonymous_admin=True))
+    if retry_delay_ms is not None:
+        # The transport redelivers a failed event after 5 s, then 30 s: a test about the redelivery asks for a short wait instead of sitting through them
+        from qodalis_server.events.memory_transport import MemoryEventTransport
+
+        cli.event_bus.use_transport(MemoryEventTransport(retry_delay=lambda _attempt: retry_delay_ms))
     seen: dict[str, Any] = {"accepted": [], "resolved": 0, "boom": False}
     builder = QdFlowsBuilder().use_memory().set_console_dir(False)
     if settings:
@@ -156,7 +161,7 @@ def _parked(w: World, name: str, key: str) -> tuple[str, str]:
 
 
 def test_a_resolve_wait_that_raises_keeps_the_row_and_the_event_is_delivered_again():
-    with start() as w:
+    with start(retry_delay_ms=50) as w:
         _flow_id, run_id = _parked(w, "throws", "k1")
         w.seen["boom"] = True
         w.publish_event("demo:ping", {"key": "k1"})
