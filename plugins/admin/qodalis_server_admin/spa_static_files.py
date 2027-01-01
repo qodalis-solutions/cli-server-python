@@ -10,15 +10,15 @@ from __future__ import annotations
 import os
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.responses import FileResponse, Response
+from starlette.responses import Response
 from qodalis_server_abstractions.http_cache import QdCacheControl
-from starlette.staticfiles import StaticFiles
+from qodalis_server_abstractions.static_compression import QdCompressedStaticFiles, QdStaticCompression
 from starlette.types import Scope
 
 THEME_PATH = "theme.json"
 
 
-class SPAStaticFiles(StaticFiles):
+class SPAStaticFiles(QdCompressedStaticFiles):
     """StaticFiles subclass that falls back to ``index.html`` for missing paths.
 
     This enables client-side routing: any request that doesn't match a real
@@ -35,8 +35,9 @@ class SPAStaticFiles(StaticFiles):
         directory: str | os.PathLike[str] | None = None,
         html: bool = False,
         theme_json: bytes | None = None,
+        compression: QdStaticCompression | None = None,
     ) -> None:
-        super().__init__(directory=directory, html=html)
+        super().__init__(directory=directory, html=html, compression=compression)
         self.theme_json = theme_json
 
     async def get_response(self, path: str, scope: Scope) -> Response:
@@ -60,5 +61,7 @@ class SPAStaticFiles(StaticFiles):
                 raise
             index = os.path.join(self.directory, "index.html")  # type: ignore[arg-type]
             if os.path.isfile(index):
-                return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
+                response = self.file_response(index, os.stat(index), scope)
+                response.headers["Cache-Control"] = "no-cache"
+                return response
             raise

@@ -54,7 +54,7 @@ def console_module_package_names(module_id: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class ConsoleModulePage:
-    """A module's files (an ASGI app serving them without caching) at ``prefix``, and its Console extension
+    """A module's files (an ASGI app serving them, compressed: :mod:`.static_compression`) at ``prefix``, and its Console extension
     (the JSON shape of ``GET /api/v1/qd/console/extensions``)."""
 
     prefix: str
@@ -112,11 +112,11 @@ def console_module_page(directory: str, prefix: str, extension: Mapping[str, Any
     ``icon``, ``group``, ``order``, ``permission``, ``widgets``, ``search``) with ``entry`` and ``styles``, whose
     URLs carry the files' content hash (``?v=``), so a new build is fetched at once. ``package`` and ``version`` come
     from the build (:func:`console_module_identity`) unless ``extension`` gives them."""
-    from starlette.staticfiles import StaticFiles
+    from .static_compression import QdCompressedStaticFiles
 
     hashes = {"extension.js": _content_hash(os.path.join(directory, "extension.js")), "extension.css": _content_hash(os.path.join(directory, "extension.css"))}
 
-    class _ModuleFiles(StaticFiles):
+    class _ModuleFiles(QdCompressedStaticFiles):
         async def get_response(self, path: str, scope: Any):  # type: ignore[override]
             response = await super().get_response(path, scope)
             # The file is asked for with its content hash (``?v=``): immutable only when ``v`` is the hash of the file this copy serves.  During a rolling

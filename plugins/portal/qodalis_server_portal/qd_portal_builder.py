@@ -28,8 +28,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.routing import APIRoute
+from qodalis_server_abstractions.static_compression import qd_static_file_response
 from starlette.routing import Match
 
 from .options import (
@@ -324,15 +325,15 @@ def _router(plugin: QdPortalPlugin, site_dir: str) -> APIRouter:
     async def not_found() -> Response:
         return JSONResponse({"error": "not found"}, status_code=404, media_type=JSON_TYPE)
 
-    async def asset(file: str) -> Response:
+    async def asset(file: str, request: Request) -> Response:
         if not asset_exists({"file": file}):
             return await not_found()
-        return FileResponse(os.path.join(assets_dir, file), headers=_IMMUTABLE)
+        return qd_static_file_response(os.path.join(assets_dir, file), request.headers, request.method, headers=_IMMUTABLE)
 
-    async def favicon_svg() -> Response:
+    async def favicon_svg(request: Request) -> Response:
         if not os.path.isfile(favicon):
             return await not_found()
-        return FileResponse(favicon, media_type="image/svg+xml")
+        return qd_static_file_response(favicon, request.headers, request.method, media_type="image/svg+xml")
 
     plain = _route_class()
 
