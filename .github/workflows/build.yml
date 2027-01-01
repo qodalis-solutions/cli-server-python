@@ -116,6 +116,11 @@ jobs:
         if: matrix.shard == 1
         run: python scripts/check-names.py
 
+      # Every plugin with a build-time script (copy_console.py, copy_portal.py, pack_themes.py) must be wired into publishing
+      - name: Check the publish plan
+        if: matrix.shard == 1
+        run: python scripts/publish_packages.py --plan
+
       - name: Test (shard ${{ matrix.shard }} of 4)
         env:
           QD_TEST_SHARD: ${{ matrix.shard }}/4
