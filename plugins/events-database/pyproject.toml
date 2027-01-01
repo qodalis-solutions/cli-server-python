@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-events-database"
-version = "3.6.0"
+version = "3.6.1"
 description = "Events over a database for Qodalis CLI servers: broadcast between copies and delivery groups with retries and dead letters, on the databases plugin's SQLite, PostgreSQL, MySQL or SQL Server database"
 readme = "README.md"
 license = "MIT"
