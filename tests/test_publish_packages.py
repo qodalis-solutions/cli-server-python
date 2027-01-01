@@ -93,6 +93,24 @@ OTHER_429 = "ERROR    HTTPError: 429 Too Many Requests from https://upload.pypi.
 FORBIDDEN = "ERROR    HTTPError: 403 Invalid or non-existent authentication information. See https://pypi.org/help/#invalid-auth for more information. from https://upload.pypi.org/legacy/\n"
 BAD_REQUEST = "ERROR    HTTPError: 400 Bad Request from https://upload.pypi.org/legacy/\nInvalid value for classifiers\n"
 BAD_GATEWAY = "ERROR    HTTPError: 502 Bad Gateway from https://upload.pypi.org/legacy/\n"
+VERBOSE_NEW_PROJECT = """Uploading distributions to https://upload.pypi.org/legacy/
+Uploading qodalis_server_plugin_x-3.6.1-py3-none-any.whl
+ERROR    HTTPError: 429 Too Many Requests from https://upload.pypi.org/legacy/
+         Too Many Requests
+DEBUG    <html>
+          <head>
+           <title>429 Too many new projects created</title>
+          </head>
+          <body>
+           <h1>429 Too many new projects created</h1>
+          </body>
+         </html>
+"""
+NON_VERBOSE_429 = """Uploading distributions to https://upload.pypi.org/legacy/
+Uploading qodalis_server_plugin_x-3.6.1-py3-none-any.whl
+ERROR    HTTPError: 429 Too Many Requests from https://upload.pypi.org/legacy/
+         Too Many Requests
+"""
 NETWORK = "requests.exceptions.ConnectionError: HTTPSConnectionPool(host='upload.pypi.org'): Max retries exceeded\n"
 
 
@@ -101,6 +119,8 @@ NETWORK = "requests.exceptions.ConnectionError: HTTPSConnectionPool(host='upload
     [
         (0, "Uploading ... done", pp.Outcome.OK),
         (1, NEW_PROJECT, pp.Outcome.NEW_PROJECT_LIMIT),
+        (1, VERBOSE_NEW_PROJECT, pp.Outcome.NEW_PROJECT_LIMIT),
+        (1, NON_VERBOSE_429, pp.Outcome.RATE_LIMITED),
         (1, OTHER_429, pp.Outcome.RATE_LIMITED),
         (1, FORBIDDEN, pp.Outcome.FAILED),
         (1, BAD_REQUEST, pp.Outcome.FAILED),
@@ -139,6 +159,76 @@ def test_the_new_project_refusal_is_final_for_a_new_project_and_only_a_429_for_a
     assert pp.upload_with_retries(once, project_exists=False, sleep=lambda s: None).outcome is pp.Outcome.NEW_PROJECT_LIMIT
     assert len(calls) == 1
     assert pp.upload_with_retries(once, project_exists=True, sleep=lambda s: None).outcome is pp.Outcome.RATE_LIMITED
+
+
+def test_a_bare_429_on_a_new_project_is_the_limit_after_one_retry_and_on_an_existing_one_it_is_retried_then_fails() -> None:
+    calls = []
+
+    def once() -> "pp.UploadResult":
+        calls.append(1)
+        return pp.classify_twine_output(1, NON_VERBOSE_429)
+
+    result = pp.upload_with_retries(once, project_exists=False, sleep=lambda s: None)
+    assert result.outcome is pp.Outcome.NEW_PROJECT_LIMIT and result.inferred and len(calls) == 2
+    calls.clear()
+    result = pp.upload_with_retries(once, project_exists=True, sleep=lambda s: None)
+    assert result.outcome is pp.Outcome.RATE_LIMITED and len(calls) == 3
+
+
+def test_a_bare_429_makes_the_other_new_projects_wait_in_the_run() -> None:
+    fake = Fake(existing={"old"})
+    uploads = []
+
+    def upload(p, d):
+        uploads.append(p.name)
+        return pp.classify_twine_output(1, NON_VERBOSE_429) if p.name not in fake.existing else pp.UploadResult(pp.Outcome.OK)
+
+    results = pp.run_packages([pkg("a"), pkg("b"), pkg("old")], lookup=fake.lookup, build=fake.build, upload=upload, log=lambda m: None)
+    assert status_of(results) == {"a": pp.Status.WAITING, "b": pp.Status.WAITING, "old": pp.Status.PUBLISHED}
+    assert uploads == ["a", "a", "old"] and "did not name the limit" in results[0].note
+
+
+# --- PyPI's answer ---------------------------------------------------------------------------------------------------------
+
+
+class _Response:
+    def __init__(self, data: dict) -> None:
+        import json as _json
+
+        self._raw = _json.dumps(data).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self) -> bytes:
+        return self._raw
+
+
+def _lookup(files: list[str] | None):
+    data = {"releases": {"1.0.0": [{"packagetype": t} for t in files]} if files is not None else {}}
+    return pp.pypi_lookup("x", "1.0.0", opener=lambda request, timeout: _Response(data))
+
+
+def test_a_version_is_published_only_with_both_a_wheel_and_an_sdist() -> None:
+    assert _lookup(["bdist_wheel", "sdist"]) == pp.Lookup(True, True, False)
+    assert _lookup(["bdist_wheel"]) == pp.Lookup(True, False, True)
+    assert _lookup(["sdist"]) == pp.Lookup(True, False, True)
+    assert _lookup(None) == pp.Lookup(True, False, False)
+
+
+def test_a_partial_upload_is_completed_and_is_not_a_new_project() -> None:
+    fake = Fake(existing={"half"}, refuse={"half"})  # a refusal of new projects must not touch it: the project exists
+    fake.new_limit_open = True
+
+    def lookup(p):
+        return pp.Lookup(True, False, partial=True) if p.name == "half" else fake.lookup(p)
+
+    results = pp.run_packages([pkg("half")], lookup=lookup, build=fake.build, upload=fake.upload, log=lambda m: None)
+    assert results[0].status is pp.Status.PUBLISHED and "partial upload" in results[0].note
+    assert fake.built == ["half"]
 
 
 # --- the run -------------------------------------------------------------------------------------------------------------

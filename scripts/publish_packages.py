@@ -294,7 +294,8 @@ def site_engine_version(root: Path = ROOT, env: dict[str, str] | None = None) ->
 @dataclasses.dataclass(frozen=True)
 class Lookup:
     project_exists: bool
-    version_published: bool
+    version_published: bool  # the version has BOTH a wheel and an sdist
+    partial: bool = False  # the version has only one of the two (an upload that died half way)
 
 
 _sleep: Callable[[float], None] = time.sleep
@@ -311,7 +312,9 @@ def pypi_lookup(name: str, version: str, *, attempts: int = 4, opener: Callable[
             with opener(request, timeout=20) as response:  # type: ignore[operator]
                 data = json.loads(response.read().decode("utf-8"))  # type: ignore[attr-defined]
             files = (data.get("releases") or {}).get(version) or []
-            return Lookup(True, bool(files))
+            kinds = {f.get("packagetype") for f in files if not f.get("yanked")}
+            complete = {"bdist_wheel", "sdist"} <= kinds
+            return Lookup(True, complete, partial=bool(files) and not complete)
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return Lookup(False, False)
@@ -336,6 +339,7 @@ class UploadResult:
     outcome: Outcome
     output: str = ""
     retry_after: float | None = None
+    inferred: bool = False  # NEW_PROJECT_LIMIT concluded from a bare 429 on a project that does not exist, not read from the response
 
 
 _HTTP_ERROR = re.compile(r"HTTPError:\s*(\d{3})")
@@ -370,6 +374,16 @@ def upload_with_retries(
     new project is final; for a project that exists the same words are just another 429 and are retried."""
     sleep = sleep or _sleep
     result = upload_once()
+    if not project_exists:
+        # Without twine's --verbose the body that names the limit is not printed; a bare 429 on a project that does not exist is
+        # PyPI's limit on new projects.  One retry, so a passing rate limit is not mistaken for it, and not more: every new project
+        # that burned retries would delay the run.
+        if result.outcome in (Outcome.RATE_LIMITED, Outcome.TRANSIENT):
+            sleep(min(120.0, result.retry_after if result.retry_after is not None else 15.0))
+            result = upload_once()
+        if result.outcome is Outcome.RATE_LIMITED:
+            return UploadResult(Outcome.NEW_PROJECT_LIMIT, result.output, result.retry_after, inferred=True)
+        return result
     for attempt in range(retries):
         retryable = result.outcome in (Outcome.RATE_LIMITED, Outcome.TRANSIENT) or (
             result.outcome is Outcome.NEW_PROJECT_LIMIT and project_exists
@@ -438,7 +452,12 @@ def run_packages(
             results.append(Result(package, Status.WAITING, f"a new project; --max-new {max_new} reached"))
             continue
         missing = sorted(d for d in package.requires if d in names and d not in on_pypi)
-        note = ("depends on " + ", ".join(missing) + ", not on PyPI at this version") if missing and not is_new else ""
+        notes = []
+        if info.partial:
+            notes.append("completing a partial upload (PyPI has only one of the wheel and the sdist)")
+        if missing and not is_new:
+            notes.append("depends on " + ", ".join(missing) + ", not on PyPI at this version")
+        note = "; ".join(notes)
         try:
             dist = build(package)
         except PublishError as error:
@@ -459,7 +478,10 @@ def run_packages(
         elif result.outcome is Outcome.NEW_PROJECT_LIMIT:
             limit_hit = True
             log(f"{label}: PyPI refused a new project (429 Too many new projects created); no other new project is tried in this run")
-            results.append(Result(package, Status.WAITING, "PyPI refused this new project (429)"))
+            why = "PyPI refused this new project (429)"
+            if result.inferred:
+                why += "; the response did not name the limit, a 429 on a new project is taken for it"
+            results.append(Result(package, Status.WAITING, why))
         else:
             reason = {
                 Outcome.RATE_LIMITED: "429 from PyPI after retries",
@@ -560,7 +582,7 @@ def twine_upload(package: Package, dist: Path, root: Path = ROOT, env: dict[str,
     if not password:
         return UploadResult(Outcome.FAILED, "TWINE_PASSWORD (the PyPI API token) is not set")
     files = sorted(str(p) for p in dist.iterdir() if p.suffix == ".whl" or p.name.endswith(".tar.gz"))
-    code, output = run_command([sys.executable, "-m", "twine", "upload", "--non-interactive", "--skip-existing", *files],
+    code, output = run_command([sys.executable, "-m", "twine", "upload", "--non-interactive", "--skip-existing", "--verbose", *files],
                                cwd=root, env=env, secrets=[password])
     return classify_twine_output(code, output)
 
