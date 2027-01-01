@@ -1,0 +1,109 @@
+name: Heavy tests
+
+# Tests whose purpose is scale or timing (marked `heavy`: hostile inputs of hundreds of thousands of characters, tens of thousands of rows,
+# performance bounds).  Build & Test leaves them out; run this workflow by hand before a release (Actions > Heavy tests > Run workflow).
+on:
+  workflow_dispatch:
+
+jobs:
+  heavy:
+    name: heavy
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    services:
+      # PostgreSQL for the events-database, outbox and flows tests (QD_TEST_POSTGRES)
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: qd_test
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      # RabbitMQ for the events-rabbitmq tests (QD_TEST_RABBITMQ)
+      rabbitmq:
+        image: rabbitmq:4
+        ports:
+          - 5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 10s --health-retries 20
+      # Redis for the cache-redis and config-redis tests (QD_TEST_REDIS)
+      redis:
+        image: redis:7
+        ports:
+          - 6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -e packages/abstractions/
+          pip install -e plugins/filesystem/
+          pip install -e plugins/filesystem-json/
+          pip install -e "plugins/databases/[postgres]"
+          pip install -e plugins/filesystem-sqlite/
+          pip install -e "plugins/filesystem-s3/[test]" || pip install -e plugins/filesystem-s3/
+          pip install -e plugins/weather/
+          pip install -e plugins/docker/
+          pip install -e plugins/jobs/
+          pip install -e plugins/content/
+          pip install -e plugins/site/
+          pip install -e plugins/reports/
+          pip install -e plugins/reports-xlsx/
+          pip install -e plugins/reports-pdf/
+          pip install -e plugins/flows/
+          pip install -e plugins/tasks/
+          pip install -e plugins/ai/
+          pip install -e plugins/ai-ollama/
+          pip install -e plugins/ai-openai/
+          pip install -e plugins/ai-anthropic/
+          pip install -e plugins/messaging/
+          pip install -e "plugins/messaging-smtp/[test]" || pip install -e plugins/messaging-smtp/
+          pip install -e plugins/messaging-resend/
+          pip install -e plugins/messaging-fcm/
+          pip install -e plugins/messaging-telegram/
+          pip install -e plugins/audit/
+          pip install -e plugins/users/
+          pip install -e plugins/identity/
+          pip install -e plugins/identity-github/
+          pip install -e plugins/secrets-hashicorp/
+          pip install -e plugins/secrets-aws/
+          pip install -e plugins/secrets-azure/
+          pip install -e plugins/admin/
+          pip install -e plugins/public-api/
+          pip install -e plugins/docs/
+          pip install -e plugins/portal/
+          pip install -e plugins/aws/
+          pip install -e plugins/config-redis/
+          pip install -e plugins/events-database/
+          pip install -e plugins/events-rabbitmq/
+          pip install -e plugins/cache-redis/
+          pip install -e plugins/logs-seq/
+          # the demo (tests/test_demo_process.py) imports the data explorer and its providers
+          pip install -e plugins/data-explorer/
+          pip install -e plugins/data-explorer-sql/
+          pip install -e plugins/data-explorer-postgres/
+          pip install -e plugins/data-explorer-mongo/
+          pip install -e plugins/data-explorer-mysql/
+          pip install -e plugins/data-explorer-mssql/
+          pip install -e plugins/data-explorer-redis/
+          pip install -e plugins/data-explorer-elasticsearch/
+          pip install -e ".[test]"
+
+      - name: Heavy tests
+        env:
+          QD_TEST_POSTGRES: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/qd_test
+          QD_TEST_RABBITMQ: amqp://guest:guest@localhost:${{ job.services.rabbitmq.ports['5672'] }}
+          QD_TEST_REDIS: redis://localhost:${{ job.services.redis.ports['6379'] }}
+          # The data explorer timing tests assert their linearity ratios only where this is set (they only guard against a hang when CI is set)
+          DX_TIMING: "1"
+        run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -m heavy -q -n auto --maxprocesses 4 --dist loadfile --durations=30

@@ -8,7 +8,14 @@ on:
 
 jobs:
   build:
+    name: build (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      # The tests run in four parallel jobs, a quarter of the test files each (QD_TEST_SHARD, see tests/shard_plan.py); every job is
+      # worth seeing, so one failing shard does not cancel the others
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     services:
       # PostgreSQL for the events-database, outbox and flows tests (QD_TEST_POSTGRES)
@@ -44,6 +51,7 @@ jobs:
           python-version: "3.12"
 
       - name: Syntax of the oldest supported Python (3.10)
+        if: matrix.shard == 1
         run: |
           python3 scripts/check_py310_syntax.py
           # uv fetches a 3.10 interpreter, which the runner does not have
@@ -105,11 +113,13 @@ jobs:
           pip install -e ".[test]"
 
       - name: Check names
+        if: matrix.shard == 1
         run: python scripts/check-names.py
 
-      - name: Test
+      - name: Test (shard ${{ matrix.shard }} of 4)
         env:
+          QD_TEST_SHARD: ${{ matrix.shard }}/4
           QD_TEST_POSTGRES: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/qd_test
           QD_TEST_RABBITMQ: amqp://guest:guest@localhost:${{ job.services.rabbitmq.ports['5672'] }}
           QD_TEST_REDIS: redis://localhost:${{ job.services.redis.ports['6379'] }}
-        run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -q -n auto --maxprocesses 4 --dist loadfile
+        run: pytest tests/ plugins/aws/tests/ plugins/config-redis/tests/ -q -n auto --maxprocesses 4 --dist loadfile --durations=30

@@ -145,7 +145,8 @@ class TestNestingIsBounded:
         assert "levels deep" in (refusal("postgres", nest(40_000)) or "")
         assert re.search(r"levels deep|nesting of at most", refusal("mssql", f"SELECT * FROM {'(' * 40_000}allowed") or "")
 
-    def test_every_nesting_shape_refuses_with_the_message_never_a_recursion_error(self) -> None:
+    @staticmethod
+    def _no_shape_overflows(sizes: tuple[int, ...]) -> None:
         shapes = [
             lambda n: f"SELECT {'f(' * n}1{')' * n} FROM allowed",
             lambda n: f"SELECT {'CASE WHEN ' * n}1{' THEN 1 END' * n} FROM allowed",
@@ -161,9 +162,16 @@ class TestNestingIsBounded:
         ]
         for dialect in ("postgres", "mssql", "mysql", "sqlite"):
             for shape in shapes:
-                for n in (3, 70, 5_000, 40_000):
+                for n in sizes:
                     message = refusal(dialect, shape(n))
                     assert message is None or "RecursionError" not in message
+
+    def test_every_nesting_shape_refuses_with_the_message_never_a_recursion_error(self) -> None:
+        self._no_shape_overflows((3, 70, 1_500))  # past Python's recursion limit (1,000), which is the point
+
+    @pytest.mark.heavy
+    def test_every_nesting_shape_at_five_and_forty_thousand_levels_refuses_with_the_message_never_a_recursion_error(self) -> None:
+        self._no_shape_overflows((5_000, 40_000))
 
     def test_a_long_unary_or_cast_chain_is_a_loop_not_a_recursion(self) -> None:
         assert refusal("postgres", f"SELECT {'- ' * 20_000}1 FROM allowed") is None
