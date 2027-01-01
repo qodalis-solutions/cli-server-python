@@ -1,0 +1,46 @@
+name: Publish backfill
+
+# PyPI allows about four new projects per account within 24 hours (429 "Too many new projects created"). A release run of publish.yml
+# uploads what it can and lists the rest as waiting; this workflow goes through the same script every few hours and uploads what is
+# still missing, dependencies first, until PyPI has every package at the version of main. With nothing missing it only asks PyPI
+# (no npm, no build). Start it by hand from the Actions tab (workflow_dispatch) to go sooner.
+# Once every package exists on PyPI this workflow is no longer needed: disable it in the Actions tab.
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+# The same group as publish.yml: never two publishers at once
+concurrency:
+  group: pypi-publish
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      # Scheduled runs use the workflow file and the code of the default branch; main is named so a manual run from another branch
+      # cannot publish unreleased code
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the build tools
+        run: pip install build twine
+
+      # No SITE_ENGINE_VERSION here on purpose: the script then takes the version from plugins/site/qodalis_server_site/engine_version.txt,
+      # the same version publish.yml pins (and checks against that file), so the two cannot drift.
+      - name: Publish the packages PyPI does not have yet
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: python scripts/publish_packages.py
