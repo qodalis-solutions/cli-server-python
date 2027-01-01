@@ -67,13 +67,24 @@ def test_a_key_or_a_tag_over_the_length_limit_is_answered_uncached_never_an_erro
     assert c2.get("/api/y").status_code == 200 and c2.get("/api/y").json() == {"n": 2}
 
 
-def test_the_table_of_known_paths_never_stops_new_paths_from_being_cached():
+def _a_full_table_of_paths_still_caches_a_new_path(paths: int) -> None:
     c, calls = cached()
-    for i in range(10_000):
+    for i in range(paths):
         c.get(f"/api/p{i}")
     c.get("/api/late")
     before = calls["n"]
     assert c.get("/api/late").headers["x-cache"] == "HIT" and calls["n"] == before
+
+
+def test_the_table_of_known_paths_never_stops_new_paths_from_being_cached(monkeypatch):
+    # The same check on a table of 50 paths (the bound is a class attribute); the table of 10,000 is the heavy test below
+    monkeypatch.setattr(QdResponseCacheMiddleware, "max_paths", 50)
+    _a_full_table_of_paths_still_caches_a_new_path(200)
+
+
+@pytest.mark.heavy
+def test_the_table_of_ten_thousand_known_paths_never_stops_new_paths_from_being_cached():
+    _a_full_table_of_paths_still_caches_a_new_path(10_000)
 
 
 def test_access_control_headers_are_never_stored_with_an_answer():

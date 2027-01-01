@@ -65,6 +65,9 @@ class QdResponseCacheMiddleware:
     parameters the route knows), ``max_variants``, ``should_store(scope)``, ``max_entry_bytes``, ``has_principal(scope)``, ``after_guard``, ``scope_of(scope)``
     (the entry is one caller's own), ``host_of(scope)``."""
 
+    #: The most paths whose variants the table keeps (the one unused the longest is dropped); a class attribute so a test can shrink it.
+    max_paths = 10_000
+
     def __init__(self, app: Any, *, cache: Any, ttl: float, tags: Union[list, Callable[[dict], list], None] = None, vary: Optional[list] = None,
                  query: Optional[list] = None, max_variants: int = 200, should_store: Optional[Callable[[dict], bool]] = None, max_entry_bytes: int = 1_048_576,
                  has_principal: Optional[Callable[[dict], bool]] = None, after_guard: bool = False, scope_of: Optional[Callable[[dict], Optional[str]]] = None,
@@ -99,7 +102,7 @@ class QdResponseCacheMiddleware:
             self._variants.pop(path)
             self._variants[path] = keys
         else:
-            if len(self._variants) >= 10_000:
+            if len(self._variants) >= self.max_paths:
                 del self._variants[next(iter(self._variants))]
             keys = self._variants[path] = {}
         if key in keys:
