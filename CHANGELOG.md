@@ -6,6 +6,10 @@ PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI an
 
 ## Unreleased
 
+### Changed
+
+- **Console files:** the Console's files, the Console modules' `extension.js` / `extension.css` and the portal's assets are sent compressed (gzip, and brotli when the `brotli` module is installed) when the request accepts it, so the entry script travels as about a quarter of its size. Files of 1 KB or more with a text-like extension only; a `Range` request and every API response are untouched; the compressed bytes are cached in memory (64 MB) and the `ETag` carries the encoding. Plugins that serve files use `qodalis_server_abstractions.static_compression` (`QdCompressedStaticFiles`, `qd_static_file_response`).
+
 ### Fixed
 
 - **Logging:** a log handler whose owner is gone (the socket manager's and the admin ring buffer's) no longer hides the record from the handler after it when it takes itself off the root logger.
