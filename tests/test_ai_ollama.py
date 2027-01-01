@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
@@ -80,7 +81,7 @@ def ndjson(lines: list[str]) -> httpx.Response:
 
 def refused() -> httpx.ConnectError:
     error = httpx.ConnectError("fetch failed")
-    error.__cause__ = ConnectionRefusedError(61, "Connection refused")
+    error.__cause__ = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
     return error
 
 
