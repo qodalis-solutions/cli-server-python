@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-site"
-version = "3.5.0"
+version = "3.6.0"
 description = "Site builder for Qodalis CLI servers: block-based pages, menus, forms and media, validated and published as static files"
 readme = "README.md"
 license = "MIT"
