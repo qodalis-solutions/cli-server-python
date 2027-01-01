@@ -51,3 +51,4 @@ qd-data/
 
 # SQLite file the demo and its tests seed in the working directory
 demo.db
+dist-publish/
