@@ -46,8 +46,10 @@ from .console_plugin_config import (
 
 logger = logging.getLogger("qd-admin")
 
-#: The Console extension API this server's Console implements; versions needing a newer one are refused.
-CONSOLE_API_VERSION = 1
+#: The Console API this server offers to Console modules; versions needing a newer one are refused.
+#: 2 = modules built for the Console's shared runtime (Console 3.7.0 and later);
+#: 1 = modules that bundle their own React and kit, which still run.
+CONSOLE_API_VERSION = 2
 DEFAULT_MARKETPLACE_URL = "https://plugins.qodalis.com"
 #: The folder installed Console plugins are kept in, below the data directory.
 CONSOLE_PLUGINS_FOLDER = "console-plugins"

@@ -93,7 +93,7 @@ def test_get_root_reports_the_marketplace_the_policy_and_the_dashboard_api(start
     res = h.get(BASE)
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
-    assert res.json() == {"marketplaceUrl": MARKET, "install": "verified", "consoleApi": 1}
+    assert res.json() == {"marketplaceUrl": MARKET, "install": "verified", "consoleApi": 2}
     assert h.client.get(BASE).status_code == 401
 
 
@@ -102,14 +102,14 @@ def test_get_plugins_proxies_kind_dashboard_and_annotates_each_item(start):
     net.publish(JOBS, [{"version": "1.0.0"}, {"version": "1.1.0"}], icon="⏱️", title="Jobs",
                 server_packages={"python": "qodalis-server-plugin-jobs"})
     net.publish(TICKETS, [{"version": "2.0.0"}], verified=False)
-    net.publish("@acme/console-plugin-next", [{"version": "3.0.0", "consoleApi": 2}])
+    net.publish("@acme/console-plugin-next", [{"version": "3.0.0", "consoleApi": 3}])
     net.publish("@acme/web-thing", [{"version": "1.0.0"}], kind="web")
     h = start(net=net)
     res = h.get(f"{BASE}/plugins?query=&page=1&pageSize=10")
     assert res.status_code == 200
     list_url = next(c for c in net.calls if c.startswith(f"{API}/plugins?"))
     params = parse_qs(urlsplit(list_url).query)
-    assert (params["kind"], params["dashboardApi"], params["pageSize"]) == (["dashboard"], ["1"], ["10"])
+    assert (params["kind"], params["dashboardApi"], params["pageSize"]) == (["dashboard"], ["2"], ["10"])
     body = res.json()
     assert (body["total"], body["page"], body["pageSize"]) == (3, 1, 10)
     by_name = {i["name"]: i for i in body["items"]}
@@ -124,7 +124,7 @@ def test_get_plugins_proxies_kind_dashboard_and_annotates_each_item(start):
         False, "unverified publisher", None,
     )
     assert (by_name["@acme/console-plugin-next"]["allowed"], by_name["@acme/console-plugin-next"]["blockedReason"]) == (
-        False, "needs Console API 2",
+        False, "needs Console API 3",
     )
 
 
@@ -171,7 +171,7 @@ def test_install_listed_allows_unverified_publishers_and_install_off_blocks_ever
 
 def test_get_plugin_returns_details_and_versions_annotated_scoped_names_raw_or_encoded(start):
     net = FakeNet()
-    net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0", "status": "flagged"}, {"version": "2.0.0", "consoleApi": 2}])
+    net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0", "status": "flagged"}, {"version": "2.0.0", "consoleApi": 3}])
     h = start(net=net)
     for path in [f"{BASE}/plugins/{TICKETS}", f"{BASE}/plugins/{quote(TICKETS, safe='')}"]:
         res = h.get(path)
@@ -182,7 +182,7 @@ def test_get_plugin_returns_details_and_versions_annotated_scoped_names_raw_or_e
         assert versions["1.0.0"]["allowed"] is True
         assert [f["path"] for f in versions["1.0.0"]["files"]] == ["dist/extension.js", "dist/extension.css"]
         assert (versions["1.1.0"]["allowed"], versions["1.1.0"]["blockedReason"]) == (False, "version flagged")
-        assert (versions["2.0.0"]["allowed"], versions["2.0.0"]["blockedReason"]) == (False, "needs Console API 2")
+        assert (versions["2.0.0"]["allowed"], versions["2.0.0"]["blockedReason"]) == (False, "needs Console API 3")
     assert h.get(f"{BASE}/plugins/@acme/missing").json() == {"error": "plugin not found: @acme/missing"}
     assert h.get(f"{BASE}/plugins/..%2F..%2Fetc").status_code == 400
 
@@ -217,7 +217,7 @@ def test_rejects_bad_paging_parameters(start):
 
 def test_installs_the_newest_fitting_version_stored_registered_live_and_served(start):
     net = FakeNet()
-    net.publish(JOBS, [{"version": "1.0.0"}, {"version": "1.1.0"}, {"version": "2.0.0", "consoleApi": 2}, {"version": "1.2.0", "status": "pending"}],
+    net.publish(JOBS, [{"version": "1.0.0"}, {"version": "1.1.0"}, {"version": "2.0.0", "consoleApi": 3}, {"version": "1.2.0", "status": "pending"}],
                 title="Jobs", icon="⏱️")
     h = start(net=net)
     assert not any(e["id"] == "jobs" for e in h.extensions())
@@ -286,11 +286,11 @@ def test_installs_the_newest_fitting_version_stored_registered_live_and_served(s
 
 def test_installs_a_given_version_and_refuses_unknown_unlisted_invalid_and_too_new_versions(start):
     net = FakeNet()
-    net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0", "status": "flagged"}, {"version": "2.0.0", "consoleApi": 2}])
+    net.publish(TICKETS, [{"version": "1.0.0"}, {"version": "1.1.0", "status": "flagged"}, {"version": "2.0.0", "consoleApi": 3}])
     h = start(net=net)
     assert h.post({"name": TICKETS, "version": "9.9.9"}).json() == {"error": f"version not found: {TICKETS}@9.9.9"}
     assert h.post({"name": TICKETS, "version": "1.1.0"}).status_code == 404
-    assert h.post({"name": TICKETS, "version": "2.0.0"}).json() == {"error": "needs Console API 2"}
+    assert h.post({"name": TICKETS, "version": "2.0.0"}).json() == {"error": "needs Console API 3"}
     assert h.post({"name": TICKETS, "version": "../1"}).json() == {"error": "invalid version"}
     assert h.post({}).json() == {"error": "invalid package name"}
     assert h.post({"name": "@acme/missing"}).json() == {"error": "plugin not found: @acme/missing"}
@@ -300,14 +300,23 @@ def test_installs_a_given_version_and_refuses_unknown_unlisted_invalid_and_too_n
     assert h.post({"name": TICKETS}).json() == {"error": f"already installed: {TICKETS}@1.0.0"}
 
 
+def test_accepts_a_plugin_needing_console_api_2_and_refuses_one_needing_3(start):
+    net = FakeNet()
+    net.publish("@acme/console-plugin-two", [{"version": "1.0.0", "consoleApi": 2}])
+    net.publish("@acme/console-plugin-three", [{"version": "1.0.0", "consoleApi": 3}])
+    h = start(net=net)
+    assert h.post({"name": "@acme/console-plugin-two"}).status_code == 201
+    assert h.post({"name": "@acme/console-plugin-three"}).json() == {"error": "needs Console API 3"}
+
+
 def test_refuses_a_newer_dashboard_api_a_web_plugin_and_bad_file_records(start):
     net = FakeNet()
-    net.publish("@acme/console-plugin-next", [{"version": "3.0.0", "consoleApi": 2}])
+    net.publish("@acme/console-plugin-next", [{"version": "3.0.0", "consoleApi": 3}])
     net.publish("@acme/web-thing", [{"version": "1.0.0"}], kind="web")
     net.publish("@acme/console-plugin-bad", [{"version": "1.0.0"}])
     net.plugins["@acme/console-plugin-bad"]["versions"][0]["files"][0]["path"] = "../../evil.js"
     h = start(net=net)
-    assert h.post({"name": "@acme/console-plugin-next"}).json() == {"error": "needs Console API 2"}
+    assert h.post({"name": "@acme/console-plugin-next"}).json() == {"error": "needs Console API 3"}
     # The marketplace answers 404 for a plugin of another kind
     assert h.post({"name": "@acme/web-thing"}).json() == {"error": "plugin not found: @acme/web-thing"}
     bad = h.post({"name": "@acme/console-plugin-bad"})
@@ -622,7 +631,7 @@ def test_the_default_directory_is_qd_data_dashboard_plugins_below_the_working_di
     assert admin.marketplace.dir == os.path.join(str(tmp_path.resolve()), "qd-data", "console-plugins") or \
         os.path.realpath(admin.marketplace.dir) == os.path.realpath(os.path.join(tmp_path, "qd-data", "console-plugins"))
     assert admin.marketplace.info() == {
-        "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 1,
+        "marketplaceUrl": "https://plugins.qodalis.com", "install": "verified", "consoleApi": 2,
     }
 
 
