@@ -4,17 +4,26 @@ Notable changes to the Python CLI server packages (`qodalis-cli-server`, `qodali
 `qodalis-cli-server-plugin-*`). Every package shares one version with the .NET and Node servers (`1.0.0b19` is
 PEP 440 for `1.0.0-beta.19`). From 3.0.0 the version line follows Qodalis CLI and the Qodalis Console (one major version), and `3.0.0` is the same in PEP 440 and semver.
 
-## Unreleased
+## 3.8.0
+
+### Added
+
+- **Compressed Console files:** the Console's files, the portal's assets and every Console module's `extension.js` / `extension.css` are sent compressed when the request accepts it: gzip by `Accept-Encoding`, and Brotli only when the `brotli` module is installed. Files of 1 KB or more with a text-like extension only; a `Range` request and every API response are not touched. The compressed bytes are cached in memory (up to 64 MB) and the `ETag` carries the encoding, so the entry script travels as about a quarter of its size.
+- **For plugin authors:** a plugin that serves Console files uses the helper `qodalis_server_abstractions.static_compression`. Its public names are `QdCompressedStaticFiles`, `qd_static_file_response`, `QdStaticCompression`, `qd_static_compression`, `qd_accepted_encoding`, `qd_is_compressible` and the limits `QD_COMPRESSIBLE_EXTENSIONS`, `QD_COMPRESS_MIN_SIZE`, `QD_COMPRESS_MAX_FILE_SIZE` and `QD_COMPRESS_MAX_CACHE_BYTES`.
 
 ### Changed
 
-- **Console API 2:** the server offers Console modules API 2 (the Console's shared runtime, Console 3.8.0 and later); modules declaring `consoleApi: 1` (their own React and kit) still install, a record needing 3 or more is refused.
-- **Console files:** the Console's files, the Console modules' `extension.js` / `extension.css` and the portal's assets are sent compressed (gzip, and brotli when the `brotli` module is installed) when the request accepts it, so the entry script travels as about a quarter of its size. Files of 1 KB or more with a text-like extension only; a `Range` request and every API response are untouched; the compressed bytes are cached in memory (64 MB) and the `ETag` carries the encoding. Plugins that serve files use `qodalis_server_abstractions.static_compression` (`QdCompressedStaticFiles`, `qd_static_file_response`).
+- **Console API 2:** the server offers modules built for the Console's shared runtime (Console 3.8.0 and later). Modules that declare `consoleApi: 1` (their own React and kit) keep working, and a record needing 3 or more is refused. The Plugin store query sends `dashboardApi=2`.
+- **The admin plugin embeds Qodalis Console 3.8.0:** it loads faster. The entry script is about 178 KB gzipped (it was 495 KB), the terminal's code loads when its panel is opened, and the Console loads the texts of one language instead of eleven. Console modules are smaller because React and the kit come from the Console.
 
 ### Fixed
 
 - **Logging:** a log handler whose owner is gone (the socket manager's and the admin ring buffer's) no longer hides the record from the handler after it when it takes itself off the root logger.
 - **Publishing:** `scripts/publish_packages.py` replaces the per-package workflow steps: it orders the packages dependencies first, skips what PyPI has, and treats PyPI's limit on new projects (429) as "waiting", so a release run stays green; the new workflow `Publish backfill` uploads the waiting packages every three hours.
+
+### Upgrade notes
+
+- Nothing to do. Modules built for Console API 1 keep working; rebuild them against the Console's shared runtime to make them smaller.
 
 ## 3.6.1
 
