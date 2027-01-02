@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qodalis-server-plugin-filesystem"
-version = "3.6.1"
+version = "3.8.0"
 description = "Filesystem abstraction layer for Qodalis CLI servers — interfaces, models, errors, and built-in providers (in-memory, OS)"
 readme = "README.md"
 license = "MIT"
